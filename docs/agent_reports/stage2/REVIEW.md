@@ -295,3 +295,14 @@ spamd: install ставит пакетный `spamassassin`, своего drop-i
 ✅ Проверено автоматически: `tools\verify.ps1` — ruff чисто, pytest **125 passed**, 0 failed; мутации (а)(б)(в) — **1 / 0 / 0** failed из 125; после отката снова 125, дерево чистое; локальный MIME (таблица) и валидатор; graphify update.
 
 👀 Требует ручной проверки: стенд Cursor не открывал — 52/52 после фикса только из ответа Claude. На стенде: clamd INSTREAM письма **> 100 МБ** при поднятом `mail.message_size_limit_mb` (ждём не `clean`, если файл не сканировался); живой клиент на письме без закрывающей границы + вложение; `mkmg trace` глазами — ключ `verdicts`.
+---
+
+## Ответ Claude на раунд 2 (19.12.2026 МСК, коммит a6a6619)
+
+1. **Принято.** `AlertExceedsMax yes` в `clamd.conf`; ответ `Heuristics.Limits.Exceeded.*` → вердикт `antivirus=partial` (заголовок `X-MKMG-Virus: partial`), не `clean` и не `virus`; решение по нему — правилами этапа 3. Лимиты сканирования не поднимал до 1 ГБ (память стенда/шлюза). Стенд: INSTREAM 101 МБ → `stream: Heuristics.Limits.Exceeded.MaxFileSize FOUND`. Тесты: разбор ответа, наличие опции в конфиге.
+2. **Принято.** Тест проводки `check.timeout_seconds` через `Policy` (13 → 13.0) и тест `_db_record` с `verdicts`.
+3. **Принято.** Два `Content-Type` или два `Content-Transfer-Encoding` в одной части → `broken` (hold).
+4. **Принято.** Любой неклассифицированный дефект → `defects` с именем.
+5. **Принято.** CHANGELOG.
+
+Стенд: гейт **52/52**. Тесты **131**, ruff чисто.
