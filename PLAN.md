@@ -125,7 +125,7 @@ MK MG — первое звено и пограничный узел: первы
 | Письма | файлы на диске, шифрование |
 | Консоль | FastAPI, серверные шаблоны, стиль — как панели MK (`C:\Code\2fa\docs\design\DESIGN.md`) |
 | Службы | systemd, отдельные пользователи, SELinux enforcing |
-| Проверки | `ruff`, `pytest`; общий гейт `tools/verify.ps1` (локально) и `scripts/verify.sh` (стенд) |
+| Проверки | `ruff`, `pytest`; гейт `tools/verify.ps1` (локально); стендовый гейт `scripts/verify.sh` — с этапа 1b, когда появятся интеграционные проверки почты |
 
 Стек логики и консоли — Python 3 + FastAPI, решение владельца 18.12.2026 МСК.
 
@@ -353,7 +353,7 @@ Install: после `scripts/install.sh` на чистой AlmaLinux 10 шлюз
 
 ### Этап 1. Каркас, приём и AD
 
-**1a — каркас** (Claude): структура §4, `pyproject.toml`, venv, `ruff`, `pytest`, `tools/verify.ps1`, PostgreSQL + Alembic с таблицами `messages`, `recipients`, `settings`, `audit`; реестр настроек (значение из БД, иначе дефолт; проверка диапазона); `scripts/install.sh` / `uninstall.sh` (systemd, свой пользователь, порты добавлением в firewalld, без `--reload`, без IP стенда); `/health`. **На 1a порты 25/26 не открываются и не слушаются** — только с 1b после ответа на вопрос 15.
+**1a — каркас** (Claude): структура §4, `pyproject.toml`, venv, `ruff`, `pytest`, `tools/verify.ps1`, PostgreSQL + Alembic с таблицами `messages`, `recipients`, `settings`, `audit`; реестр настроек (значение из БД, иначе дефолт; проверка диапазона); `scripts/install.sh` / `uninstall.sh` (systemd, свой пользователь, **firewalld на 1a не трогается** — веб только на 127.0.0.1; свои порты — с 1b через `--add-port` без `--reload`; без IP стенда); `/health`. **На 1a порты 25/26 не открываются и не слушаются** — только с 1b после ответа на вопрос 15.
 
 **1b — приём и AD** (Claude, с выкладкой и прогоном на стенде). Вход: ответ на вопрос 15 (порты 25/26 и тестовый домен).
 

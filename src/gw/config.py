@@ -15,6 +15,8 @@ DEFAULT_DATABASE_URL = "postgresql+psycopg://mkmg@/mkmg?host=/run/postgresql"
 DEFAULT_WEB_HOST = "127.0.0.1"
 DEFAULT_WEB_PORT = 8600
 DEFAULT_DATA_DIR = "/var/lib/mkmg"
+# Until the console has TLS and auth (stage 5) the web service must stay on loopback (ADR-0009).
+LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
 
 
 @dataclass(frozen=True)
@@ -34,9 +36,12 @@ def load(env: dict[str, str] | None = None) -> BootstrapConfig:
         raise ValueError(f"MKMG_WEB_PORT must be an integer, got {port_raw!r}") from exc
     if not 1 <= port <= 65535:
         raise ValueError(f"MKMG_WEB_PORT out of range: {port}")
+    host = env.get("MKMG_WEB_HOST", DEFAULT_WEB_HOST)
+    if host not in LOOPBACK_HOSTS:
+        raise ValueError(f"MKMG_WEB_HOST must be a loopback address until stage 5, got {host!r}")
     return BootstrapConfig(
         database_url=env.get("MKMG_DATABASE_URL", DEFAULT_DATABASE_URL),
-        web_host=env.get("MKMG_WEB_HOST", DEFAULT_WEB_HOST),
+        web_host=host,
         web_port=port,
         data_dir=env.get("MKMG_DATA_DIR", DEFAULT_DATA_DIR),
     )

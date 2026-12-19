@@ -39,10 +39,15 @@ def cmd_settings_list(cfg: config.BootstrapConfig, args: argparse.Namespace) -> 
         for key, d in REGISTRY.items():
             value = svc.get(key)
             unit = f" {tr(d.unit, args.lang)}" if d.unit else ""
-            mark = "" if svc.is_default(key) else "  *"
+            if svc.stored_invalid(key):
+                mark = "  ! " + tr("stored value is invalid, the default is used", args.lang)
+            elif not svc.is_default(key):
+                mark = "  *"
+            else:
+                mark = ""
             print(f"{key} = {value}{unit}{mark}")
             print(f"    {tr(d.label, args.lang)} — {tr(d.hint, args.lang)}")
-    print("(* — changed from default)")
+    print("(* — " + tr("changed from default", args.lang) + ")")
     return 0
 
 

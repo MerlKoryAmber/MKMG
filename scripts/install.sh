@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# MK MG install / update — AlmaLinux 10, no containers. Idempotent: safe to run again for an update.
+# MK MG install / update — AlmaLinux 10, no containers. Idempotent: safe to run again.
+# Updates: bump the version. Re-running the same version with a different wheel rebuilds that release
+# in place (no rollback target then — same directory).
 #
 #   install.sh --wheel /path/mkmg-<ver>-py3-none-any.whl
 #
@@ -29,6 +31,11 @@ PREFIX=/opt/mkmg
 REL="$PREFIX/releases/$VERSION"
 ENVFILE=/etc/mkmg/mkmg.env
 UNIT=/etc/systemd/system/mkmg-web.service
+# The unit file sits next to install.sh in dist/, or in deploy/systemd/ of a git checkout.
+# Resolve it before changing anything, so a missing file cannot leave a half-done install.
+UNIT_SRC=""
+for c in "$HERE/mkmg-web.service" "$HERE/../deploy/systemd/mkmg-web.service"; do [[ -f "$c" ]] && { UNIT_SRC="$c"; break; }; done
+[[ -n "$UNIT_SRC" ]] || { echo "mkmg-web.service not found next to install.sh or in ../deploy/systemd" >&2; exit 2; }
 log() { echo "[mkmg-install] $*"; }
 
 # --- web port must be free or already ours --------------------------------------------------------
@@ -76,15 +83,19 @@ EOF
 fi
 
 # --- release: venv + wheel, then switch the symlink ----------------------------------------------
-if [[ ! -x "$REL/venv/bin/mkmg" ]]; then
-  log "release $VERSION"
+WHEEL_SHA="$(sha256sum "$WHEEL" | cut -d" " -f1)"
+if [[ ! -x "$REL/venv/bin/mkmg" || "$(cat "$REL/.wheel.sha256" 2>/dev/null)" != "$WHEEL_SHA" ]]; then
+  log "release $VERSION (wheel ${WHEEL_SHA:0:12})"
   rm -rf "$REL"
   python3 -m venv "$REL/venv"
   "$REL/venv/bin/pip" install -q --disable-pip-version-check "$WHEEL"
+  echo "$WHEEL_SHA" > "$REL/.wheel.sha256"
 fi
 # Code is root-owned and read-only for the service user, whatever umask the caller had.
 chmod -R u=rwX,go=rX "$REL"
-PREV="$(readlink -f "$PREFIX/current" 2>/dev/null || true)"
+# Previous release = target of an existing symlink only (readlink -f would invent a path on first install).
+PREV=""
+[[ -L "$PREFIX/current" ]] && PREV="$(readlink "$PREFIX/current")"
 ln -sfn "$REL" "$PREFIX/current"
 
 # --- schema --------------------------------------------------------------------------------------
@@ -92,21 +103,27 @@ log "db upgrade"
 runuser -u mkmg -- bash -c "set -a; . '$ENVFILE'; set +a; exec '$PREFIX/current/venv/bin/mkmg' db upgrade"
 
 # --- service -------------------------------------------------------------------------------------
-install -m 644 "$HERE/mkmg-web.service" "$UNIT"
+install -m 644 "$UNIT_SRC" "$UNIT"
 systemctl daemon-reload
 systemctl enable mkmg-web >/dev/null 2>&1
 systemctl restart mkmg-web
 
 # --- health; roll the symlink back if the new release does not come up --------------------------
-for _ in $(seq 1 30); do
-  if curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
-    log "OK $VERSION: $(curl -fsS "http://127.0.0.1:$PORT/health")"; exit 0
-  fi
-  sleep 1
-done
+wait_health() {
+  for _ in $(seq 1 30); do
+    curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  return 1
+}
+if wait_health; then log "OK $VERSION: $(curl -fsS "http://127.0.0.1:$PORT/health")"; exit 0; fi
 echo "health check failed for $VERSION" >&2
-if [[ -n "$PREV" && "$PREV" != "$REL" ]]; then
-  log "rolling back to $PREV"; ln -sfn "$PREV" "$PREFIX/current"; systemctl restart mkmg-web
-fi
 journalctl -u mkmg-web -n 30 --no-pager >&2 || true
+if [[ -n "$PREV" && "$PREV" != "$REL" && -x "$PREV/venv/bin/mkmg" ]]; then
+  log "rolling back to $PREV"; ln -sfn "$PREV" "$PREFIX/current"; systemctl restart mkmg-web
+  if wait_health; then log "rollback OK: $(curl -fsS "http://127.0.0.1:$PORT/health")"
+  else echo "rollback to $PREV did not come up either" >&2; fi
+else
+  log "no previous release to roll back to; stopping mkmg-web"; systemctl stop mkmg-web || true
+fi
 exit 1

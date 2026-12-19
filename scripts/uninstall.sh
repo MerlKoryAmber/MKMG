@@ -21,9 +21,11 @@ log "service and /opt/mkmg removed"
 
 if ((PURGE)); then
   if systemctl is-active --quiet postgresql; then
-    runuser -u postgres -- dropdb --if-exists mkmg
-    runuser -u postgres -- dropuser --if-exists mkmg
+    (cd / && runuser -u postgres -- dropdb --if-exists mkmg && runuser -u postgres -- dropuser --if-exists mkmg)
     log "database and role dropped"
+  else
+    echo "WARNING: postgresql is not running — database and role mkmg were NOT dropped." >&2
+    echo "         Start postgresql and run: runuser -u postgres -- dropdb mkmg; runuser -u postgres -- dropuser mkmg" >&2
   fi
   rm -rf /var/lib/mkmg /etc/mkmg
   id mkmg >/dev/null 2>&1 && userdel mkmg

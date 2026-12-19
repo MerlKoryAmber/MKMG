@@ -13,9 +13,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1 -Setup
 ## Установка (AlmaLinux 10)
 
 ```bash
-bash install.sh --wheel mkmg-<версия>-py3-none-any.whl   # из dist\mkmg-<версия>, собранного tools\package.ps1
+bash install.sh --wheel mkmg-<версия>-py3-none-any.whl   # из dist\mkmg-<версия> (tools\package.ps1) или scripts/ git-дерева
 mkmg settings list --lang ru                              # от пользователя mkmg с env из /etc/mkmg/mkmg.env
-```n
+```
 Карта кода: [docs/SKELETON.md](docs/SKELETON.md).
 
 - План: [PLAN.md](PLAN.md)

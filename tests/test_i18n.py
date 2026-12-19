@@ -1,4 +1,4 @@
-from gw.i18n import RU, tr
+from gw.i18n import CODE_MSGIDS, RU, tr
 from gw.settings import REGISTRY
 
 
@@ -8,6 +8,7 @@ def _msgids():
         yield d.hint
         if d.unit:
             yield d.unit
+    yield from CODE_MSGIDS
 
 
 def test_every_setting_string_has_russian():

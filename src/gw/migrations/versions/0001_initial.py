@@ -37,7 +37,7 @@ def upgrade() -> None:
         sa.Column("gw_id", sa.String(32), sa.ForeignKey("messages.gw_id", ondelete="CASCADE"),
                   nullable=False),
         sa.Column("address", sa.String(320), nullable=False),
-        sa.Column("status", sa.String(32), nullable=False),
+        sa.Column("status", sa.String(32), nullable=False, server_default="pending"),
     )
     op.create_index("ix_recipients_gw_id", "recipients", ["gw_id"])
     op.create_index("ix_recipients_address", "recipients", ["address"])

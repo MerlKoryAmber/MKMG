@@ -7,14 +7,14 @@
 | Файл | Роль |
 | --- | --- |
 | `__init__.py` | `__version__` из метаданных пакета |
-| `config.py` | конфиг до старта из env (`/etc/mkmg/mkmg.env`): БД, веб host/port, каталог данных |
+| `config.py` | конфиг до старта из env (`/etc/mkmg/mkmg.env`): БД, веб host/port (только loopback до этапа 5), каталог данных |
 | `gwid.py` | `new_gw_id()` / `is_gw_id()` — идентификатор письма `gw-…` (время + случайная часть) |
-| `i18n.py` | каталог строк: английский = msgid, русский перевод; `tr(msgid, lang)` |
+| `i18n.py` | каталог строк: английский = msgid, русский перевод; `tr(msgid, lang)`; `CODE_MSGIDS` — строки CLI |
 | `db/engine.py` | engine (pool_pre_ping), сессии, `ping()`, `upgrade_to_head()` (Alembic) |
 | `db/models.py` | таблицы: `messages`, `recipients`, `settings`, `audit` |
 | `migrations/` | Alembic: `env.py`, `versions/0001_initial.py` |
 | `settings/registry.py` | реестр настроек `SettingDef` (подпись/пояснение msgid, тип, единицы, мин/макс, выбор, дефолт) |
-| `settings/service.py` | `SettingsService.get/set/all/is_default`; set → проверка + аудит |
+| `settings/service.py` | `SettingsService.get/set/all/is_default/stored_invalid`; set → проверка диапазона и порядка (`ORDERED_GROUPS`: пороги спама low ≤ mid ≤ high) + аудит |
 | `web/app.py` | FastAPI: `GET /health` → 200 / 503 (БД) |
 | `cli.py` | `mkmg db upgrade`, `settings list/get/set`, `health`, `web` |
 
@@ -32,7 +32,7 @@
 
 | Путь | Что |
 | --- | --- |
-| `scripts/install.sh --wheel …` | пакеты (только недостающие), PostgreSQL, пользователь `mkmg`, роль/БД, env, release+venv, `db upgrade`, юнит, health, откат симлинка |
+| `scripts/install.sh --wheel …` | пакеты (только недостающие), PostgreSQL, пользователь `mkmg`, роль/БД, env, release+venv (пересборка, если wheel той же версии другой — по sha256), `db upgrade`, юнит (рядом или `../deploy/systemd`), health, откат симлинка на прошлую версию с проверкой health |
 | `scripts/uninstall.sh [--purge]` | снять своё; `--purge` — БД, данные, конфиг, пользователь |
 | `deploy/systemd/mkmg-web.service` | юнит веба |
 | `/opt/mkmg/releases/<v>/venv`, `/opt/mkmg/current` | код |
@@ -40,7 +40,7 @@
 
 ## Инструменты
 
-`tools/verify.ps1` (ruff + pytest, `.venv` на Python 3.12 через uv) · `tools/package.ps1` (wheel + скрипты в `dist/`) · `tools/deploy-stand.ps1` (выкладка на `ssh stand` + проверка соседей) · `tools/graphify.ps1`.
+`tools/verify.ps1` (ruff + pytest; стендовый `scripts/verify.sh` — с 1b, `.venv` на Python 3.12 через uv) · `tools/package.ps1` (wheel + скрипты в `dist/`) · `tools/deploy-stand.ps1` (выкладка на `ssh stand` + проверка соседей) · `tools/graphify.ps1`.
 
 ## ADR
 

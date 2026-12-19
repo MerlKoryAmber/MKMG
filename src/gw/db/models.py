@@ -44,7 +44,7 @@ class Recipient(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     gw_id: Mapped[str] = mapped_column(ForeignKey("messages.gw_id", ondelete="CASCADE"), index=True)
     address: Mapped[str] = mapped_column(String(320), index=True)
-    status: Mapped[str] = mapped_column(String(32), default="pending")
+    status: Mapped[str] = mapped_column(String(32), default="pending", server_default="pending")
 
     message: Mapped[Message] = relationship(back_populates="recipients")
 

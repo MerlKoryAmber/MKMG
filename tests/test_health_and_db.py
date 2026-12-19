@@ -36,3 +36,16 @@ def test_migration_is_idempotent(tmp_path):
     url = f"sqlite:///{tmp_path / 'mig2.db'}"
     upgrade_to_head(url)
     upgrade_to_head(url)  # second run must be a no-op, as install.sh runs it on every install
+
+
+def test_recipient_status_has_server_default(tmp_path):
+    from sqlalchemy import text
+
+    url = f"sqlite:///{tmp_path / 'mig3.db'}"
+    upgrade_to_head(url)
+    eng = create_engine(url)
+    with eng.begin() as c:
+        c.execute(text("INSERT INTO messages (gw_id, received_at, port, direction) "
+                       "VALUES ('gw-x', CURRENT_TIMESTAMP, 25, 'in')"))
+        c.execute(text("INSERT INTO recipients (gw_id, address) VALUES ('gw-x', 'a@example.local')"))
+        assert c.execute(text("SELECT status FROM recipients")).scalar_one() == "pending"

@@ -34,6 +34,10 @@ RU: dict[str, str] = {
         "Входящим письмам со счётом не ниже этого — отказ.",
     "Language of the console for users who have not chosen one.":
         "Язык консоли для пользователей, которые его не выбрали.",
+    # CLI (stage 1a operator interface). Error messages stay English (operational logs).
+    "changed from default": "изменено относительно значения по умолчанию",
+    "stored value is invalid, the default is used":
+        "сохранённое значение недопустимо, действует значение по умолчанию",
     # units
     "seconds": "секунды",
     "days": "дни",
@@ -41,6 +45,9 @@ RU: dict[str, str] = {
 }
 
 CATALOGS: dict[str, dict[str, str]] = {"en": {}, "ru": RU}
+
+# msgids used in code outside the settings registry (the catalog test checks these too).
+CODE_MSGIDS = ("changed from default", "stored value is invalid, the default is used")
 
 
 def tr(msgid: str, lang: str = "en") -> str:

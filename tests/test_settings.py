@@ -73,3 +73,25 @@ def test_spam_defaults_match_plan():
     # PLAN.md §5.4 starting set: 3 / 5 / 10.
     assert (REGISTRY["spam.threshold_low"].default, REGISTRY["spam.threshold_mid"].default,
             REGISTRY["spam.threshold_high"].default) == (3.0, 5.0, 10.0)
+
+
+def test_thresholds_must_keep_order(session):
+    svc = SettingsService(session)
+    with pytest.raises(SettingError):
+        svc.set("spam.threshold_low", 50, actor="test")      # low above high (10)
+    with pytest.raises(SettingError):
+        svc.set("spam.threshold_high", 4, actor="test")      # high below mid (5)
+    assert session.scalars(select(Audit)).all() == []
+    svc.set("spam.threshold_high", 12, actor="test")         # still ordered
+    svc.set("spam.threshold_mid", 12, actor="test")          # equal is allowed
+    assert svc.get("spam.threshold_mid") == 12
+
+
+def test_stored_invalid_is_flagged(session):
+    svc = SettingsService(session)
+    assert not svc.stored_invalid("check.timeout_seconds")
+    session.add(Setting(key="check.timeout_seconds", value=json.dumps(99999), updated_by="manual"))
+    session.commit()
+    assert svc.stored_invalid("check.timeout_seconds")
+    svc.set("check.timeout_seconds", 30, actor="test")
+    assert not svc.stored_invalid("check.timeout_seconds")
