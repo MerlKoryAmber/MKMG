@@ -1,0 +1,178 @@
+"""Rule engine (PLAN.md §5, ADR-0012): rules by priority, decision per recipient.
+
+* direction must match (``both`` matches either; an ``in`` rule never sees port 26 and vice versa);
+* inside a field (from / to / what / when) groups and their items are OR-linked; fields are AND-linked;
+  an empty field matches everything in that direction;
+* actions of a matching rule run in a fixed order: changes to the message first, then the final action
+  (accept / block / quarantine), which stops the evaluation for this recipient;
+* no final action matched → accept.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from gw.rules import objects
+from gw.rules.facts import Facts
+from gw.rules.objects import Directory, Item, ObjectError
+
+FINAL = ("accept", "block", "quarantine")
+MODIFY = ("header", "remove_attachments")
+QUARANTINE_KINDS = ("spam", "virus", "attachment")
+DIRECTIONS = ("in", "out", "both")
+FIELDS = ("from", "to", "what", "when")
+FIELD_KIND = {"from": "who", "to": "who", "what": "what", "when": "when"}
+
+
+class RuleError(ValueError):
+    """A rule or group that cannot be loaded; the message is deferred, never let through unchecked."""
+
+
+@dataclass(frozen=True)
+class Group:
+    name: str
+    kind: str
+    items: tuple[Item, ...]
+
+
+@dataclass(frozen=True)
+class Action:
+    type: str
+    params: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class PreparedRule:
+    id: int | None
+    name: str
+    version: int
+    direction: str
+    priority: int
+    fields: dict[str, tuple[Group, ...]]
+    actions: tuple[Action, ...]  # changes first, then at most one final action
+
+    @property
+    def attachment_items(self) -> tuple[Item, ...]:
+        return tuple(i for g in self.fields["what"] for i in g.items if i.type in objects.ATTACHMENT_TYPES)
+
+
+@dataclass(frozen=True)
+class Hit:
+    rule_id: int | None
+    rule_name: str
+    rule_version: int
+    action: str
+
+
+@dataclass(frozen=True)
+class Change:
+    """A change to the message: header or attachment removal (with the items that select attachments)."""
+
+    type: str
+    params: tuple[tuple[str, Any], ...]
+    items: tuple[Item, ...] = ()
+    rule_name: str = ""
+
+
+@dataclass(frozen=True)
+class Decision:
+    final: str  # accept | block | quarantine
+    kind: str | None  # quarantine kind
+    changes: tuple[Change, ...]
+    hits: tuple[Hit, ...]
+
+
+@dataclass(frozen=True)
+class RuleSet:
+    rules: tuple[PreparedRule, ...]
+    tz: ZoneInfo
+
+    @property
+    def empty(self) -> bool:
+        return not self.rules
+
+
+def check_actions(raw: list[dict[str, Any]]) -> tuple[Action, ...]:
+    if not isinstance(raw, list) or not raw:
+        raise RuleError("a rule needs at least one action")
+    out, finals = [], 0
+    for a in raw:
+        if not isinstance(a, dict) or a.get("type") not in FINAL + MODIFY:
+            raise RuleError(f"unknown action {a!r} (expected one of: {', '.join(FINAL + MODIFY)})")
+        params = {k: v for k, v in a.items() if k != "type"}
+        if a["type"] == "quarantine" and params.get("kind") not in QUARANTINE_KINDS:
+            raise RuleError(f"quarantine needs kind: one of {', '.join(QUARANTINE_KINDS)}")
+        if a["type"] == "header" and not (str(params.get("field", "")).strip() and "value" in params):
+            raise RuleError("header needs field and value")
+        if a["type"] == "header" and str(params["field"]).lower().startswith("x-mkmg-"):
+            raise RuleError("header: X-MKMG-* headers belong to the gateway")
+        finals += a["type"] in FINAL
+        out.append(Action(a["type"], params))
+    if finals > 1:
+        raise RuleError("a rule may have only one final action (accept, block or quarantine)")
+    return tuple(sorted(out, key=lambda x: x.type in FINAL))  # changes first, final last
+
+
+def prepare_rule(rid: int | None, name: str, version: int, direction: str, priority: int, body: dict,
+                 groups: dict[str, Group]) -> PreparedRule:
+    if direction not in DIRECTIONS:
+        raise RuleError(f"{name}: direction must be in, out or both")
+    if not isinstance(priority, int) or not 0 <= priority <= 100:
+        raise RuleError(f"{name}: priority must be a number 0..100")
+    fields: dict[str, tuple[Group, ...]] = {}
+    for f in FIELDS:
+        names = body.get(f) or []
+        resolved = []
+        for g in names:
+            if g not in groups:
+                raise RuleError(f"{name}: {f}: unknown group {g!r}")
+            if groups[g].kind != FIELD_KIND[f]:
+                raise RuleError(f"{name}: {f}: group {g!r} is a {groups[g].kind} group")
+            if f == "to" and any(i.type == "network" for i in groups[g].items):
+                raise RuleError(f"{name}: to: group {g!r} has a network; networks are for \"from\" only")
+            resolved.append(groups[g])
+        fields[f] = tuple(resolved)
+    try:
+        actions = check_actions(body.get("actions"))
+    except RuleError as exc:
+        raise RuleError(f"{name}: {exc}") from exc
+    return PreparedRule(rid, name, version, direction, priority, fields, actions)
+
+
+def prepare_group(name: str, kind: str, items: list[tuple[str, Any]],
+                  setting: Callable[[str], Any]) -> Group:
+    if kind not in objects.TYPES:
+        raise RuleError(f"group {name}: kind must be who, what or when")
+    try:
+        return Group(name, kind, tuple(objects.prepare(kind, t, v, setting) for t, v in items))
+    except ObjectError as exc:
+        raise RuleError(f"group {name}: {exc}") from exc
+
+
+def _field(groups: tuple[Group, ...], test: Callable[[Item], bool]) -> bool:
+    return not groups or any(test(i) for g in groups for i in g.items)
+
+
+def evaluate(rs: RuleSet, facts: Facts, recipient: str, directory: Directory | None) -> Decision:
+    changes: list[Change] = []
+    hits: list[Hit] = []
+    sender_ip = facts.client_ip
+    for r in rs.rules:
+        if r.direction not in (facts.direction, "both"):
+            continue
+        f = r.fields
+        if not (_field(f["from"], lambda i: objects.match_address(i, facts.sender, sender_ip, directory))
+                and _field(f["to"], lambda i: objects.match_address(i, recipient, None, directory))
+                and _field(f["what"], lambda i: objects.match_what(i, facts))
+                and _field(f["when"], lambda i: objects.match_when(i, facts.received_at, rs.tz))):
+            continue
+        for a in r.actions:
+            hits.append(Hit(r.id, r.name, r.version, a.type))
+            if a.type in FINAL:
+                return Decision(a.type, a.params.get("kind"), tuple(changes), tuple(hits))
+            changes.append(Change(a.type, tuple(sorted(a.params.items())),
+                                  r.attachment_items if a.type == "remove_attachments" else (), r.name))
+    return Decision("accept", None, tuple(changes), tuple(hits))

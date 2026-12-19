@@ -94,6 +94,29 @@ def banner(value: str) -> str | None:
         return None
     return "letters, digits, spaces and .,:_()/+- only"
 
+_EXT = re.compile(r"^[A-Za-z0-9]{1,16}$")
+_EMAIL = re.compile(rf"^[A-Za-z0-9._%+-]+@(?:{_LABEL}\.)+{_LABEL}$")
+
+
+def extension_list(value: str) -> str | None:
+    bad = [e for e in items(value) if not _EXT.match(e.lstrip("."))]
+    return f"not a file extension: {', '.join(bad)}" if bad else None
+
+
+def timezone_name(value: str) -> str | None:
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    try:
+        ZoneInfo(value)
+    except (ZoneInfoNotFoundError, ValueError):
+        return "unknown time zone (expected e.g. Europe/Moscow or UTC)"
+    return None
+
+
+def email_or_empty(value: str) -> str | None:
+    return None if value == "" or _EMAIL.match(value) else "expected an e-mail address"
+
+
 def https_url_or_empty(value: str) -> str | None:
     if value == "":
         return None

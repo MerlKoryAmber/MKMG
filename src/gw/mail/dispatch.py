@@ -1,0 +1,161 @@
+"""What happens to a checked message, recipient by recipient (stages 3–4, ADR-0012).
+
+The rules give each recipient a decision; recipients with the same decision and the same changes get
+one delivery. Each finished recipient is written to the database right after its step, so when a later
+step fails (exit 75, Postfix retries the whole message) the retry skips the recipients already done.
+Nobody loses a message. Delivery is at-least-once: only a crash in the moment between a successful
+``sendmail`` and the database commit can repeat that one group on the retry (never a loss).
+
+Order inside one attempt: quarantine first (the encrypted original is on disk before anything else),
+then deliveries group by group, then blocks (with a non-delivery report if ``rules.ndr_on_block``).
+"""
+
+from __future__ import annotations
+
+import subprocess
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC
+
+from sqlalchemy import delete
+from sqlalchemy.orm import Session
+
+from gw.db.models import Message, Recipient
+from gw.db.models_rules import RuleHit
+from gw.mail import checks
+from gw.mail.scanners import Result
+from gw.quarantine import store as qstore
+from gw.rules import engine, modify
+from gw.rules import facts as F
+from gw.rules.store import DbDirectory
+from gw.settings import SettingsService
+
+DONE = ("delivered", "blocked", "quarantined", "held")  # a retry does not touch these recipients
+NDR_TEXT = {
+    "en": ("Undelivered: {subject}",
+           "Your message was not delivered to the following recipients: it was blocked by the mail "
+           "gateway policy.\n\n{rcpts}\n\nMessage id: {gw_id}\n"),
+    "ru": ("Не доставлено: {subject}",
+           "Ваше письмо не доставлено следующим получателям: его заблокировала политика почтового "
+           "шлюза.\n\n{rcpts}\n\nИдентификатор письма: {gw_id}\n"),
+}
+
+
+@dataclass
+class Outcome:
+    by_status: dict[str, list[str]] = field(default_factory=dict)
+    removed: list[str] = field(default_factory=list)
+
+    @property
+    def summary(self) -> str:
+        parts = [f"{k}={len(v)}" for k, v in sorted(self.by_status.items())]
+        if self.removed:
+            parts.append(f"attachments_removed={len(self.removed)}")
+        return " ".join(parts)
+
+    @property
+    def outcome(self) -> str:
+        keys = [k for k, v in self.by_status.items() if v]
+        return keys[0] if len(keys) == 1 else "split"
+
+
+def _verdicts(results: list[Result]) -> dict[str, F.Verdict]:
+    return {r.source: F.Verdict(r.result, r.score, r.detail) for r in results}
+
+
+def _mark(session: Session, rows: list[Recipient], status: str, out: Outcome) -> None:
+    for r in rows:
+        r.status = status
+        out.by_status.setdefault(status, []).append(r.address)
+    session.commit()
+
+
+def dispatch(session: Session, gw_id: str, env, raw: bytes, results: list[Result],
+             reinject: Callable[[bytes, list[str]], None], vault: Callable[[], qstore.Vault],
+             sendmail: str, run=None) -> Outcome:
+    """Deliver, quarantine or block every recipient not finished by an earlier attempt."""
+    from gw.mail.filter import add_headers  # filter imports this module
+
+    out = Outcome()
+    msg = session.get(Message, gw_id)
+    pending = [r for r in msg.recipients if r.status not in DONE]
+    for r in msg.recipients:
+        if r.status in DONE:
+            out.by_status.setdefault(r.status, []).append(r.address)
+    if not pending:
+        return out
+    ruleset = load_rules(session)
+    if ruleset.empty:
+        return _legacy_hold(session, gw_id, raw, results, pending, reinject, add_headers, out)
+    s = SettingsService(session)
+    lang = s.get("notify.language")
+    received = msg.received_at if msg.received_at.tzinfo else msg.received_at.replace(tzinfo=UTC)
+    facts = F.build(raw, env.direction, env.sender, env.client_ip, _verdicts(results), received_at=received)
+    directory = DbDirectory(session)
+    decisions = {r.address: engine.evaluate(ruleset, facts, r.address, directory) for r in pending}
+    _store_hits(session, gw_id, decisions)
+    ours = [("X-MKMG-ID", gw_id), *checks.headers(results, None)]
+
+    # 1. quarantine: the original, encrypted, before anything leaves
+    entries = [(a, d.kind) for a, d in decisions.items() if d.final == "quarantine"]
+    entries += [(a, "attachment") for a, d in decisions.items() if d.final == "accept" and any(
+        c.type == "remove_attachments" and dict(c.params).get("quarantine", True) for c in d.changes)]
+    if entries:
+        qstore.put(session, vault(), gw_id, raw, entries, env.sender, facts.subject, facts.spam_score)
+    by_addr = {r.address: r for r in pending}
+    _mark(session, [by_addr[a] for a, d in decisions.items() if d.final == "quarantine"], "quarantined", out)
+
+    # 2. deliveries, one per distinct set of changes
+    groups: dict[tuple, list[str]] = {}
+    for a, d in decisions.items():
+        if d.final == "accept":
+            groups.setdefault(d.changes, []).append(a)
+    for changes, addrs in groups.items():
+        body, removed = modify.apply(raw, changes, facts, gw_id, lang)
+        reinject(add_headers(body, ours), addrs)
+        out.removed += removed
+        _mark(session, [by_addr[a] for a in addrs], "delivered", out)
+
+    # 3. blocks
+    blocked = [a for a, d in decisions.items() if d.final == "block"]
+    if blocked:
+        if s.get("rules.ndr_on_block") == "on" and env.sender:
+            _send_ndr(env.sender, blocked, facts.subject, gw_id, lang, sendmail, run or subprocess.run)
+        _mark(session, [by_addr[a] for a in blocked], "blocked", out)
+    return out
+
+
+def load_rules(session: Session) -> engine.RuleSet:
+    from gw.rules import store
+
+    return store.load(session)
+
+
+def _store_hits(session: Session, gw_id: str, decisions: dict[str, engine.Decision]) -> None:
+    session.execute(delete(RuleHit).where(RuleHit.gw_id == gw_id, RuleHit.recipient.in_(list(decisions))))
+    for a, d in decisions.items():
+        for h in d.hits:
+            session.add(RuleHit(gw_id=gw_id, recipient=a, rule_id=h.rule_id, rule_name=h.rule_name,
+                                rule_version=h.rule_version, action=h.action))
+    session.commit()
+
+
+def _legacy_hold(session, gw_id, raw, results, pending, reinject, add_headers, out: Outcome) -> Outcome:
+    """No rules in the database (fresh install before the starter set): stage 2 behaviour, never less safe."""
+    hold = checks.hold_reason(results)
+    ours = [("X-MKMG-ID", gw_id), *checks.headers(results, hold)]
+    reinject(add_headers(raw, ours), [r.address for r in pending])
+    _mark(session, pending, "held" if hold else "delivered", out)
+    return out
+
+
+def _send_ndr(sender: str, rcpts: list[str], subject: str, gw_id: str, lang: str, sendmail: str, run) -> None:
+    title, text = NDR_TEXT.get(lang, NDR_TEXT["en"])
+    body = (f"From: Mail Delivery System <MAILER-DAEMON>\nTo: <{sender}>\n"
+            f"Subject: {modify._encode(title.format(subject=subject or '-'))}\n"
+            f"Auto-Submitted: auto-replied\nMIME-Version: 1.0\nContent-Type: text/plain; charset=utf-8\n"
+            f"Content-Transfer-Encoding: 8bit\n\n" + text.format(rcpts="\n".join(rcpts), gw_id=gw_id))
+    done = run([sendmail, "-G", "-i", "-f", "", "--", sender], input=body.encode("utf-8"),
+               capture_output=True, timeout=120, check=False)
+    if done.returncode != 0:
+        raise RuntimeError(f"NDR sendmail exit {done.returncode}")

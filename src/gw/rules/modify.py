@@ -1,0 +1,91 @@
+"""Changes rules make to a message: set a header, remove attachments (ADR-0012).
+
+Header changes work on the raw header section (the rest of the message is left byte for byte).
+Removing attachments re-serialises the message: the removed parts are replaced by a short text
+notice; the original goes to the attachment quarantine when the action asks for it.
+"""
+
+from __future__ import annotations
+
+import re
+from email.header import Header
+
+from gw.rules import facts as F
+from gw.rules import objects
+from gw.rules.engine import Change
+
+NOTICE = {
+    "en": "The attachment \"{name}\" ({ctype}) was removed by the mail gateway. Message id: {gw_id}.",
+    "ru": "Вложение «{name}» ({ctype}) удалено почтовым шлюзом. Идентификатор письма: {gw_id}.",
+}
+_SPLIT = re.compile(rb"(\r?\n)\r?\n")
+
+
+def _encode(value: str) -> str:
+    try:
+        value.encode("ascii")
+        return value
+    except UnicodeEncodeError:
+        return Header(value, "utf-8").encode()
+
+
+def set_header(raw: bytes, field: str, value: str) -> bytes:
+    """Replace every ``field`` header with one new value (added at the top of the header section)."""
+    m = _SPLIT.search(raw)
+    head, body = (raw, b"") if m is None else (raw[: m.end(1)], raw[m.end(1):])
+    name = field.strip().lower().encode()
+    kept, skipping = [], False
+    for line in re.split(rb"(?<=\n)", head):
+        if not line:
+            continue
+        if skipping and line[:1] in (b" ", b"\t"):
+            continue
+        skipping = line.split(b":", 1)[0].strip().lower() == name
+        if not skipping:
+            kept.append(line)
+    new = f"{field.strip()}: {_encode(' '.join(value.split()))}\n".encode()
+    return new + b"".join(kept) + body
+
+
+def substitute(value: str, facts: F.Facts) -> str:
+    score = facts.spam_score
+    return (value.replace("__SCORE__", f"{score:.1f}" if score is not None else "-")
+            .replace("__SUBJECT__", facts.subject))
+
+
+def remove_attachments(raw: bytes, items: tuple[objects.Item, ...], gw_id: str,
+                       lang: str) -> tuple[bytes, list[str]]:
+    """Replace attachments selected by ``items`` (all attachments when empty) with a notice."""
+    msg = F.parse(raw)
+    removed: list[str] = []
+    for part in msg.walk():
+        if part.is_multipart():
+            continue
+        att = F.attachments_of_part(part)
+        if att is None:
+            continue
+        if items and not any(objects.attachment_matches(i, att) for i in items):
+            continue
+        name = att.filename or "(no name)"
+        removed.append(name)
+        text = NOTICE.get(lang, NOTICE["en"]).format(name=name, ctype=att.content_type, gw_id=gw_id)
+        part.clear_content()  # payload and Content-* headers only: the root keeps From/To/Subject
+        part.set_content(text + "\n", subtype="plain", charset="utf-8", cte="8bit")
+    if not removed:
+        return raw, []
+    return msg.as_bytes(), removed
+
+
+def apply(raw: bytes, changes: tuple[Change, ...], facts: F.Facts, gw_id: str,
+          lang: str) -> tuple[bytes, list[str]]:
+    """All changes for one group of recipients, in rule order. Returns (message, removed attachment names)."""
+    removed_all: list[str] = []
+    for c in changes:
+        params = dict(c.params)
+        if c.type == "header":
+            raw = set_header(raw, str(params["field"]), substitute(str(params["value"]), facts))
+        elif c.type == "remove_attachments":
+            items = () if params.get("all") else c.items
+            raw, removed = remove_attachments(raw, items, gw_id, lang)
+            removed_all += removed
+    return raw, removed_all

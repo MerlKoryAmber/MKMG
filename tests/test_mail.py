@@ -69,11 +69,11 @@ def test_filter_records_and_reinjects(factory, tmp_path):
     with factory() as s:
         msg = s.scalars(select(Message)).one()
         assert is_gw_id(msg.gw_id) and msg.direction == "in" and msg.port == 25
-        assert msg.outcome == "passed" and [r.status for r in msg.recipients] == ["passed"]
+        assert msg.outcome == "delivered" and [r.status for r in msg.recipients] == ["delivered"]
     assert sent["cmd"][:5] == ["/usr/sbin/sendmail", "-G", "-i", "-f", "a@example.org"]
     assert sent["cmd"][-2:] == ["--", "u@example.local"]
     assert sent["raw"].startswith(f"X-MKMG-ID: {msg.gw_id}\n".encode())
-    assert "result=passed" in logs[0] and msg.gw_id in logs[0]
+    assert "result=delivered" in logs[0] and msg.gw_id in logs[0]
 
 
 def test_filter_defers_when_sendmail_fails_and_reuses_gw_id(factory):

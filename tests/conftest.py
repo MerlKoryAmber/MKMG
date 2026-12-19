@@ -19,3 +19,25 @@ def engine(tmp_path):
 def session(engine):
     with sessionmaker(bind=engine, expire_on_commit=False)() as s:
         yield s
+
+
+@pytest.fixture()
+def factory(engine):
+    return sessionmaker(bind=engine, expire_on_commit=False)
+
+
+@pytest.fixture()
+def starter(session):
+    from gw.rules import store
+
+    store.import_rules(session, store.starter_text(), "test", apply=True)
+    return session
+
+
+@pytest.fixture()
+def vault(tmp_path):
+    import os
+
+    from gw.quarantine.store import Vault
+
+    return Vault(tmp_path / "quarantine", os.urandom(32))

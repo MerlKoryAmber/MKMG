@@ -79,6 +79,7 @@ class AdAddress(Base):
 
     address: Mapped[str] = mapped_column(String(320), primary_key=True)  # lower-case
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    owner_dn: Mapped[str | None] = mapped_column(String(1024), index=True)  # stage 3: aliases of one owner
 
 
 class AdUnknown(Base):
@@ -114,3 +115,7 @@ class Verdict(Base):
     score: Mapped[float | None] = mapped_column()
     detail: Mapped[str | None] = mapped_column(Text)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# Stage 3–4 tables live in their own module; importing it registers them on Base.metadata.
+from gw.db import models_rules  # noqa: E402, F401

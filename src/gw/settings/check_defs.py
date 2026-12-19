@@ -9,16 +9,16 @@ CHECK_DEFS = [
     SettingDef(
         key="checks.antivirus",
         label="Antivirus check",
-        hint="Scan every message with ClamAV. Until the rules stage, a message with a virus is held "
-             "in the gateway queue and not delivered (so is a message whose MIME structure is broken, "
-             "whatever this switch says). Content above the scanner's size limits is marked partial "
-             "and delivered; rules decide what to do with it.",
+        hint="Scan every message with ClamAV. What happens to a message with a virus is decided by the "
+             "rules (starter set: virus quarantine). Content above the scanner's size limits is marked "
+             "partial, not clean.",
         type=str, default="on", choices=("on", "off"),
     ),
     SettingDef(
         key="checks.spam",
         label="Spam check",
-        hint="Score every inbound message with SpamAssassin; the score is recorded and added as a header.",
+        hint="Score every message (inbound and outbound) with SpamAssassin; the score is recorded and "
+             "added as a header.",
         type=str, default="on", choices=("on", "off"),
     ),
     SettingDef(

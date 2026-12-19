@@ -1,4 +1,4 @@
-"""Web application. Stage 1a: only ``/health``; the console arrives at stage 5."""
+"""Web application: ``/health``; quarantine pages from the daily report (stage 4b). Console — stage 5."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import gw
 from gw.db import ping
 
 
-def create_app(engine: Engine) -> FastAPI:
+def create_app(engine: Engine, vault=None) -> FastAPI:
     app = FastAPI(title="MK MG", version=gw.__version__, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.get("/health")
@@ -24,4 +24,10 @@ def create_app(engine: Engine) -> FastAPI:
         }
         return JSONResponse(body, status_code=200 if db_ok else 503)
 
+    if vault is not None:
+        from sqlalchemy.orm import sessionmaker
+
+        from gw.web.quarantine import router
+
+        app.include_router(router(sessionmaker(bind=engine, expire_on_commit=False), vault))
     return app

@@ -24,8 +24,16 @@ ok()   { echo "PASS  $*"; PASS=$((PASS+1)); }
 bad()  { echo "FAIL  $*"; FAIL=$((FAIL+1)); }
 setting() { $MKMG settings get "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin))'; }
 
-# Whatever happens (failure, Ctrl-C, kill): PostgreSQL up, ad.servers back, synthetic mail removed.
+# Whatever happens (failure, Ctrl-C, kill): PostgreSQL up, ad.servers and spam thresholds back,
+# synthetic mail removed (sink, queue, database, quarantine files).
 ORIG_AD_SERVERS=$(setting ad.servers)
+ORIG_LOW=$(setting spam.threshold_low); ORIG_MID=$(setting spam.threshold_mid)
+ORIG_PUBLIC_URL=$(setting quarantine.public_url)
+PORT=$(sed -n 's/^MKMG_WEB_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null); PORT=${PORT:-8600}
+restore_thresholds() {  # mid first: the three thresholds must stay in order low <= mid <= high
+  $MKMG settings set spam.threshold_mid "$ORIG_MID" --actor claude-verify >/dev/null 2>&1
+  $MKMG settings set spam.threshold_low "$ORIG_LOW" --actor claude-verify >/dev/null 2>&1
+}
 CLEANED=0
 cleanup() {
   ((CLEANED)) && return 0
@@ -40,6 +48,11 @@ cleanup() {
       $MKMG settings set ad.servers "$ORIG_AD_SERVERS" --actor claude-verify >/dev/null 2>&1; sleep 1
     done
     [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] || problems+=("ad.servers is not $ORIG_AD_SERVERS")
+    restore_thresholds
+    $MKMG settings set quarantine.public_url "$ORIG_PUBLIC_URL" --actor claude-verify >/dev/null 2>&1
+    [[ "$(setting quarantine.public_url)" == "$ORIG_PUBLIC_URL" ]] || problems+=("quarantine.public_url is not '$ORIG_PUBLIC_URL'")
+    [[ "$(setting spam.threshold_low)" == "$ORIG_LOW" && "$(setting spam.threshold_mid)" == "$ORIG_MID" ]] \
+      || problems+=("spam thresholds are not $ORIG_LOW / $ORIG_MID")
   else
     problems+=("postgresql does not answer: start it, then: mkmg settings set ad.servers '$ORIG_AD_SERVERS'")
   fi
@@ -48,7 +61,10 @@ cleanup() {
 for l in sys.stdin:
     m = json.loads(l)
     if sys.argv[1] in json.dumps(m): print(m["queue_id"])' "$NONCE" | xargs -r -n1 postsuper -d >/dev/null 2>&1
+  echo "select q.path from quarantine_items q join messages m using (gw_id) where m.env_from like :'nonce';" \
+    | runuser -u mkmg -- psql -qtA -d mkmg -v nonce="$NONCE%" 2>/dev/null | xargs -r rm -f
   runuser -u mkmg -- psql -qtA -d mkmg -v ON_ERROR_STOP=1 -v nonce="$NONCE%" <<'SQL' >/dev/null
+delete from actions_log where gw_id in (select gw_id from messages where env_from like :'nonce');
 delete from messages where gw_id in (select gw_id from recipients where address like :'nonce')
                         or env_from like :'nonce';
 delete from ad_unknown where address like :'nonce';
@@ -92,7 +108,13 @@ send_file() {
   python3 -I - "$@" <<'PY'
 import smtplib, sys
 host, sender, rcpt, path, tag = sys.argv[1:6]
-if path == "EICAR":  # assembled here: the repository never stores the EICAR string
+if path == "EXE":  # a message with a (harmless, truncated) Windows executable attachment
+    data = (b"Subject: claude-verify exe\r\nFrom: <" + sender.encode() + b">\r\nMIME-Version: 1.0\r\n"
+            b"Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\n"
+            b"invoice attached\r\n--b\r\nContent-Type: application/octet-stream; name=invoice.exe\r\n"
+            b"Content-Disposition: attachment; filename=invoice.exe\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+            b"TVqQAAMAAAAEAAAA//8AALgAAAAAAAAAQAAAAA==\r\n--b--\r\n")
+elif path == "EICAR":  # assembled here: the repository never stores the EICAR string
     data = (b"Subject: claude-verify EICAR\r\nFrom: <" + sender.encode() + b">\r\n\r\n"
             + b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*\r\n")
 else:
@@ -109,25 +131,15 @@ s.quit()
 print(code, res)
 PY
 }
-in_hold() { postqueue -j 2>/dev/null | grep -- "$1" | grep -c '"queue_name": "hold"'; }
-verdict() {  # verdict GW_ID SOURCE → result
-  echo "select result from verdicts where gw_id = :'g' and source = :'s';" \
-    | runuser -u mkmg -- psql -qtA -d mkmg -v g="$1" -v s="$2" 2>/dev/null
+in_queue() { postqueue -j 2>/dev/null | grep -c -- "$1"; }
+sqlv() {  # sqlv "QUERY with :'nonce' :'a'" A → single value
+  echo "$1" | runuser -u mkmg -- psql -qtA -d mkmg -v nonce="$NONCE%" -v a="${2:-}" -v b="${3:-}" 2>/dev/null
 }
-queue_ids() {  # queue ids of messages whose envelope mentions $1 (sender or recipient)
-  postqueue -j 2>/dev/null | python3 -I -c 'import json,sys
-for l in sys.stdin:
-    if sys.argv[1] in l: print(json.loads(l)["queue_id"])' "$1"
-}
-gw_by_subject() {  # gw_id of a queued message whose Subject contains $1 (envelope does not carry it)
-  local q
-  for q in $(queue_ids "$NONCE"); do
-    if postcat -hq "$q" 2>/dev/null | grep -q -- "^Subject: .*$1"; then
-      postcat -hq "$q" | sed -n 's/^X-MKMG-ID: \(gw-[0-9a-z]*\).*/\1/p' | head -1; return
-    fi
-  done
-}
-outside_hold() { echo $(( $(postqueue -j 2>/dev/null | grep -c -- "$1") - $(in_hold "$1") )); }
+q_items() { sqlv "select count(*) from quarantine_items q join messages m using (gw_id) where m.env_from like :'nonce' and q.kind = :'a' and q.state = :'b';" "$1" "$2"; }
+q_id() { sqlv "select q.id from quarantine_items q join messages m using (gw_id) where m.env_from like :'nonce' and q.kind = :'a' order by q.id limit 1;" "$1"; }
+q_path() { sqlv "select q.path from quarantine_items q join messages m using (gw_id) where m.env_from like :'nonce' and q.kind = :'a' order by q.id limit 1;" "$1"; }
+hits() { sqlv "select count(*) from rule_hits h join messages m using (gw_id) where m.env_from like :'nonce' and h.rule_name = :'a';" "$1"; }
+actions() { sqlv "select count(*) from actions_log l join messages m using (gw_id) where m.env_from like :'nonce' and l.action = :'a';" "$1"; }
 
 echo "== listeners"
 for p in 25 26 10040 8600 2526 5353 3310 783; do ss -Hltn "sport = :$p" | grep -q . && ok "port $p listening" || bad "port $p not listening"; done
@@ -138,7 +150,7 @@ if f=$(sink_file "$NONCE-in"); then
   g=$(gw_of "$f"); [[ -n "$g" ]] && ok "delivered to sink with $g" || bad "no X-MKMG-ID in $f"
   sleep 2  # the "status=sent" log line follows the sink's 250
   t=$($MKMG trace "$g" 2>/dev/null)
-  grep -q '"direction": "in"' <<<"$t" && grep -q '"outcome": "passed"' <<<"$t" && ok "trace: in, passed" || bad "trace: $t"
+  grep -q '"direction": "in"' <<<"$t" && grep -q '"outcome": "delivered"' <<<"$t" && grep -q '"check": "antivirus"' <<<"$t" && ok "trace: in, delivered, verdicts" || bad "trace: $t"
   grep -q 'relay=127.0.0.1\[127.0.0.1\]:2526' <<<"$t" && ok "trace shows delivery to the sink" || bad "trace has no delivery line"
 else bad "inbound not in the sink after 60 s"; fi
 
@@ -178,24 +190,73 @@ sleep 6
 r=$(smtp 25 "$FROM" "$RCPT" "$NONCE-after"); [[ "$r" == "250 250" ]] && ok "after DB start accepted again" || bad "after DB: $r"
 sink_file "$NONCE-after" >/dev/null && ok "post-recovery message delivered" || bad "post-recovery message missing"
 
-echo "== stage 2: spam (GTUBE) → delivered with its score"
+echo "== stage 3: rules loaded (starter set)"
+n=$($MKMG rules list 2>/dev/null | grep -c ' Virus |'); [[ "$n" -ge 1 ]] && ok "rule set has the Virus rule" || bad "no Virus rule (mkmg rules list)"
+
+echo "== stage 3: spam high (GTUBE) → blocked, not delivered"
 r=$(send_file 127.0.0.1 "$FROM" "$RCPT" "$TESTDATA/gtube.eml" "$NONCE-gtube"); [[ "$r" == "250 250" ]] && ok "GTUBE accepted" || bad "GTUBE: $r"
-if f=$(sink_file "$NONCE-gtube"); then
-  s=$(sed -n 's/^X-MKMG-Spam-Score: //p' "$f" | head -1)
-  python3 -c "import sys; sys.exit(0 if float('${s:-0}') >= 100 else 1)" && ok "GTUBE score $s" || bad "GTUBE score: ${s:-none}"
-  [[ "$(verdict "$(gw_of "$f")" spam)" == scored ]] && ok "spam verdict stored" || bad "no spam verdict"
-else bad "GTUBE not in the sink"; fi
+for _ in $(seq 1 60); do [[ $(hits "Spam high") -ge 1 ]] && break; sleep 1; done
+[[ $(hits "Spam high") -eq 1 ]] && ok "rule Spam high hit" || bad "Spam high hits: $(hits "Spam high")"
+grep -rlq -- "$NONCE-gtube" "$SINK" && bad "blocked GTUBE reached the sink" || ok "GTUBE not delivered"
 
-echo "== stage 2: virus (EICAR) and broken MIME → held, not delivered"
-r=$(send_file 127.0.0.1 "$FROM" "$RCPT" EICAR "$NONCE-eicar"); [[ "$r" == "250 250" ]] && ok "EICAR accepted into the queue" || bad "EICAR: $r"
-r=$(send_file 127.0.0.1 "$FROM" "$RCPT" "$TESTDATA/broken-mime.eml" "$NONCE-broken"); [[ "$r" == "250 250" ]] && ok "broken MIME accepted into the queue" || bad "broken: $r"
-for _ in $(seq 1 60); do [[ $(in_hold "$NONCE") -ge 2 ]] && break; sleep 1; done
-[[ $(in_hold "$NONCE") -eq 2 ]] && ok "hold queue: EICAR + broken MIME" || bad "hold queue has $(in_hold "$NONCE") of 2"
-g=$(gw_by_subject "$NONCE-eicar"); [[ "$(verdict "$g" antivirus)" == virus ]] && ok "EICAR verdict: virus" || bad "EICAR verdict: $(verdict "$g" antivirus)"
-g=$(gw_by_subject "$NONCE-broken"); [[ "$(verdict "$g" mime)" == broken ]] && ok "broken MIME verdict: broken" || bad "MIME verdict: $(verdict "$g" mime)"
-grep -rlq -- "$NONCE-eicar\|$NONCE-broken" "$SINK" && bad "held message reached the sink" || ok "held messages not delivered"
+echo "== stage 3–4: virus (EICAR) → virus quarantine, broken MIME → attachment quarantine"
+r=$(send_file 127.0.0.1 "$FROM" "$RCPT" EICAR "$NONCE-eicar"); [[ "$r" == "250 250" ]] && ok "EICAR accepted" || bad "EICAR: $r"
+r=$(send_file 127.0.0.1 "$FROM" "$RCPT" "$TESTDATA/broken-mime.eml" "$NONCE-broken"); [[ "$r" == "250 250" ]] && ok "broken MIME accepted" || bad "broken: $r"
+for _ in $(seq 1 60); do [[ $(q_items virus held) -ge 1 && $(q_items attachment held) -ge 1 ]] && break; sleep 1; done
+[[ $(q_items virus held) -eq 1 ]] && ok "virus quarantine: 1" || bad "virus quarantine: $(q_items virus held)"
+[[ $(q_items attachment held) -eq 1 ]] && ok "attachment quarantine: 1 (broken MIME)" || bad "attachment quarantine: $(q_items attachment held)"
+grep -rlq -- "$NONCE-eicar\|$NONCE-broken" "$SINK" && bad "quarantined message reached the sink" || ok "quarantined messages not delivered"
+vpath=$(q_path virus); [[ -f "$vpath" ]] && ! grep -q 'EICAR-STANDARD' "$vpath" && ok "quarantine file encrypted ($(stat -c %U:%a "$vpath"))" \
+  || bad "quarantine file missing or readable: $vpath"
+vid=$(q_id virus)
+$MKMG quarantine release "$vid" >/dev/null 2>&1 && bad "virus released without --virus-confirmed" || ok "virus not released without the flag"
 
-echo "== stage 2: DKIM forgery → dkim=fail"
+echo "== stage 3: dangerous attachment → removed, original in the attachment quarantine"
+r=$(send_file 127.0.0.1 "$FROM" "$RCPT" EXE "$NONCE-exe"); [[ "$r" == "250 250" ]] && ok "message with .exe accepted" || bad "exe: $r"
+if f=$(sink_file "$NONCE-exe"); then
+  grep -q 'removed by the mail gateway' "$f" && ! grep -q 'TVqQAAMAAAAEAAAA' "$f" && ok "attachment replaced by a notice" || bad "attachment not removed"
+else bad "message with .exe not in the sink"; fi
+[[ $(q_items attachment held) -eq 2 ]] && ok "attachment quarantine: 2 (original of the .exe message)" || bad "attachment quarantine: $(q_items attachment held)"
+
+echo "== stage 4: spam quarantine and release (thresholds 0 for one message from an outside address)"
+$MKMG settings set spam.threshold_low 0 --actor claude-verify >/dev/null && $MKMG settings set spam.threshold_mid 0 --actor claude-verify >/dev/null \
+  || bad "thresholds not lowered"
+# from the LAN address (no ALL_TRUSTED bonus) and a sender domain without SPF: the score is >= 0
+IP=$(hostname -I | awk '{print $1}')
+r=$(send_file "$IP" "$NONCE@example.invalid" "$RCPT" "$TESTDATA/clean.eml" "$NONCE-spamq"); [[ "$r" == "250 250" ]] && ok "message accepted" || bad "spamq: $r"
+for _ in $(seq 1 60); do [[ $(q_items spam held) -ge 1 ]] && break; sleep 1; done
+restore_thresholds
+[[ $(q_items spam held) -eq 1 ]] && ok "spam quarantine: 1" || bad "spam quarantine: $(q_items spam held)"
+grep -rlq -- "$NONCE-spamq" "$SINK" && bad "quarantined spam reached the sink" || ok "quarantined spam not delivered"
+sid=$(q_id spam)
+$MKMG quarantine release "$sid" >/dev/null && ok "released item $sid" || bad "release failed"
+f=$(sink_file "$NONCE-spamq") && grep -q '^X-MKMG-Released:' "$f" && ok "released copy in the sink" || bad "released copy missing"
+[[ $(q_items spam released) -eq 1 ]] && ok "item state released" || bad "item not released"
+[[ $(actions release) -eq 1 ]] && ok "actions_log: release recorded" || bad "actions_log release: $(actions release)"
+
+echo "== stage 4b: daily report (systemd unit) and release by its link (web unit)"
+$MKMG settings set spam.threshold_low 0 --actor claude-verify >/dev/null && $MKMG settings set spam.threshold_mid 0 --actor claude-verify >/dev/null
+r=$(send_file "$IP" "$NONCE@example.invalid" "$RCPT" "$TESTDATA/clean.eml" "$NONCE-spamlink"); [[ "$r" == "250 250" ]] && ok "second message accepted" || bad "spamlink: $r"
+for _ in $(seq 1 60); do [[ $(q_items spam held) -ge 1 ]] && break; sleep 1; done
+restore_thresholds
+$MKMG settings set quarantine.public_url "https://quarantine.example.local" --actor claude-verify >/dev/null
+systemctl start mkmg-quarantine.service && ok "mkmg-quarantine.service ran" || bad "mkmg-quarantine.service failed"
+rep=""
+for _ in $(seq 1 60); do rep=$(grep -l '^Subject: Quarantine report' $(grep -rl -- "$NONCE-spamlink" "$SINK" 2>/dev/null) 2>/dev/null | head -1); [[ -n "$rep" ]] && break; sleep 1; done
+[[ -n "$rep" ]] && ok "daily report in the sink" || bad "no daily report"
+token=$(grep -o 'https://quarantine.example.local/quarantine/[^ ]*' "$rep" 2>/dev/null | head -1 | sed 's#.*/quarantine/##')
+code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/quarantine/$token")
+[[ "$code" == 200 ]] && ok "link page opens (GET 200)" || bad "link page: $code"
+[[ $(q_items spam held) -eq 1 ]] && ok "GET changed nothing" || bad "GET changed the item"
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST --data 'action=release' "http://127.0.0.1:$PORT/quarantine/$token")
+[[ "$code" == 200 ]] && ok "release by link (POST 200, web unit)" || bad "release by link: $code"
+for _ in $(seq 1 60); do
+  n=$(grep -l '^X-MKMG-Released:' $(grep -rl -- "$NONCE-spamlink" "$SINK") 2>/dev/null | wc -l); ((n >= 1)) && break; sleep 1
+done
+[[ "$n" -eq 1 ]] && ok "released copy (by link) in the sink" || bad "released by link copies: $n"
+[[ $(q_items spam released) -eq 2 ]] && ok "both spam items released" || bad "released items: $(q_items spam released)"
+
+echo "== stage 2: DKIM forgery → dkim=fail, delivered"
 send_file 127.0.0.1 "$FROM" "$RCPT" "$TESTDATA/dkim-bad.eml" "$NONCE-dkim" >/dev/null
 f=$(sink_file "$NONCE-dkim") && grep -q '^X-MKMG-DKIM: fail' "$f" && ok "DKIM forgery: fail" || bad "DKIM forgery verdict"
 
@@ -208,7 +269,7 @@ for svc in mkmg-clamd spamassassin; do
   systemctl stop "$svc"
   r=$(send_file 127.0.0.1 "$FROM" "$RCPT" "$TESTDATA/clean.eml" "$NONCE-$svc"); [[ "$r" == "250 250" ]] && ok "accepted while $svc down" || bad "$svc down: $r"
   sleep 8
-  [[ $(outside_hold "$NONCE") -eq 1 ]] && ok "waiting in the queue (1 outside hold)" || bad "outside hold: $(outside_hold "$NONCE")"
+  [[ $(in_queue "$NONCE") -eq 1 ]] && ok "waiting in the queue" || bad "in queue: $(in_queue "$NONCE")"
   grep -rlq -- "$NONCE-$svc" "$SINK" && bad "delivered without the $svc check" || ok "not delivered without the check"
   systemctl start "$svc"
   for _ in $(seq 1 300); do ss -Hltn "sport = :$([[ $svc == mkmg-clamd ]] && echo 3310 || echo 783)" | grep -q . && break; sleep 1; done
@@ -216,10 +277,11 @@ for svc in mkmg-clamd spamassassin; do
   sink_file "$NONCE-$svc" >/dev/null && ok "delivered after $svc recovery" || bad "not delivered after $svc recovery"
 done
 
-echo "== count: accepted 8 = in the sink 8 + held 2, none else in the queue"
-n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 8 ]] && ok "sink has 8 of 8" || bad "sink has $n of 8"
-[[ $(in_hold "$NONCE") -eq 2 ]] && ok "held 2" || bad "held $(in_hold "$NONCE")"
-q=$(outside_hold "$NONCE"); [[ "$q" -eq 0 ]] && ok "queue: 0 test messages outside hold" || bad "queue: $q test messages outside hold"
+echo "== count: sink 11 (1b: 4, .exe, 2 released spam, report, DKIM, 2 after recovery); blocked 1; held 3; queue 0"
+n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 11 ]] && ok "sink has 11 of 11" || bad "sink has $n of 11"
+[[ $(hits "Spam high") -eq 1 ]] && ok "blocked 1" || bad "blocked $(hits "Spam high")"
+held=$(( $(q_items virus held) + $(q_items attachment held) )); [[ "$held" -eq 3 ]] && ok "quarantine held 3" || bad "quarantine held $held"
+q=$(in_queue "$NONCE"); [[ "$q" -eq 0 ]] && ok "queue: 0 test messages" || bad "queue: $q test messages"
 
 echo "== cleanup"
 cleanup && ok "stand restored" || bad "stand NOT restored (see above)"

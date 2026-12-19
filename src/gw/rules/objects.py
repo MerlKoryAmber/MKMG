@@ -1,0 +1,192 @@
+"""Objects of rules (the other gateway model): who / what / when items and how each one matches.
+
+Who: ``email``, ``domain`` (``*.example.com`` also matches subdomains), ``regex`` (whole address, case
+ignored), ``network`` (client address; "from" only), ``ad_user`` (sAMAccountName, UPN, DN or any of its
+addresses), ``ad_group`` (cn or DN; nested membership).
+What: ``spam_score`` ({min} or {setting}), ``virus``, ``av_partial``, ``mime`` ({result}), ``spf`` /
+``dkim`` ({result}), ``header`` ({field, regex}), ``content_type`` ({regex}), ``filename`` ({regex}),
+``dangerous_attachment`` (extensions from the setting ``rules.dangerous_extensions``).
+When: {days: [1..7] (Monday = 1), start: "HH:MM", end: "HH:MM"}; start > end wraps over midnight.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Protocol
+from zoneinfo import ZoneInfo
+
+from gw.rules.facts import Attachment, Facts
+
+WHO_TYPES = ("email", "domain", "regex", "network", "ad_user", "ad_group")
+WHAT_TYPES = ("spam_score", "virus", "av_partial", "mime", "spf", "dkim", "header", "content_type",
+              "filename", "dangerous_attachment")
+WHEN_TYPES = ("timeframe",)
+TYPES = {"who": WHO_TYPES, "what": WHAT_TYPES, "when": WHEN_TYPES}
+# what-items that describe attachments: remove_attachments removes the parts they match
+ATTACHMENT_TYPES = ("content_type", "filename", "dangerous_attachment")
+_HHMM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+
+
+class ObjectError(ValueError):
+    """An object item that cannot be used (bad type, bad value)."""
+
+
+class Directory(Protocol):
+    def owner(self, address: str) -> str | None: ...
+    def user_owner(self, ident: str) -> str | None: ...
+    def in_group(self, owner_dn: str, group: str) -> bool: ...
+
+
+@dataclass(frozen=True)
+class Item:
+    type: str
+    value: Any = field(compare=False, hash=False)  # as written (may be a mapping); not part of identity
+    # resolved at load time (compiled regex, numbers from settings, extension set)
+    compiled: Any = None
+
+
+def _regex(pattern: str) -> re.Pattern[str]:
+    try:
+        return re.compile(pattern, re.IGNORECASE)
+    except re.error as exc:
+        raise ObjectError(f"bad regular expression {pattern!r}: {exc}") from exc
+
+
+def prepare(kind: str, type_: str, value: Any, setting: Callable[[str], Any]) -> Item:
+    """Check one item and resolve what it needs; raises ObjectError with a clear reason."""
+    if type_ not in TYPES.get(kind, ()):
+        allowed = ", ".join(TYPES.get(kind, ()))
+        raise ObjectError(f"{type_!r} is not a {kind} object (expected one of: {allowed})")
+    if kind == "who":
+        if not isinstance(value, str) or not value.strip():
+            raise ObjectError(f"{type_}: a non-empty text value is required")
+        value = value.strip()
+        if type_ == "regex":
+            return Item(type_, value, _regex(value))
+        if type_ == "network":
+            try:
+                return Item(type_, value, ipaddress.ip_network(value, strict=False))
+            except ValueError as exc:
+                raise ObjectError(f"network: {exc}") from exc
+        return Item(type_, value, value.lower())
+    if kind == "when":
+        return Item(type_, value, _timeframe(value))
+    return _prepare_what(type_, value or {}, setting)
+
+
+def _prepare_what(type_: str, value: Any, setting: Callable[[str], Any]) -> Item:
+    if type_ in ("virus", "av_partial"):
+        return Item(type_, None)
+    if not isinstance(value, dict) and type_ != "dangerous_attachment":
+        raise ObjectError(f"{type_}: expected a mapping, got {value!r}")
+    if type_ == "spam_score":
+        if "setting" in value:
+            return Item(type_, value, float(setting(value["setting"])))
+        try:
+            return Item(type_, value, float(value["min"]))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ObjectError("spam_score: expected {min: number} or {setting: key}") from exc
+    if type_ in ("mime", "spf", "dkim"):
+        result = str(value.get("result", "")).lower()
+        if not result:
+            raise ObjectError(f"{type_}: expected {{result: ...}}")
+        return Item(type_, value, result)
+    if type_ == "header":
+        field = str(value.get("field", "")).strip().lower()
+        if not field:
+            raise ObjectError("header: expected {field: name, regex: pattern}")
+        return Item(type_, value, (field, _regex(str(value.get("regex", "")))))
+    if type_ in ("content_type", "filename"):
+        return Item(type_, value, _regex(str(value.get("regex", ""))))
+    exts = {e.strip().lstrip(".").lower() for e in re.split(r"[\s,]+", setting("rules.dangerous_extensions"))}
+    return Item(type_, value, frozenset(e for e in exts if e))
+
+
+def _timeframe(value: Any) -> tuple[frozenset[int], int, int]:
+    if not isinstance(value, dict):
+        raise ObjectError("timeframe: expected {days: [1..7], start: HH:MM, end: HH:MM}")
+    days = value.get("days") or [1, 2, 3, 4, 5, 6, 7]
+    if not all(isinstance(d, int) and 1 <= d <= 7 for d in days):
+        raise ObjectError("timeframe: days are numbers 1 (Monday) .. 7 (Sunday)")
+    bounds = []
+    for key, default in (("start", "00:00"), ("end", "24:00")):
+        text = str(value.get(key, default))
+        if text == "24:00":
+            bounds.append(24 * 60)
+            continue
+        m = _HHMM.match(text)
+        if not m:
+            raise ObjectError(f"timeframe: {key} must be HH:MM, got {text!r}")
+        bounds.append(int(m.group(1)) * 60 + int(m.group(2)))
+    return frozenset(days), bounds[0], bounds[1]
+
+
+# --- matching ----------------------------------------------------------------------------------------------
+def match_address(item: Item, address: str, client_ip: str | None, directory: Directory | None) -> bool:
+    a = address.lower()
+    if item.type == "email":
+        return a == item.compiled
+    if item.type == "domain":
+        domain = a.rpartition("@")[2]
+        d = item.compiled
+        return domain == d.removeprefix("*.") or (d.startswith("*.") and domain.endswith(d[1:]))
+    if item.type == "regex":
+        return item.compiled.fullmatch(a) is not None
+    if item.type == "network":
+        try:
+            return client_ip is not None and ipaddress.ip_address(client_ip) in item.compiled
+        except ValueError:
+            return False
+    if directory is None or not a:
+        return False
+    owner = directory.owner(a)
+    if owner is None:
+        return False
+    if item.type == "ad_user":
+        return directory.user_owner(item.compiled) == owner
+    return directory.in_group(owner, item.compiled)
+
+
+def attachment_matches(item: Item, att: Attachment) -> bool:
+    if item.type == "content_type":
+        return item.compiled.search(att.content_type) is not None
+    if item.type == "filename":
+        return bool(att.filename) and item.compiled.search(att.filename) is not None
+    if item.type == "dangerous_attachment":
+        ext = att.filename.rpartition(".")[2].lower() if "." in att.filename else ""
+        return ext in item.compiled
+    return False
+
+
+def match_what(item: Item, facts: Facts) -> bool:
+    t = item.type
+    if t == "spam_score":
+        score = facts.spam_score
+        return score is not None and score >= item.compiled
+    if t == "virus":
+        return facts.result("antivirus") == "virus"
+    if t == "av_partial":
+        return facts.result("antivirus") == "partial"
+    if t in ("mime", "spf", "dkim"):
+        return facts.result(t) == item.compiled
+    if t == "header":
+        field, rx = item.compiled
+        return any(rx.search(v) for v in facts.header_values(field))
+    return any(attachment_matches(item, a) for a in facts.attachments)
+
+
+def match_when(item: Item, at: datetime, tz: ZoneInfo) -> bool:
+    days, start, end = item.compiled
+    local = at.astimezone(tz)
+    minute = local.hour * 60 + local.minute
+    if start <= end:
+        return local.isoweekday() in days and start <= minute < end
+    # over midnight: the part after midnight belongs to the previous day's frame
+    if minute >= start:
+        return local.isoweekday() in days
+    prev = 7 if local.isoweekday() == 1 else local.isoweekday() - 1
+    return minute < end and prev in days

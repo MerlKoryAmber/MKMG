@@ -18,9 +18,10 @@ import sys
 import urllib.error
 import urllib.request
 
-from gw import __version__, cli_mail, config
+from gw import __version__, cli_mail, cli_rules, config
 from gw.db import make_engine, make_session_factory, upgrade_to_head
 from gw.i18n import LANGUAGES, tr
+from gw.quarantine.store import QuarantineError
 from gw.settings import REGISTRY, SettingError, SettingsService
 
 
@@ -83,9 +84,11 @@ def cmd_health(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
 def cmd_web(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
     import uvicorn
 
+    from gw.quarantine.store import Vault
     from gw.web.app import create_app
 
-    app = create_app(make_engine(cfg.database_url))
+    app = create_app(make_engine(cfg.database_url),
+                     vault=lambda: Vault.from_files(cfg.data_dir, cfg.mail_key_file))
     uvicorn.run(app, host=cfg.web_host, port=cfg.web_port, log_level="info", access_log=False)
     return 0
 
@@ -114,22 +117,30 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("health", help="query the local /health").set_defaults(func=cmd_health)
     sub.add_parser("web", help="run the web service").set_defaults(func=cmd_web)
     cli_mail.add_parsers(sub)
+    cli_rules.add_parsers(sub)
     return p
 
 
 # Commands that only touch the database: as root they are re-run as the service user (peer auth).
-DB_COMMANDS = ("settings", "db", "ad")
+DB_COMMANDS = ("settings", "db", "ad", "rules", "quarantine")
 
 
 def _reexec_as_service_user(argv: list[str], args: argparse.Namespace) -> int:
     import subprocess
     from pathlib import Path
 
-    if args.cmd == "settings" and getattr(args, "st_cmd", "") == "set" and not args.actor:
+    if hasattr(args, "actor") and not args.actor:
         argv = [*argv, "--actor", f"cli:{getpass.getuser()}"]
+    stdin = None
+    path = getattr(args, "file", None)
+    if path and path != "-":
+        # the service user may not read root's files: read here, hand over on stdin
+        with open(path, "rb") as fh:
+            stdin = fh.read()
+        argv = ["-" if a == path else a for a in argv]
     mkmg = str(Path(sys.executable).with_name("mkmg"))
     return subprocess.run(["runuser", "-u", cli_mail.SERVICE_USER, "--", mkmg, *argv], cwd="/",
-                          check=False).returncode
+                          input=stdin, check=False).returncode
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -140,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         cfg = config.load_for_cli()
         return args.func(cfg, args)
-    except (SettingError, ValueError, RuntimeError) as exc:
+    except (SettingError, ValueError, RuntimeError, QuarantineError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
