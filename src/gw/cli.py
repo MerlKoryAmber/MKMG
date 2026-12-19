@@ -1,0 +1,124 @@
+"""``mkmg`` command line: the supported way to change the gateway until the console exists.
+
+    mkmg db upgrade
+    mkmg settings list [--lang en|ru]
+    mkmg settings get KEY
+    mkmg settings set KEY VALUE [--actor NAME]
+    mkmg health
+    mkmg web
+"""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import sys
+import urllib.error
+import urllib.request
+
+from gw import __version__, config
+from gw.db import make_engine, make_session_factory, upgrade_to_head
+from gw.i18n import LANGUAGES, tr
+from gw.settings import REGISTRY, SettingError, SettingsService
+
+
+def _session(cfg: config.BootstrapConfig):
+    return make_session_factory(make_engine(cfg.database_url))()
+
+
+def cmd_db_upgrade(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
+    upgrade_to_head(cfg.database_url)
+    print("database: up to date")
+    return 0
+
+
+def cmd_settings_list(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    with _session(cfg) as session:
+        svc = SettingsService(session)
+        for key, d in REGISTRY.items():
+            value = svc.get(key)
+            unit = f" {tr(d.unit, args.lang)}" if d.unit else ""
+            mark = "" if svc.is_default(key) else "  *"
+            print(f"{key} = {value}{unit}{mark}")
+            print(f"    {tr(d.label, args.lang)} — {tr(d.hint, args.lang)}")
+    print("(* — changed from default)")
+    return 0
+
+
+def cmd_settings_get(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    with _session(cfg) as session:
+        print(json.dumps(SettingsService(session).get(args.key)))
+    return 0
+
+
+def cmd_settings_set(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    actor = args.actor or f"cli:{getpass.getuser()}"
+    with _session(cfg) as session:
+        value = SettingsService(session).set(args.key, args.value, actor)
+    print(f"{args.key} = {value}")
+    return 0
+
+
+def cmd_health(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
+    url = f"http://{cfg.web_host}:{cfg.web_port}/health"
+    try:
+        with urllib.request.urlopen(url, timeout=5) as resp:  # noqa: S310 — local, fixed scheme
+            print(resp.read().decode())
+            return 0
+    except urllib.error.HTTPError as exc:
+        print(exc.read().decode())
+        return 1
+    except OSError as exc:
+        print(f"web not reachable at {url}: {exc}", file=sys.stderr)
+        return 2
+
+
+def cmd_web(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from gw.web.app import create_app
+
+    app = create_app(make_engine(cfg.database_url))
+    uvicorn.run(app, host=cfg.web_host, port=cfg.web_port, log_level="info", access_log=False)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="mkmg", description="MK MG mail gateway")
+    p.add_argument("--version", action="version", version=f"mkmg {__version__}")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    db = sub.add_parser("db", help="database").add_subparsers(dest="db_cmd", required=True)
+    db.add_parser("upgrade", help="apply migrations").set_defaults(func=cmd_db_upgrade)
+
+    st = sub.add_parser("settings", help="settings").add_subparsers(dest="st_cmd", required=True)
+    ls = st.add_parser("list", help="all settings with values")
+    ls.add_argument("--lang", choices=LANGUAGES, default="en")
+    ls.set_defaults(func=cmd_settings_list)
+    g = st.add_parser("get", help="one value")
+    g.add_argument("key")
+    g.set_defaults(func=cmd_settings_get)
+    s = st.add_parser("set", help="change a value (validated, audited)")
+    s.add_argument("key")
+    s.add_argument("value")
+    s.add_argument("--actor")
+    s.set_defaults(func=cmd_settings_set)
+
+    sub.add_parser("health", help="query the local /health").set_defaults(func=cmd_health)
+    sub.add_parser("web", help="run the web service").set_defaults(func=cmd_web)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        cfg = config.load()
+        return args.func(cfg, args)
+    except (SettingError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

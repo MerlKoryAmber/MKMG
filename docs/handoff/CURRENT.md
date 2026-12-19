@@ -2,29 +2,28 @@
 
 ## Срез 19.12.2026 МСК
 
-**Этап 0 — `РЕАЛИЗОВАНО НО НЕ ПРИНЯТО`.** Кода нет. Ветка `main`, remote — GitHub `MerlKoryAmber/MKMG`.
+**Этап 0 — `РЕАЛИЗОВАНО НО НЕ ПРИНЯТО`** (в `main`, запушен). **Этап 1a — `В РАБОТЕ` → на проверке Cursor**, ветка `feature/stage1a-skeleton` (локально, не запушена — push кода по команде владельца). Версия 0.1.0.
 
 **Кто что делает**
 
 | Агент | Задача | Ветка | Файлы |
 | --- | --- | --- | --- |
-| Claude | ждёт команды на этап 1a | — | — |
-| Cursor | — | — | — |
+| Claude | этап 1a: код, выкладка | feature/stage1a-skeleton | src/, tests/, scripts/, deploy/, tools/, docs/ |
+| Cursor | проверка 1a | — (только чтение) | `docs/agent_reports/stage1a/REVIEW.md` |
 
-**Сделано**
-- PLAN.md v3, CLAUDE.md, `.cursor/rules/` (Cursor — проверяющий), graphify.
-- OPEN_QUESTIONS: ответы владельца 19.12 — **только лаба**, прод недоступен; на краю DNSBL + лимиты на IP; порты 25/26 стенда можно занимать.
-- Осмотр стенда (`docs/STAND.md`): 25/26 свободны, почтового ПО нет, SELinux permissive, RAM впритык под ClamAV.
-- ADR-0001…0008. Проверка Cursor — 3 раунда (`docs/agent_reports/stage0/REVIEW.md`): итог критично 0 / важно 0, мелочи закрыты.
+**Стенд (19.12, 0.1.0):** `mkmg-web` active, `/health` ok на 127.0.0.1:8600; PostgreSQL 16 (наш, peer по сокету); пользователь `mkmg`; `/opt/mkmg/current` → releases/0.1.0; firewalld не менялся; 25/26 не заняты. Соседи живы после выкладки (sshd, nginx, LinuxOps.Web 302, MK FW health 200, guacd, cockpit). RAM 5.7 ГБ (добавлена владельцем), mkmg-web ~60 МБ, postgres ~20 МБ. Тестовые записи `claude-test` удалены (settings 0, audit 0).
+
+**Проверено:** `tools/verify.ps1` — ruff чисто, pytest 30 passed. На стенде: set вне диапазона → отказ (rc=2), set 14 → аудит; `settings list --lang ru`; БД остановлена → `/health` 503, запущена → ok; повторный install идемпотентен.
 
 **Хвосты**
-- Решить до установки ClamAV: память ВМ стенда (добавить RAM / `MemoryMax` для clamd).
-- Сеть стенда падает после перезагрузки из-за юнита LinuxOps `linuxops-browser.path` — передано в сессию LinuxOps 19.12 (доставка не подтверждена).
-- Вопросы 7 и 14 — дефолты до ответа (карантин 7 дней; язык писем как UI).
+- Проверка Cursor 1a и исправления.
+- Сеть стенда падает после перезагрузки (юнит LinuxOps `linuxops-browser.path`) — сообщение в сессию LinuxOps **не доставлено** 19.12; передать заново / владельцу.
+- SELinux на стенде permissive — свои политики проверять по `ausearch` (этап 8).
+- Вопросы 7, 14 — дефолты.
 
 **Не делать**
-- Не ставить ничего на стенд до команды владельца на этап 1a.
+- Не занимать 25/26 до этапа 1b (ответ на вопрос 15 уже есть — можно на 1b).
 - Не трогать LinuxOps.Web, MK FW, nginx, cockpit, netstub, контроллер домена; `firewall-cmd --reload`; SELinux-режим хоста.
 - Стенд не шлёт почту наружу.
 
-**Старт следующего агента:** этот файл → CLAUDE.md → PLAN.md → docs/OPEN_QUESTIONS.md → docs/STAND.md.
+**Старт следующего агента:** этот файл → CLAUDE.md → PLAN.md → docs/SKELETON.md → `graphify query`.

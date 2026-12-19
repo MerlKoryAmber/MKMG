@@ -1,0 +1,105 @@
+"""Settings registry: every tunable value is declared here once (PLAN.md §1.2 п. 7).
+
+Each definition carries a human label and hint as English msgids (translated via ``gw.i18n``),
+the value type, unit, allowed range or choices, and the default. The value itself lives in the
+``settings`` table; when there is no row, the default applies.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+
+class SettingError(ValueError):
+    """Unknown key or a value outside what the definition allows."""
+
+
+@dataclass(frozen=True)
+class SettingDef:
+    key: str
+    label: str  # English msgid
+    hint: str  # English msgid
+    type: type  # int | float | str
+    default: Any
+    unit: str | None = None  # English msgid, e.g. "seconds"
+    min: float | None = None
+    max: float | None = None
+    choices: tuple[str, ...] = field(default=())
+
+    def coerce(self, raw: Any) -> Any:
+        """Parse and validate a value; raise SettingError with a clear reason."""
+        try:
+            if self.type is int:
+                if isinstance(raw, bool) or (isinstance(raw, float) and not raw.is_integer()):
+                    raise ValueError
+                value: Any = int(raw)
+            elif self.type is float:
+                value = float(raw)
+            else:
+                value = str(raw)
+        except (TypeError, ValueError) as exc:
+            raise SettingError(f"{self.key}: expected {self.type.__name__}, got {raw!r}") from exc
+        if self.choices and value not in self.choices:
+            raise SettingError(f"{self.key}: {value!r} is not one of {', '.join(self.choices)}")
+        if self.min is not None and value < self.min:
+            raise SettingError(f"{self.key}: {value} is below the minimum {self.min:g}")
+        if self.max is not None and value > self.max:
+            raise SettingError(f"{self.key}: {value} is above the maximum {self.max:g}")
+        return value
+
+
+_DEFS = [
+    SettingDef(
+        key="ad.cache_ttl_seconds",
+        label="AD lookup cache lifetime",
+        hint="How long a recipient check result from Active Directory is reused before asking AD again.",
+        type=int, default=300, unit="seconds", min=10, max=86400,
+    ),
+    SettingDef(
+        key="check.timeout_seconds",
+        label="Check timeout",
+        hint="Maximum time for one check (spam, antivirus, DNS). A check that does not finish in time "
+             "defers the message; it is never lost.",
+        type=int, default=60, unit="seconds", min=5, max=600,
+    ),
+    SettingDef(
+        key="quarantine.retention_days",
+        label="Quarantine retention",
+        hint="How long a quarantined message is kept before it is deleted.",
+        type=int, default=7, unit="days", min=1, max=365,
+    ),
+    SettingDef(
+        key="spam.threshold_low",
+        label="Spam score: low",
+        hint="Inbound messages with a SpamAssassin score at or above this go to the spam quarantine.",
+        type=float, default=3.0, unit="points", min=0, max=100,
+    ),
+    SettingDef(
+        key="spam.threshold_mid",
+        label="Spam score: medium",
+        hint="Inbound messages with a score at or above this go to the spam quarantine.",
+        type=float, default=5.0, unit="points", min=0, max=100,
+    ),
+    SettingDef(
+        key="spam.threshold_high",
+        label="Spam score: high",
+        hint="Inbound messages with a score at or above this are rejected.",
+        type=float, default=10.0, unit="points", min=0, max=100,
+    ),
+    SettingDef(
+        key="ui.default_language",
+        label="Default interface language",
+        hint="Language of the console for users who have not chosen one.",
+        type=str, default="en", choices=("en", "ru"),
+    ),
+]
+
+REGISTRY: dict[str, SettingDef] = {d.key: d for d in _DEFS}
+
+
+def get_def(key: str) -> SettingDef:
+    try:
+        return REGISTRY[key]
+    except KeyError as exc:
+        raise SettingError(f"unknown setting: {key}") from exc

@@ -20,3 +20,4 @@ docs/archive/
 # assets
 *.min.js
 *.min.css
+.venv/

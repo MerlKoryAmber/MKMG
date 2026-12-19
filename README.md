@@ -2,7 +2,21 @@
 
 Пограничный почтовый шлюз на месте первого шлюза: приём SMTP, проверка получателя в AD, SpamAssassin/ClamAV/DNSBL/SPF/DKIM/DMARC, правила с явной областью применения, три карантина, исходящие, веб-консоль (английский по умолчанию, русский переключением).
 
-Статус: **этап 0** (стенд и факты). Кода ещё нет.
+Статус: **этап 1a** (каркас) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО. Есть: БД и миграции, реестр настроек с аудитом, CLI `mkmg`, `/health` на `127.0.0.1:8600`, install/uninstall. Приёма почты пока нет (1b).
+
+## Разработка
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1 -Setup
+```
+
+## Установка (AlmaLinux 10)
+
+```bash
+bash install.sh --wheel mkmg-<версия>-py3-none-any.whl   # из dist\mkmg-<версия>, собранного tools\package.ps1
+mkmg settings list --lang ru                              # от пользователя mkmg с env из /etc/mkmg/mkmg.env
+```n
+Карта кода: [docs/SKELETON.md](docs/SKELETON.md).
 
 - План: [PLAN.md](PLAN.md)
 - Метод работы агентов: [CLAUDE.md](CLAUDE.md)
