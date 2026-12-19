@@ -1,0 +1,95 @@
+"""Validators for structured string settings. Each returns an error text, or None when the value is fine.
+
+Values end up in Postfix configuration, so they are checked strictly: no spaces inside items,
+no characters that Postfix would read as syntax.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import re
+
+_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+_DOMAIN = re.compile(rf"^(?:{_LABEL}\.)+{_LABEL}$")
+_HOST = re.compile(rf"^(?:{_LABEL}\.)*{_LABEL}$")
+_NEXT_HOP = re.compile(r"^\[(?P<host>[A-Za-z0-9.\-:]+)\](?::(?P<port>\d{1,5}))?$")
+_DNSBL = re.compile(rf"^(?P<zone>(?:{_LABEL}\.)+{_LABEL})(?:=[0-9.;\[\]]+)?(?:\*-?\d+)?$")
+_DN = re.compile(r"^(?:[A-Za-z]+=[^,=]+)(?:,[A-Za-z]+=[^,=]+)*$")
+
+
+def items(value: str) -> list[str]:
+    """Split a list setting written with spaces and/or commas."""
+    return [p for p in re.split(r"[\s,]+", value.strip()) if p]
+
+
+def domain_list(value: str) -> str | None:
+    bad = [d for d in items(value) if not _DOMAIN.match(d)]
+    return f"not a domain name: {', '.join(bad)}" if bad else None
+
+
+def network_list(value: str) -> str | None:
+    bad = []
+    for n in items(value):
+        try:
+            ipaddress.ip_network(n, strict=False)
+        except ValueError:
+            bad.append(n)
+    return f"not an IP network: {', '.join(bad)}" if bad else None
+
+
+def next_hop(value: str) -> str | None:
+    """Empty (= not configured, mail waits in the queue) or ``[host]`` / ``[host]:port``."""
+    if value == "":
+        return None
+    m = _NEXT_HOP.match(value)
+    if not m:
+        return "expected [host] or [host]:port, e.g. [10.0.0.5]:25"
+    port = m.group("port")
+    if port is not None and not 1 <= int(port) <= 65535:
+        return f"port out of range: {port}"
+    return None
+
+
+def hostname_or_empty(value: str) -> str | None:
+    if value == "":
+        return None
+    return None if _DOMAIN.match(value) else "expected a fully qualified host name, e.g. mx.example.local"
+
+
+def dnsbl_sites(value: str) -> str | None:
+    bad = [s for s in items(value) if not _DNSBL.match(s)]
+    return f"not a DNSBL entry (zone, zone=ip, zone*weight): {', '.join(bad)}" if bad else None
+
+
+def ad_servers(value: str) -> str | None:
+    bad = []
+    for s in items(value):
+        host, _, port = s.partition(":")
+        if not _HOST.match(host) or (port and not (port.isdigit() and 1 <= int(port) <= 65535)):
+            bad.append(s)
+    return f"expected host or host:port: {', '.join(bad)}" if bad else None
+
+
+def dn_or_empty(value: str) -> str | None:
+    if value == "":
+        return None
+    return None if _DN.match(value) else "expected a DN like DC=example,DC=local"
+
+
+def ldap_filter(value: str) -> str | None:
+    if not (value.startswith("(") and value.endswith(")")):
+        return "the filter must be enclosed in parentheses"
+    depth = 0
+    for ch in value:
+        depth += ch == "("
+        depth -= ch == ")"
+        if depth < 0:
+            break
+    return None if depth == 0 else "unbalanced parentheses"
+
+def banner(value: str) -> str | None:
+    if not value or len(value) > 200:
+        return "1 to 200 characters"
+    if re.fullmatch(r"[A-Za-z0-9 .,:_()/+-]+", value):
+        return None
+    return "letters, digits, spaces and .,:_()/+- only"

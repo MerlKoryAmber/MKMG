@@ -15,6 +15,9 @@ DEFAULT_DATABASE_URL = "postgresql+psycopg://mkmg@/mkmg?host=/run/postgresql"
 DEFAULT_WEB_HOST = "127.0.0.1"
 DEFAULT_WEB_PORT = 8600
 DEFAULT_DATA_DIR = "/var/lib/mkmg"
+DEFAULT_POLICY_PORT = 10040  # fixed in the generated Postfix config (gw.mail.postfix.POLICY)
+DEFAULT_AD_SECRET_FILE = "/etc/mkmg/ad.secret"
+ENV_FILE = "/etc/mkmg/mkmg.env"
 # Until the console has TLS and auth (stage 5) the web service must stay on loopback (ADR-0009).
 # IPv4 loopback only: install.sh and `mkmg health` probe 127.0.0.1 (no IPv6 URL handling needed).
 LOOPBACK_HOSTS = ("127.0.0.1",)
@@ -26,6 +29,8 @@ class BootstrapConfig:
     web_host: str
     web_port: int
     data_dir: str
+    policy_port: int = DEFAULT_POLICY_PORT
+    ad_secret_file: str = DEFAULT_AD_SECRET_FILE
 
 
 def load(env: dict[str, str] | None = None) -> BootstrapConfig:
@@ -45,4 +50,26 @@ def load(env: dict[str, str] | None = None) -> BootstrapConfig:
         web_host=host,
         web_port=port,
         data_dir=env.get("MKMG_DATA_DIR", DEFAULT_DATA_DIR),
+        ad_secret_file=env.get("MKMG_AD_SECRET_FILE", DEFAULT_AD_SECRET_FILE),
     )
+
+
+def read_env_file(path: str = ENV_FILE) -> dict[str, str]:
+    """KEY=VALUE lines of the bootstrap file, for processes started without systemd (Postfix pipe)."""
+    out: dict[str, str] = {}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    key, _, value = line.partition("=")
+                    out[key.strip()] = value.strip()
+    except OSError:
+        pass
+    return out
+
+
+def load_for_cli() -> BootstrapConfig:
+    """Environment first; values missing there come from the bootstrap file."""
+    merged = {**read_env_file(), **os.environ}
+    return load(merged)

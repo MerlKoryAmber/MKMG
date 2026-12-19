@@ -7,6 +7,7 @@ the value type, unit, allowed range or choices, and the default. The value itsel
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -26,6 +27,8 @@ class SettingDef:
     min: float | None = None
     max: float | None = None
     choices: tuple[str, ...] = field(default=())
+    # Extra check for structured strings (domains, networks, next hops); returns an error text or None.
+    validate: Callable[[Any], str | None] | None = None
 
     def coerce(self, raw: Any) -> Any:
         """Parse and validate a value; raise SettingError with a clear reason."""
@@ -40,22 +43,27 @@ class SettingDef:
                 value = str(raw)
         except (TypeError, ValueError) as exc:
             raise SettingError(f"{self.key}: expected {self.type.__name__}, got {raw!r}") from exc
+        if isinstance(value, str) and any(c in value for c in "\r\n\x00"):
+            raise SettingError(f"{self.key}: line breaks are not allowed")
         if self.choices and value not in self.choices:
             raise SettingError(f"{self.key}: {value!r} is not one of {', '.join(self.choices)}")
         if self.min is not None and value < self.min:
             raise SettingError(f"{self.key}: {value} is below the minimum {self.min:g}")
         if self.max is not None and value > self.max:
             raise SettingError(f"{self.key}: {value} is above the maximum {self.max:g}")
+        if self.validate is not None:
+            if isinstance(value, str):
+                value = value.strip()
+            problem = self.validate(value)
+            if problem:
+                raise SettingError(f"{self.key}: {problem}")
         return value
 
 
+# Mail path settings (stage 1b) live in their own module to keep this one short.
+from gw.settings.mail_defs import MAIL_DEFS  # noqa: E402
+
 _DEFS = [
-    SettingDef(
-        key="ad.cache_ttl_seconds",
-        label="AD lookup cache lifetime",
-        hint="How long a recipient check result from Active Directory is reused before asking AD again.",
-        type=int, default=300, unit="seconds", min=10, max=86400,
-    ),
     SettingDef(
         key="check.timeout_seconds",
         label="Check timeout",
@@ -93,7 +101,7 @@ _DEFS = [
         hint="Language of the console for users who have not chosen one.",
         type=str, default="en", choices=("en", "ru"),
     ),
-]
+] + MAIL_DEFS
 
 REGISTRY: dict[str, SettingDef] = {d.key: d for d in _DEFS}
 

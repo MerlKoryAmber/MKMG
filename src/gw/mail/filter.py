@@ -1,0 +1,136 @@
+"""After-queue filter (Postfix ``pipe``): give every message a gw_id, record it, hand it back to Postfix.
+
+Postfix runs ``mkmg filter --direction in|out ...`` with the message on stdin. The filter
+
+1. reuses the gw_id of an earlier attempt of the same queue file, or issues a new one;
+2. writes the message and its recipients to the database;
+3. adds ``X-MKMG-ID: <gw_id>`` (removing any such header that came from outside);
+4. re-injects the message with ``sendmail -G -i`` (pickup has no content filter, so no loop).
+
+Any failure exits with 75 (EX_TEMPFAIL): Postfix keeps the message in its queue and retries.
+The message is never lost and never silently dropped (PLAN.md §1.2 п. 4).
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import subprocess
+from dataclasses import dataclass
+from datetime import timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from gw.db.models import Message, Recipient, utcnow
+from gw.gwid import new_gw_id
+
+EX_OK = 0
+EX_TEMPFAIL = 75
+HEADER = b"X-MKMG-ID"
+SENDMAIL = "/usr/sbin/sendmail"
+PORT_BY_DIRECTION = {"in": 25, "out": 26}
+# Built-in, not settings: they only bound internal bookkeeping, never what happens to a message.
+# A queue id is unique only while its queue file exists: reuse a gw_id only for an unfinished recent attempt.
+REUSE_WINDOW = timedelta(days=7)
+SENDMAIL_TIMEOUT = 120  # seconds; on timeout the filter exits 75 and Postfix retries
+
+log = logging.getLogger("gw.filter")
+
+
+@dataclass(frozen=True)
+class Envelope:
+    direction: str
+    queue_id: str
+    client_ip: str | None
+    sender: str
+    recipients: tuple[str, ...]
+
+
+def add_header(raw: bytes, gw_id: str) -> bytes:
+    """Prepend our header and drop any X-MKMG-ID that is already in the header section."""
+    m = re.search(rb"(\r?\n)\r?\n", raw)
+    head, body = (raw, b"") if m is None else (raw[: m.end(1)], raw[m.end(1) :])
+    kept: list[bytes] = []
+    skipping = False
+    for line in re.split(rb"(?<=\n)", head):  # keeps each line's own ending (LF or CRLF)
+        if not line:
+            continue
+        if skipping and line[:1] in (b" ", b"\t"):
+            continue  # folded continuation of a removed header
+        skipping = line.split(b":", 1)[0].strip().lower() == HEADER.lower()
+        if not skipping:
+            kept.append(line)
+    return HEADER + b": " + gw_id.encode() + b"\n" + b"".join(kept) + body
+
+
+def record(session: Session, env: Envelope, size: int) -> str:
+    """Store the message (or find the earlier attempt of the same queue file) and return its gw_id."""
+    since = utcnow() - REUSE_WINDOW
+    earlier = session.scalars(
+        select(Message).where(Message.queue_id == env.queue_id, Message.received_at >= since,
+                              Message.outcome.in_(("filtering", "deferred")))
+        .order_by(Message.received_at.desc())
+    ).first()
+    if earlier is not None:
+        earlier.outcome = "filtering"
+        session.commit()
+        return earlier.gw_id
+    msg = Message(
+        gw_id=new_gw_id(), port=PORT_BY_DIRECTION[env.direction], direction=env.direction,
+        client_ip=env.client_ip, env_from=env.sender, size=size, queue_id=env.queue_id,
+        outcome="filtering",
+        recipients=[Recipient(address=r) for r in env.recipients],
+    )
+    session.add(msg)
+    session.commit()
+    return msg.gw_id
+
+
+def set_outcome(session: Session, gw_id: str, outcome: str) -> None:
+    msg = session.get(Message, gw_id)
+    if msg is not None:
+        msg.outcome = outcome
+        for r in msg.recipients:
+            r.status = outcome
+        session.commit()
+
+
+def reinject(raw: bytes, env: Envelope, sendmail: str = SENDMAIL) -> None:
+    cmd = [sendmail, "-G", "-i", "-f", env.sender, "--", *env.recipients]
+    done = subprocess.run(cmd, input=raw, capture_output=True, timeout=SENDMAIL_TIMEOUT, check=False)
+    if done.returncode != 0:
+        raise RuntimeError(f"sendmail exit {done.returncode}: {done.stderr.decode(errors='replace')[:300]}")
+
+
+def _syslog(text: str) -> None:
+    import syslog  # POSIX only; imported here so unit tests run anywhere
+
+    syslog.openlog("mkmg-filter", syslog.LOG_PID, syslog.LOG_MAIL)
+    syslog.syslog(syslog.LOG_INFO, text)
+
+
+def run(session_factory, env: Envelope, raw: bytes, sendmail: str = SENDMAIL, emit=_syslog) -> int:
+    """Filter one message; returns the exit code for Postfix pipe(8)."""
+    if env.direction not in PORT_BY_DIRECTION or not env.recipients:
+        emit(f"queue_id={env.queue_id} result=defer reason=bad invocation")
+        return EX_TEMPFAIL
+    gw_id = None
+    try:
+        with session_factory() as session:
+            gw_id = record(session, env, len(raw))
+            reinject(add_header(raw, gw_id), env, sendmail)
+            set_outcome(session, gw_id, "passed")
+    except Exception as exc:  # noqa: BLE001 — any failure must defer, never lose the message
+        emit(f"gw_id={gw_id or '-'} queue_id={env.queue_id} direction={env.direction} result=defer "
+             f"reason={type(exc).__name__}: {str(exc)[:200]}")
+        if gw_id is not None:
+            try:
+                with session_factory() as session:
+                    set_outcome(session, gw_id, "deferred")
+            except Exception:  # noqa: BLE001, S110 — the DB may be the thing that failed
+                pass
+        return EX_TEMPFAIL
+    emit(f"gw_id={gw_id} queue_id={env.queue_id} direction={env.direction} client={env.client_ip or '-'} "
+         f"from=<{env.sender}> rcpt={len(env.recipients)} size={len(raw)} result=passed")
+    return EX_OK

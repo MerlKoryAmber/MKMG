@@ -1,0 +1,197 @@
+"""Postfix policy service (``check_policy_service inet:127.0.0.1:10040``) and the AD list downloader.
+
+Decides at RCPT time, before the message is accepted, from the database only (AD is not asked here):
+
+* gateway database unreachable                        → ``450 4.3.0`` (both ports);
+* inbound (port 25), address in the mailbox list      → ``DUNNO`` (accept);
+* list never downloaded or older than ad.max_list_age_hours → ``450 4.4.3``;
+* address not in the list, first asked before the latest successful download → ``550 5.1.1``;
+* address not in the list, first asked after it (maybe a new mailbox)       → ``450 4.2.0``.
+
+So 550 is given only when a list downloaded *after* the first attempt still lacks the address
+(CLAUDE.md, «Грабли»: 450 vs 550). The same process downloads the list every ad.sync_interval_minutes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from sqlalchemy import text
+
+from gw.mail import ad
+from gw.settings import SettingsService
+from gw.settings.validators import items
+
+log = logging.getLogger("gw.policy")
+REFRESH_SECONDS = 5
+OUTBOUND_PORT = "26"
+UNKNOWN_KEEP = timedelta(days=2)
+
+DUNNO = "DUNNO"
+DB_DOWN = "450 4.3.0 Mail system temporarily unavailable, try again later"
+LIST_STALE = "450 4.4.3 <{rcpt}>: Recipient check temporarily unavailable, try again later"
+NOT_YET = "450 4.2.0 <{rcpt}>: Recipient not yet known, try again later"
+NO_MAILBOX = "550 5.1.1 <{rcpt}>: Recipient address rejected: no such mailbox"
+
+KEYS = ("mail.relay_domains", "ad.recipient_check", "ad.servers", "ad.security", "ad.base_dn", "ad.bind_user",
+        "ad.sync_filter", "ad.timeout_seconds", "ad.sync_interval_minutes", "ad.max_list_age_hours",
+        "ad.sync_max_drop_percent")
+
+
+def aware(dt: datetime | None) -> datetime | None:
+    """SQLite returns naive datetimes; everything stored is UTC."""
+    return dt if dt is None or dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+@dataclass
+class State:
+    db_ok: bool = False
+    domains: frozenset[str] = frozenset()
+    check_on: bool = True
+    values: dict | None = None
+    loaded_at: float = 0.0
+
+
+class Policy:
+    def __init__(self, session_factory, secret_file: str, fetch=ad.ldap3_fetch, clock=time.monotonic,
+                 now=lambda: datetime.now(UTC)):
+        self.session_factory = session_factory
+        self.secret_file = secret_file
+        self.fetch = fetch
+        self.clock = clock
+        self.now = now
+        self.state = State()
+
+    # --- settings -------------------------------------------------------------------------------
+    def refresh(self, force: bool = False) -> None:
+        if not force and self.clock() - self.state.loaded_at < REFRESH_SECONDS:
+            return
+        try:
+            with self.session_factory() as session:
+                session.execute(text("select 1"))
+                s = SettingsService(session)
+                values = {k: s.get(k) for k in KEYS}
+        except Exception as exc:  # noqa: BLE001 — any DB problem means "database unavailable"
+            if self.state.db_ok:
+                log.warning("database unavailable: %s", exc)
+            self.state = State(db_ok=False, loaded_at=self.clock())
+            return
+        self.state = State(
+            db_ok=True, domains=frozenset(d.lower() for d in items(values["mail.relay_domains"])),
+            check_on=values["ad.recipient_check"] == "on", values=values, loaded_at=self.clock(),
+        )
+
+    def ad_config(self) -> ad.AdConfig:
+        v = self.state.values or {}
+        try:
+            password = Path(self.secret_file).read_text(encoding="utf-8").strip()
+        except OSError:
+            password = ""
+        return ad.AdConfig(servers=tuple(items(v.get("ad.servers", ""))),
+                           security=v.get("ad.security", "ldaps"),
+                           base_dn=v.get("ad.base_dn", ""), bind_user=v.get("ad.bind_user", ""),
+                           password=password, sync_filter=v.get("ad.sync_filter", ""),
+                           timeout=v.get("ad.timeout_seconds", 30))
+
+    # --- decision -------------------------------------------------------------------------------
+    def decide(self, attrs: dict[str, str]) -> str:
+        if attrs.get("protocol_state", "").upper() != "RCPT":
+            return DUNNO
+        self.refresh()
+        rcpt = attrs.get("recipient", "")
+        if not self.state.db_ok:
+            return DB_DOWN
+        if attrs.get("server_port") == OUTBOUND_PORT:
+            return DUNNO
+        if rcpt.rpartition("@")[2].lower() not in self.state.domains or not self.state.check_on:
+            return DUNNO  # not ours: reject_unauth_destination decides; check off: accept
+        try:
+            with self.session_factory() as session:
+                if ad.known(session, rcpt):
+                    return DUNNO
+                now = self.now()
+                last_ok = aware(ad.state(session).last_ok_at)
+                max_age = timedelta(hours=self.state.values["ad.max_list_age_hours"])
+                if last_ok is None or now - last_ok > max_age:
+                    session.rollback()
+                    return LIST_STALE.format(rcpt=rcpt)
+                first = aware(ad.first_seen_unknown(session, rcpt, now))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("database error at RCPT: %s", exc)
+            return DB_DOWN
+        return NO_MAILBOX.format(rcpt=rcpt) if last_ok > first else NOT_YET.format(rcpt=rcpt)
+
+    # --- download -------------------------------------------------------------------------------
+    def sync_once(self) -> tuple[bool, str]:
+        self.refresh(force=True)
+        if not self.state.db_ok:
+            return False, "database unavailable"
+        with self.session_factory() as session:
+            ok, msg = ad.sync(session, self.ad_config(), self.state.domains,
+                              self.state.values["ad.sync_max_drop_percent"], fetch=self.fetch, now=self.now())
+            ad.purge_unknown(session, self.now() - UNKNOWN_KEEP)
+        return ok, msg
+
+    def interval_seconds(self) -> int:
+        v = self.state.values or {}
+        return 60 * int(v.get("ad.sync_interval_minutes", 15))
+
+
+# --- Postfix policy delegation protocol (name=value lines, empty line ends a request) -------------
+async def _handle(policy: Policy, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    loop = asyncio.get_running_loop()
+    try:
+        while True:
+            attrs: dict[str, str] = {}
+            while True:
+                line = await asyncio.wait_for(reader.readline(), timeout=300)
+                if not line:
+                    return
+                line = line.rstrip(b"\r\n")
+                if not line:
+                    break
+                name, _, value = line.decode("utf-8", errors="replace").partition("=")
+                attrs[name] = value
+            try:  # DB calls block: keep them off the event loop
+                action = await loop.run_in_executor(None, policy.decide, attrs)
+            except Exception:  # noqa: BLE001 — an internal error must defer the sender, never 5xx
+                log.exception("policy error")
+                action = DB_DOWN
+            if attrs.get("protocol_state", "").upper() == "RCPT":
+                log.info("client=%s from=<%s> rcpt=<%s> port=%s action=%s", attrs.get("client_address"),
+                         attrs.get("sender"), attrs.get("recipient"), attrs.get("server_port"), action)
+            writer.write(f"action={action}\n\n".encode())
+            await writer.drain()
+    except (TimeoutError, ConnectionError):
+        return
+    finally:
+        writer.close()
+
+
+async def _sync_loop(policy: Policy) -> None:
+    loop = asyncio.get_running_loop()
+    while True:
+        ok = False
+        try:
+            ok, msg = await loop.run_in_executor(None, policy.sync_once)
+            (log.info if ok else log.warning)("AD mailbox list download: %s", msg)
+        except Exception:  # noqa: BLE001 — keep serving RCPT with the previous list
+            log.exception("AD mailbox list download failed")
+        # after a failure retry within a minute; the previous list keeps serving meanwhile
+        await asyncio.sleep(policy.interval_seconds() if ok else min(60, policy.interval_seconds()))
+
+
+async def serve(policy: Policy, host: str, port: int) -> None:
+    server = await asyncio.start_server(lambda r, w: _handle(policy, r, w), host, port)
+    log.info("policy service listening on %s:%s", host, port)
+    sync_task = asyncio.create_task(_sync_loop(policy))
+    try:
+        async with server:
+            await server.serve_forever()
+    finally:
+        sync_task.cancel()

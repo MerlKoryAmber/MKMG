@@ -3,18 +3,25 @@
 # Every distinct wheel gets its own release dir <version>-<sha12>; the running release is never touched
 # until the new one passes /health, so a bad wheel (even with the same version) can always roll back.
 #
-#   install.sh --wheel /path/mkmg-<ver>-py3-none-any.whl
+#   install.sh --wheel /path/mkmg-<ver>-py3-none-any.whl [--test-sink]
 #
-# Stage 1a scope (PLAN.md §8): PostgreSQL + schema, mkmg-web with /health on 127.0.0.1.
-# Ports 25/26 are NOT opened or used here (stage 1b). firewalld is not touched at all.
+# Stage 1b scope (PLAN.md §8): PostgreSQL + schema, mkmg-web (/health on 127.0.0.1), mkmg-policy
+# (127.0.0.1:10040), Postfix on 25 (inbound) and 26 (outbound) configured by `mkmg postfix apply`.
+# --test-sink: lab only — smtp-sink on 127.0.0.1:2526 (mkmg-test-sink.service), mail is stored, not sent.
+# --open-firewall: add 25/tcp and 26/tcp to firewalld (runtime + permanent, --add-port, never --reload).
+# Without it firewalld is not touched.
 # Shared host rules (PLAN.md §1.2 п. 9): only our own packages, users, dirs and unit; no reloads.
 set -euo pipefail
 
 WHEEL=""
+TEST_SINK=0
+OPEN_FW=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --wheel) WHEEL="${2:?}"; shift 2 ;;
-    -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+    --test-sink) TEST_SINK=1; shift ;;
+    --open-firewall) OPEN_FW=1; shift ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -31,12 +38,14 @@ PREFIX=/opt/mkmg
 WHEEL_SHA="$(sha256sum "$WHEEL" | cut -d" " -f1)"
 REL="$PREFIX/releases/$VERSION-${WHEEL_SHA:0:12}"
 ENVFILE=/etc/mkmg/mkmg.env
-UNIT=/etc/systemd/system/mkmg-web.service
-# The unit file sits next to install.sh in dist/, or in deploy/systemd/ of a git checkout.
-# Resolve it before changing anything, so a missing file cannot leave a half-done install.
-UNIT_SRC=""
-for c in "$HERE/mkmg-web.service" "$HERE/../deploy/systemd/mkmg-web.service"; do [[ -f "$c" ]] && { UNIT_SRC="$c"; break; }; done
-[[ -n "$UNIT_SRC" ]] || { echo "mkmg-web.service not found next to install.sh or in ../deploy/systemd" >&2; exit 2; }
+# Unit files sit next to install.sh in dist/, or in deploy/systemd/ of a git checkout.
+# Resolve them before changing anything, so a missing file cannot leave a half-done install.
+UNITS=(mkmg-web mkmg-policy)
+((TEST_SINK)) && UNITS+=(mkmg-test-sink)
+UNIT_DIR=""
+for c in "$HERE" "$HERE/../deploy/systemd"; do [[ -f "$c/mkmg-web.service" ]] && { UNIT_DIR="$c"; break; }; done
+[[ -n "$UNIT_DIR" ]] || { echo "unit files not found next to install.sh or in ../deploy/systemd" >&2; exit 2; }
+for u in "${UNITS[@]}"; do [[ -f "$UNIT_DIR/$u.service" ]] || { echo "$u.service missing in $UNIT_DIR" >&2; exit 2; }; done
 log() { echo "[mkmg-install] $*"; }
 
 # --- web port must be free or already ours --------------------------------------------------------
@@ -45,10 +54,21 @@ if [[ -f "$ENVFILE" ]]; then PORT="$(sed -n 's/^MKMG_WEB_PORT=//p' "$ENVFILE" | 
 if ss -Hltn "sport = :$PORT" | grep -q . && ! systemctl is-active --quiet mkmg-web; then
   echo "port $PORT is busy and not by mkmg-web — refusing to continue" >&2; exit 1
 fi
+if ss -Hltn "sport = :10040" | grep -q . && ! systemctl is-active --quiet mkmg-policy; then
+  echo "port 10040 is busy and not by mkmg-policy — refusing to continue" >&2; exit 1
+fi
+for p in 25 26; do  # an MTA other than our Postfix on the mail ports: stop, do not fight over them
+  if ss -Hltn "sport = :$p" | grep -q . && ! systemctl is-active --quiet postfix; then
+    echo "port $p is busy and not by postfix — refusing to continue" >&2; exit 1
+  fi
+done
+if ((TEST_SINK)) && ss -Hltn "sport = :2526" | grep -q . && ! systemctl is-active --quiet mkmg-test-sink; then
+  echo "port 2526 is busy and not by mkmg-test-sink — refusing to continue" >&2; exit 1
+fi
 
 # --- packages: install only what is missing, never upgrade others ---------------------------------
 need=()
-for p in postgresql-server python3 python3-pip; do rpm -q "$p" >/dev/null 2>&1 || need+=("$p"); done
+for p in postgresql-server python3 python3-pip postfix openssl; do rpm -q "$p" >/dev/null 2>&1 || need+=("$p"); done
 if ((${#need[@]})); then log "dnf install ${need[*]}"; dnf -y -q install "${need[@]}"; fi
 
 # --- PostgreSQL ----------------------------------------------------------------------------------
@@ -83,6 +103,20 @@ EOF
   chown root:mkmg "$ENVFILE"; chmod 640 "$ENVFILE"
 fi
 
+# --- secrets and TLS (never in git; created empty / self-signed, replaced by the operator) ------
+if [[ ! -f /etc/mkmg/ad.secret ]]; then
+  log "create empty /etc/mkmg/ad.secret (AD service account password goes here)"
+  install -m 640 -o root -g mkmg /dev/null /etc/mkmg/ad.secret
+fi
+install -d -o root -g root -m 700 /etc/mkmg/tls
+if [[ ! -f /etc/mkmg/tls/smtp.key ]]; then
+  log "self-signed SMTP TLS certificate (replace with a real one before the pilot)"
+  openssl req -x509 -newkey rsa:3072 -nodes -days 825 -subj "/CN=$(hostname)" \
+    -keyout /etc/mkmg/tls/smtp.key -out /etc/mkmg/tls/smtp.crt >/dev/null 2>&1
+  chmod 600 /etc/mkmg/tls/smtp.key; chmod 644 /etc/mkmg/tls/smtp.crt
+fi
+((TEST_SINK)) && install -d -o mkmg -g mkmg -m 750 /var/lib/mkmg-sink
+
 # --- release: venv + wheel, then switch the symlink ----------------------------------------------
 # A venv cannot be moved (absolute paths in its scripts), so it is built in place. REL is unique per wheel
 # and is never the running release unless it is this very wheel; the .wheel.sha256 marker is written last,
@@ -106,10 +140,9 @@ log "db upgrade"
 runuser -u mkmg -- bash -c "set -a; . '$ENVFILE'; set +a; exec '$PREFIX/current/venv/bin/mkmg' db upgrade"
 
 # --- service -------------------------------------------------------------------------------------
-install -m 644 "$UNIT_SRC" "$UNIT"
+for u in "${UNITS[@]}"; do install -m 644 "$UNIT_DIR/$u.service" "/etc/systemd/system/$u.service"; done
 systemctl daemon-reload
-systemctl enable mkmg-web >/dev/null 2>&1
-systemctl restart mkmg-web
+for u in "${UNITS[@]}"; do systemctl enable "$u" >/dev/null 2>&1; systemctl restart "$u"; done
 
 # --- health; roll the symlink back if the new release does not come up --------------------------
 wait_health() {
@@ -117,6 +150,10 @@ wait_health() {
     curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && return 0
     sleep 1
   done
+  return 1
+}
+wait_port() {
+  for _ in $(seq 1 30); do ss -Hltn "sport = :$1" | grep -q . && return 0; sleep 1; done
   return 1
 }
 prune_releases() {
@@ -128,16 +165,41 @@ prune_releases() {
     echo "$d"
   done | tail -n +3 | xargs -r rm -rf
 }
-if wait_health; then
-  log "OK $(basename "$REL"): $(curl -fsS "http://127.0.0.1:$PORT/health")"; prune_releases; exit 0
+if wait_health && wait_port 10040; then
+  log "web OK: $(curl -fsS "http://127.0.0.1:$PORT/health"); policy listening on 127.0.0.1:10040"
+  prune_releases
+  # --- Postfix: generated config, then (re)start; a config Postfix rejects is restored by apply ----
+  # A failed apply is a settings problem, not a code problem: the code is NOT rolled back, because the
+  # previous release may not know the settings that need fixing. Postfix keeps its last good files.
+  if ! "$PREFIX/current/venv/bin/mkmg" postfix apply; then
+    echo "postfix configuration not applied. Fix the settings (mkmg settings set ...)," >&2
+    echo "then run: mkmg postfix apply && systemctl enable --now postfix" >&2
+    exit 1
+  fi
+  systemctl enable --now postfix >/dev/null 2>&1
+  if wait_port 25 && wait_port 26; then
+    if ((OPEN_FW)) && systemctl is-active --quiet firewalld; then
+      for p in 25 26; do
+        firewall-cmd -q --add-port="$p/tcp" && firewall-cmd -q --permanent --add-port="$p/tcp"
+      done
+      echo "25/tcp 26/tcp" > /etc/mkmg/firewall-ports  # uninstall removes only what is listed here
+      log "firewalld: 25/tcp and 26/tcp open (no reload)"
+    fi
+    log "OK $(basename "$REL"): postfix listening on 25 and 26"; exit 0
+  fi
+  echo "postfix did not start listening on 25/26" >&2; journalctl -u postfix -n 30 --no-pager >&2 || true
+  exit 1
 fi
 echo "health check failed for $VERSION" >&2
-journalctl -u mkmg-web -n 30 --no-pager >&2 || true
+journalctl -u mkmg-web -u mkmg-policy -n 30 --no-pager >&2 || true
 if [[ -n "$PREV" && "$PREV" != "$REL" && -x "$PREV/venv/bin/mkmg" ]]; then
   log "rolling back to $PREV"; ln -sfn "$PREV" "$PREFIX/current"; systemctl restart mkmg-web
+  # an older release may not have the policy command: Postfix then answers 451 (retry), mail waits
+  systemctl restart mkmg-policy || true
   if wait_health; then log "rollback OK: $(curl -fsS "http://127.0.0.1:$PORT/health")"
   else echo "rollback to $PREV did not come up either" >&2; fi
 else
-  log "no previous release to roll back to; stopping mkmg-web"; systemctl stop mkmg-web || true
+  log "no previous release to roll back to; stopping mkmg-web and mkmg-policy"
+  systemctl stop mkmg-web mkmg-policy || true
 fi
 exit 1

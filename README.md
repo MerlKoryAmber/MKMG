@@ -2,7 +2,7 @@
 
 Пограничный почтовый шлюз на месте первого шлюза: приём SMTP, проверка получателя в AD, SpamAssassin/ClamAV/DNSBL/SPF/DKIM/DMARC, правила с явной областью применения, три карантина, исходящие, веб-консоль (английский по умолчанию, русский переключением).
 
-Статус: **этап 1a** (каркас) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО. Есть: БД и миграции, реестр настроек с аудитом, CLI `mkmg`, `/health` на `127.0.0.1:8600`, install/uninstall. Приёма почты пока нет (1b).
+Статус: **этап 1a** — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО (в `main`); **этап 1b** (приём на 25/26, список ящиков из AD, фильтр с `gw_id`, доставка на следующий узел) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО (в `main`). Порты: 25 вход, 26 выход, `127.0.0.1:10040` policy, `127.0.0.1:8600` `/health`. Настройки — `mkmg settings`, конфиг Postfix — `mkmg postfix apply`, поиск письма — `mkmg trace gw-…`.
 
 ## Разработка
 
@@ -13,8 +13,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1 -Setup
 ## Установка (AlmaLinux 10)
 
 ```bash
-bash install.sh --wheel mkmg-<версия>-py3-none-any.whl   # из dist\mkmg-<версия> (tools\package.ps1) или scripts/ git-дерева
-mkmg settings list --lang ru                              # от пользователя mkmg с env из /etc/mkmg/mkmg.env
+bash install.sh --wheel mkmg-<версия>-py3-none-any.whl [--open-firewall] [--test-sink]
+#   из dist\mkmg-<версия> (tools\package.ps1) или scripts/ git-дерева; --open-firewall — 25/26 в firewalld (без reload);
+#   --test-sink — только лаборатория (приёмник на 127.0.0.1:2526)
+mkmg settings list --lang ru                   # под root команды БД выполняются от пользователя mkmg
+mkmg settings set mail.hostname mx.example.local
+mkmg settings set mail.relay_domains example.local
+mkmg postfix apply && systemctl enable --now postfix
+echo -n '<пароль служебной учётки AD>' > /etc/mkmg/ad.secret; mkmg ad sync
 ```
 Карта кода: [docs/SKELETON.md](docs/SKELETON.md).
 

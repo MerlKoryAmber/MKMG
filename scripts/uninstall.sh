@@ -11,15 +11,34 @@ PURGE=0
 [[ $EUID -eq 0 ]] || { echo "run as root" >&2; exit 1; }
 log() { echo "[mkmg-uninstall] $*"; }
 
-if systemctl list-unit-files mkmg-web.service >/dev/null 2>&1; then
-  systemctl disable --now mkmg-web >/dev/null 2>&1 || true
-fi
-rm -f /etc/systemd/system/mkmg-web.service
+# Postfix first: with our filter gone it must not keep accepting mail it cannot hand on.
+# The postfix package and its queue stay (queued mail is never deleted here).
+if systemctl is-active --quiet postfix; then systemctl disable --now postfix >/dev/null 2>&1 || true; log "postfix stopped"; fi
+for u in mkmg-web mkmg-policy mkmg-test-sink; do
+  systemctl disable --now "$u" >/dev/null 2>&1 || true
+  rm -f "/etc/systemd/system/$u.service"
+done
 systemctl daemon-reload
+if [[ -f /etc/mkmg/firewall-ports ]]; then  # only ports that install.sh --open-firewall added
+  if systemctl is-active --quiet firewalld; then
+    for p in $(cat /etc/mkmg/firewall-ports); do
+      firewall-cmd -q --remove-port="$p" 2>/dev/null || true
+      firewall-cmd -q --permanent --remove-port="$p" 2>/dev/null || true
+    done
+    rm -f /etc/mkmg/firewall-ports; log "firewalld: removed $(echo 25/tcp 26/tcp)"
+  else
+    echo "WARNING: firewalld is not running; permanent ports $(cat /etc/mkmg/firewall-ports) stay open." >&2
+  fi
+fi
 rm -rf /opt/mkmg
-log "service and /opt/mkmg removed"
+log "services and /opt/mkmg removed; postfix package, its config and queue are kept"
 
 if ((PURGE)); then
+  if [[ -f /etc/mkmg/firewall-ports ]]; then
+    echo "WARNING: firewalld ports $(cat /etc/mkmg/firewall-ports) are still open (firewalld was not running)." >&2
+    echo "         Start firewalld and run uninstall.sh --purge again; nothing else was purged." >&2
+    exit 1
+  fi
   if systemctl is-active --quiet postgresql; then
     (cd / && runuser -u postgres -- dropdb --if-exists mkmg && runuser -u postgres -- dropuser --if-exists mkmg)
     log "database and role dropped"
@@ -28,7 +47,7 @@ if ((PURGE)); then
     echo "         Start postgresql and run uninstall.sh --purge again. Data, config and user are kept." >&2
     exit 1
   fi
-  rm -rf /var/lib/mkmg /etc/mkmg
+  rm -rf /var/lib/mkmg /etc/mkmg /var/lib/mkmg-sink
   id mkmg >/dev/null 2>&1 && userdel mkmg
   log "data, config and user removed"
 fi

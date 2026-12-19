@@ -33,6 +33,8 @@ class Message(Base):
     env_from: Mapped[str | None] = mapped_column(String(998), index=True)
     size: Mapped[int | None] = mapped_column(BigInteger)
     path: Mapped[str | None] = mapped_column(Text)
+    # Postfix queue id of the filter run (stage 1b): a retry of the same queue file keeps its gw_id.
+    queue_id: Mapped[str | None] = mapped_column(String(32), index=True)
     outcome: Mapped[str | None] = mapped_column(String(32))
 
     recipients: Mapped[list[Recipient]] = relationship(back_populates="message", cascade="all, delete-orphan")
@@ -68,3 +70,33 @@ class Audit(Base):
     object: Mapped[str] = mapped_column(String(256))
     old_value: Mapped[str | None] = mapped_column(Text)
     new_value: Mapped[str | None] = mapped_column(Text)
+
+
+class AdAddress(Base):
+    """Addresses that have a mailbox, as of the last successful AD download (stage 1b, ADR-0010)."""
+
+    __tablename__ = "ad_addresses"
+
+    address: Mapped[str] = mapped_column(String(320), primary_key=True)  # lower-case
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AdUnknown(Base):
+    """First time an address that is not in the list was asked for: 550 only after a later download."""
+
+    __tablename__ = "ad_unknown"
+
+    address: Mapped[str] = mapped_column(String(320), primary_key=True)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class AdSyncState(Base):
+    """One row (id=1): how the last AD download went."""
+
+    __tablename__ = "ad_sync_state"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    last_ok_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    address_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
