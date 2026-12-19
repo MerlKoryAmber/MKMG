@@ -1,0 +1,10 @@
+[Unit]
+Description=MK MG virus signature update every 4 hours
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=4h
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

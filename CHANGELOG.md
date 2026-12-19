@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 19.12.2026 МСК — этап 2: проверки (0.3.0, ветка feature/stage2-checks)
+
+- Фильтр вызывает проверки: MIME, ClamAV (clamd INSTREAM), SpamAssassin (spamd SYMBOLS, входящие); вердикты в `verdicts` (миграция 0004) и заголовки `X-MKMG-*`; чужие `X-MKMG-*` снимаются; проверка не ответила → 75, письмо ждёт в очереди. ADR-0011.
+- Как в прежнем шлюзе: SPF во время SMTP (`mkmg-policy`, fail → 550 5.7.23, temperror → 450, внутренние/белые сети не проверяются); DKIM — через SpamAssassin; DMARC не оценивается (явный `not_checked`).
+- До правил: вирус и битый MIME → HOLD в очереди Postfix (через отдельный cleanup `mkmg-reinject` — заголовки снаружи ничего не включают).
+- Свой Unbound 127.0.0.1:5353 (`dns.mode`: recursive / forward на резолверы хоста); сигнатуры — freshclam с зеркала Microsoft (`av.update_mirror`), официальное отдаёт 403 из РФ.
+- `mkmg checks render/apply`; `install.sh` ставит spamassassin, clamd, clamav-data/update, unbound и юниты `mkmg-unbound`, `mkmg-clamd`, `mkmg-freshclam.timer`; `testdata/eml` (чистое, GTUBE, битый MIME, поддельная DKIM; EICAR собирается на лету).
+- Стенд: гейт 52/52 (GTUBE 999.8 → доставлен со счётом, EICAR и битый MIME → hold, DKIM-подделка → fail, SPF fail с внешнего адреса → 550, clamd/spamd остановлены → письмо в очереди → после подъёма доставлено; счёт 8 в sink + 2 hold); мутация (антивирус выкл.) → 7 FAIL; `daily.cvd` 28088 → 28207 с зеркала Microsoft. Тесты 104, ruff чисто.
 ## 19.12.2026 МСК — этап 1b: приём на 25/26, список ящиков из AD, фильтр с gw_id (0.2.0)
 
 - Postfix из настроек (`mkmg postfix apply`: бэкап, `postfix check`, откат файлов, reload): 25 — postscreen (DNSBL, лимиты на IP) → smtpd; 26 — только доверенные сети. ADR-0010.

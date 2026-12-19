@@ -1,0 +1,58 @@
+"""Check settings (stage 2): antivirus, spam, SPF. Decisions on the verdicts are rules (stage 3)."""
+
+from __future__ import annotations
+
+from gw.settings import validators as v
+from gw.settings.registry import SettingDef
+
+CHECK_DEFS = [
+    SettingDef(
+        key="checks.antivirus",
+        label="Antivirus check",
+        hint="Scan every message with ClamAV. Until the rules stage, a message with a virus is held "
+             "in the gateway queue and not delivered.",
+        type=str, default="on", choices=("on", "off"),
+    ),
+    SettingDef(
+        key="checks.spam",
+        label="Spam check",
+        hint="Score every inbound message with SpamAssassin; the score is recorded and added as a header.",
+        type=str, default="on", choices=("on", "off"),
+    ),
+    SettingDef(
+        key="spam.max_size_kb",
+        label="Largest message for the spam check",
+        hint="Larger messages are not scored (spam is rarely large); the verdict says so.",
+        type=int, default=1024, unit="KB", min=64, max=102400,
+    ),
+    SettingDef(
+        key="spf.check",
+        label="SPF check",
+        hint="Check the sender's SPF record during the SMTP session. Clients in the internal "
+             "networks and in the networks without blocklist check are not checked.",
+        type=str, default="on", choices=("on", "off"),
+    ),
+    SettingDef(
+        key="spf.fail_action",
+        label="On SPF fail",
+        hint="What to do when the sender's domain says the client may not send for it (SPF fail): "
+             "refuse the message, or accept it and only record the result.",
+        type=str, default="reject", choices=("reject", "tag"),
+    ),
+    SettingDef(
+        key="dns.mode",
+        label="Resolver for checks",
+        hint="How the gateway's own resolver (used by blocklists, SPF and the spam check) finds answers: "
+             "recursive asks the internet directly (recommended, many blocklists refuse public "
+             "resolvers); forward sends queries to the host's resolvers, for networks that intercept DNS.",
+        type=str, default="recursive", choices=("recursive", "forward"),
+    ),
+    SettingDef(
+        key="av.update_mirror",
+        label="Virus signature source",
+        hint="Address the signature updater downloads from (https://host/path). "
+             "The default is Microsoft's public ClamAV mirror; the official database.clamav.net refuses "
+             "some countries. Empty: no updates.",
+        type=str, default="https://packages.microsoft.com/clamav", validate=v.https_url_or_empty,
+    ),
+]

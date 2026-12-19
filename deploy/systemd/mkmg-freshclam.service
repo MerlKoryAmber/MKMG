@@ -1,0 +1,8 @@
+[Unit]
+Description=MK MG virus signature update (source: setting av.update_mirror)
+After=network.target
+ConditionPathExists=/etc/mkmg/freshclam.conf
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/freshclam --config-file=/etc/mkmg/freshclam.conf --stdout

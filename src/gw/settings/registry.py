@@ -61,6 +61,7 @@ class SettingDef:
 
 
 # Mail path settings (stage 1b) live in their own module to keep this one short.
+from gw.settings.check_defs import CHECK_DEFS  # noqa: E402
 from gw.settings.mail_defs import MAIL_DEFS  # noqa: E402
 
 _DEFS = [
@@ -101,7 +102,7 @@ _DEFS = [
         hint="Language of the console for users who have not chosen one.",
         type=str, default="en", choices=("en", "ru"),
     ),
-] + MAIL_DEFS
+] + MAIL_DEFS + CHECK_DEFS
 
 REGISTRY: dict[str, SettingDef] = {d.key: d for d in _DEFS}
 

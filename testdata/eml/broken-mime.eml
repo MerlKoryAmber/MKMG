@@ -1,0 +1,12 @@
+From: Claude Verify <claude-verify@example.org>
+To: <rcpt@example.local>
+Subject: claude-verify broken MIME
+Date: Sat, 19 Dec 2026 10:00:00 +0300
+Message-ID: <broken.claude-verify@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="declared-but-never-used"
+
+This multipart message never uses its declared boundary, so its parts cannot be found.
+Content-Type: application/octet-stream; name="hidden.exe"
+
+TVqQAAMAAAAEAAAA//8AALgAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAA4fug4AtAnNIbgBTM0h

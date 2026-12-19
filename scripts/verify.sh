@@ -32,6 +32,7 @@ cleanup() {
   CLEANED=1
   local db_up=0 problems=()
   systemctl is-active --quiet postgresql || systemctl start postgresql
+  for u in mkmg-clamd spamassassin; do systemctl is-active --quiet "$u" || systemctl start "$u"; done
   for _ in $(seq 1 90); do runuser -u postgres -- psql -qtAc 'select 1' >/dev/null 2>&1 && { db_up=1; break; }; sleep 1; done
   if ((db_up)); then
     for _ in 1 2 3; do
@@ -84,9 +85,52 @@ sink_file() {  # file in the sink that contains $1, waiting up to 60 s
   return 1
 }
 gw_of() { sed -n 's/^X-MKMG-ID: \(gw-[0-9a-z]*\).*/\1/p' "$1" | head -1; }
+HERE="$(cd "$(dirname "$0")" && pwd)"
+TESTDATA="$HERE/testdata"; [[ -d "$TESTDATA" ]] || TESTDATA="$HERE/../testdata/eml"
+# send_file HOST FROM RCPT FILE TAG → "<rcpt code> <data code>"; FILE=EICAR builds the test string on the fly
+send_file() {
+  python3 -I - "$@" <<'PY'
+import smtplib, sys
+host, sender, rcpt, path, tag = sys.argv[1:6]
+if path == "EICAR":  # assembled here: the repository never stores the EICAR string
+    data = (b"Subject: claude-verify EICAR\r\nFrom: <" + sender.encode() + b">\r\n\r\n"
+            + b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*\r\n")
+else:
+    data = open(path, "rb").read()
+data = data.replace(b"Subject: ", b"Subject: " + tag.encode() + b" ", 1)
+s = smtplib.SMTP(host, 25, timeout=90)
+s.ehlo("verify.example.org")
+s.mail(sender)
+code, _ = s.rcpt(rcpt)
+res = "-"
+if code < 300:
+    res, _ = s.data(data)
+s.quit()
+print(code, res)
+PY
+}
+in_hold() { postqueue -j 2>/dev/null | grep -- "$1" | grep -c '"queue_name": "hold"'; }
+verdict() {  # verdict GW_ID SOURCE → result
+  echo "select result from verdicts where gw_id = :'g' and source = :'s';" \
+    | runuser -u mkmg -- psql -qtA -d mkmg -v g="$1" -v s="$2" 2>/dev/null
+}
+queue_ids() {  # queue ids of messages whose envelope mentions $1 (sender or recipient)
+  postqueue -j 2>/dev/null | python3 -I -c 'import json,sys
+for l in sys.stdin:
+    if sys.argv[1] in l: print(json.loads(l)["queue_id"])' "$1"
+}
+gw_by_subject() {  # gw_id of a queued message whose Subject contains $1 (envelope does not carry it)
+  local q
+  for q in $(queue_ids "$NONCE"); do
+    if postcat -hq "$q" 2>/dev/null | grep -q -- "^Subject: .*$1"; then
+      postcat -hq "$q" | sed -n 's/^X-MKMG-ID: \(gw-[0-9a-z]*\).*/\1/p' | head -1; return
+    fi
+  done
+}
+outside_hold() { echo $(( $(postqueue -j 2>/dev/null | grep -c -- "$1") - $(in_hold "$1") )); }
 
 echo "== listeners"
-for p in 25 26 10040 8600 2526; do ss -Hltn "sport = :$p" | grep -q . && ok "port $p listening" || bad "port $p not listening"; done
+for p in 25 26 10040 8600 2526 5353 3310 783; do ss -Hltn "sport = :$p" | grep -q . && ok "port $p listening" || bad "port $p not listening"; done
 
 echo "== inbound to an existing mailbox → sink, X-MKMG-ID, DB direction=in"
 r=$(smtp 25 "$FROM" "$RCPT" "$NONCE-in"); [[ "$r" == "250 250" ]] && ok "accepted ($r)" || bad "inbound: $r"
@@ -134,9 +178,48 @@ sleep 6
 r=$(smtp 25 "$FROM" "$RCPT" "$NONCE-after"); [[ "$r" == "250 250" ]] && ok "after DB start accepted again" || bad "after DB: $r"
 sink_file "$NONCE-after" >/dev/null && ok "post-recovery message delivered" || bad "post-recovery message missing"
 
-echo "== count: accepted 4 = in the sink 4, none stuck in the queue"
-n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 4 ]] && ok "sink has 4 of 4" || bad "sink has $n of 4"
-q=$(postqueue -j 2>/dev/null | grep -c -- "$NONCE"); [[ "$q" -eq 0 ]] && ok "queue: 0 test messages" || bad "queue: $q test messages"
+echo "== stage 2: spam (GTUBE) → delivered with its score"
+r=$(send_file 127.0.0.1 "$FROM" "$RCPT" "$TESTDATA/gtube.eml" "$NONCE-gtube"); [[ "$r" == "250 250" ]] && ok "GTUBE accepted" || bad "GTUBE: $r"
+if f=$(sink_file "$NONCE-gtube"); then
+  s=$(sed -n 's/^X-MKMG-Spam-Score: //p' "$f" | head -1)
+  python3 -c "import sys; sys.exit(0 if float('${s:-0}') >= 100 else 1)" && ok "GTUBE score $s" || bad "GTUBE score: ${s:-none}"
+  [[ "$(verdict "$(gw_of "$f")" spam)" == scored ]] && ok "spam verdict stored" || bad "no spam verdict"
+else bad "GTUBE not in the sink"; fi
+
+echo "== stage 2: virus (EICAR) and broken MIME → held, not delivered"
+r=$(send_file 127.0.0.1 "$FROM" "$RCPT" EICAR "$NONCE-eicar"); [[ "$r" == "250 250" ]] && ok "EICAR accepted into the queue" || bad "EICAR: $r"
+r=$(send_file 127.0.0.1 "$FROM" "$RCPT" "$TESTDATA/broken-mime.eml" "$NONCE-broken"); [[ "$r" == "250 250" ]] && ok "broken MIME accepted into the queue" || bad "broken: $r"
+for _ in $(seq 1 60); do [[ $(in_hold "$NONCE") -ge 2 ]] && break; sleep 1; done
+[[ $(in_hold "$NONCE") -eq 2 ]] && ok "hold queue: EICAR + broken MIME" || bad "hold queue has $(in_hold "$NONCE") of 2"
+g=$(gw_by_subject "$NONCE-eicar"); [[ "$(verdict "$g" antivirus)" == virus ]] && ok "EICAR verdict: virus" || bad "EICAR verdict: $(verdict "$g" antivirus)"
+g=$(gw_by_subject "$NONCE-broken"); [[ "$(verdict "$g" mime)" == broken ]] && ok "broken MIME verdict: broken" || bad "MIME verdict: $(verdict "$g" mime)"
+grep -rlq -- "$NONCE-eicar\|$NONCE-broken" "$SINK" && bad "held message reached the sink" || ok "held messages not delivered"
+
+echo "== stage 2: DKIM forgery → dkim=fail"
+send_file 127.0.0.1 "$FROM" "$RCPT" "$TESTDATA/dkim-bad.eml" "$NONCE-dkim" >/dev/null
+f=$(sink_file "$NONCE-dkim") && grep -q '^X-MKMG-DKIM: fail' "$f" && ok "DKIM forgery: fail" || bad "DKIM forgery verdict"
+
+echo "== stage 2: SPF fail from an outside address → 550 during SMTP"
+IP=$(hostname -I | awk '{print $1}')
+r=$(send_file "$IP" "$NONCE@example.com" "$RCPT" "$TESTDATA/clean.eml" "$NONCE-spf"); [[ "$r" == 550* ]] && ok "SPF fail: $r" || bad "SPF fail: $r"
+
+for svc in mkmg-clamd spamassassin; do
+  echo "== stage 2: $svc down → message waits in the queue, delivered after recovery"
+  systemctl stop "$svc"
+  r=$(send_file 127.0.0.1 "$FROM" "$RCPT" "$TESTDATA/clean.eml" "$NONCE-$svc"); [[ "$r" == "250 250" ]] && ok "accepted while $svc down" || bad "$svc down: $r"
+  sleep 8
+  [[ $(outside_hold "$NONCE") -eq 1 ]] && ok "waiting in the queue (1 outside hold)" || bad "outside hold: $(outside_hold "$NONCE")"
+  grep -rlq -- "$NONCE-$svc" "$SINK" && bad "delivered without the $svc check" || ok "not delivered without the check"
+  systemctl start "$svc"
+  for _ in $(seq 1 300); do ss -Hltn "sport = :$([[ $svc == mkmg-clamd ]] && echo 3310 || echo 783)" | grep -q . && break; sleep 1; done
+  postqueue -f
+  sink_file "$NONCE-$svc" >/dev/null && ok "delivered after $svc recovery" || bad "not delivered after $svc recovery"
+done
+
+echo "== count: accepted 8 = in the sink 8 + held 2, none else in the queue"
+n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 8 ]] && ok "sink has 8 of 8" || bad "sink has $n of 8"
+[[ $(in_hold "$NONCE") -eq 2 ]] && ok "held 2" || bad "held $(in_hold "$NONCE")"
+q=$(outside_hold "$NONCE"); [[ "$q" -eq 0 ]] && ok "queue: 0 test messages outside hold" || bad "queue: $q test messages outside hold"
 
 echo "== cleanup"
 cleanup && ok "stand restored" || bad "stand NOT restored (see above)"

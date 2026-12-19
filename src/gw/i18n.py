@@ -149,7 +149,34 @@ RU: dict[str, str] = {
         "Сколько повторять доставку письма, прежде чем вернуть его отправителю.",
     "Networks without blocklist check": "Сети без проверки по чёрным спискам",
     "Client networks that are never checked against the blocklists, separated by spaces or commas.":
-        "Сети клиентов, которые никогда не проверяются по чёрным спискам, через пробел или запятую.",    # units
+        "Сети клиентов, которые никогда не проверяются по чёрным спискам, через пробел или запятую.",    # checks (stage 2)
+    "Antivirus check": "Антивирусная проверка",
+    "Scan every message with ClamAV. Until the rules stage, a message with a virus is held in the gateway queue and not delivered.":
+        "Проверять каждое письмо ClamAV. До этапа правил письмо с вирусом задерживается в очереди шлюза и не доставляется.",
+    "Spam check": "Проверка на спам",
+    "Score every inbound message with SpamAssassin; the score is recorded and added as a header.":
+        "Оценивать каждое входящее письмо SpamAssassin; счёт записывается и добавляется заголовком.",
+    "Largest message for the spam check": "Наибольшее письмо для проверки на спам",
+    "Larger messages are not scored (spam is rarely large); the verdict says so.":
+        "Письма больше не оцениваются (спам редко бывает большим); это видно в вердикте.",
+    "SPF check": "Проверка SPF",
+    "Check the sender's SPF record during the SMTP session. Clients in the internal networks and in the networks without blocklist check are not checked.":
+        "Проверять SPF отправителя во время SMTP-сессии. Клиенты из внутренних сетей и сетей без проверки "
+        "по чёрным спискам не проверяются.",
+    "On SPF fail": "При провале SPF",
+    "What to do when the sender's domain says the client may not send for it (SPF fail): refuse the message, or accept it and only record the result.":
+        "Что делать, если домен отправителя запрещает этому клиенту слать от его имени (SPF fail): отказать или "
+        "принять и только записать результат.",
+    "Virus signature source": "Источник сигнатур вирусов",
+    "Address the signature updater downloads from (https://host/path). The default is Microsoft's public ClamAV mirror; the official database.clamav.net refuses some countries. Empty: no updates.":
+        "Адрес, откуда обновляются сигнатуры (https://хост/путь). По умолчанию — публичное зеркало ClamAV от Microsoft; "
+        "официальный database.clamav.net из некоторых стран не отдаёт. Пусто — без обновлений.",
+    "KB": "КБ",
+    "Resolver for checks": "Резолвер для проверок",
+    "How the gateway's own resolver (used by blocklists, SPF and the spam check) finds answers: recursive asks the internet directly (recommended, many blocklists refuse public resolvers); forward sends queries to the host's resolvers, for networks that intercept DNS.":
+        "Как собственный резолвер шлюза (чёрные списки, SPF, проверка на спам) получает ответы: recursive — сам "
+        "спрашивает интернет (рекомендуется, многие чёрные списки не отвечают публичным резолверам); "
+        "forward — пересылает на резолверы хоста, для сетей, где DNS перехватывают.",    # units
     "seconds": "секунды",
     "days": "дни",
     "points": "баллы",

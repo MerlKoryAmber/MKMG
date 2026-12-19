@@ -24,6 +24,7 @@ from pathlib import Path
 from sqlalchemy import text
 
 from gw.mail import ad
+from gw.mail.spf import SpfChecker
 from gw.settings import SettingsService
 from gw.settings.validators import items
 
@@ -40,7 +41,8 @@ NO_MAILBOX = "550 5.1.1 <{rcpt}>: Recipient address rejected: no such mailbox"
 
 KEYS = ("mail.relay_domains", "ad.recipient_check", "ad.servers", "ad.security", "ad.base_dn", "ad.bind_user",
         "ad.sync_filter", "ad.timeout_seconds", "ad.sync_interval_minutes", "ad.max_list_age_hours",
-        "ad.sync_max_drop_percent")
+        "ad.sync_max_drop_percent", "spf.check", "spf.fail_action", "mail.trusted_networks",
+        "dnsbl.skip_networks", "mail.hostname")
 
 
 def aware(dt: datetime | None) -> datetime | None:
@@ -59,7 +61,8 @@ class State:
 
 class Policy:
     def __init__(self, session_factory, secret_file: str, fetch=ad.ldap3_fetch, clock=time.monotonic,
-                 now=lambda: datetime.now(UTC)):
+                 now=lambda: datetime.now(UTC), spf: SpfChecker | None = None):
+        self.spf = spf or SpfChecker()
         self.session_factory = session_factory
         self.secret_file = secret_file
         self.fetch = fetch
@@ -108,8 +111,21 @@ class Policy:
             return DB_DOWN
         if attrs.get("server_port") == OUTBOUND_PORT:
             return DUNNO
-        if rcpt.rpartition("@")[2].lower() not in self.state.domains or not self.state.check_on:
-            return DUNNO  # not ours: reject_unauth_destination decides; check off: accept
+        if rcpt.rpartition("@")[2].lower() not in self.state.domains:
+            return DUNNO  # not ours: reject_unauth_destination decides
+        action = self._recipient(rcpt) if self.state.check_on else DUNNO
+        if action != DUNNO:
+            return action
+        return self._spf(attrs) or DUNNO
+
+    def _spf(self, attrs: dict[str, str]) -> str | None:
+        v = self.state.values
+        if v["spf.check"] != "on":
+            return None
+        skip = tuple(items(v["mail.trusted_networks"])) + tuple(items(v["dnsbl.skip_networks"]))
+        return self.spf.decide(attrs, skip, v["spf.fail_action"], v["mail.hostname"] or "mkmg")
+
+    def _recipient(self, rcpt: str) -> str:
         try:
             with self.session_factory() as session:
                 if ad.known(session, rcpt):

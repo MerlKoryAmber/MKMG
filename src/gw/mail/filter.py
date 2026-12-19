@@ -24,10 +24,12 @@ from sqlalchemy.orm import Session
 
 from gw.db.models import Message, Recipient, utcnow
 from gw.gwid import new_gw_id
+from gw.mail import checks
 
 EX_OK = 0
 EX_TEMPFAIL = 75
 HEADER = b"X-MKMG-ID"
+PREFIX = b"x-mkmg-"
 SENDMAIL = "/usr/sbin/sendmail"
 PORT_BY_DIRECTION = {"in": 25, "out": 26}
 # Built-in, not settings: they only bound internal bookkeeping, never what happens to a message.
@@ -48,7 +50,12 @@ class Envelope:
 
 
 def add_header(raw: bytes, gw_id: str) -> bytes:
-    """Prepend our header and drop any X-MKMG-ID that is already in the header section."""
+    return add_headers(raw, [("X-MKMG-ID", gw_id)])
+
+
+def add_headers(raw: bytes, ours: list[tuple[str, str]]) -> bytes:
+    """Prepend our headers and drop every X-MKMG-* header already in the header section
+    (a sender must not be able to plant a verdict or a hold)."""
     m = re.search(rb"(\r?\n)\r?\n", raw)
     head, body = (raw, b"") if m is None else (raw[: m.end(1)], raw[m.end(1) :])
     kept: list[bytes] = []
@@ -58,10 +65,11 @@ def add_header(raw: bytes, gw_id: str) -> bytes:
             continue
         if skipping and line[:1] in (b" ", b"\t"):
             continue  # folded continuation of a removed header
-        skipping = line.split(b":", 1)[0].strip().lower() == HEADER.lower()
+        skipping = line.split(b":", 1)[0].strip().lower().startswith(PREFIX)
         if not skipping:
             kept.append(line)
-    return HEADER + b": " + gw_id.encode() + b"\n" + b"".join(kept) + body
+    top = b"".join(f"{k}: {' '.join(v.split())}\n".encode("utf-8", errors="replace") for k, v in ours)
+    return top + b"".join(kept) + body
 
 
 def record(session: Session, env: Envelope, size: int) -> str:
@@ -110,7 +118,8 @@ def _syslog(text: str) -> None:
     syslog.syslog(syslog.LOG_INFO, text)
 
 
-def run(session_factory, env: Envelope, raw: bytes, sendmail: str = SENDMAIL, emit=_syslog) -> int:
+def run(session_factory, env: Envelope, raw: bytes, sendmail: str = SENDMAIL, emit=_syslog,
+        services: checks.Services | None = None) -> int:
     """Filter one message; returns the exit code for Postfix pipe(8)."""
     if env.direction not in PORT_BY_DIRECTION or not env.recipients:
         emit(f"queue_id={env.queue_id} result=defer reason=bad invocation")
@@ -119,8 +128,13 @@ def run(session_factory, env: Envelope, raw: bytes, sendmail: str = SENDMAIL, em
     try:
         with session_factory() as session:
             gw_id = record(session, env, len(raw))
-            reinject(add_header(raw, gw_id), env, sendmail)
-            set_outcome(session, gw_id, "passed")
+            cfg = checks.CheckConfig.load(session)
+            results = checks.run_checks(raw, env.direction, env.client_ip, cfg, services)
+            hold = checks.hold_reason(results)
+            checks.store(session, gw_id, results)
+            ours = [("X-MKMG-ID", gw_id), *checks.headers(results, hold)]
+            reinject(add_headers(raw, ours), env, sendmail)
+            set_outcome(session, gw_id, "held" if hold else "passed")
     except Exception as exc:  # noqa: BLE001 — any failure must defer, never lose the message
         emit(f"gw_id={gw_id or '-'} queue_id={env.queue_id} direction={env.direction} result=defer "
              f"reason={type(exc).__name__}: {str(exc)[:200]}")
@@ -131,6 +145,9 @@ def run(session_factory, env: Envelope, raw: bytes, sendmail: str = SENDMAIL, em
             except Exception:  # noqa: BLE001, S110 — the DB may be the thing that failed
                 pass
         return EX_TEMPFAIL
+    summary = " ".join(f"{r.source}={r.result}" + (f"/{r.score:.1f}" if r.score is not None else "")
+                       for r in results)
+    outcome = f"held ({hold})" if hold else "passed"
     emit(f"gw_id={gw_id} queue_id={env.queue_id} direction={env.direction} client={env.client_ip or '-'} "
-         f"from=<{env.sender}> rcpt={len(env.recipients)} size={len(raw)} result=passed")
+         f"from=<{env.sender}> rcpt={len(env.recipients)} size={len(raw)} {summary} result={outcome}")
     return EX_OK

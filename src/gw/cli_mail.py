@@ -5,6 +5,7 @@
     mkmg postfix render | apply
     mkmg trace GW_ID
     mkmg ad sync | status
+    mkmg checks render | apply
 """
 
 from __future__ import annotations
@@ -160,7 +161,42 @@ def cmd_ad_status(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int
     return 0
 
 
+def _render_checks(cfg: config.BootstrapConfig) -> dict:
+    from gw.mail import services_conf
+    from gw.settings import SettingsService
+
+    if _is_root():
+        return json.loads(_as_service_user(["checks", "render", "--json"]))
+    with _factory(cfg)() as session:
+        return services_conf.render(SettingsService(session))
+
+
+def cmd_checks_render(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    files = _render_checks(cfg)
+    if args.json:
+        print(json.dumps(files))
+        return 0
+    for name, body in files.items():
+        print(f"===== {name}\n{body if body is not None else '(removed)'}")
+    return 0
+
+
+def cmd_checks_apply(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
+    from gw.mail import services_conf
+
+    ok, text = services_conf.apply(_render_checks(cfg))
+    print(text, file=sys.stdout if ok else sys.stderr)
+    return 0 if ok else 1
+
+
 def add_parsers(sub) -> None:
+    ch = sub.add_parser("checks", help="configuration of SpamAssassin and the signature updater")
+    ch = ch.add_subparsers(dest="ch_cmd", required=True)
+    cr = ch.add_parser("render", help="print the generated files")
+    cr.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+    cr.set_defaults(func=cmd_checks_render)
+    ch.add_parser("apply", help="write the files, lint, reload spamd").set_defaults(func=cmd_checks_apply)
+
     a = sub.add_parser("ad", help="mailbox list from Active Directory")
     a = a.add_subparsers(dest="ad_cmd", required=True)
     a.add_parser("sync", help="download the list now").set_defaults(func=cmd_ad_sync)
