@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>MK MG — Список правил</title>
+  <link rel="stylesheet" href="console.css">
+  <style>
+    table { font-size: 12px; }
+    th, td { padding: 6px 8px; }
+    .panel { margin-bottom: 10px; padding: 10px 12px; }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">MK MG</div>
+      <nav class="nav">
+        <span class="nav-item">Сводка</span>
+        <span class="nav-item active">Правила</span>
+        <span class="nav-item">Списки</span>
+        <span class="nav-item">Карантины</span>
+        <span class="nav-item">Поиск</span>
+        <span class="nav-item">Очередь</span>
+        <span class="nav-item">Настройки</span>
+        <span class="nav-item">Роли</span>
+        <span class="nav-item">Журнал</span>
+      </nav>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <h1>Правила</h1>
+        <div class="user-menu">Администратор ▾</div>
+      </header>
+      <div class="mock-banner">Макет. Экран будет на этапе 5</div>
+      <div class="content">
+        <p class="lead">Стартовый набор. Шаблон, не боевая политика. После выгрузки прежнего шлюза набор заменяется согласованным. Порядок — как в плане, сверху вниз.</p>
+        <div class="panel">
+          <h2>Входящие, порт 25</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Порядок</th>
+                <th>Правило</th>
+                <th>Кому</th>
+                <th>От кого</th>
+                <th>Что</th>
+                <th>Действие</th>
+                <th>Включено</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>1</td><td>Чёрный список</td><td>все получатели этого направления</td><td>адреса и домены из списка</td><td>любое</td><td>отказ</td><td>да</td></tr>
+              <tr><td>2</td><td>Вирус</td><td>все получатели этого направления</td><td>любые</td><td>ClamAV нашёл вирус</td><td>карантин вирусов</td><td>да</td></tr>
+              <tr><td>3</td><td>Опасные файлы</td><td>все получатели этого направления</td><td>любые</td><td>вложение .exe, .vbs, .bat и т.п.</td><td>снять вложение</td><td>да</td></tr>
+              <tr><td>4</td><td>Белый список</td><td>все получатели этого направления</td><td>адреса и домены из списка</td><td>любое</td><td>принять</td><td>да</td></tr>
+              <tr><td>5</td><td>Спам высокий</td><td>все получатели этого направления</td><td>любые</td><td>счёт ≥ 10</td><td>отказ</td><td>да</td></tr>
+              <tr><td>6</td><td>Спам средний</td><td>все получатели этого направления</td><td>любые</td><td>счёт ≥ 5</td><td>карантин спама</td><td>да</td></tr>
+              <tr><td>7</td><td>Спам низкий</td><td>все получатели этого направления</td><td>любые</td><td>счёт ≥ 3</td><td>карантин спама</td><td>да</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="panel">
+          <h2>Исходящие, порт 26</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Порядок</th>
+                <th>Правило</th>
+                <th>Кому</th>
+                <th>От кого</th>
+                <th>Что</th>
+                <th>Действие</th>
+                <th>Включено</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>1</td><td>Вирус</td><td>любые, включая внешние</td><td>наши отправители</td><td>вирус</td><td>отказ, уведомить отправителя и администратора</td><td>да</td></tr>
+              <tr><td>2</td><td>Исходящий спам</td><td>любые, включая внешние</td><td>наши отправители</td><td>счёт ≥ 3</td><td>отказ</td><td>да</td></tr>
+              <tr><td>3</td><td>Дисклеймер</td><td>внешние получатели</td><td>наши отправители, домен в списке</td><td>любое</td><td>добавить текст</td><td>да</td></tr>
+              <tr><td>4</td><td>Утечка, простое</td><td>внешние получатели</td><td>наши отправители</td><td>запрещённый тип, размер или шаблон</td><td>карантин или отказ — как задаст владелец</td><td>да</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

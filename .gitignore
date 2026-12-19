@@ -1,0 +1,27 @@
+# secrets and local config
+.env
+.env.*
+*.key
+*.pem
+*.pfx
+secrets/
+# python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+# graphify / tooling
+graphify-out/
+tools/.cache/
+# real mail and exports never go to git (synthetic testdata only)
+*.eml.real
+exports/
+# editors
+.vs/
+.vscode/

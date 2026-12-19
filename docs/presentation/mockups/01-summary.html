@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>MK MG — Сводка</title>
+  <link rel="stylesheet" href="console.css">
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">MK MG</div>
+      <nav class="nav">
+        <span class="nav-item active">Сводка</span>
+        <span class="nav-item">Правила</span>
+        <span class="nav-item">Списки</span>
+        <span class="nav-item">Карантины</span>
+        <span class="nav-item">Поиск</span>
+        <span class="nav-item">Очередь</span>
+        <span class="nav-item">Настройки</span>
+        <span class="nav-item">Роли</span>
+        <span class="nav-item">Журнал</span>
+      </nav>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <h1>Сводка</h1>
+        <div class="user-menu">Администратор ▾</div>
+      </header>
+      <div class="mock-banner">Макет. Экран будет на этапе 5</div>
+      <div class="content">
+        <p class="lead">Сутки 18.12.2026, время в консоли — МСК. Числа вымышленные, только для макета.</p>
+        <div class="cards">
+          <div class="card">
+            <div class="label">Принято</div>
+            <div class="value">1842</div>
+            <div class="hint">писем за сутки</div>
+          </div>
+          <div class="card">
+            <div class="label">Доставлено</div>
+            <div class="value">1610</div>
+            <div class="hint">по маршруту</div>
+          </div>
+          <div class="card">
+            <div class="label">В карантине</div>
+            <div class="value">147</div>
+            <div class="hint">спам, вирусы, вложения</div>
+          </div>
+          <div class="card">
+            <div class="label">Отказано</div>
+            <div class="value">85</div>
+            <div class="hint">явный отказ в журнале</div>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>Очередь Postfix</h2>
+          <p>В отложенной доставке: <strong>12</strong> писем. Следующий узел недоступен — письма остаются в очереди, не удаляются.</p>
+          <p class="small muted" style="margin-top:6px">Пример причины: почтовый сервер недоступен. Адрес следующего узла на макете: 10.0.0.5.</p>
+        </div>
+        <div class="panel">
+          <h2>Состояние проверок</h2>
+          <div class="status-grid">
+            <div class="status">
+              <div class="name">AD</div>
+              <span class="badge badge-ok">доступен</span>
+              <div class="small muted" style="margin-top:6px">проверка получателя на RCPT</div>
+            </div>
+            <div class="status">
+              <div class="name">SpamAssassin</div>
+              <span class="badge badge-ok">доступен</span>
+              <div class="small muted" style="margin-top:6px">спам-счёт</div>
+            </div>
+            <div class="status">
+              <div class="name">ClamAV</div>
+              <span class="badge badge-ok">доступен</span>
+              <div class="small muted" style="margin-top:6px">антивирус</div>
+            </div>
+            <div class="status">
+              <div class="name">DNS</div>
+              <span class="badge badge-warn">задержка</span>
+              <div class="small muted" style="margin-top:6px">Unbound, DNSBL / SPF / DKIM / DMARC</div>
+            </div>
+            <div class="status">
+              <div class="name">База</div>
+              <span class="badge badge-ok">доступна</span>
+              <div class="small muted" style="margin-top:6px">PostgreSQL</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

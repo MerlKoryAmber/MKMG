@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>MK MG — Настройки</title>
+  <link rel="stylesheet" href="console.css">
+  <style>
+    .content { padding-top: 10px; overflow: hidden; }
+    .field { margin-bottom: 8px; }
+    .fieldset { margin-bottom: 8px; padding: 8px 12px 2px; }
+    .lead { margin: 4px 0 8px; }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">MK MG</div>
+      <nav class="nav">
+        <span class="nav-item">Сводка</span>
+        <span class="nav-item">Правила</span>
+        <span class="nav-item">Списки</span>
+        <span class="nav-item">Карантины</span>
+        <span class="nav-item">Поиск</span>
+        <span class="nav-item">Очередь</span>
+        <span class="nav-item active">Настройки</span>
+        <span class="nav-item">Роли</span>
+        <span class="nav-item">Журнал</span>
+      </nav>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <h1>Настройки</h1>
+        <div class="user-menu">Администратор ▾</div>
+      </header>
+      <div class="mock-banner">Макет. Экран будет на этапе 5</div>
+      <div class="content">
+        <p class="lead">Пороги, сроки и таймауты правятся здесь, без правки файлов на сервере. Выход за диапазон — отказ. Изменение пишется в журнал аудита. «Письмо не теряется» — не настройка.</p>
+        <form class="form">
+          <fieldset class="fieldset">
+            <legend>Пороги спама</legend>
+            <div class="field">
+              <label>Спам низкий</label>
+              <input type="number" value="3">
+              <div class="help">Счёт SpamAssassin, с которого входящее письмо идёт в карантин спама. Единицы: баллы счёта. Стартовое значение плана: 3. Диапазон в плане не задан — задаётся в реестре настроек, выход за диапазон отвергается.</div>
+            </div>
+            <div class="field">
+              <label>Спам средний</label>
+              <input type="number" value="5">
+              <div class="help">Счёт, с которого входящее письмо идёт в карантин спама. Единицы: баллы счёта. Стартовое значение плана: 5.</div>
+            </div>
+            <div class="field">
+              <label>Спам высокий</label>
+              <input type="number" value="10">
+              <div class="help">Счёт, с которого входящему письму отказ. Единицы: баллы счёта. Стартовое значение плана: 10. Для исходящих отказ при счёте не меньше 3.</div>
+            </div>
+          </fieldset>
+          <fieldset class="fieldset">
+            <legend>Карантин, проверки, каталог</legend>
+            <div class="field">
+              <label>Срок карантина</label>
+              <input type="text" value="" placeholder="не задан">
+              <div class="help">Сколько хранится письмо в карантине. Единицы: дни. Открытый вопрос владельца: 7 дней, или другой срок. Пока ответа нет — поле пустое. Диапазон — в реестре настроек.</div>
+            </div>
+            <div class="field">
+              <label>Таймаут проверки</label>
+              <input type="text" value="" placeholder="не задан в плане">
+              <div class="help">Предел ожидания одной проверки (SpamAssassin, ClamAV, DNS и другие). Единицы: секунды. Зависшая проверка — отложить письмо, не потерять. Число и диапазон в плане не заданы.</div>
+            </div>
+            <div class="field">
+              <label>Срок кэша AD</label>
+              <input type="text" value="" placeholder="не задан в плане">
+              <div class="help">Как долго помнить ответ каталога о ящике. Единицы: секунды. В плане: кэш короткий, срок — настройка. Число и диапазон не заданы.</div>
+            </div>
+          </fieldset>
+          <button class="btn btn-primary" type="button">Сохранить</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

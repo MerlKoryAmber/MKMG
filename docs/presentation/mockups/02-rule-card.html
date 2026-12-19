@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>MK MG — Карточка правила</title>
+  <link rel="stylesheet" href="console.css">
+  <style>
+    .content { padding: 10px 24px 12px; }
+    .lead { margin: 0 0 8px; }
+    .form { max-width: none; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+    .field { margin-bottom: 7px; }
+    .field input[type="text"], .field input[type="number"], .field select { padding: 5px 8px; }
+    .callout { margin: 4px 0 0; padding: 6px 10px; }
+    .help { margin-top: 2px; }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">MK MG</div>
+      <nav class="nav">
+        <span class="nav-item">Сводка</span>
+        <span class="nav-item active">Правила</span>
+        <span class="nav-item">Списки</span>
+        <span class="nav-item">Карантины</span>
+        <span class="nav-item">Поиск</span>
+        <span class="nav-item">Очередь</span>
+        <span class="nav-item">Настройки</span>
+        <span class="nav-item">Роли</span>
+        <span class="nav-item">Журнал</span>
+      </nav>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <h1>Карточка правила</h1>
+        <div class="user-menu">Администратор ▾</div>
+      </header>
+      <div class="mock-banner">Макет. Экран будет на этапе 5</div>
+      <div class="content">
+        <p class="lead">Пример стартового набора: «Спам средний». Шаблон, не боевая политика. Адреса — конверт, не заголовки письма.</p>
+        <form class="form">
+          <div class="grid2">
+            <div class="field">
+              <label>Название</label>
+              <input type="text" value="Спам средний" readonly>
+              <div class="help">Подпись правила в списке и журнале.</div>
+            </div>
+            <div class="field">
+              <label>Направление</label>
+              <select>
+                <option selected>Входящие</option>
+                <option>Исходящие</option>
+                <option>Оба направления</option>
+              </select>
+              <div class="help">Входящие — порт 25. Исходящие — порт 26. Правило входящих не применяется к письму с порта 26.</div>
+            </div>
+            <div class="field">
+              <label>От кого</label>
+              <input type="text" value="" placeholder="пусто — любые отправители">
+              <div class="help">Конверт MAIL FROM. Заголовок From: сюда не входит — это условие поля «Что».</div>
+              <div class="callout">От кого: любые отправители этого направления</div>
+            </div>
+            <div class="field">
+              <label>Кому</label>
+              <input type="text" value="" placeholder="пусто — все получатели">
+              <div class="help">Конверт RCPT TO. Решение считается по каждому получателю отдельно.</div>
+              <div class="callout">Кому: все получатели этого направления</div>
+            </div>
+            <div class="field">
+              <label>Что</label>
+              <input type="text" value="спам-счёт не меньше 5" readonly>
+              <div class="help">Содержимое: спам-счёт, вирус, заголовок, тип, имя файла. Порог 5 — настройка.</div>
+            </div>
+            <div class="field">
+              <label>Когда</label>
+              <input type="text" value="" placeholder="пусто">
+              <div class="help">Момент приёма письма на шлюз. В плане отдельное значение для стартового правила не задано.</div>
+            </div>
+            <div class="field">
+              <label>Действия</label>
+              <div class="check-row"><input type="checkbox" checked disabled> Карантин в спам</div>
+              <div class="help">Карантин останавливает разбор. Сначала правки письма, потом останавливающее действие.</div>
+            </div>
+            <div class="field">
+              <label>Приоритет</label>
+              <input type="text" value="" placeholder="не задан в плане">
+              <div class="help">Больше число — раньше. Число приоритета стартового набора в плане не задано; в списке показан порядок таблицы.</div>
+            </div>
+          </div>
+          <div class="check-row"><input type="checkbox" checked disabled> Включено</div>
+          <div class="help">Выключенное правило не участвует.</div>
+          <div class="check-row"><input type="checkbox" checked disabled> Стоп</div>
+          <div class="help">После карантина разбор этого получателя прекращается.</div>
+          <div style="margin-top:10px"><button class="btn btn-primary" type="button">Сохранить</button></div>
+        </form>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

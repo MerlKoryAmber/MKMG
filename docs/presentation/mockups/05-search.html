@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>MK MG — Поиск письма</title>
+  <link rel="stylesheet" href="console.css">
+  <style>
+    .steps li { padding: 6px 0 6px 36px; }
+    .panel { margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">MK MG</div>
+      <nav class="nav">
+        <span class="nav-item">Сводка</span>
+        <span class="nav-item">Правила</span>
+        <span class="nav-item">Списки</span>
+        <span class="nav-item">Карантины</span>
+        <span class="nav-item active">Поиск</span>
+        <span class="nav-item">Очередь</span>
+        <span class="nav-item">Настройки</span>
+        <span class="nav-item">Роли</span>
+        <span class="nav-item">Журнал</span>
+      </nav>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <h1>Поиск письма</h1>
+        <div class="user-menu">Администратор ▾</div>
+      </header>
+      <div class="mock-banner">Макет. Экран будет на этапе 5</div>
+      <div class="content">
+        <div class="search-bar">
+          <input type="text" value="gw-7c1e90ab" aria-label="Идентификатор письма">
+          <span class="btn btn-primary">Найти</span>
+        </div>
+        <p class="lead">Путь письма gw-7c1e90ab. Данные вымышленные. Решение правил — по каждому получателю отдельно.</p>
+        <ol class="steps">
+          <li>
+            <strong>Приём</strong>
+            <div class="small">Порт 25, направление «Входящие». Отправитель конверта: news@partner.example. Адрес отправителя в сети: 203.0.113.40. Выдан идентификатор, письмо в очереди.</div>
+          </li>
+          <li>
+            <strong>Проверка получателей в AD на RCPT</strong>
+            <div class="small">sales@example.local — есть в каталоге. ivan@example.local — есть в каталоге. Письмо принято: не 550 и не 450.</div>
+          </li>
+          <li>
+            <strong>Проверки</strong>
+            <div class="small">SpamAssassin: счёт 2,4. ClamAV: чисто. DNSBL: нет в списке. SPF: пройден. DKIM: пройден. DMARC: пройден.</div>
+          </li>
+          <li>
+            <strong>Правила по каждому получателю</strong>
+            <div class="small">Пример правила, не из стартового набора: «Спам для sales@: счёт ≥ 2, Кому: группа sales@example.local». Для ivan@: правила стартового набора не сработали (счёт 2,4 &lt; 3) → доставка.</div>
+            <table style="margin-top:6px">
+              <thead>
+                <tr><th>Получатель</th><th>Сработало</th><th>Итог для получателя</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>sales@example.local</td><td>Спам для sales@: счёт ≥ 2, группа sales@ (пример, не стартовый набор)</td><td><span class="badge badge-q">карантин спама</span></td></tr>
+                <tr><td>ivan@example.local</td><td>правила стартового набора не сработали (счёт 2,4 &lt; 3)</td><td><span class="badge badge-ok">доставка</span></td></tr>
+              </tbody>
+            </table>
+          </li>
+          <li>
+            <strong>Итог</strong>
+            <div class="small">Итоги разные — письмо делится по получателям. sales@example.local — в карантине спама. ivan@example.local — доставка по маршруту. Оба факта в журнале с тем же идентификатором.</div>
+          </li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

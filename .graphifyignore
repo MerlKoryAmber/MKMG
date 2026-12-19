@@ -1,0 +1,22 @@
+# build/generated
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+*.egg-info/
+graphify-out/
+# tooling / vcs
+.git/
+.claude/
+tools/.cache/
+# data: test mail and archives are not code
+testdata/
+docs/archive/
+# assets
+*.min.js
+*.min.css

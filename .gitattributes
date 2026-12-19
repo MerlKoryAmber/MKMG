@@ -1,0 +1,8 @@
+# Файлы для Linux — всегда LF (иначе /bin/sh^M и сломанные конфиги на стенде)
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+deploy/** text eol=lf
+scripts/** text eol=lf
+*.png binary
+*.pdf binary

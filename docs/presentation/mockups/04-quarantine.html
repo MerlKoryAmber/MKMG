@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>MK MG — Карантин</title>
+  <link rel="stylesheet" href="console.css">
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">MK MG</div>
+      <nav class="nav">
+        <span class="nav-item">Сводка</span>
+        <span class="nav-item">Правила</span>
+        <span class="nav-item">Списки</span>
+        <span class="nav-item active">Карантины</span>
+        <span class="nav-item">Поиск</span>
+        <span class="nav-item">Очередь</span>
+        <span class="nav-item">Настройки</span>
+        <span class="nav-item">Роли</span>
+        <span class="nav-item">Журнал</span>
+      </nav>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <h1>Карантин</h1>
+        <div class="user-menu">Пользователь ivan ▾</div>
+      </header>
+      <div class="mock-banner">Макет. Экран будет на этапе 5</div>
+      <div class="content">
+        <p class="lead">Пользователь видит только свои адреса и алиасы. Срок хранения — настройка; значение ждёт ответа владельца. Три вкладки: спам, вирусы, вложения.</p>
+        <div class="tabs">
+          <span class="tab">Спам</span>
+          <span class="tab active">Вирусы</span>
+          <span class="tab">Вложения</span>
+        </div>
+        <div class="callout">На вкладке «Вирусы» кнопка «Выпустить» пользователю недоступна.</div>
+        <div class="panel" style="padding:0">
+          <table>
+            <thead>
+              <tr>
+                <th>Идентификатор</th>
+                <th>Получатель</th>
+                <th>Причина</th>
+                <th>Срок</th>
+                <th>Действия</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>gw-7f3a91c2</td>
+                <td>ivan@example.local</td>
+                <td>ClamAV: вирус</td>
+                <td>до решения владельца</td>
+                <td>
+                  <div class="row-actions">
+                    <span class="btn btn-disabled">Выпустить</span>
+                    <span class="btn btn-danger">Удалить</span>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td>gw-91aa04be</td>
+                <td>i.ivanov@example.local <span class="muted small">алиас</span></td>
+                <td>ClamAV: вирус</td>
+                <td>до решения владельца</td>
+                <td>
+                  <div class="row-actions">
+                    <span class="btn btn-disabled">Выпустить</span>
+                    <span class="btn btn-danger">Удалить</span>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="panel">
+          <h2>Для сравнения: вкладка «Спам» (фрагмент)</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Идентификатор</th>
+                <th>Получатель</th>
+                <th>Причина</th>
+                <th>Срок</th>
+                <th>Действия</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>gw-22c8d110</td>
+                <td>ivan@example.local</td>
+                <td>спам-счёт ≥ 5</td>
+                <td>до решения владельца</td>
+                <td>
+                  <div class="row-actions">
+                    <span class="btn btn-primary">Выпустить</span>
+                    <span class="btn btn-danger">Удалить</span>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td>gw-55e0aa77</td>
+                <td>i.ivanov@example.local <span class="muted small">алиас</span></td>
+                <td>спам-счёт ≥ 3</td>
+                <td>до решения владельца</td>
+                <td>
+                  <div class="row-actions">
+                    <span class="btn btn-primary">Выпустить</span>
+                    <span class="btn btn-danger">Удалить</span>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="small muted" style="margin-top:8px">Удаление и выпуск — с подтверждением внутри консоли, без окон браузера. В журнале действий выпуск и удаление — разные записи.</p>
+        </div>
+        <div class="panel">
+          <h2>Вкладка «Вложения» (фрагмент)</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Идентификатор</th>
+                <th>Получатель</th>
+                <th>Причина</th>
+                <th>Срок</th>
+                <th>Действия</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>gw-b19c4401</td>
+                <td>ivan@example.local</td>
+                <td>снято вложение report.exe</td>
+                <td>до решения владельца</td>
+                <td>
+                  <div class="row-actions">
+                    <span class="btn btn-primary">Выпустить</span>
+                    <span class="btn btn-danger">Удалить</span>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

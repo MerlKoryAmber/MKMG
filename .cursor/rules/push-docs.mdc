@@ -1,0 +1,15 @@
+---
+description: Перед любым git push — README, CHANGELOG, handoff, SKELETON
+alwaysApply: true
+---
+
+# Push → docs
+
+Перед **любым** `git push` в том же или предшествующем коммите обновить:
+
+1. `README.md` — если менялись возможности, запуск, службы, install, порты.
+2. `CHANGELOG.md` — дата **МСК**, заголовок, буллеты смысла.
+3. `docs/handoff/CURRENT.md` — срез, сделано, хвосты, «не делать», старт следующего агента.
+4. `docs/SKELETON.md` — если новые пути, модули, эндпоинты, таблицы, ADR.
+
+Устарели — не пушить. Cursor не пушит вообще (CLAUDE.md §1).

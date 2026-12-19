@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>MK MG — Что мы получим</title>
+  <style>
+    @page { size: 1280px 720px; margin: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      background: #0f1b2e;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      color: #1a1a1a;
+    }
+    .slide {
+      width: 1280px;
+      height: 720px;
+      page-break-after: always;
+      overflow: hidden;
+      position: relative;
+      background: #f4f6f8;
+    }
+    .slide:last-child { page-break-after: auto; }
+    .bar {
+      height: 8px;
+      background: #c9a96e;
+    }
+    .inner {
+      padding: 28px 44px 36px;
+      height: 712px;
+    }
+    h1 {
+      font-size: 32px;
+      color: #0f1b2e;
+      margin-bottom: 16px;
+      line-height: 1.2;
+    }
+    h2 {
+      font-size: 18px;
+      color: #0f1b2e;
+      margin: 12px 0 8px;
+    }
+    p, li { font-size: 18px; line-height: 1.45; }
+    ul { padding-left: 22px; }
+    li { margin: 6px 0; }
+    .muted { color: #5c6673; font-size: 15px; }
+    .title-slide {
+      background: #0f1b2e;
+      color: #fff;
+    }
+    .title-slide h1 { color: #fff; font-size: 40px; margin-top: 160px; }
+    .title-slide .sub { color: #c9a96e; font-size: 22px; margin-top: 18px; }
+    .title-slide .meta { color: #c5ced9; font-size: 16px; margin-top: 28px; }
+    .foot {
+      position: absolute;
+      left: 44px;
+      right: 44px;
+      bottom: 16px;
+      color: #8a94a3;
+      font-size: 12px;
+    }
+    .chain {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 28px 0 20px;
+    }
+    .node {
+      flex: 1;
+      background: #fff;
+      border: 1px solid #e2e5e9;
+      border-top: 4px solid #c9a96e;
+      border-radius: 8px;
+      padding: 16px 10px;
+      text-align: center;
+      font-weight: 700;
+      font-size: 15px;
+      min-height: 88px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .arrow { color: #c9a96e; font-size: 22px; font-weight: 700; }
+    .ports {
+      display: flex;
+      gap: 16px;
+      margin-top: 12px;
+    }
+    .port {
+      flex: 1;
+      background: #fff;
+      border: 1px solid #e2e5e9;
+      border-radius: 8px;
+      padding: 14px 16px;
+    }
+    .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #fff;
+      font-size: 13px;
+    }
+    th, td {
+      border: 1px solid #e2e5e9;
+      padding: 5px 7px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: #0f1b2e; color: #fff; font-weight: 600; }
+    .shot {
+      width: 100%;
+      height: 530px;
+      object-fit: contain;
+      object-position: top center;
+      background: #fff;
+      border: 1px solid #e2e5e9;
+    }
+    .shot-sm {
+      width: 100%;
+      height: 500px;
+      object-fit: contain;
+      object-position: top left;
+      background: #fff;
+      border: 1px solid #e2e5e9;
+    }
+    .caption {
+      margin-top: 8px;
+      font-size: 14px;
+      color: #3d4654;
+    }
+    .badge-mock {
+      display: inline-block;
+      background: #fff4d6;
+      border: 1px solid #e8c36a;
+      color: #6b4e16;
+      font-weight: 700;
+      font-size: 13px;
+      padding: 3px 8px;
+      margin-left: 8px;
+    }
+    .note {
+      background: #fff4d6;
+      border: 1px solid #e8c36a;
+      padding: 8px 12px;
+      font-size: 14px;
+      margin-top: 10px;
+    }
+    .flow li { font-size: 16px; margin: 4px 0; }
+    .stages { font-size: 12px; }
+    .stages th, .stages td { padding: 4px 6px; }
+    .q { font-size: 15px; }
+    .q li { margin: 3px 0; font-size: 15px; }
+  </style>
+</head>
+<body>
+
+  <section class="slide title-slide">
+    <div class="bar"></div>
+    <div class="inner">
+      <h1>MK MG — почтовый шлюз.<br>Что мы получим</h1>
+      <div class="sub">Черновик по PLAN.md v2</div>
+      <div class="meta">18.12.2026 · продукта ещё нет · экраны консоли — макеты</div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <div class="inner">
+      <h1>Зачем этот шлюз</h1>
+      <ul>
+        <li>Занимает место <strong>второго</strong> шлюза.</li>
+        <li>Последним решает судьбу письма: доставить, в карантин или отказать.</li>
+        <li>Первый шлюз и звено дополнительных проверок остаются в цепочке.</li>
+        <li>Боевой шлюз и боевую почту агенты не трогают.</li>
+      </ul>
+      <p class="muted" style="margin-top:24px">Источник: PLAN.md §2, §1.2</p>
+    </div>
+    <div class="foot">MK MG · черновик · слайд 2</div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <div class="inner">
+      <h1>Место в цепочке</h1>
+      <div class="chain">
+        <div class="node">Интернет</div>
+        <div class="arrow">→</div>
+        <div class="node">первый шлюз</div>
+        <div class="arrow">→</div>
+        <div class="node">доп. проверки</div>
+        <div class="arrow">→</div>
+        <div class="node">MK MG</div>
+        <div class="arrow">→</div>
+        <div class="node">почтовый сервер</div>
+      </div>
+      <p class="muted">Какой именно почтовый сервер стоит после шлюза — открытый вопрос владельца.</p>
+      <div class="ports">
+        <div class="port"><strong>Порт 25 — входящие</strong><br>от предыдущего звена</div>
+        <div class="port"><strong>Порт 26 — исходящие</strong><br>от доверенных сетей и почтового сервера</div>
+      </div>
+      <p class="muted" style="margin-top:16px">Направление задаёт порт приёма, не адрес. Источник: PLAN.md §2, §4, §3</p>
+    </div>
+    <div class="foot">MK MG · черновик · слайд 3</div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <div class="inner">
+      <h1>Что входит в первую версию</h1>
+      <div class="cols">
+        <ul>
+          <li>приём SMTP, два порта</li>
+          <li>проверка получателя в AD на RCPT</li>
+          <li>SpamAssassin, ClamAV, DNSBL, SPF, DKIM, DMARC</li>
+          <li>правила с явной областью применения</li>
+        </ul>
+        <ul>
+          <li>три карантина: спам, вирусы, вложения</li>
+          <li>поиск письма и очередь</li>
+          <li>исходящие: DKIM, дисклеймер, простые правила от утечек, маршруты</li>
+          <li>веб-консоль без ручной правки файлов</li>
+          <li>журнал с идентификатором на каждое письмо</li>
+        </ul>
+      </div>
+      <p class="muted" style="margin-top:20px">AlmaLinux 10, без контейнеров. Источник: PLAN.md §2, §4</p>
+    </div>
+    <div class="foot">MK MG · черновик · слайд 4</div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <div class="inner">
+      <h1>Поток письма</h1>
+      <ol class="flow" style="padding-left:22px">
+        <li>Postfix принимает соединение на 25 или 26.</li>
+        <li>Для входящих на RCPT: наш домен? ящик есть в AD?<br>нет в AD → <strong>550</strong>. AD недоступен → <strong>450</strong> (не 550).</li>
+        <li>Письмо принято в очередь, выдан идентификатор.</li>
+        <li>Проверки пишут вердикты.</li>
+        <li>Правила считаются по каждому получателю.</li>
+        <li>Итог: доставка по маршруту, карантин или отказ.</li>
+        <li>Почтовый сервер недоступен → письмо остаётся в очереди Postfix.</li>
+      </ol>
+      <div class="note">Письмо не теряется никогда: любой сбой — повтор в очереди или явный отказ в журнале. Это не настройка.</div>
+      <p class="muted" style="margin-top:10px">Источник: PLAN.md §6, §1.2</p>
+    </div>
+    <div class="foot">MK MG · черновик · слайд 5</div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <div class="inner">
+      <h1>Правила: к кому применяются <span class="badge-mock">Макет. Экран будет на этапе 5</span></h1>
+      <div class="cols">
+        <div>
+          <ul>
+            <li>«От кого» и «Кому» — конверт, не заголовки From:/To:.</li>
+            <li>Пустое «Кому» видно явно: все получатели этого направления.</li>
+            <li>Решение считается по каждому получателю отдельно.</li>
+            <li>Пример плана: sales@ — карантин, ivan@ — доставка.</li>
+          </ul>
+          <p class="caption">Макет карточки «Спам средний». Источник: PLAN.md §5.1–5.3</p>
+        </div>
+        <div>
+          <img class="shot-sm" src="img/02-rule-card.png" alt="Макет карточки правила">
+        </div>
+      </div>
+    </div>
+    <div class="foot">MK MG · черновик · слайд 6</div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <div class="inner">
+      <h1>Стартовый набор правил</h1>
+      <p class="note" style="margin-top:0">Шаблон, не боевая политика. После выгрузки прежнего шлюза набор заменяется согласованным.</p>
+      <div class="cols" style="margin-top:10px">
+        <div>
+          <h2>Входящие, порт 25</h2>
+          <table>
+            <thead><tr><th>Правило</th><th>Что</th><th>Действие</th></tr></thead>
+            <tbody>
+              <tr><td>Чёрный список</td><td>адреса и домены списка</td><td>отказ</td></tr>
+              <tr><td>Вирус</td><td>ClamAV нашёл вирус</td><td>карантин вирусов</td></tr>
+              <tr><td>Опасные файлы</td><td>.exe, .vbs, .bat и т.п.</td><td>снять вложение</td></tr>
+              <tr><td>Белый список</td><td>адреса и домены списка</td><td>принять</td></tr>
+              <tr><td>Спам высокий</td><td>счёт ≥ 10</td><td>отказ</td></tr>
+              <tr><td>Спам средний</td><td>счёт ≥ 5</td><td>карантин спама</td></tr>
+              <tr><td>Спам низкий</td><td>счёт ≥ 3</td><td>карантин спама</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <h2>Исходящие, порт 26</h2>
+          <table>
+            <thead><tr><th>Правило</th><th>Что</th><th>Действие</th></tr></thead>
+            <tbody>
+              <tr><td>Вирус</td><td>вирус</td><td>отказ, уведомить</td></tr>
+              <tr><td>Исходящий спам</td><td>счёт ≥ 3</td><td>отказ</td></tr>
+              <tr><td>Дисклеймер</td><td>внешние, домен в списке</td><td>добавить текст</td></tr>
+              <tr><td>Утечка, простое</td><td>тип, размер или шаблон</td><td>карантин или отказ</td></tr>
+            </tbody>
+          </table>
+          <p class="muted" style="margin-top:10px">Кому / от кого — как в таблицах плана. Пороги 3 / 5 / 10 — настройки.</p>
+        </div>
+      </div>
+    </div>
+    <div class="foot">Источник: PLAN.md §5.4 · MK MG · черновик · слайд 7</div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <div class="inner">
+      <h1>Сводка <span class="badge-mock">Макет. Экран будет на этапе 5</span></h1>
+      <img class="shot" src="img/01-summary.png" alt="Макет сводки">
+      <p class="caption">Макет. Экран будет на этапе 5. Принято, доставлено, карантин, отказ, очередь, состояние проверок. Числа вымышленные. PLAN.md §8 этап 5, §6.</p>
+    </div>
+    <div class="foot">MK MG · черновик · слайд 8</div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <div class="inner">
+      <h1>Карантин <span class="badge-mock">Макет. Экран будет на этапе 5</span></h1>
+      <img class="shot" src="img/04-quarantine.png" alt="Макет карантина">
+      <p class="caption">Макет. Экран будет на этапе 5. Вкладки спам / вирусы / вложения. У вирусов «Выпустить» пользователю недоступно. PLAN.md §2, §8 этапы 4 и 5.</p>
+    </div>
+    <div class="foot">MK MG · черновик · слайд 9</div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <div class="inner">
+      <h1>Поиск по идентификатору <span class="badge-mock">Макет. Экран будет на этапе 5</span></h1>
+      <img class="shot" src="img/05-search.png" alt="Макет поиска письма">
+      <p class="caption">Макет. Экран будет на этапе 5. Путь: порт 25 → проверки → правила по каждому получателю → итог. PLAN.md §5.3, §6, §8.</p>
+    </div>
+    <div class="foot">MK MG · черновик · слайд 10</div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <div class="inner">
+      <h1>Настройки <span class="badge-mock">Макет. Экран будет на этапе 5</span></h1>
+      <img class="shot" src="img/07-settings.png" alt="Макет настроек">
+      <p class="caption">Макет. Экран будет на этапе 5. Пороги 3 / 5 / 10. Срок карантина — открытый вопрос. Таймаут и срок кэша AD — настройки без чисел в плане. PLAN.md §5.4, §3, §1.2.</p>
+    </div>
+    <div class="foot">MK MG · черновик · слайд 11</div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <div class="inner">
+      <h1>Исходящие</h1>
+      <ul>
+        <li>Порт 26 уже с этапа 1; исходящий слой — этап 6.</li>
+        <li>Подпись DKIM. Ключ вне репозитория.</li>
+        <li>Дисклеймер — только у исходящих, внешним получателям.</li>
+        <li>Простые правила от утечек: тип, размер или шаблон.</li>
+        <li>Маршруты и лимит скорости на домен.</li>
+        <li>Письмо с порта 26 не проходит через входящие правила.</li>
+        <li>Со стенда наружу ничего не уходит: следующий узел — тестовый приёмник.</li>
+      </ul>
+      <p class="muted" style="margin-top:16px">Источник: PLAN.md §2, §5.4, §8 этап 6, §1.2</p>
+    </div>
+    <div class="foot">MK MG · черновик · слайд 12</div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <div class="inner">
+      <h1>Надёжность</h1>
+      <ul>
+        <li><strong>Письмо не теряется никогда.</strong> Сбой — очередь Postfix или явный отказ в журнале.</li>
+        <li>Стенд не шлёт почту наружу до пилота.</li>
+        <li>Боевой шлюз и боевую почту не трогаем. Выгрузки — только чтение.</li>
+        <li>Модель на этапе 7 только в тени: пишет вердикт, решение не меняет.</li>
+        <li>Один рабочий узел. Отказ узла — возврат маршрута на старый шлюз.</li>
+      </ul>
+      <p class="muted" style="margin-top:20px">Источник: PLAN.md §1.2, §8 этап 7, §10</p>
+    </div>
+    <div class="foot">MK MG · черновик · слайд 13</div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <div class="inner">
+      <h1>Чего не будет в первой версии</h1>
+      <div class="cols">
+        <div>
+          <h2>Не входит</h2>
+          <ul>
+            <li>замена первого шлюза</li>
+            <li>кластер</li>
+            <li>Fetchmail</li>
+            <li>полный DLP прежний шлюз</li>
+            <li>боевое включение модели</li>
+          </ul>
+        </div>
+        <div>
+          <h2>Запрещено</h2>
+          <ul>
+            <li>свой почтовый сервер вместо Postfix</li>
+            <li>свой антивирус</li>
+            <li>Kafka / RabbitMQ</li>
+            <li>контейнеры</li>
+            <li>правка боевого шлюза</li>
+            <li>переключение боевой почты</li>
+          </ul>
+        </div>
+      </div>
+      <p class="muted" style="margin-top:18px">Источник: PLAN.md §2, §1.2</p>
+    </div>
+    <div class="foot">MK MG · черновик · слайд 14</div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <div class="inner">
+      <h1>Этапы 0–9</h1>
+      <p class="muted" style="margin-bottom:8px">Оценка — раунды «ТЗ Cursor → проверка Claude», не календарь.</p>
+      <table class="stages">
+        <thead>
+          <tr><th>Этап</th><th>Раунды</th><th>Результат</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>0. Стенд и факты</td><td>1–2 захода Claude</td><td>вопросы §3 закрыты, стенд принимает тестовое письмо</td></tr>
+          <tr><td>1. Каркас, Postfix, AD, доставка</td><td>2–4</td><td>RCPT 550/450, письмо доходит до тестового приёмника</td></tr>
+          <tr><td>2. Проверки</td><td>2–3</td><td>вердикты на наборе писем</td></tr>
+          <tr><td>3. Каркас правил</td><td>3–5</td><td>тесты правил зелёные и умеют краснеть</td></tr>
+          <tr><td>4. Карантин</td><td>3–5</td><td>три типа, выпуск, удаление, сводка</td></tr>
+          <tr><td>5. Консоль</td><td>4–7</td><td>настройки без правки файлов</td></tr>
+          <tr><td>6. Исходящие</td><td>2–4</td><td>подпись, дисклеймер, маршруты</td></tr>
+          <tr><td>7. Метки и модель</td><td>2–4</td><td>модель только в тени</td></tr>
+          <tr><td>8. Укрепление и прогон</td><td>2–4</td><td>чеклист сбоев и нагрузки</td></tr>
+          <tr><td>9. Пилот</td><td>по запросу</td><td>тень, потом доля потока</td></tr>
+        </tbody>
+      </table>
+      <p class="muted" style="margin-top:8px">Источник: PLAN.md §8. Этап 5 не начинать, пока не приняты 1–4.</p>
+    </div>
+    <div class="foot">MK MG · черновик · слайд 15</div>
+  </section>
+
+  <section class="slide">
+    <div class="bar"></div>
+    <div class="inner">
+      <h1>Что нужно от владельца</h1>
+      <p class="muted" style="margin-bottom:8px">Открытые вопросы. Пока нет ответов, этап 0 не закрывать. Вопрос 10 уже решён: Python 3 + FastAPI.</p>
+      <ol class="q" style="padding-left:22px">
+        <li>Какой почтовый сервер после шлюза и кто шлёт на шлюз исходящие.</li>
+        <li>Домены, контроллеры AD, атрибуты ящика и алиасов.</li>
+        <li>Проверяет ли первый шлюз получателя и доходит ли исходный RCPT.</li>
+        <li>Что делают «дополнительные проверки» между прежним шлюзом.</li>
+        <li>Можно ли выгрузить правила, списки и журналы прежнего шлюза.</li>
+        <li>Где сейчас исходящие правила, DKIM и дисклеймеры.</li>
+        <li>Срок карантина: 7 дней или другой.</li>
+        <li>Лицензии Spamhaus и коммерческого антивируса.</li>
+        <li>Есть ли стенд AlmaLinux 10 и тестовый AD; как на него ходить, что на стенде чужое.</li>
+      </ol>
+      <p class="q" style="margin-top:6px">11. Git-репозиторий и remote.</p>
+      <p class="muted" style="margin-top:8px">Источник: PLAN.md §3</p>
+    </div>
+    <div class="foot">MK MG · черновик · слайд 16</div>
+  </section>
+
+</body>
+</html>

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>MK MG — Очередь</title>
+  <link rel="stylesheet" href="console.css">
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">MK MG</div>
+      <nav class="nav">
+        <span class="nav-item">Сводка</span>
+        <span class="nav-item">Правила</span>
+        <span class="nav-item">Списки</span>
+        <span class="nav-item">Карантины</span>
+        <span class="nav-item">Поиск</span>
+        <span class="nav-item active">Очередь</span>
+        <span class="nav-item">Настройки</span>
+        <span class="nav-item">Роли</span>
+        <span class="nav-item">Журнал</span>
+      </nav>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <h1>Очередь</h1>
+        <div class="user-menu">Администратор ▾</div>
+      </header>
+      <div class="mock-banner">Макет. Экран будет на этапе 5</div>
+      <div class="content">
+        <p class="lead">Письма в отложенной доставке Postfix. Почтовый сервер недоступен — письмо остаётся в очереди, не удаляется молча. Следующий узел на макете: 10.0.0.5.</p>
+        <div class="panel" style="padding:0">
+          <table>
+            <thead>
+              <tr>
+                <th>Идентификатор</th>
+                <th>Направление</th>
+                <th>От кого</th>
+                <th>Кому</th>
+                <th>Причина</th>
+                <th>Принято</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>gw-a01f33c8</td>
+                <td>Входящие</td>
+                <td>news@partner.example</td>
+                <td>ivan@example.local</td>
+                <td>почтовый сервер недоступен</td>
+                <td>18.12.2026 14:12 МСК</td>
+              </tr>
+              <tr>
+                <td>gw-b77d1209</td>
+                <td>Входящие</td>
+                <td>hr@partner.example</td>
+                <td>anna@example.local</td>
+                <td>почтовый сервер недоступен</td>
+                <td>18.12.2026 14:18 МСК</td>
+              </tr>
+              <tr>
+                <td>gw-c4e81aa0</td>
+                <td>Входящие</td>
+                <td>client@partner.example</td>
+                <td>ivan@example.local</td>
+                <td>почтовый сервер недоступен</td>
+                <td>18.12.2026 14:21 МСК</td>
+              </tr>
+              <tr>
+                <td>gw-d90bb215</td>
+                <td>Входящие</td>
+                <td>ops@partner.example</td>
+                <td>sales@example.local</td>
+                <td>почтовый сервер недоступен</td>
+                <td>18.12.2026 14:27 МСК</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small muted">Повтор доставки выполняет Postfix. Пустой следующий узел на установке тоже оставляет письма в очереди.</p>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
