@@ -1,0 +1,220 @@
+"""CLI for rules and quarantine (stages 3–4, ADR-0012); the console takes over at stage 5.
+
+    mkmg rules import FILE|- [--apply] | rules import --starter [--apply] [--if-empty]
+    mkmg rules export | rules list
+    mkmg rules test FILE.eml --to ADDR [--to ADDR] [--from ADDR] [--direction in|out] [--client IP]
+    mkmg quarantine list [--recipient ADDR] [--state held] | show ID
+    mkmg quarantine release ID [--virus-confirmed] | delete ID | daily
+"""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import sys
+
+from sqlalchemy import select
+
+from gw import config
+from gw.db import make_engine, make_session_factory
+
+
+def _session(cfg: config.BootstrapConfig):
+    return make_session_factory(make_engine(cfg.database_url))()
+
+
+def _read(path: str) -> bytes:
+    if path == "-":
+        return sys.stdin.buffer.read()
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def _actor(args: argparse.Namespace) -> str:
+    return args.actor or f"cli:{getpass.getuser()}"
+
+
+def cmd_rules_import(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    from gw.rules import store
+
+    if args.starter == bool(args.file):
+        print("give either FILE (or - for stdin) or --starter", file=sys.stderr)
+        return 2
+    text = store.starter_text() if args.starter else _read(args.file).decode("utf-8")
+    with _session(cfg) as session:
+        if args.if_empty and store.has_rules(session):
+            print("rules already exist: nothing imported")
+            return 0
+        rep = store.import_rules(session, text, _actor(args), apply=args.apply)
+    print("\n".join(rep.lines()))
+    if not rep.changed:
+        print("nothing to change")
+    elif not args.apply:
+        print("dry run: nothing written; add --apply to make these changes")
+    else:
+        print("applied")
+    return 0
+
+
+def cmd_rules_export(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
+    from gw.rules import store
+
+    with _session(cfg) as session:
+        sys.stdout.write(store.export_rules(session))
+    return 0
+
+
+def cmd_rules_list(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
+    from gw.db.models_rules import Rule
+
+    with _session(cfg) as session:
+        for r in session.scalars(select(Rule).order_by(Rule.priority.desc(), Rule.name)):
+            body = r.body or {}
+            fields = " ".join(f"{f}={','.join(body.get(f) or []) or 'any'}"
+                              for f in ("from", "to", "what", "when"))
+            acts = ",".join(a.get("type", "?") + (f":{a['kind']}" if "kind" in a else "")
+                            for a in body.get("actions") or [])
+            print(f"{r.priority:>3} {'on ' if r.enabled else 'off'} {r.direction:<4} v{r.version:<3} "
+                  f"{r.name} | {fields} | {acts}")
+    return 0
+
+
+def cmd_rules_test(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    """Dry run: run the checks and the rules on a file; nothing is stored, delivered or quarantined."""
+    from gw.mail import checks
+    from gw.mail.dispatch import _verdicts
+    from gw.rules import engine, store
+    from gw.rules import facts as F
+
+    raw = _read(args.file)
+    with _session(cfg) as session:
+        cc = checks.CheckConfig.load(session)
+        results = checks.run_checks(raw, args.direction, args.client or None, cc)
+        ruleset = store.load(session)
+        facts = F.build(raw, args.direction, args.sender, args.client or None, _verdicts(results))
+        shown = (f"{r.source}={r.result}" + (f"/{r.score:.1f}" if r.score is not None else "")
+                 for r in results)
+        print("verdicts: " + " ".join(shown))
+        print("attachments: " + (", ".join(f"{a.filename or '(no name)'} [{a.content_type}]"
+                                           for a in facts.attachments) or "none"))
+        if ruleset.empty:
+            print("no rules in the database: stage 2 behaviour (virus / broken MIME held)")
+        directory = store.DbDirectory(session)
+        for rcpt in args.to:
+            d = engine.evaluate(ruleset, facts, rcpt, directory)
+            final = d.final + (f" ({d.kind})" if d.kind else "")
+            changes = ", ".join(f"{c.type} by {c.rule_name}" for c in d.changes) or "none"
+            hits = ("; ".join(f"{h.rule_name} v{h.rule_version} → {h.action}" for h in d.hits)
+                    or "no rule matched")
+            print(f"{rcpt}: {final} | changes: {changes} | {hits}")
+    return 0
+
+
+def _vault(cfg: config.BootstrapConfig):
+    from gw.quarantine.store import Vault
+
+    return Vault.from_files(cfg.data_dir, cfg.mail_key_file)
+
+
+def cmd_q_list(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    from gw.db.models_rules import QuarantineItem as Q
+
+    with _session(cfg) as session:
+        q = select(Q).order_by(Q.created_at.desc()).limit(args.limit)
+        if args.recipient:
+            q = q.where(Q.recipient == args.recipient.lower())
+        if args.state != "any":
+            q = q.where(Q.state == args.state)
+        for it in session.scalars(q):
+            score = f"{it.score:.1f}" if it.score is not None else "-"
+            print(f"{it.id:>6} {it.created_at:%Y-%m-%d %H:%M}Z {it.state:<8} {it.kind:<10} {it.gw_id} "
+                  f"{it.recipient} <{it.sender}> score={score} {it.subject[:60]!r}")
+    return 0
+
+
+def cmd_q_show(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    from gw.quarantine import store as q
+
+    with _session(cfg) as session:
+        raw = q.original(session, _vault(cfg), args.id)
+    head = raw.split(b"\n\n", 1)[0].split(b"\r\n\r\n", 1)[0]
+    sys.stdout.write(head.decode("utf-8", errors="replace") + "\n")
+    return 0
+
+
+def cmd_q_release(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    from gw.quarantine import store as q
+
+    with _session(cfg) as session:
+        item = q.release(session, _vault(cfg), args.id, _actor(args), allow_virus=args.virus_confirmed)
+    print(f"released item {item.id} ({item.kind}) to {item.recipient}")
+    return 0
+
+
+def cmd_q_delete(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    from gw.quarantine import store as q
+
+    with _session(cfg) as session:
+        item = q.delete(session, args.id, _actor(args))
+    print(f"deleted item {item.id} ({item.kind}) of {item.recipient}")
+    return 0
+
+
+def cmd_q_daily(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
+    """Timer job: expire old items, then send the daily reports."""
+    from gw.quarantine import report
+    from gw.quarantine import store as q
+
+    with _session(cfg) as session:
+        expired = q.purge(session)
+        sent = report.send_daily(session, _vault(cfg).key)
+    print(f"expired {expired}; reports sent {sent}")
+    return 0
+
+
+def add_parsers(sub) -> None:
+    from gw.quarantine.store import QuarantineError
+    from gw.rules.engine import RuleError
+
+    # errors of these commands are user errors: printed, exit 2 (gw.cli.main catches ValueError/RuntimeError)
+    assert issubclass(RuleError, ValueError) and issubclass(QuarantineError, Exception)
+
+    ru = sub.add_parser("rules", help="rules (YAML until the console)")
+    ru = ru.add_subparsers(dest="ru_cmd", required=True)
+    im = ru.add_parser("import", help="make the rules exactly as in FILE (dry run without --apply)")
+    im.add_argument("file", nargs="?", help="YAML file, or - for stdin")
+    im.add_argument("--starter", action="store_true", help="the built-in starter set (PLAN §5.4)")
+    im.add_argument("--apply", action="store_true", help="write the changes")
+    im.add_argument("--if-empty", action="store_true", help="only when there are no rules yet (install)")
+    im.add_argument("--actor")
+    im.set_defaults(func=cmd_rules_import)
+    ru.add_parser("export", help="print all groups and rules as YAML").set_defaults(func=cmd_rules_export)
+    ru.add_parser("list", help="rules by priority").set_defaults(func=cmd_rules_list)
+    te = ru.add_parser("test", help="dry run of checks and rules on a message file")
+    te.add_argument("file", help=".eml file, or - for stdin")
+    te.add_argument("--to", action="append", required=True, help="recipient (repeat for several)")
+    te.add_argument("--from", dest="sender", default="", help="envelope sender")
+    te.add_argument("--direction", choices=("in", "out"), default="in")
+    te.add_argument("--client", default="", help="client IP address")
+    te.set_defaults(func=cmd_rules_test)
+
+    qu = sub.add_parser("quarantine", help="quarantine").add_subparsers(dest="q_cmd", required=True)
+    ls = qu.add_parser("list", help="items, newest first")
+    ls.add_argument("--recipient")
+    ls.add_argument("--state", choices=("held", "released", "deleted", "expired", "any"), default="held")
+    ls.add_argument("--limit", type=int, default=50)
+    ls.set_defaults(func=cmd_q_list)
+    sh = qu.add_parser("show", help="headers of the original message")
+    sh.add_argument("id", type=int)
+    sh.set_defaults(func=cmd_q_show)
+    rl = qu.add_parser("release", help="deliver the original to its recipient")
+    rl.add_argument("id", type=int)
+    rl.add_argument("--virus-confirmed", action="store_true",
+                    help="administrator releases a virus deliberately")
+    rl.add_argument("--actor")
+    rl.set_defaults(func=cmd_q_release)
+    de = qu.add_parser("delete", help="delete an item")
+    de.add_argument("id", type=int)
+    de.add_argument("--actor")
+    de.set_defaults(func=cmd_q_delete)
+    qu.add_parser("daily", help="expire old items and send the daily reports").set_defaults(func=cmd_q_daily)

@@ -17,6 +17,7 @@ DEFAULT_WEB_PORT = 8600
 DEFAULT_DATA_DIR = "/var/lib/mkmg"
 DEFAULT_POLICY_PORT = 10040  # fixed in the generated Postfix config (gw.mail.postfix.POLICY)
 DEFAULT_AD_SECRET_FILE = "/etc/mkmg/ad.secret"
+DEFAULT_MAIL_KEY_FILE = "/etc/mkmg/mail.key"  # quarantine encryption key (ADR-0012)
 ENV_FILE = "/etc/mkmg/mkmg.env"
 # Until the console has TLS and auth (stage 5) the web service must stay on loopback (ADR-0009).
 # IPv4 loopback only: install.sh and `mkmg health` probe 127.0.0.1 (no IPv6 URL handling needed).
@@ -31,6 +32,7 @@ class BootstrapConfig:
     data_dir: str
     policy_port: int = DEFAULT_POLICY_PORT
     ad_secret_file: str = DEFAULT_AD_SECRET_FILE
+    mail_key_file: str = DEFAULT_MAIL_KEY_FILE
 
 
 def load(env: dict[str, str] | None = None) -> BootstrapConfig:
@@ -51,6 +53,7 @@ def load(env: dict[str, str] | None = None) -> BootstrapConfig:
         web_port=port,
         data_dir=env.get("MKMG_DATA_DIR", DEFAULT_DATA_DIR),
         ad_secret_file=env.get("MKMG_AD_SECRET_FILE", DEFAULT_AD_SECRET_FILE),
+        mail_key_file=env.get("MKMG_MAIL_KEY_FILE", DEFAULT_MAIL_KEY_FILE),
     )
 
 

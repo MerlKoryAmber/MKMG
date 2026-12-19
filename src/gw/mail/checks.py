@@ -61,12 +61,14 @@ def run_checks(raw: bytes, direction: str, client_ip: str | None, cfg: CheckConf
     out = [scanners.mime(raw)]
     out.append(clamav(raw, cfg.timeout) if cfg.antivirus
                else Result("antivirus", "not_checked", detail="switched off"))
-    if direction != "in":
-        out += [Result(s, "not_checked", detail="outbound") for s in ("spam", "dkim", "spf", "dmarc")]
-        return out
+    # spam is scored both ways (outbound spam rule, PLAN.md §5.4)
     spam = (spamassassin(raw, cfg.timeout, cfg.spam_max_bytes) if cfg.spam
             else Result("spam", "not_checked", detail="switched off"))
-    out += [spam, scanners.dkim_from_tests(spam)]
+    out.append(spam)
+    if direction != "in":
+        out += [Result(s, "not_checked", detail="outbound") for s in ("dkim", "spf", "dmarc")]
+        return out
+    out.append(scanners.dkim_from_tests(spam))
     if not cfg.spf:
         out.append(Result("spf", "not_checked", detail="switched off"))
     elif client_ip and in_networks(client_ip, cfg.spf_skip):

@@ -3,6 +3,9 @@
 AD is not on the path of a message: ``mkmg-policy`` downloads all addresses (mail, proxyAddresses smtp:,
 userPrincipalName) every ``ad.sync_interval_minutes`` into ``ad_addresses``; RCPT checks only the database.
 
+Stage 3 (ADR-0012): every address keeps its owner (the directory object), and owners keep their
+groups with nesting already expanded, for the "AD user" and "AD group" objects of rules.
+
 Protection against a bad download replacing a good list: an empty result or a drop larger than
 ``ad.sync_max_drop_percent`` is refused and recorded as a failed sync; the previous list stays.
 """
@@ -17,10 +20,14 @@ from sqlalchemy import delete, func, insert, select
 from sqlalchemy.orm import Session
 
 from gw.db.models import AdAddress, AdSyncState, AdUnknown
+from gw.db.models_rules import AdGroupMember, AdOwner
 
 __all__ = ["AdAddress", "AdConfig", "AdError", "AdSyncState", "AdUnknown", "sync"]
 
 ATTRIBUTES = ("mail", "proxyAddresses", "userPrincipalName")
+OWNER_ATTRIBUTES = ("sAMAccountName", "memberOf")
+GROUP_FILTER = "(objectClass=group)"
+MAX_NESTING = 32  # group cycles in AD are possible; expansion stops here
 
 
 class AdError(Exception):
@@ -80,12 +87,18 @@ def ldap3_fetch(cfg: AdConfig) -> list[dict[str, list[str]]]:
         conn.bind()
         try:
             out = []
-            for item in conn.extend.standard.paged_search(cfg.base_dn, cfg.sync_filter, SUBTREE,
-                                                          attributes=list(ATTRIBUTES), paged_size=500,
-                                                          generator=True):
-                if item.get("type") == "searchResEntry":
-                    out.append({k: list(v) if isinstance(v, list) else [v]
-                                for k, v in item["attributes"].items() if v})
+            searches = ((cfg.sync_filter, [*ATTRIBUTES, *OWNER_ATTRIBUTES], False),
+                        (GROUP_FILTER, ["cn", "memberOf"], True))
+            for flt, attrs, is_group in searches:
+                for item in conn.extend.standard.paged_search(cfg.base_dn, flt, SUBTREE, attributes=attrs,
+                                                              paged_size=500, generator=True):
+                    if item.get("type") == "searchResEntry":
+                        entry = {k: list(v) if isinstance(v, list) else [v]
+                                 for k, v in item["attributes"].items() if v}
+                        entry["_dn"] = [item.get("dn", "")]
+                        if is_group:
+                            entry["_group"] = ["1"]
+                        out.append(entry)
             return out
         finally:
             conn.unbind()
@@ -113,9 +126,14 @@ def sync(session: Session, cfg: AdConfig, domains: frozenset[str], max_drop_perc
             raise AdError("AD is not configured (servers, search base, service account, password)")
         if not domains:
             raise AdError("no accepted domains (mail.relay_domains)")
-        found: set[str] = set()
-        for entry in fetch(cfg):
-            found |= addresses_of(entry, domains)
+        found: dict[str, str | None] = {}
+        entries = fetch(cfg)
+        for entry in entries:
+            if entry.get("_group"):
+                continue
+            dn = _first(entry, "_dn")
+            for address in sorted(addresses_of(entry, domains)):
+                found.setdefault(address, dn)
         before = st.address_count or 0
         if not found:
             raise AdError("AD returned no addresses for the accepted domains; previous list kept")
@@ -127,10 +145,62 @@ def sync(session: Session, cfg: AdConfig, domains: frozenset[str], max_drop_perc
         session.commit()
         return False, str(exc)
     session.execute(delete(AdAddress))
-    session.execute(insert(AdAddress), [{"address": a, "synced_at": now} for a in sorted(found)])
+    session.execute(insert(AdAddress), [{"address": a, "synced_at": now, "owner_dn": o}
+                                        for a, o in sorted(found.items())])
+    _store_owners(session, entries, set(found.values()))
     st.last_ok_at, st.address_count, st.last_error = now, len(found), None
     session.commit()
     return True, f"{len(found)} addresses"
+
+
+def _first(entry: dict[str, list[str]], attr: str) -> str | None:
+    values = entry.get(attr) or ()
+    return str(values[0]).strip().lower() if values and str(values[0]).strip() else None
+
+
+def _cn(dn: str) -> str:
+    head = dn.split(",", 1)[0]
+    return head.partition("=")[2].strip().lower() if "=" in head else dn
+
+
+def expand_groups(direct: list[str], parents: dict[str, list[str]]) -> set[str]:
+    """All groups an object belongs to, through nested groups (memberOf of the groups themselves)."""
+    seen: set[str] = set()
+    level = [g.lower() for g in direct]
+    for _ in range(MAX_NESTING):
+        level = [g for g in level if g not in seen]
+        if not level:
+            break
+        seen.update(level)
+        level = [p for g in level for p in parents.get(g, ())]
+    return seen
+
+
+def _store_owners(session: Session, entries: list[dict[str, list[str]]], owners: set[str | None]) -> None:
+    groups = {_first(e, "_dn"): [str(p).lower() for p in e.get("memberOf") or ()]
+              for e in entries if e.get("_group") and _first(e, "_dn")}
+    names = {_first(e, "_dn"): (_first(e, "cn") or "") for e in entries if e.get("_group")}
+    session.execute(delete(AdGroupMember))
+    session.execute(delete(AdOwner))
+    owner_rows: dict[str, dict] = {}
+    member_rows: dict[tuple[str, str], dict] = {}
+    for e in entries:
+        dn = _first(e, "_dn")
+        # owners are the objects that own an address (the group search only supplies nesting)
+        if e.get("_group") or not dn or dn not in owners or dn in owner_rows:
+            continue
+        owner_rows[dn] = {"dn": dn, "sam": _first(e, "sAMAccountName"), "upn": _first(e, "userPrincipalName")}
+        for g in expand_groups(list(e.get("memberOf") or ()), groups):
+            member_rows[(g, dn)] = {"group_dn": g, "owner_dn": dn, "group_name": names.get(g) or _cn(g)}
+    if owner_rows:
+        session.execute(insert(AdOwner), list(owner_rows.values()))
+    if member_rows:
+        session.execute(insert(AdGroupMember), list(member_rows.values()))
+
+
+def owner_of(session: Session, address: str) -> str | None:
+    row = session.get(AdAddress, address.lower())
+    return row.owner_dn if row is not None else None
 
 
 def known(session: Session, address: str) -> bool:

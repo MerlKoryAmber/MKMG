@@ -1,0 +1,243 @@
+"""Rules in the database: load a rule set for the filter, AD directory lookups, YAML import / export.
+
+YAML is the supported way to edit rules until the console (stage 5):
+
+    groups:
+      - {name: blocklist, kind: who, items: [{type: domain, value: spam.example}]}
+    rules:
+      - {name: Blocklist, direction: in, priority: 98, from: [blocklist], actions: [{type: block}]}
+
+Import is a dry run unless ``apply`` is set (CLAUDE.md §5): it reports what would change. Every
+changed rule gets a new version in ``rule_versions``; every change is in ``audit``.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from functools import lru_cache
+from importlib import resources
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from gw.db.models import AdAddress, Audit, utcnow
+from gw.db.models_rules import AdGroupMember, AdOwner, ObjectGroup, ObjectItem, Rule, RuleVersion
+from gw.rules.engine import Group, PreparedRule, RuleError, RuleSet, prepare_group, prepare_rule
+from gw.settings import SettingsService
+
+STARTER = "starter.yaml"
+
+
+# --- rule set for the filter --------------------------------------------------------------------------------
+def load(session: Session) -> RuleSet:
+    """Enabled rules, prepared. A broken rule raises RuleError: the filter defers, never skips a rule."""
+    s = SettingsService(session)
+    groups = _groups(session, s)
+    rules = []
+    for r in session.scalars(select(Rule).where(Rule.enabled.is_(True))):
+        rules.append(prepare_rule(r.id, r.name, r.version, r.direction, r.priority, r.body or {}, groups))
+    rules.sort(key=lambda x: (-x.priority, x.name))
+    return RuleSet(tuple(rules), ZoneInfo(s.get("rules.timezone")))
+
+
+def _groups(session: Session, s: SettingsService) -> dict[str, Group]:
+    return {g.name: prepare_group(g.name, g.kind, [(i.type, i.value) for i in g.items], s.get)
+            for g in session.scalars(select(ObjectGroup))}
+
+
+class DbDirectory:
+    """AD lookups for one message, from the downloaded tables (AD itself is never asked here)."""
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    @lru_cache(maxsize=256)  # noqa: B019 — one instance per message
+    def owner(self, address: str) -> str | None:
+        row = self.session.get(AdAddress, address.lower())
+        return row.owner_dn if row is not None else None
+
+    @lru_cache(maxsize=256)  # noqa: B019
+    def user_owner(self, ident: str) -> str | None:
+        ident = ident.lower()
+        if "=" in ident and self.session.get(AdOwner, ident) is not None:
+            return ident
+        q = select(AdOwner).where((AdOwner.sam == ident) | (AdOwner.upn == ident))
+        row = self.session.scalars(q).first()
+        return row.dn if row is not None else self.owner(ident)
+
+    @lru_cache(maxsize=256)  # noqa: B019
+    def in_group(self, owner_dn: str, group: str) -> bool:
+        col = AdGroupMember.group_dn if "=" in group else AdGroupMember.group_name
+        q = select(AdGroupMember).where(AdGroupMember.owner_dn == owner_dn, col == group.lower())
+        return self.session.scalars(q).first() is not None
+
+
+# --- import / export ---------------------------------------------------------------------------------------
+@dataclass
+class ImportReport:
+    groups_added: list[str] = field(default_factory=list)
+    groups_changed: list[str] = field(default_factory=list)
+    groups_removed: list[str] = field(default_factory=list)
+    rules_added: list[str] = field(default_factory=list)
+    rules_changed: list[str] = field(default_factory=list)
+    rules_removed: list[str] = field(default_factory=list)
+
+    @property
+    def changed(self) -> bool:
+        return any(getattr(self, k) for k in self.__dataclass_fields__)
+
+    def lines(self) -> list[str]:
+        out = []
+        for k in self.__dataclass_fields__:
+            names = getattr(self, k)
+            out.append(f"{k.replace('_', ' ')}: {len(names)}" + (f" ({', '.join(names)})" if names else ""))
+        return out
+
+
+def starter_text() -> str:
+    return resources.files("gw.rules").joinpath(STARTER).read_text(encoding="utf-8")
+
+
+def parse_yaml(text: str) -> dict[str, Any]:
+    import yaml
+
+    try:
+        data = yaml.safe_load(text) or {}
+    except yaml.YAMLError as exc:
+        raise RuleError(f"not valid YAML: {exc}") from exc
+    if not isinstance(data, dict) or not set(data) <= {"groups", "rules"}:
+        raise RuleError("expected a mapping with 'groups' and 'rules'")
+    return {"groups": data.get("groups") or [], "rules": data.get("rules") or []}
+
+
+def _norm_group(g: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(g, dict) or not g.get("name"):
+        raise RuleError(f"group without a name: {g!r}")
+    items = [{"type": i.get("type"), "value": i.get("value")} for i in g.get("items") or []]
+    return {"name": str(g["name"]), "kind": g.get("kind"), "description": str(g.get("description", "")),
+            "items": items}
+
+
+def _norm_rule(r: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(r, dict) or not r.get("name"):
+        raise RuleError(f"rule without a name: {r!r}")
+    body = {f: list(r.get(f) or []) for f in ("from", "to", "what", "when")}
+    body["actions"] = list(r.get("actions") or [])
+    return {"name": str(r["name"]), "direction": r.get("direction"), "priority": r.get("priority"),
+            "enabled": bool(r.get("enabled", True)), "body": body}
+
+
+def validate(data: dict[str, Any], s: SettingsService) -> tuple[list[dict], list[dict]]:
+    """Normalise and check everything before anything is written (one bad item rejects the file)."""
+    groups = [_norm_group(g) for g in data["groups"]]
+    rules = [_norm_rule(r) for r in data["rules"]]
+    for kind, seq in (("group", groups), ("rule", rules)):
+        names = [x["name"] for x in seq]
+        dup = sorted({n for n in names if names.count(n) > 1})
+        if dup:
+            raise RuleError(f"duplicate {kind} names: {', '.join(dup)}")
+    prepared = {g["name"]: prepare_group(g["name"], g["kind"], [(i["type"], i["value"]) for i in g["items"]],
+                                         s.get) for g in groups}
+    for r in rules:
+        prepare_rule(None, r["name"], 1, r["direction"], r["priority"], r["body"], prepared)
+    return groups, rules
+
+
+def import_rules(session: Session, text: str, actor: str, apply: bool = False) -> ImportReport:
+    """Make the database hold exactly the groups and rules of the file (``--replace`` semantics)."""
+    s = SettingsService(session)
+    groups, rules = validate(parse_yaml(text), s)
+    rep = ImportReport()
+    have_g = {g.name: g for g in session.scalars(select(ObjectGroup))}
+    have_r = {r.name: r for r in session.scalars(select(Rule))}
+    for g in groups:
+        old = have_g.get(g["name"])
+        if old is None:
+            rep.groups_added.append(g["name"])
+        elif _group_dict(old) != g:
+            rep.groups_changed.append(g["name"])
+    rep.groups_removed = sorted(set(have_g) - {g["name"] for g in groups})
+    for r in rules:
+        old = have_r.get(r["name"])
+        if old is None:
+            rep.rules_added.append(r["name"])
+        elif _rule_dict(old) != r:
+            rep.rules_changed.append(r["name"])
+    rep.rules_removed = sorted(set(have_r) - {r["name"] for r in rules})
+    if not apply or not rep.changed:
+        return rep
+    for name in rep.rules_removed:
+        _audit(session, actor, "rule.delete", name, _rule_dict(have_r[name]), None)
+        session.delete(have_r[name])
+    for name in rep.groups_removed:
+        _audit(session, actor, "group.delete", name, _group_dict(have_g[name]), None)
+        session.delete(have_g[name])
+    for g in groups:
+        if g["name"] in rep.groups_added or g["name"] in rep.groups_changed:
+            row = have_g.get(g["name"]) or ObjectGroup(name=g["name"])
+            old = _group_dict(row) if g["name"] in have_g else None
+            row.kind, row.description = g["kind"], g["description"]
+            row.updated_by, row.updated_at = actor, utcnow()
+            if row.id is not None:
+                session.execute(delete(ObjectItem).where(ObjectItem.group_id == row.id))
+                session.expire(row, ["items"])
+            row.items = [ObjectItem(type=i["type"], value=i["value"]) for i in g["items"]]
+            session.add(row)
+            _audit(session, actor, "group.set", g["name"], old, g)
+    for r in rules:
+        if r["name"] in rep.rules_added or r["name"] in rep.rules_changed:
+            row = have_r.get(r["name"])
+            old = _rule_dict(row) if row is not None else None
+            if row is None:
+                row = Rule(name=r["name"], version=0)
+                session.add(row)
+            row.direction, row.priority = r["direction"], r["priority"]
+            row.enabled, row.body = r["enabled"], r["body"]
+            row.version = (row.version or 0) + 1
+            row.updated_by, row.updated_at = actor, utcnow()
+            session.flush()
+            session.add(RuleVersion(rule_id=row.id, version=row.version, snapshot=r, actor=actor,
+                                    at=utcnow()))
+            _audit(session, actor, "rule.set", r["name"], old, r)
+    session.commit()
+    return rep
+
+
+def export_rules(session: Session) -> str:
+    import yaml
+
+    groups = session.scalars(select(ObjectGroup).order_by(ObjectGroup.name))
+    data = {"groups": [_group_dict(g) for g in groups],
+            "rules": [{"name": d["name"], "direction": d["direction"], "priority": d["priority"],
+                       "enabled": d["enabled"], **d["body"]}
+                      for d in (_rule_dict(r) for r in session.scalars(
+                          select(Rule).order_by(Rule.priority.desc(), Rule.name)))]}
+    return yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=110)
+
+
+def _group_dict(g: ObjectGroup) -> dict[str, Any]:
+    return {"name": g.name, "kind": g.kind, "description": g.description or "",
+            "items": [{"type": i.type, "value": i.value} for i in g.items]}
+
+
+def _rule_dict(r: Rule) -> dict[str, Any]:
+    return {"name": r.name, "direction": r.direction, "priority": r.priority, "enabled": bool(r.enabled),
+            "body": r.body}
+
+
+def _audit(session: Session, actor: str, action: str, obj: str, old: Any, new: Any) -> None:
+    def dump(x: Any) -> str | None:
+        return None if x is None else json.dumps(x, ensure_ascii=False, sort_keys=True)
+
+    session.add(Audit(actor=actor, action=action, object=obj, old_value=dump(old), new_value=dump(new)))
+
+
+def has_rules(session: Session) -> bool:
+    return session.scalars(select(Rule.id).limit(1)).first() is not None
+
+
+__all__ = ["DbDirectory", "ImportReport", "PreparedRule", "RuleError", "export_rules", "has_rules",
+           "import_rules", "load", "starter_text"]

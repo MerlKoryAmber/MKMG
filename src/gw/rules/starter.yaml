@@ -1,0 +1,69 @@
+# MK MG starter rules (PLAN.md §5.4, ADR-0012). A template, not the production policy: it is replaced
+# by the agreed set once the the other gateway rules are exported. Thresholds and the list of dangerous
+# extensions are settings (spam.threshold_*, rules.dangerous_extensions), not numbers in this file.
+#
+# Priority: higher runs first. A final action (accept, block, quarantine) stops the rules for that
+# recipient. The blocklist goes before the welcomelist, the welcomelist before the spam rules.
+groups:
+  - name: blocklist
+    kind: who
+    description: Senders whose mail is always blocked (addresses, domains). Empty after install.
+    items: []
+  - name: welcomelist
+    kind: who
+    description: Senders whose mail is never treated as spam (addresses, domains). Empty after install.
+    items: []
+  - name: virus
+    kind: what
+    description: ClamAV found a virus.
+    items: [{type: virus, value: null}]
+  - name: broken-mime
+    kind: what
+    description: The MIME structure cannot be trusted (parts may differ from what a mail client shows).
+    items: [{type: mime, value: {result: broken}}]
+  - name: dangerous-attachments
+    kind: what
+    description: Attachments with an extension from the setting rules.dangerous_extensions.
+    items: [{type: dangerous_attachment, value: null}]
+  - name: spam-high
+    kind: what
+    description: Spam score at or above spam.threshold_high.
+    items: [{type: spam_score, value: {setting: spam.threshold_high}}]
+  - name: spam-mid
+    kind: what
+    description: Spam score at or above spam.threshold_mid.
+    items: [{type: spam_score, value: {setting: spam.threshold_mid}}]
+  - name: spam-low
+    kind: what
+    description: Spam score at or above spam.threshold_low.
+    items: [{type: spam_score, value: {setting: spam.threshold_low}}]
+
+rules:
+  # inbound, port 25
+  - {name: Blocklist, direction: in, priority: 98, from: [blocklist], actions: [{type: block}]}
+  - {name: Virus, direction: in, priority: 96, what: [virus], actions: [{type: quarantine, kind: virus}]}
+  - name: Broken MIME
+    direction: in
+    priority: 95
+    what: [broken-mime]
+    actions: [{type: quarantine, kind: attachment}]
+  - name: Dangerous attachments
+    direction: in
+    priority: 94
+    what: [dangerous-attachments]
+    actions: [{type: remove_attachments, quarantine: true}]
+  - {name: Welcomelist, direction: in, priority: 90, from: [welcomelist], actions: [{type: accept}]}
+  - {name: Spam high, direction: in, priority: 80, what: [spam-high], actions: [{type: block}]}
+  - name: Spam medium
+    direction: in
+    priority: 70
+    what: [spam-mid]
+    actions: [{type: quarantine, kind: spam}]
+  - name: Spam low
+    direction: in
+    priority: 60
+    what: [spam-low]
+    actions: [{type: quarantine, kind: spam}]
+  # outbound, port 26 (notify sender and admin, disclaimer, leak rules — stage 6)
+  - {name: Outbound virus, direction: out, priority: 96, what: [virus], actions: [{type: block}]}
+  - {name: Outbound spam, direction: out, priority: 80, what: [spam-low], actions: [{type: block}]}

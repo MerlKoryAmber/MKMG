@@ -41,7 +41,9 @@ def cmd_filter(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
         factory = _factory(cfg)
     except Exception:  # noqa: BLE001 — a broken URL must defer, not bounce
         return mfilter.EX_TEMPFAIL
-    return mfilter.run(factory, env, raw)
+    from gw.quarantine.store import Vault
+
+    return mfilter.run(factory, env, raw, vault=lambda: Vault.from_files(cfg.data_dir, cfg.mail_key_file))
 
 
 def cmd_policy(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:

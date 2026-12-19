@@ -63,6 +63,7 @@ class SettingDef:
 # Mail path settings (stage 1b) live in their own module to keep this one short.
 from gw.settings.check_defs import CHECK_DEFS  # noqa: E402
 from gw.settings.mail_defs import MAIL_DEFS  # noqa: E402
+from gw.settings.rule_defs import RULE_DEFS  # noqa: E402
 
 _DEFS = [
     SettingDef(
@@ -75,7 +76,7 @@ _DEFS = [
     SettingDef(
         key="quarantine.retention_days",
         label="Quarantine retention",
-        hint="How long a quarantined message is kept before it is deleted.",
+        hint="How long a message in the spam or attachment quarantine is kept before it is deleted.",
         type=int, default=7, unit="days", min=1, max=365,
     ),
     SettingDef(
@@ -93,7 +94,7 @@ _DEFS = [
     SettingDef(
         key="spam.threshold_high",
         label="Spam score: high",
-        hint="Inbound messages with a score at or above this are rejected.",
+        hint="Inbound messages with a score at or above this are blocked.",
         type=float, default=10.0, unit="points", min=0, max=100,
     ),
     SettingDef(
@@ -102,7 +103,7 @@ _DEFS = [
         hint="Language of the console for users who have not chosen one.",
         type=str, default="en", choices=("en", "ru"),
     ),
-] + MAIL_DEFS + CHECK_DEFS
+] + MAIL_DEFS + CHECK_DEFS + RULE_DEFS
 
 REGISTRY: dict[str, SettingDef] = {d.key: d for d in _DEFS}
 

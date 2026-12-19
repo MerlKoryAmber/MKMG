@@ -14,10 +14,10 @@ log() { echo "[mkmg-uninstall] $*"; }
 # Postfix first: with our filter gone it must not keep accepting mail it cannot hand on.
 # The postfix package and its queue stay (queued mail is never deleted here).
 if systemctl is-active --quiet postfix; then systemctl disable --now postfix >/dev/null 2>&1 || true; log "postfix stopped"; fi
-systemctl disable --now mkmg-freshclam.timer >/dev/null 2>&1 || true
-rm -f /etc/systemd/system/mkmg-freshclam.timer /etc/mail/spamassassin/mkmg.cf
+systemctl disable --now mkmg-freshclam.timer mkmg-quarantine.timer >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/mkmg-freshclam.timer /etc/systemd/system/mkmg-quarantine.timer /etc/mail/spamassassin/mkmg.cf
 systemctl disable --now spamassassin >/dev/null 2>&1 || true  # installed for MK MG; the package stays
-for u in mkmg-web mkmg-policy mkmg-test-sink mkmg-unbound mkmg-clamd mkmg-freshclam; do
+for u in mkmg-web mkmg-policy mkmg-test-sink mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine; do
   systemctl disable --now "$u" >/dev/null 2>&1 || true
   rm -f "/etc/systemd/system/$u.service"
 done

@@ -4,8 +4,10 @@ Postfix runs ``mkmg filter --direction in|out ...`` with the message on stdin. T
 
 1. reuses the gw_id of an earlier attempt of the same queue file, or issues a new one;
 2. writes the message and its recipients to the database;
-3. adds ``X-MKMG-ID: <gw_id>`` (removing any such header that came from outside);
-4. re-injects the message with ``sendmail -G -i`` (pickup has no content filter, so no loop).
+3. runs the checks (stage 2) and stores their verdicts;
+4. applies the rules recipient by recipient (stages 3–4, ``gw.mail.dispatch``): deliver, quarantine
+   or block; every delivery re-injects with ``sendmail -G -i`` (pickup has no content filter, no loop)
+   and carries ``X-MKMG-ID`` and the verdict headers (any X-MKMG-* from outside is removed).
 
 Any failure exits with 75 (EX_TEMPFAIL): Postfix keeps the message in its queue and retries.
 The message is never lost and never silently dropped (PLAN.md §1.2 п. 4).
@@ -24,7 +26,8 @@ from sqlalchemy.orm import Session
 
 from gw.db.models import Message, Recipient, utcnow
 from gw.gwid import new_gw_id
-from gw.mail import checks
+from gw.mail import checks, dispatch
+from gw.quarantine.store import Vault
 
 EX_OK = 0
 EX_TEMPFAIL = 75
@@ -96,16 +99,19 @@ def record(session: Session, env: Envelope, size: int) -> str:
 
 
 def set_outcome(session: Session, gw_id: str, outcome: str) -> None:
+    """Message outcome; recipients already finished (delivered, quarantined, ...) keep their status."""
     msg = session.get(Message, gw_id)
     if msg is not None:
         msg.outcome = outcome
         for r in msg.recipients:
-            r.status = outcome
+            if r.status not in dispatch.DONE:
+                r.status = outcome
         session.commit()
 
 
-def reinject(raw: bytes, env: Envelope, sendmail: str = SENDMAIL) -> None:
-    cmd = [sendmail, "-G", "-i", "-f", env.sender, "--", *env.recipients]
+def reinject(raw: bytes, env: Envelope, sendmail: str = SENDMAIL,
+             recipients: list[str] | tuple[str, ...] | None = None) -> None:
+    cmd = [sendmail, "-G", "-i", "-f", env.sender, "--", *(recipients or env.recipients)]
     done = subprocess.run(cmd, input=raw, capture_output=True, timeout=SENDMAIL_TIMEOUT, check=False)
     if done.returncode != 0:
         raise RuntimeError(f"sendmail exit {done.returncode}: {done.stderr.decode(errors='replace')[:300]}")
@@ -118,8 +124,12 @@ def _syslog(text: str) -> None:
     syslog.syslog(syslog.LOG_INFO, text)
 
 
+def _no_vault() -> Vault:
+    raise RuntimeError("quarantine is not available in this process (no key file given)")
+
+
 def run(session_factory, env: Envelope, raw: bytes, sendmail: str = SENDMAIL, emit=_syslog,
-        services: checks.Services | None = None) -> int:
+        services: checks.Services | None = None, vault=_no_vault) -> int:
     """Filter one message; returns the exit code for Postfix pipe(8)."""
     if env.direction not in PORT_BY_DIRECTION or not env.recipients:
         emit(f"queue_id={env.queue_id} result=defer reason=bad invocation")
@@ -130,11 +140,11 @@ def run(session_factory, env: Envelope, raw: bytes, sendmail: str = SENDMAIL, em
             gw_id = record(session, env, len(raw))
             cfg = checks.CheckConfig.load(session)
             results = checks.run_checks(raw, env.direction, env.client_ip, cfg, services)
-            hold = checks.hold_reason(results)
             checks.store(session, gw_id, results)
-            ours = [("X-MKMG-ID", gw_id), *checks.headers(results, hold)]
-            reinject(add_headers(raw, ours), env, sendmail)
-            set_outcome(session, gw_id, "held" if hold else "passed")
+            done = dispatch.dispatch(session, gw_id, env, raw, results,
+                                     lambda body, rcpts: reinject(body, env, sendmail, rcpts), vault,
+                                     sendmail)
+            set_outcome(session, gw_id, done.outcome)
     except Exception as exc:  # noqa: BLE001 — any failure must defer, never lose the message
         emit(f"gw_id={gw_id or '-'} queue_id={env.queue_id} direction={env.direction} result=defer "
              f"reason={type(exc).__name__}: {str(exc)[:200]}")
@@ -147,7 +157,7 @@ def run(session_factory, env: Envelope, raw: bytes, sendmail: str = SENDMAIL, em
         return EX_TEMPFAIL
     summary = " ".join(f"{r.source}={r.result}" + (f"/{r.score:.1f}" if r.score is not None else "")
                        for r in results)
-    outcome = f"held ({hold})" if hold else "passed"
+    outcome = f"{done.outcome} ({done.summary})"
     emit(f"gw_id={gw_id} queue_id={env.queue_id} direction={env.direction} client={env.client_ip or '-'} "
          f"from=<{env.sender}> rcpt={len(env.recipients)} size={len(raw)} {summary} result={outcome}")
     return EX_OK

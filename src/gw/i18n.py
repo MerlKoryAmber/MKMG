@@ -21,13 +21,13 @@ RU: dict[str, str] = {
     "defers the message; it is never lost.":
         "Предел времени одной проверки (спам, антивирус, DNS). Не успела — письмо откладывается, "
         "но не теряется.",
-    "How long a quarantined message is kept before it is deleted.":
+    "How long a message in the spam or attachment quarantine is kept before it is deleted.":
         "Сколько хранится письмо в карантине до удаления.",
     "Inbound messages with a SpamAssassin score at or above this go to the spam quarantine.":
         "Входящие письма со счётом SpamAssassin не ниже этого идут в карантин спама.",
     "Inbound messages with a score at or above this go to the spam quarantine.":
         "Входящие письма со счётом не ниже этого идут в карантин спама.",
-    "Inbound messages with a score at or above this are rejected.":
+    "Inbound messages with a score at or above this are blocked.":
         "Входящим письмам со счётом не ниже этого — отказ.",
     "Language of the console for users who have not chosen one.":
         "Язык консоли для пользователей, которые его не выбрали.",
@@ -151,11 +151,12 @@ RU: dict[str, str] = {
     "Client networks that are never checked against the blocklists, separated by spaces or commas.":
         "Сети клиентов, которые никогда не проверяются по чёрным спискам, через пробел или запятую.",    # checks (stage 2)
     "Antivirus check": "Антивирусная проверка",
-    "Scan every message with ClamAV. Until the rules stage, a message with a virus is held in the gateway queue and not delivered (so is a message whose MIME structure is broken, whatever this switch says). Content above the scanner's size limits is marked partial and delivered; rules decide what to do with it.":
-        "Проверять каждое письмо ClamAV. До этапа правил письмо с вирусом задерживается в очереди шлюза и не доставляется (как и письмо с битой структурой MIME — независимо от этого переключателя). Содержимое сверх лимитов размера сканера помечается partial и доставляется; что с ним делать, решают правила.",
+    "Scan every message with ClamAV. What happens to a message with a virus is decided by the rules (starter set: virus quarantine). Content above the scanner's size limits is marked partial, not clean.":
+        "Проверять каждое письмо ClamAV. Что делать с письмом с вирусом, решают правила (стартовый набор — "
+        "карантин вирусов). Содержимое сверх лимитов размера сканера помечается partial, а не «чисто».",
     "Spam check": "Проверка на спам",
-    "Score every inbound message with SpamAssassin; the score is recorded and added as a header.":
-        "Оценивать каждое входящее письмо SpamAssassin; счёт записывается и добавляется заголовком.",
+    "Score every message (inbound and outbound) with SpamAssassin; the score is recorded and added as a header.":
+        "Оценивать каждое письмо (входящее и исходящее) SpamAssassin; счёт записывается и добавляется заголовком.",
     "Largest message for the spam check": "Наибольшее письмо для проверки на спам",
     "Larger messages are not scored (spam is rarely large); the verdict says so.":
         "Письма больше не оцениваются (спам редко бывает большим); это видно в вердикте.",
@@ -176,7 +177,34 @@ RU: dict[str, str] = {
     "How the gateway's own resolver (used by blocklists, SPF and the spam check) finds answers: recursive asks the internet directly (recommended, many blocklists refuse public resolvers); forward sends queries to the host's resolvers, for networks that intercept DNS.":
         "Как собственный резолвер шлюза (чёрные списки, SPF, проверка на спам) получает ответы: recursive — сам "
         "спрашивает интернет (рекомендуется, многие чёрные списки не отвечают публичным резолверам); "
-        "forward — пересылает на резолверы хоста, для сетей, где DNS перехватывают.",    # units
+        "forward — пересылает на резолверы хоста, для сетей, где DNS перехватывают.",    # rules and quarantine (stages 3–4)
+    "Notify sender on block": "Сообщать отправителю о блокировке",
+    "When a rule blocks a message, send the sender a non-delivery report. Off by default: spam senders are usually forged, and reports to them land on innocent people.":
+        "Если правило блокирует письмо, отправлять отправителю отчёт о недоставке. По умолчанию выключено, как в "
+        "прежний шлюз: адрес отправителя спама обычно подделан, и отчёты получают непричастные люди.",
+    "Dangerous file extensions": "Опасные расширения файлов",
+    "Attachments with these extensions match the \"dangerous attachment\" condition of rules (comma-separated, without the dot).":
+        "Вложения с такими расширениями подходят под условие правил «опасное вложение» (через запятую, без точки).",
+    "Time zone for rules": "Часовой пояс правил",
+    "Time zone in which the \"when\" conditions of rules (days, hours) are evaluated.":
+        "Часовой пояс, в котором считаются условия «когда» в правилах (дни, часы).",
+    "Virus quarantine retention": "Срок хранения карантина вирусов",
+    "How long a message in the virus quarantine is kept before it is deleted.":
+        "Сколько хранится письмо в карантине вирусов, прежде чем будет удалено.",
+    "Daily quarantine report": "Ежедневная сводка карантина",
+    "Once a day, send each recipient with new messages in the spam quarantine a list of them.":
+        "Раз в сутки отправлять каждому получателю, у которого есть новые письма в карантине спама, их список.",
+    "Quarantine link address": "Адрес ссылок карантина",
+    "Address users open from the daily report (https://host). Empty: the report lists messages without release links.":
+        "Адрес, который пользователи открывают из ежедневной сводки (https://хост). Пусто — в сводке список писем "
+        "без ссылок на выпуск.",
+    "Report sender": "Отправитель сводки",
+    "Address the daily report and notices come from. Empty: postmaster at the gateway's host name.":
+        "Адрес, от которого приходят сводка и уведомления. Пусто — postmaster на имени хоста шлюза.",
+    "Language of messages to users": "Язык писем пользователям",
+    "Language of the daily report, removed-attachment notices and non-delivery reports.":
+        "Язык ежедневной сводки, уведомлений о снятых вложениях и отчётов о недоставке.",
+    # units
     "seconds": "секунды",
     "days": "дни",
     "points": "баллы",

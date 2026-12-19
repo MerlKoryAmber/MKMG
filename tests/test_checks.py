@@ -188,7 +188,8 @@ def test_run_checks_inbound_outbound_and_skips():
     by = {r.source: r for r in checks.run_checks(raw, "in", "127.0.0.1", CFG, services())}
     assert by["spf"].result == "skipped"
     by = {r.source: r for r in checks.run_checks(raw, "out", "127.0.0.1", CFG, services())}
-    assert by["antivirus"].result == "clean" and by["spam"].result == "not_checked"
+    assert by["antivirus"].result == "clean" and by["spam"].result == "scored"
+    assert [by[s].result for s in ("dkim", "spf", "dmarc")] == ["not_checked"] * 3
 
 
 def test_hold_reason_and_headers():
