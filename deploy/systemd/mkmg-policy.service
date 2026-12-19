@@ -1,0 +1,23 @@
+[Unit]
+Description=MK MG recipient policy service for Postfix (AD check, 450 when the database is down)
+# network.target only — never network-online.target here (see docs/STAND.md, incident 19.12.2026).
+After=network.target postgresql.service
+Wants=postgresql.service
+Before=postfix.service
+
+[Service]
+Type=simple
+User=mkmg
+Group=mkmg
+EnvironmentFile=/etc/mkmg/mkmg.env
+ExecStart=/opt/mkmg/current/venv/bin/mkmg policy
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

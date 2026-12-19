@@ -10,7 +10,6 @@ LANGUAGES = ("en", "ru")
 
 RU: dict[str, str] = {
     # settings: labels
-    "AD lookup cache lifetime": "Срок кэша проверки в AD",
     "Check timeout": "Таймаут проверки",
     "Quarantine retention": "Срок хранения в карантине",
     "Spam score: low": "Спам-счёт: низкий",
@@ -18,8 +17,6 @@ RU: dict[str, str] = {
     "Spam score: high": "Спам-счёт: высокий",
     "Default interface language": "Язык интерфейса по умолчанию",
     # settings: hints
-    "How long a recipient check result from Active Directory is reused before asking AD again.":
-        "Сколько времени повторно используется ответ AD о получателе, прежде чем спросить AD снова.",
     "Maximum time for one check (spam, antivirus, DNS). A check that does not finish in time "
     "defers the message; it is never lost.":
         "Предел времени одной проверки (спам, антивирус, DNS). Не успела — письмо откладывается, "
@@ -39,6 +36,84 @@ RU: dict[str, str] = {
     "web not reachable at": "веб-служба недоступна по адресу",
     "stored value is invalid, the default is used":
         "сохранённое значение недопустимо, действует значение по умолчанию",
+    # mail path (stage 1b)
+    "Gateway host name": "Имя хоста шлюза",
+    "Fully qualified name the gateway uses in the SMTP greeting. Empty: the system host name, if it is fully qualified.":
+        "Полное имя, которым шлюз представляется в SMTP. Пусто — системное имя хоста, если оно полное.",
+    "Accepted domains": "Принимаемые домены",
+    "Domains the gateway accepts inbound mail for on port 25, separated by spaces or commas. Mail for any other domain is refused.":
+        "Домены, для которых шлюз принимает входящую почту на порту 25, через пробел или запятую. "
+        "Почта для других доменов отклоняется.",
+    "Internal mail servers": "Внутренние почтовые серверы",
+    "Networks allowed to send outbound mail through port 26, separated by spaces or commas.":
+        "Сети, которым разрешено отправлять исходящую почту через порт 26, через пробел или запятую.",
+    "Inbound next hop": "Следующий узел для входящих",
+    "Where checked inbound mail goes, as [host] or [host]:port. Empty: mail waits in the queue.":
+        "Куда уходит проверенная входящая почта: [хост] или [хост]:порт. Пусто — почта ждёт в очереди.",
+    "Outbound next hop": "Следующий узел для исходящих",
+    "Where checked outbound mail goes, as [host] or [host]:port. Empty: mail waits in the queue (the gateway does not deliver to the internet by itself).":
+        "Куда уходит проверенная исходящая почта: [хост] или [хост]:порт. Пусто — почта ждёт в очереди "
+        "(сам в интернет шлюз не доставляет).",
+    "Maximum message size": "Максимальный размер письма",
+    "Larger messages are refused during the SMTP session.": "Письма больше отклоняются ещё в SMTP-сессии.",
+    "Simultaneous connections per IP": "Одновременных подключений с одного IP",
+    "How many connections one client IP may keep open at once. 0 turns the limit off.":
+        "Сколько подключений один IP может держать одновременно. 0 — без ограничения.",
+    "Connections per minute per IP": "Подключений в минуту с одного IP",
+    "How many new connections one client IP may open per minute. 0 turns the limit off.":
+        "Сколько новых подключений один IP может открыть за минуту. 0 — без ограничения.",
+    "Messages per minute per IP": "Писем в минуту с одного IP",
+    "How many messages one client IP may send per minute. 0 turns the limit off.":
+        "Сколько писем один IP может отправить за минуту. 0 — без ограничения.",
+    "DNS blocklists": "Чёрные списки DNS (DNSBL)",
+    "Blocklist zones checked when a client connects, separated by spaces or commas; zone*2 gives a list double weight. Empty: no blocklist check.":
+        "Зоны чёрных списков, проверяемые при подключении, через пробел или запятую; zone*2 — двойной вес. "
+        "Пусто — проверки нет.",
+    "Blocklist score to refuse": "Порог отказа по чёрным спискам",
+    "A client whose combined blocklist score reaches this value is refused.":
+        "Клиенту, чей суммарный вес по спискам достиг этого значения, — отказ.",
+    "Check recipients in Active Directory": "Проверять получателей в Active Directory",
+    "Domain controllers": "Контроллеры домена",
+    "Host names of domain controllers, optionally with :port, separated by spaces or commas. They are tried in order.":
+        "Имена контроллеров домена, можно с :порт, через пробел или запятую. Опрашиваются по порядку.",
+    "Connection security": "Защита подключения",
+    "How the connection to AD is protected. Without encryption the service account password crosses the network in clear text: use it only in a lab.":
+        "Как защищено подключение к AD. Без шифрования пароль служебной учётки идёт по сети открытым текстом — "
+        "только для лаборатории.",
+    "Search base": "База поиска",
+    "Where in the directory recipients are searched, e.g. DC=example,DC=local.":
+        "Где в каталоге искать получателей, например DC=example,DC=local.",
+    "Service account": "Служебная учётная запись",
+    "Read-only account used to search the directory, e.g. svc-mail@example.local. Its password is kept in a file on the server, not in the database.":
+        "Учётка только на чтение для поиска в каталоге, например svc-mail@example.local. "
+        "Пароль хранится в файле на сервере, не в базе.",
+    "AD request timeout": "Тайм-аут запроса к AD",
+    "A domain controller that does not answer in time counts as unavailable; the download is retried at the next interval and the previous list is kept.":
+        "Контроллер, не ответивший вовремя, считается недоступным; выкачка повторяется в следующий раз, прежний список остаётся.",
+    "MB": "МБ",
+    "per minute": "в минуту",
+    "Inbound mail for an address that is not in the mailbox list downloaded from AD is refused (550). An address first seen before the latest download is deferred (450).":
+        "Входящая почта на адрес, которого нет в списке ящиков из AD, отклоняется (550). Адрес, впервые "
+        "запрошенный до последней выкачки, получает «повторите позже» (450).",
+    "Mailbox search filter": "Фильтр поиска ящиков",
+    "LDAP filter for the objects whose addresses are downloaded (mail, proxyAddresses, userPrincipalName). Only addresses in the accepted domains are kept.":
+        "LDAP-фильтр объектов, чьи адреса выкачиваются (mail, proxyAddresses, userPrincipalName). "
+        "Сохраняются только адреса принимаемых доменов.",
+    "Mailbox list download interval": "Интервал выкачки списка ящиков",
+    "How often the list of mailboxes is downloaded from AD. A new mailbox starts receiving mail after the next download; until then senders are asked to retry (450).":
+        "Как часто список ящиков выкачивается из AD. Новый ящик начинает получать почту после следующей "
+        "выкачки; до тех пор отправителям отвечают «повторите позже» (450).",
+    "Maximum age of the mailbox list": "Максимальный возраст списка ящиков",
+    "When the last successful download is older than this, mail for addresses that are not in the list is deferred (450) instead of refused (550).":
+        "Если последняя удачная выкачка старше этого срока, почта на адреса не из списка откладывается (450), "
+        "а не отклоняется (550).",
+    "Largest allowed drop in the list": "Допустимое уменьшение списка",
+    "A download with this many percent fewer addresses than the previous list is refused and the previous list is kept (protects against a wrong filter or a partial answer).":
+        "Выкачка, где адресов на столько процентов меньше прежнего, отвергается, прежний список остаётся "
+        "(защита от неверного фильтра или неполного ответа).",
+    "minutes": "минуты",
+    "hours": "часы",
+    "%": "%",
     # units
     "seconds": "секунды",
     "days": "дни",

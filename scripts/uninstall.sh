@@ -11,13 +11,16 @@ PURGE=0
 [[ $EUID -eq 0 ]] || { echo "run as root" >&2; exit 1; }
 log() { echo "[mkmg-uninstall] $*"; }
 
-if systemctl list-unit-files mkmg-web.service >/dev/null 2>&1; then
-  systemctl disable --now mkmg-web >/dev/null 2>&1 || true
-fi
-rm -f /etc/systemd/system/mkmg-web.service
+# Postfix first: with our filter gone it must not keep accepting mail it cannot hand on.
+# The postfix package and its queue stay (queued mail is never deleted here).
+if systemctl is-active --quiet postfix; then systemctl disable --now postfix >/dev/null 2>&1 || true; log "postfix stopped"; fi
+for u in mkmg-web mkmg-policy mkmg-test-sink; do
+  systemctl disable --now "$u" >/dev/null 2>&1 || true
+  rm -f "/etc/systemd/system/$u.service"
+done
 systemctl daemon-reload
 rm -rf /opt/mkmg
-log "service and /opt/mkmg removed"
+log "services and /opt/mkmg removed; postfix package, its config and queue are kept"
 
 if ((PURGE)); then
   if systemctl is-active --quiet postgresql; then
@@ -28,7 +31,7 @@ if ((PURGE)); then
     echo "         Start postgresql and run uninstall.sh --purge again. Data, config and user are kept." >&2
     exit 1
   fi
-  rm -rf /var/lib/mkmg /etc/mkmg
+  rm -rf /var/lib/mkmg /etc/mkmg /var/lib/mkmg-sink
   id mkmg >/dev/null 2>&1 && userdel mkmg
   log "data, config and user removed"
 fi

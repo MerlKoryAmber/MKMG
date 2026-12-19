@@ -1,6 +1,7 @@
 # Выкладка MK MG на стенд (`ssh stand`): сборка → копирование в /root/mkmg-deploy/<версия> → install.sh
 # → проверка соседей (LinuxOps.Web, MK FW, nginx, cockpit, SSH) — PLAN.md §1.2 п. 9.
 # Запуск: powershell -NoProfile -ExecutionPolicy Bypass -File tools\deploy-stand.ps1
+# Стенд всегда с тестовым приёмником (--test-sink): наружу почта не уходит (PLAN.md §1.2).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 & (Join-Path $PSScriptRoot 'package.ps1') | Out-Null
@@ -10,7 +11,7 @@ $remote = "/root/mkmg-deploy/$version"
 ssh -o BatchMode=yes stand "rm -rf $remote && mkdir -p $remote"
 scp -q -o BatchMode=yes "$dist\*" "stand:$remote/"
 $wheel = (Get-ChildItem $dist -Filter *.whl).Name
-ssh -o BatchMode=yes stand "sed -i 's/\r$//' $remote/*.sh && bash $remote/install.sh --wheel $remote/$wheel"
+ssh -o BatchMode=yes stand "sed -i 's/\r$//' $remote/*.sh && bash $remote/install.sh --wheel $remote/$wheel --test-sink"
 if ($LASTEXITCODE -ne 0) { Write-Output 'DEPLOY: FAIL (install)'; exit 1 }
 $neighbours = @'
 set -u

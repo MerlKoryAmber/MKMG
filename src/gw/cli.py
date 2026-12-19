@@ -6,6 +6,7 @@
     mkmg settings set KEY VALUE [--actor NAME]
     mkmg health
     mkmg web
+    (mail commands: see gw.cli_mail)
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ import sys
 import urllib.error
 import urllib.request
 
-from gw import __version__, config
+from gw import __version__, cli_mail, config
 from gw.db import make_engine, make_session_factory, upgrade_to_head
 from gw.i18n import LANGUAGES, tr
 from gw.settings import REGISTRY, SettingError, SettingsService
@@ -112,15 +113,34 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("health", help="query the local /health").set_defaults(func=cmd_health)
     sub.add_parser("web", help="run the web service").set_defaults(func=cmd_web)
+    cli_mail.add_parsers(sub)
     return p
 
 
+# Commands that only touch the database: as root they are re-run as the service user (peer auth).
+DB_COMMANDS = ("settings", "db", "ad")
+
+
+def _reexec_as_service_user(argv: list[str], args: argparse.Namespace) -> int:
+    import subprocess
+    from pathlib import Path
+
+    if args.cmd == "settings" and getattr(args, "st_cmd", "") == "set" and not args.actor:
+        argv = [*argv, "--actor", f"cli:{getpass.getuser()}"]
+    mkmg = str(Path(sys.executable).with_name("mkmg"))
+    return subprocess.run(["runuser", "-u", cli_mail.SERVICE_USER, "--", mkmg, *argv], cwd="/",
+                          check=False).returncode
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     args = build_parser().parse_args(argv)
+    if args.cmd in DB_COMMANDS and cli_mail._is_root():
+        return _reexec_as_service_user(argv, args)
     try:
-        cfg = config.load()
+        cfg = config.load_for_cli()
         return args.func(cfg, args)
-    except (SettingError, ValueError) as exc:
+    except (SettingError, ValueError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 

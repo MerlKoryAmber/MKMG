@@ -116,7 +116,7 @@ MK MG — первое звено и пограничный узел: первы
 
 | Что | Чем |
 | --- | --- |
-| MTA | Postfix + `postfix-ldap` |
+| MTA | Postfix; получатели — список из AD по расписанию в БД + своя policy-служба (ADR-0010; `postfix-ldap` не нужен) |
 | Спам | SpamAssassin из EPEL 10 |
 | Антивирус | ClamAV из EPEL 10 |
 | DNS | Unbound |

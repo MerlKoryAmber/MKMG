@@ -1,0 +1,13 @@
+[Unit]
+Description=MK MG TEST SINK — lab only: accepts SMTP on 127.0.0.1:2526 and stores messages in /var/lib/mkmg-sink
+After=network.target
+
+[Service]
+Type=simple
+# smtp-sink is part of the postfix package; -u drops root right after binding the port.
+ExecStart=/usr/sbin/smtp-sink -u mkmg -d /var/lib/mkmg-sink/ 127.0.0.1:2526 64
+Restart=on-failure
+MemoryMax=64M
+
+[Install]
+WantedBy=multi-user.target

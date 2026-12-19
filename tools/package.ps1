@@ -1,4 +1,4 @@
-# Сборка поставки MK MG: dist\mkmg-<версия>\{wheel, install.sh, uninstall.sh, mkmg-web.service}.
+# Сборка поставки MK MG: dist\mkmg-<версия>\{wheel, install.sh, uninstall.sh, verify.sh, *.service}.
 # Запуск: powershell -NoProfile -ExecutionPolicy Bypass -File tools\package.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -8,5 +8,5 @@ $out = Join-Path $root "dist\mkmg-$version"
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force $out | Out-Null
 uv build -q --wheel --out-dir $out
-Copy-Item scripts\install.sh, scripts\uninstall.sh, deploy\systemd\mkmg-web.service $out
+Copy-Item scripts\install.sh, scripts\uninstall.sh, scripts\verify.sh, deploy\systemd\*.service $out
 Get-ChildItem $out | Select-Object Name, Length

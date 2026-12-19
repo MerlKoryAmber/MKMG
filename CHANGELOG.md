@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 19.12.2026 МСК — этап 1b: приём на 25/26, список ящиков из AD, фильтр с gw_id (0.2.0, ветка feature/stage1b-receive)
+
+- Postfix из настроек (`mkmg postfix apply`: бэкап, `postfix check`, откат файлов, reload): 25 — postscreen (DNSBL, лимиты на IP) → smtpd; 26 — только доверенные сети. ADR-0010.
+- Фильтр после очереди `mkmg filter` (pipe): `gw_id`, запись в БД (`messages.queue_id`, миграция 0002), `X-MKMG-ID`, возврат через `sendmail`; любая ошибка → 75, письмо в очереди.
+- `mkmg-policy` (127.0.0.1:10040): список ящиков из AD по расписанию (решение владельца; миграция 0003: `ad_addresses`, `ad_unknown`, `ad_sync_state`); 550 только после выкачки, сделанной позже первой попытки; 450 при устаревшем списке и при лежащей БД; защита от пустой/урезанной выкачки.
+- CLI: `postfix render/apply`, `trace GW_ID` (БД + журнал по всем queue id), `ad sync/status`; под root команды БД идут от `mkmg`.
+- `install.sh`: postfix, openssl, самоподписанный TLS, `/etc/mkmg/ad.secret`, юниты `mkmg-policy`, `mkmg-test-sink` (`--test-sink`, только стенд); firewalld не трогается. `scripts/verify.sh` — стендовый гейт.
+- Реестр: удалена `ad.cache_ttl_seconds` (онлайн-кэш больше не нужен), добавлена 21 настройка почты/AD (en+ru).
+- Стенд: учётка AD `svc-example` (только чтение, OU=Lab), тестовый ящик `claude-user`; оба next hop → sink; гейт 27/27, мутация (проверка AD выкл.) → 3 FAIL; соседи живы. Тесты: 67, ruff чисто.
 ## 19.12.2026 МСК — этап 1a: каркас (0.1.0, ветка feature/stage1a-skeleton)
 
 - Пакет `mkmg` (Python 3.12): конфиг до старта, `gw_id`, модели `messages/recipients/settings/audit`, миграция Alembic 0001.
