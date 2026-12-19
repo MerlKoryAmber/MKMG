@@ -26,6 +26,8 @@ exports/
 real-mail/
 *.dump
 *.sql.gz
+*.sql
+!migrations/**/*.sql
 *.bak
 # editors
 .vs/
