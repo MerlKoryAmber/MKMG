@@ -25,7 +25,8 @@ if ((PURGE)); then
     log "database and role dropped"
   else
     echo "WARNING: postgresql is not running — database and role mkmg were NOT dropped." >&2
-    echo "         Start postgresql and run: runuser -u postgres -- dropdb mkmg; runuser -u postgres -- dropuser mkmg" >&2
+    echo "         Start postgresql and run uninstall.sh --purge again. Data, config and user are kept." >&2
+    exit 1
   fi
   rm -rf /var/lib/mkmg /etc/mkmg
   id mkmg >/dev/null 2>&1 && userdel mkmg

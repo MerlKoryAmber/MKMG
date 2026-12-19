@@ -32,7 +32,7 @@ def test_config_bad_port(port):
         config.load({"MKMG_WEB_PORT": port})
 
 
-@pytest.mark.parametrize("host", ["0.0.0.0", "192.0.2.10", "::"])
+@pytest.mark.parametrize("host", ["0.0.0.0", "192.0.2.10", "::", "::1", "localhost"])
 def test_config_rejects_non_loopback_host(host):
     with pytest.raises(ValueError):
         config.load({"MKMG_WEB_HOST": host})

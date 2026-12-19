@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # MK MG install / update — AlmaLinux 10, no containers. Idempotent: safe to run again.
-# Updates: bump the version. Re-running the same version with a different wheel rebuilds that release
-# in place (no rollback target then — same directory).
+# Every distinct wheel gets its own release dir <version>-<sha12>; the running release is never touched
+# until the new one passes /health, so a bad wheel (even with the same version) can always roll back.
 #
 #   install.sh --wheel /path/mkmg-<ver>-py3-none-any.whl
 #
@@ -28,7 +28,8 @@ cd /  # runuser to postgres/mkmg must not start in /root
 umask 022
 VERSION="$(basename "$WHEEL" | sed -E 's/^mkmg-([^-]+)-.*/\1/')"
 PREFIX=/opt/mkmg
-REL="$PREFIX/releases/$VERSION"
+WHEEL_SHA="$(sha256sum "$WHEEL" | cut -d" " -f1)"
+REL="$PREFIX/releases/$VERSION-${WHEEL_SHA:0:12}"
 ENVFILE=/etc/mkmg/mkmg.env
 UNIT=/etc/systemd/system/mkmg-web.service
 # The unit file sits next to install.sh in dist/, or in deploy/systemd/ of a git checkout.
@@ -83,9 +84,11 @@ EOF
 fi
 
 # --- release: venv + wheel, then switch the symlink ----------------------------------------------
-WHEEL_SHA="$(sha256sum "$WHEEL" | cut -d" " -f1)"
-if [[ ! -x "$REL/venv/bin/mkmg" || "$(cat "$REL/.wheel.sha256" 2>/dev/null)" != "$WHEEL_SHA" ]]; then
-  log "release $VERSION (wheel ${WHEEL_SHA:0:12})"
+# A venv cannot be moved (absolute paths in its scripts), so it is built in place. REL is unique per wheel
+# and is never the running release unless it is this very wheel; the .wheel.sha256 marker is written last,
+# so a half-built dir (interrupted install) is detected and rebuilt.
+if [[ "$(cat "$REL/.wheel.sha256" 2>/dev/null)" != "$WHEEL_SHA" ]]; then
+  log "release $(basename "$REL")"
   rm -rf "$REL"
   python3 -m venv "$REL/venv"
   "$REL/venv/bin/pip" install -q --disable-pip-version-check "$WHEEL"
@@ -116,7 +119,18 @@ wait_health() {
   done
   return 1
 }
-if wait_health; then log "OK $VERSION: $(curl -fsS "http://127.0.0.1:$PORT/health")"; exit 0; fi
+prune_releases() {
+  # keep the current and the previous release, plus the two newest others; never the running one
+  local keep_cur keep_prev
+  keep_cur="$(readlink "$PREFIX/current")"; keep_prev="$PREV"
+  ls -1dt "$PREFIX"/releases/*/ 2>/dev/null | sed "s#/\$##" | while read -r d; do
+    [[ "$d" == "$keep_cur" || "$d" == "$keep_prev" ]] && continue
+    echo "$d"
+  done | tail -n +3 | xargs -r rm -rf
+}
+if wait_health; then
+  log "OK $(basename "$REL"): $(curl -fsS "http://127.0.0.1:$PORT/health")"; prune_releases; exit 0
+fi
 echo "health check failed for $VERSION" >&2
 journalctl -u mkmg-web -n 30 --no-pager >&2 || true
 if [[ -n "$PREV" && "$PREV" != "$REL" && -x "$PREV/venv/bin/mkmg" ]]; then

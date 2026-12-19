@@ -36,6 +36,7 @@ RU: dict[str, str] = {
         "Язык консоли для пользователей, которые его не выбрали.",
     # CLI (stage 1a operator interface). Error messages stay English (operational logs).
     "changed from default": "изменено относительно значения по умолчанию",
+    "web not reachable at": "веб-служба недоступна по адресу",
     "stored value is invalid, the default is used":
         "сохранённое значение недопустимо, действует значение по умолчанию",
     # units
@@ -47,7 +48,7 @@ RU: dict[str, str] = {
 CATALOGS: dict[str, dict[str, str]] = {"en": {}, "ru": RU}
 
 # msgids used in code outside the settings registry (the catalog test checks these too).
-CODE_MSGIDS = ("changed from default", "stored value is invalid, the default is used")
+CODE_MSGIDS = ("changed from default", "stored value is invalid, the default is used", "web not reachable at")
 
 
 def tr(msgid: str, lang: str = "en") -> str:

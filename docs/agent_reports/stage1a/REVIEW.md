@@ -189,3 +189,167 @@
 ✅ Проверено автоматически: `git show --stat 54810a5` (35 файлов, 1250+/15−); `tools/verify.ps1` (ruff OK, pytest 30 passed); мутации (а)(б)(в) с сырыми числами и откатом; `bash -n` install/uninstall (0/0); `git check-attr` LF; graphify query/path и `update .`; чтение кода, скриптов, юнита, тестов, SKELETON/README/CHANGELOG/handoff/ADR-0009; поиск секретов/IP/firewalld/25/26/`network-online`/`alert|confirm|prompt`.
 
 👀 Требует ручной проверки: стенд в этой проверке не открывался (health, соседи, права на ФС, идемпотентный повтор install — только по handoff Claude); откат первой установки (находка 1) на AlmaLinux глазами после искусственного провала health; запуск `scripts/install.sh` из git-дерева без dist (находка 3); допустим ли на 1a `MKMG_WEB_HOST` не loopback (находка 7).
+
+---
+
+# Раунд 2
+
+Исполнитель: Cursor (проверяющий). Автор кода: Claude.
+ТЗ: `docs/cursor/TASK-cursor-review-stage1a-round2.md`.
+Предмет: коммит `9576a09` (`fix: этап 1a — исправления по проверке Cursor р.1`), `git show 9576a09`. `HEAD` на момент проверки: `bf5bc0c` (docs ТЗ р.2 поверх `9576a09`).
+Время: 19.12.2026, 20:10 МСК.
+Код не правился (мутации — временно, затем `git checkout -- <файл>`), коммит не делался, стенд не трогался. Дописана только эта секция.
+
+## Команды и сырые числа
+
+- `git show --stat 9576a09`: **21** файл, **360** insertions, **36** deletions; дата коммита `2026-12-19 20:06:04 +0300`.
+- `git status` до отчёта и после мутаций: `working tree clean`.
+- `tools\verify.ps1`: ruff «All checks passed»; pytest **36 passed**, 1 warning (`StarletteDeprecationWarning` про httpx/testclient), 3.32 с; `VERIFY: OK`. Ожидание ТЗ (36) сошлось. После мутаций повтор: снова **36 passed**, 3.53 с, `VERIFY: OK`.
+- Мутации (каждая — правка → pytest → `git checkout -- <файл>`):
+  1. `SettingsService.set`: убран вызов `_check_order` → **1 failed, 35 passed**. Упал `test_thresholds_must_keep_order` (`DID NOT RAISE SettingError`, `tests/test_settings.py:80`).
+  2. `config.load`: убрана проверка `LOOPBACK_HOSTS` → **3 failed, 33 passed**. Упали три параметра `test_config_rejects_non_loopback_host` (`0.0.0.0`, `192.0.2.10`, `::`; `DID NOT RAISE ValueError`).
+  3. миграция `0001`: убран `server_default` у `recipients.status` → **1 failed, 35 passed**. Упал `test_recipient_status_has_server_default` (`NOT NULL constraint failed: recipients.status`).
+- После отката: `git diff HEAD` пустой; хеш `0001_initial.py` совпал с `HEAD`. Дерево исходников чистое.
+- `"C:\Program Files\Git\bin\bash.exe" -n scripts/install.sh` → код **0**; `-n scripts/uninstall.sh` → код **0**.
+- `git check-attr`: `scripts/install.sh`, `scripts/uninstall.sh`, `src/gw/cli.py`, `deploy/systemd/mkmg-web.service` → `text: set`, `eol: lf`.
+- Навигация: `tools\graphify.ps1 query "install PREV rollback sha256 unit"` / `"SettingsService set check_order loopback server_default"`; `explain ._check_order()`; `path SettingsService.set → Audit`. В конце: `graphify.ps1 update .` (396 узлов, 509 рёбер).
+- Локально: `config.load` принимает `127.0.0.1` / `::1` / `localhost`, отвергает `0.0.0.0`. `urlparse('http://::1:8600/health').port` → `ValueError`. Git Bash: на отсутствующий `current` `[[ -L ]]` ложно, `readlink -f` печатает путь; поиск юнита из `scripts/` находит `scripts/../deploy/systemd/mkmg-web.service`. `ln -sfn` в этом Git Bash симлинк не создал — поведение симлинков на AlmaLinux этим не доказано.
+
+Стенд в этой проверке не открывался. Откат сломанной 0.1.99, пересборка по sha256, соседи — только по handoff Claude.
+
+## Находки р.1: закрыта / частично / нет
+
+### 1. Откат симлинка на первой установке — **закрыта**
+
+`scripts/install.sh:97-98`, `scripts/install.sh:122-128`  
+`PREV=""`; цель берётся только если `current` — симлинк (`[[ -L ]]` + `readlink` без `-f`). На первой установке `current` ещё нет → `PREV` пуст, отката на несуществующее нет; при провале health — `systemctl stop mkmg-web`. Проверено чтением; локально Git Bash подтвердил, что `readlink -f` на отсутствующий `current` по-прежнему печатает путь (поэтому отказ от `-f` нужен). Стенд не гонялся.
+
+### 2. Повторный install той же версии не ставит новый wheel — **закрыта**
+
+`scripts/install.sh:2-4`, `scripts/install.sh:86-92`  
+sha256 wheel пишется в `$REL/.wheel.sha256`; при расхождении или отсутствии бинарника релиз пересобирается (`rm -rf` + venv + pip). Комментарий больше не обещает обновление без смены версии. Хвост той же правки — находка р.2 №2. Handoff: перевыкладка той же версии с новым wheel пересобрала релиз. Стенд Cursor не сверял.
+
+### 3. Юнит не рядом с `scripts/install.sh` — **закрыта**
+
+`scripts/install.sh:34-38`, `scripts/install.sh:106`, `README.md:16`  
+Юнит ищется в `$HERE` и `$HERE/../deploy/systemd` **до** пакетов/БД/смены `current`; нет файла → exit 2. Локально из каталога репо поиск находит `deploy/systemd/mkmg-web.service`. README допускает и dist, и `scripts/` git-дерева. Запуск install на AlmaLinux из git-дерева Cursor не выполнял.
+
+### 4. Сломанный markdown-забор в README — **закрыта**
+
+`README.md:15-18`  
+Блок закрыт обычным `` ``` ``. Чтение файла.
+
+### 5. Статус этапа в README и handoff — **нет**
+
+`README.md:5`, `docs/handoff/CURRENT.md:5`  
+README по-прежнему «РЕАЛИЗОВАНО НО НЕ ПРИНЯТО»; CURRENT — «В РАБОТЕ → на проверке Cursor». В `9576a09` статус README не менялся. Для момента проверки вернее CURRENT.
+
+### 6. PLAN.md 1a и firewalld — **закрыта**
+
+`PLAN.md:356`  
+Чеклист 1a: firewalld не трогается, веб только на 127.0.0.1, свои порты с 1b через `--add-port` без `--reload`. В `install.sh`/`uninstall.sh` по-прежнему нет `firewall-cmd`.
+
+### 7. Адрес веба не loopback / `mkmg health` — **частично**
+
+`src/gw/config.py:19`, `src/gw/config.py:39-41`, `src/gw/cli.py:69`, `tests/test_gwid_config.py:35-38`  
+Закрыто: `config.load` отвергает хост вне `127.0.0.1` / `::1` / `localhost`; тест на три не-loopback; мутация проверки дала 3 failed. Хвост: CLI health по-прежнему строит URL из `cfg.web_host`, а не всегда из `127.0.0.1`. Для разрешённого `::1` URL `http://::1:8600/health` без скобок — см. находку р.2 №1. Штатный env и install пишут `127.0.0.1`.
+
+### 8. `uninstall.sh --purge` при лежащем PostgreSQL — **закрыта**
+
+`scripts/uninstall.sh:23-29`  
+Выбран второй вариант предложения р.1: явное предупреждение, что БД и роль не сняты, и команды для ручного drop. Кластер не удаляется. `dropdb`/`dropuser` по-прежнему только при active postgresql; после предупреждения скрипт всё равно удаляет данные, конфиг и пользователя `mkmg`.
+
+### 9. `recipients.status` без `server_default` в миграции — **закрыта**
+
+`src/gw/migrations/versions/0001_initial.py:40`, `src/gw/db/models.py:47`, `tests/test_health_and_db.py:41-51`  
+В 0001 и в модели есть `server_default="pending"`. Тест: SQL INSERT без `status` → `pending`. Мутация миграции уронила этот тест. Сверка `test_migration_head_matches_models` по-прежнему только имена колонок; default ловит новый тест. Тест на SQLite, стенд — PostgreSQL; для `server_default` в Alembic это тот же DDL-смысл.
+
+### 10. Строки CLI вне каталога en/ru — **частично**
+
+`src/gw/cli.py:43-50`, `src/gw/cli.py:78`, `src/gw/i18n.py:37-50`, `tests/test_i18n.py:11`  
+Закрыто: `changed from default` и пометка invalid идут через `tr`, есть в RU, входят в `CODE_MSGIDS`, тест каталога их видит. Хвост: `web not reachable at …` по-прежнему литерал без `tr`. В `i18n.py:37` записано, что ошибки CLI остаются английскими; р.1 предлагал либо каталог, либо явно пометить весь CLI 1a как английский служебный вывод. Сделано среднее.
+
+### 11. Пороги спама low/mid/high не связаны — **закрыта**
+
+`src/gw/settings/service.py:12-14`, `src/gw/settings/service.py:54`, `src/gw/settings/service.py:68-75`, `tests/test_settings.py:78-87`  
+`set` проверяет `low <= mid <= high` (`ORDERED_GROUPS`); равенство допускается; отказ без аудита. Мутация без `_check_order` уронила тест. Проверка только на `set`, не на уже лежащий в БД рассинхрон — для 1a достаточно.
+
+### 12. Нет `scripts/verify.sh` — **частично**
+
+`PLAN.md:128`, `docs/SKELETON.md:43`  
+Закрыто по предложению р.1: в таблице стека и в SKELETON стендовый гейт отложен до 1b. Хвост: каркас репозитория в `PLAN.md:142` всё ещё пишет `scripts\ … verify.sh`, файла нет.
+
+### 13. После отката install не проверял health — **закрыта**
+
+`scripts/install.sh:112-125`  
+После отката тот же `wait_health`; в лог `rollback OK` либо `rollback to $PREV did not come up either`. Код install всегда завершается 1 после провала health новой версии. Стенд (откат 0.1.99 → 0.1.0, health ok, rc=1) — только handoff.
+
+### 14. ADR-0009 «принято» до приёмки — **закрыта**
+
+`docs/adr/0009.md:3`, `docs/adr/README.md:13`  
+Статус «предложено — к приёмке вместе с этапом 1a»; в реестре то же.
+
+### 15. `is_default` / битое значение в CLI — **закрыта**
+
+`src/gw/settings/service.py:35-45`, `src/gw/cli.py:42-43`, `tests/test_settings.py:90-97`  
+`stored_invalid`; `settings list` печатает `!` и переведённую строку, значение — дефолт из `get`. Тест сервиса есть; CLI-вывод тестом не покрыт (чтение `cli.py`).
+
+Сводка закрытия: **закрыта 12**, **частично 3** (7, 10, 12), **нет 1** (5).
+
+## install.sh: PREV, откат, sha256, юнит
+
+Разбор по коду после `bash -n` = 0. Стенд не открывался.
+
+- **Юнит.** `$HERE/mkmg-web.service`, иначе `$HERE/../deploy/systemd/mkmg-web.service`. Dist кладёт юнит рядом (`tools/package.ps1:11`) — первый кандидат. Git-дерево: второй. Поиск до любых изменений системы.
+- **sha256.** Нет `$REL/venv/bin/mkmg` или хеш не совпал → каталог релиза сносится и собирается заново, хеш пишется после pip. Совпавший хеш — пересборка пропускается (идемпотентность тех же бит).
+- **PREV.** Только существующий симлинк, `readlink` без `-f`. Сравнение с `$REL` (абсолютный путь `/opt/mkmg/releases/<ver>`). После прошлого install цель абсолютная — совпадает с `$REL`.
+- **Откат другой версии.** Health новой не поднялся, `PREV` непустой, `PREV != REL`, есть `$PREV/venv/bin/mkmg` → симлинк назад, restart, снова `wait_health`. Это как раз сценарий handoff: сломанная 0.1.99 при живой 0.1.0. Код этот путь поддерживает. Cursor на стенде не повторял.
+- **Первая установка / health fail.** `PREV` пуст → stop службы, exit 1. Самоссылки `current → current` больше нет.
+- **Та же версия, другой wheel.** Комментарий `install.sh:3-4`: отката нет, каталог тот же. После пересборки `PREV == REL`, ветка отката не берётся, служба останавливается. Старые биты уже удалены `rm -rf "$REL"` до health. Сценарий handoff со сломанной **0.1.99** эту дыру не закрывает: другая версия, 0.1.0 на диске остаётся.
+- **Health в install** всегда `http://127.0.0.1:$PORT/health`, не `MKMG_WEB_HOST`. Со штатным env это верно.
+
+## Новые находки раунда 2
+
+### критично
+
+Нет. Приёма SMTP нет; потери письма / 550 вместо 450 в этом коммите нет. Секретов и IP стенда в коде/тестах/install нет.
+
+### важно
+
+1. **Пересборка той же версии сносит живой релиз до проверки health**  
+   `scripts/install.sh:87-92`, `scripts/install.sh:97-99`, `scripts/install.sh:122-128`  
+   Суть: при другом sha256 той же версии `rm -rf "$REL"` удаляет каталог, на который уже смотрит `current` (и из которого может работать `mkmg-web`). Если pip или новый код не поднимают `/health`, откатываться некуда: `PREV == REL`, старых бит нет, служба останавливается. Комментарий это признаёт. Обновление «бамп версии» оставляет прошлый каталог; повтор той же 0.1.0 с битым wheel — нет. На 1a почты ещё нет, но `/health` и install-ready («после install шлюз рабочий») от этого зависят. Handoff проверял успешную пересборку той же версии и откат **другой** версии 0.1.99, не битый wheel той же 0.1.0.  
+   Доказано: чтение `install.sh`; условие отката `PREV != REL`.  
+   Предлагаю: собирать новый venv рядом (например `$REL.new` или `releases/<ver>-<sha12>`), переключать `current` после успеха, старый каталог не трогать до health; либо отвергать тот же номер версии при другом wheel и требовать бамп.
+
+### мелочь
+
+1. **`::1` разрешён, URL health без скобок; install проверяет только 127.0.0.1**  
+   `src/gw/config.py:19`, `src/gw/cli.py:69`, `scripts/install.sh:114`  
+   Суть: `LOOPBACK_HOSTS` включает `::1`. `mkmg health` строит `http://::1:<port>/health`. Локально `urlparse(...).port` даёт `ValueError: Port could not be cast to integer value as ':1:8600'`. Если env руками поставить `::1`, uvicorn слушает только IPv6 loopback, а install/`wait_health` стучится в `127.0.0.1` — health может не сойтись при живой службе. Штатный env — `127.0.0.1`. Тест принимает/отвергает `::1` не проверяет.  
+   Предлагаю: для URL брать хост в скобках, если это IPv6; либо на 1a оставить только `127.0.0.1` и `localhost`; install health — на тот же loopback, что в env, с корректным URL.
+
+2. **Статус README / CURRENT не сведён** — хвост находки р.1 №5, `README.md:5`, `docs/handoff/CURRENT.md:5`.
+
+3. **`web not reachable at` вне каталога** — хвост находки р.1 №10, `src/gw/cli.py:78`.
+
+4. **В дереве PLAN.md всё ещё `verify.sh`** — хвост находки р.1 №12, `PLAN.md:142`. Файла нет; §4 уже говорит «с 1b».
+
+5. **`uninstall.sh --purge` при лежащем PostgreSQL удаляет пользователя `mkmg`, роль остаётся**  
+   `scripts/uninstall.sh:27-31`  
+   Суть: предупреждение есть (находка р.1 №8 закрыта текстом). Дальше всё равно `userdel mkmg`. Роль без одноимённого системного пользователя остаётся до ручного drop.  
+   Предлагаю: не удалять пользователя, пока роль не снята; либо остановиться после предупреждения, не делая вид, что purge завершён.
+
+## Итог проверки этапа 1a, раунд 2
+
+Исправления закрыли все три «важно» р.1 (PREV на первой установке, пересборка по sha256, поиск юнита) и большую часть мелочей. Гейт зелёный: ruff чисто, **36** тестов. Три запрошенные мутации тесты ловят. По PLAN.md §1.1 п. 5 этап ещё не «без критично и важно»: открыто новое **важно** по пересборке той же версии.
+
+Закрытие р.1: закрыта **12**, частично **3**, нет **1**.
+
+Открыто сейчас: **критично 0**, **важно 1**, **мелочь 5** (из них 3 — хвосты частично/не закрытых пунктов р.1).
+
+Мутации: (а) `_check_order` — **1 failed / 35 passed**; (б) loopback — **3 failed / 33 passed**; (в) `server_default` — **1 failed / 35 passed**. Все три поломки тесты поймали. После отката дерево чистое, повторный verify — **36 passed**.
+
+✅ Проверено автоматически: `git show --stat 9576a09` (21 файл, 360+/36−); сверка находок 1–15 с кодом и docs; `tools/verify.ps1` (ruff OK, pytest 36 passed); мутации (а)(б)(в) с сырыми числами и откатом; `bash -n` install/uninstall (0/0); `git check-attr` LF; разбор PREV/sha256/юнита/отката; локальные `config.load` / `urlparse` для `::1`; graphify query/explain/path и `update .`; поиск секретов/IP/firewalld/`alert|confirm|prompt`.
+
+👀 Требует ручной проверки: стенд в этой проверке не открывался (откат 0.1.99, пересборка sha256, health, соседи — только handoff Claude); битый wheel **той же** версии 0.1.0 (находка р.2 важно №1) на AlmaLinux; запуск `scripts/install.sh` из git-дерева; `mkmg health` при `MKMG_WEB_HOST=::1`; симлинки `current` глазами на AlmaLinux (локальный Git Bash симлинк не создал).

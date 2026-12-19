@@ -75,7 +75,7 @@ def cmd_health(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
         print(exc.read().decode())
         return 1
     except OSError as exc:
-        print(f"web not reachable at {url}: {exc}", file=sys.stderr)
+        print(f"{tr('web not reachable at')} {url}: {exc}", file=sys.stderr)
         return 2
 
 

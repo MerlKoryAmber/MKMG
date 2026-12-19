@@ -139,7 +139,7 @@ C:\Code\MKMG\
     OPEN_QUESTIONS.md  STAND.md  SKELETON.md
     adr\  handoff\CURRENT.md  cursor\  agent_reports\
   deploy\          # systemd, postfix, selinux — шаблоны
-  scripts\         # install.sh, uninstall.sh, verify.sh
+  scripts\         # install.sh, uninstall.sh; verify.sh — с этапа 1b
   tools\           # verify.ps1, rehydrate.ps1, deploy-stand.ps1, graphify.ps1
   .claude\         # settings.json + hooks\graphify-gate.ps1
   graphify-out\    # граф кода, вне git

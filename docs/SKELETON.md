@@ -32,10 +32,10 @@
 
 | Путь | Что |
 | --- | --- |
-| `scripts/install.sh --wheel …` | пакеты (только недостающие), PostgreSQL, пользователь `mkmg`, роль/БД, env, release+venv (пересборка, если wheel той же версии другой — по sha256), `db upgrade`, юнит (рядом или `../deploy/systemd`), health, откат симлинка на прошлую версию с проверкой health |
+| `scripts/install.sh --wheel …` | пакеты (только недостающие), PostgreSQL, пользователь `mkmg`, роль/БД, env, релиз на каждый wheel `releases/<версия>-<sha12>` (venv на месте, маркер sha256 последним), `db upgrade`, юнит (рядом или `../deploy/systemd`), health, откат симлинка на прошлую версию с проверкой health |
 | `scripts/uninstall.sh [--purge]` | снять своё; `--purge` — БД, данные, конфиг, пользователь |
 | `deploy/systemd/mkmg-web.service` | юнит веба |
-| `/opt/mkmg/releases/<v>/venv`, `/opt/mkmg/current` | код |
+| `/opt/mkmg/releases/<версия>-<sha12>/venv`, `/opt/mkmg/current` | код (хранятся текущий, предыдущий и 2 новейших) |
 | `/etc/mkmg/mkmg.env`, `/var/lib/mkmg` | конфиг до старта, данные |
 
 ## Инструменты

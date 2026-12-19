@@ -16,7 +16,8 @@ DEFAULT_WEB_HOST = "127.0.0.1"
 DEFAULT_WEB_PORT = 8600
 DEFAULT_DATA_DIR = "/var/lib/mkmg"
 # Until the console has TLS and auth (stage 5) the web service must stay on loopback (ADR-0009).
-LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
+# IPv4 loopback only: install.sh and `mkmg health` probe 127.0.0.1 (no IPv6 URL handling needed).
+LOOPBACK_HOSTS = ("127.0.0.1",)
 
 
 @dataclass(frozen=True)
