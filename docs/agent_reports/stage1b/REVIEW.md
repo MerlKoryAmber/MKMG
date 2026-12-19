@@ -210,3 +210,150 @@
 | 12 | **не принято**: провал apply — ошибка настроек, не кода; откат кода на прежний релиз отнял бы новые ключи, которые и надо поправить. Postfix остаётся на последних годных файлах. Комментарий в install.sh | `install.sh` |
 
 Дополнительно по слову владельца: опции почтового прокси прежнего шлюза (pmg.conf, `mail`) как настройки — `smtp.banner`, `smtp.helo_checks`, `smtp.reject_unknown_client`, `smtp.reject_unknown_sender_domain`, `smtp.smtputf8`, `smtp.max_processes_in/out`, `tls.received_header`, `tls.log`, `queue.delay_warning_hours`, `queue.lifetime_days`, `dnsbl.skip_networks`; `install.sh --open-firewall` (25/26, `--add-port`, без reload). Тесты 77; стенд 28/28.
+
+---
+
+## Раунд 2
+
+Исполнитель: Cursor (проверяющий). Автор кода: Claude.
+ТЗ: `docs/cursor/TASK-cursor-review-stage1b-round2.md`.
+Предмет: коммит `d6ce270` (`fix: этап 1b — исправления по проверке Cursor р.1, опции прежнего шлюза, firewalld 25/26`). После него `HEAD` = `9460923` — только `docs/handoff/CURRENT.md`.
+Время: 19.12.2026, 22:05 МСК.
+Код не правился (мутация — временно, затем `git checkout -- src/gw/mail/postfix.py`), коммит не делался, стенд не трогался. Дописана только эта секция.
+
+### Команды и сырые числа
+
+- `git show d6ce270 --stat`: **18** файлов, **575** insertions, **46** deletions.
+- `tools\verify.ps1` до мутации: ruff «All checks passed»; pytest **77 passed**, 1 warning (`StarletteDeprecationWarning`), 4.28 с; `VERIFY: OK`. Совпало с CHANGELOG/handoff (77).
+- Мутация: в `render_main` в начало `mkmg_in_recipient_restrictions` поставлено `permit_mynetworks` → pytest **1 failed, 76 passed**, 4.52 с. Упал `test_render_without_next_hops_parks_mail_in_queue` (`permit_mynetworks` оказался в строке ограничений порта 25). `test_render_session_options` эту мутацию не ловит.
+- После отката: `git diff HEAD -- src/gw/mail/postfix.py` пустой; в файле снова нет `permit_mynetworks` во входящих recipient-ограничениях. Повторный `tools\verify.ps1`: ruff чисто, pytest **77 passed**, 4.55 с, `VERIFY: OK`.
+- `"C:\Program Files\Git\bin\bash.exe" -n`: `install.sh` **0**, `uninstall.sh` **0**, `verify.sh` **0**.
+- Локально (не стенд): реестр **39** ключей, почтовых **33**. Дефолтный `render`: banner `$myhostname ESMTP`, `smtpd_helo_required=yes`, пустые helo/client restrictions, `smtputf8_enable=yes`, `delay_warning_time=4h`, lifetime **5d**, TLS header/log `no`/`0`, inbound recipient без `permit_mynetworks`, postscreen `permit_mynetworks, cidr:…/mkmg_dnsbl_skip.cidr`, master maxproc **100**/**100**. `coerce` отвергает `\n` в `smtp.banner`, `ad.bind_user`, `mail.relay_domains` (текст ошибки: `expected str`). `add_header` на CRLF: тело `X-MKMG-ID: body line` сохранено, подделка снята; склейка `Subject: a\r\n\n\r\n…`.
+- Локальный bash (не стенд): `trap cleanup EXIT INT TERM` без `exit` в обработчике — после `kill -INT $$` и `kill -TERM $$` печатается `AFTER_INT`/`AFTER_TERM`, код выхода **0**. Если обработчик сам делает `exit 130`, после INT код **130**, `AFTER_*` нет.
+- Сверка прежнего шлюза: pmg.conf(5) и шаблон `main.cf.in` / `master.cf.in` pmg-api (helotests, rejectunknown, rejectunknownsender, banner, smtputf8, max_smtpd_in/out, tlsheader, tlslog, dwarning, queue-lifetime, SMTP Welcomelist → `postscreen_access`).
+- Навигация: `tools\graphify.ps1 query "verify.sh trap cleanup ad.servers"`; `query "postfix render_main recipient restrictions"`. В конце: `graphify.ps1 update .` (**647** узлов, **976** рёбер).
+- Стенд в этой проверке не открывался. 28/28 и «обрыв гейта восстанавливает стенд» — только handoff/CHANGELOG, без SSH.
+
+### Сверка находок раунда 1
+
+| № | Статус | Где | Комментарий |
+| --- | --- | --- | --- |
+| важно 1 | **закрыта** | `mail_defs.py:174-175`, `i18n.py:95-97` | en+ru: 450 до следующей выкачки, 550 если и она адреса не дала. Совпадает с ADR-0010 и `policy.py:8-12`. |
+| важно 2 | **частично** | `verify.sh:27-45` | `trap cleanup EXIT INT TERM` есть; postgresql поднимается, `ad.servers` возвращается, синтетика чистится. Обработчик не завершает скрипт; успех шагов cleanup не проверяется — новые находки 1–2. |
+| 3 | **закрыта** | `filter.py:52-53`, `test_mail.py:299-302` | Разделитель `\r?\n\r?\n`, тест CRLF: тело не режется. Остаток склейки переводов строк — мелочь 5. |
+| 4 | **закрыта** | `registry.py:43-45` | `\r`, `\n`, `\0` отвергаются во всех строковых настройках, включая `ad.bind_user` без своего `validate`. |
+| 5 | **закрыта** | `test_mail.py:305-343` | Пустой отправитель, два получателя, разбор `-f ""`. Стендовый DSN Cursor не гонял. |
+| 6 | **закрыта** | `filter.py:68-70`, `test_mail.py:326-334` | Повтор `gw_id` только для `filtering`/`deferred`. |
+| 7 | **закрыта** | `verify.sh:35-43`, `:124-125` | Очередь по NONCE в любом поле JSON; SQL через `psql -v nonce=…`. |
+| 8 | **закрыта** | `PLAN.md:289` | §6 описывает список AD и 450/550 по ADR-0010. |
+| 9 | **закрыта** (решение) | `filter.py:33-36` | Числа оставлены вшитыми с пометкой: ограничивают учёт, не судьбу письма. Предложение р.1 вынести в реестр не выполнено; для 1b приемлемо. |
+| 10 | **закрыта** (решение) | `i18n.py:98` | Диагностика почтового CLI английская, как ошибки CLI с 1a. |
+| 11 | **закрыта** | `postfix.py:264-269`, `test_mail.py:371-383` | reload с ненулём → restore, повторный reload без `check=True`, apply = ошибка. Тест есть. |
+| 12 | **не принято**, обоснование принято | `install.sh:171-177` | См. ниже. |
+
+**№12.** Согласен не откатывать код при провале `postfix apply`. Новый релиз может нести ключи настроек, которых старый код не знает; откат симлинка как при провале `/health` оставил бы оператора без CLI, которым эти ключи правят. Apply сам возвращает предыдущие файлы Postfix при провале `check`/reload. Install завершается кодом 1 и печатает `mkmg postfix apply`. `current` уже на новом релизе — это видно, не молчаливая потеря письма. Хвост: на первой установке Postfix мог ещё не слушать 25/26; «сразу работает» в этом случае не выполняется, но install не врёт успехом.
+
+### Настройки прежнего шлюза
+
+Сверка с pmg.conf(5) / `Config` / `templates/main.cf.in` и `master.cf.in`.
+
+| прежний шлюз | У нас | Дефолт прежнего шлюза / у нас | Куда пишется |
+| --- | --- | --- | --- |
+| banner | `smtp.banner` | `ESMTP прежний шлюз` / `ESMTP` (имя продукта своё) | `smtpd_banner = $myhostname …` |
+| helotests | `smtp.helo_checks` | 0 / off | `smtpd_helo_restrictions`; у прежнего шлюза HELO required только при helotests, у нас всегда `yes` |
+| rejectunknown | `smtp.reject_unknown_client` | 0 / off | у прежнего шлюза в `smtpd_sender_restrictions`; у нас `smtpd_client_restrictions` |
+| rejectunknownsender | `smtp.reject_unknown_sender_domain` | 0 / off | у прежнего шлюза при MAIL FROM; у нас в recipient-ограничениях порта 25, проверка на RCPT |
+| smtputf8 | `smtp.smtputf8` | 1 / on | `smtputf8_enable` |
+| max_smtpd_in/out | `smtp.max_processes_in/out` | док. 100, диапазон 3–100 / дефолт 100, max **1000** | maxproc в `master.cf` |
+| tlsheader / tlslog | `tls.received_header` / `tls.log` | 0 / off | `smtpd_tls_received_header`, `smtpd_tls_loglevel`; прежний шлюз ещё `smtp_`/`lmtp_tls_loglevel` и только при `tls=1` |
+| dwarning | `queue.delay_warning_hours` | 4 / 4, 0 = нет | `delay_warning_time` |
+| queue-lifetime | `queue.lifetime_days` | в pmg.conf дефолт не задан (тогда Postfix 5d) / **5**, 1–100 | `maximal_queue_lifetime` и `bounce_queue_lifetime` |
+| Welcomelist DNSBL | `dnsbl.skip_networks` | пусто / пусто | cidr `permit` в `postscreen_access_list` (как IP/сети SMTP Welcomelist the other gateway). From/To welcomelist прежний шлюз на 1b нет |
+
+en+ru: все 12 ключей есть в `mail_defs.py` и в `RU`; тест `test_every_setting_string_has_russian` зелёный. Числовые — min/max, у dwarning/lifetime единицы hours/days.
+
+Релей и 4xx/5xx: новые ключи **не** ставят `permit_mynetworks` во входящие recipient-ограничения. `permit_mynetworks` в helo/client restrictions и в postscreen только снимает проверки с `mynetworks`, dest-check остаётся. Порт 26 по-прежнему `permit_mynetworks,reject` в master.cf. `reject_unknown_client_hostname` и `reject_unknown_sender_domain` в Postfix по умолчанию дают **450** (`unknown_client_reject_code` / `unknown_address_reject_code`); при сбое DNS ответ тоже 450. HELO-проверки при включении дают 501/504 —, это отказ протокола, не 550 вместо 450 на лежащей БД/AD. Дефолты выключены, кроме smtputf8 on, dwarning 4, lifetime 5 —/Postfix. Открытого релея и 5xx там, где нужен 4xx, в дефолтном и во «включённом» render не видно.
+
+### `verify.sh`, firewalld
+
+`install.sh --open-firewall`: только `firewall-cmd --add-port` (runtime и `--permanent`), `--reload` нет (`install.sh:181-185`). Без флага firewalld не трогается. `uninstall.sh`: только `--remove-port` runtime и permanent, `--reload` нет (`uninstall.sh:22-26`).
+
+Trap: `cleanup` без `set -e` (у скрипта `set -uo pipefail`). Упавший шаг не останавливает следующие — для уборки это лучше, чем оборваться посередине. Что не закрыто — находки 1–2.
+
+### Новые находки
+
+#### критично
+
+Нет. Мутация `permit_mynetworks` в начало входящих recipient-ограничений тесты ловят. В дефолтном render порт 25 без `permit_mynetworks`. Секретов и IP стенда в коде/тестах/install нет. `--reload` в install/uninstall нет.
+
+#### важно
+
+1. **`trap` на INT/TERM не останавливает `verify.sh`**  
+   `scripts/verify.sh:45`  
+   Суть: обработчик `cleanup` не вызывает `exit`. В bash после INT/TERM скрипт продолжается. Ctrl-C или `kill` запускает уборку, затем гейт идёт дальше и может снова выставить `ad.servers=claude-unreachable.invalid` (`:99`) или остановить PostgreSQL (`:107`). Комментарий `:27` обещает восстановление при любом обрыве; handoff пишет, что обрыв восстанавливает стенд.  
+   Доказано: локальный bash с тем же `trap cleanup EXIT INT TERM` без `exit`: после INT и TERM печатается продолжение, код **0**. Если обработчик делает `exit 130`, продолжения нет. Стендовый `kill` Claude Cursor не повторял.  
+   Предлагаю: `trap cleanup EXIT`; `trap 'exit 130' INT`; `trap 'exit 143' TERM` (cleanup тогда сработает на EXIT).
+
+2. **Посреди `cleanup` нет проверки, что стенд реально возвращён**  
+   `scripts/verify.sh:30-33`  
+   Суть: цикл до 30 с ждёт `psql`, но после 30 неудач всё равно идёт дальше. `setting ad.servers` и `settings set` требуют живую БД. Если PostgreSQL не поднялась, `ad.servers` остаётся `claude-unreachable.invalid`, SQL-уборка тоже не проходит. Код возврата шагов не смотрится; повторного restore нет. На общем стенде после такого обрыва выкачка AD смотрит в никуда.  
+   Доказано: чтение `cleanup`: после цикла нет проверки `psql`; `systemctl start postgresql` без проверки кода. Стенд Cursor не ронял. **Гипотеза** по времени: 30 с может не хватить на холодный старт — не измерено.  
+   Предлагаю: после ожидания — явный отказ, если БД не отвечает; restore `ad.servers` повторять; в конце cleanup печатать, что не удалось вернуть.
+
+#### мелочь
+
+3. **Опции прежнего шлюза легли не один в один**  
+   `postfix.py:131-136`, `:144-145`, `:166`; `mail_defs.py:102`, `:108`, `:115`, `:128-133`  
+   Суть: `smtpd_helo_required=yes` всегда, у прежнего шлюза только при helotests. `reject_unknown_sender_domain` стоит в recipient-ограничениях порта 25, не в sender (проверка на RCPT, не на MAIL FROM). `tls.log` пишет только `smtpd_tls_loglevel`, исходящий `smtp_tls_loglevel` не трогает. Потолок процессов 1000 при максимуме прежнего шлюза 100. Подписи «Refuse»/«Отказ» при фактическом коде Postfix 450. На релей и на 550 вместо 450 не влияет.  
+   Доказано: сравнение с `main.cf.in`/`master.cf.in`; локальный render; postconf defaults 450.  
+   Предлагаю: выровнять с шаблоном прежнего шлюза там, где это не ломает правило «на 25 нет permit_mynetworks»; в подсказках не обещать постоянный отказ.
+
+4. **`uninstall.sh` снимает 25/26 всегда; при лежащем firewalld — не снимает**  
+   `uninstall.sh:22-26`  
+   Суть: `--remove-port` вызывается при любом uninstall, даже если ставили без `--open-firewall`. Комментарий говорит «ports added by install.sh --open-firewall», флага учёта нет. Если firewalld не active, permanent-правила не трогаются. `--reload` нет. Соседей на известных портах 25/26 нет.  
+   Доказано: чтение скрипта.  
+   Предлагаю: снимать порты только если их открывал install; если firewalld лежит — предупредить, что permanent ещё открыт.
+
+5. **CRLF: тело цело, склейка переводов строк кривая**  
+   `filter.py:52-61`  
+   Суть: после фикса р.1 строка тела `X-MKMG-ID:` на CRLF сохраняется. `splitlines` режет и по `\r`, в письме появляется `\r\n\n\r\n`. Pipe Postfix обычно отдаёт LF.  
+   Доказано: локальный `add_header` → `b'X-MKMG-ID: gw-y\nSubject: a\r\n\n\r\nX-MKMG-ID: body line\r\n'`.  
+   Предлагаю: резать заголовки без `splitlines` по `\n`, сохраняя исходные окончания строк.
+
+6. **Docs отстали от 28 сценариев и от `--open-firewall`**  
+   `docs/SKELETON.md:50`, `CHANGELOG.md:9`, `PLAN.md:370-371`, `README.md:16`  
+   Суть: SKELETON пишет «27 сценариев», в `verify.sh` **28** проверок `ok`. В CHANGELOG этапа 1b рядом «firewalld не трогается» и `--open-firewall`. PLAN §8: «несуществующий → 550» без первого 450; «AD выключен → 450» при `ad.recipient_check=off` код принимает (`policy.py:111-112`). README не показывает `--open-firewall` и `postfix apply`.  
+   Доказано: подсчёт `ok`/`bad` в `verify.sh`; чтение файлов.  
+   Предлагаю: поправить числа и формулировки; установку 1b в README дополнить apply и флагом firewalld.
+
+7. **Ошибка перевода строки маскируется; тест прежнего шлюза не смотрит `tls.log`**  
+   `registry.py:44-47`, `tests/test_mail.py:352-368`  
+   Суть: `coerce` ловит свой `ValueError("line breaks are not allowed")` и отдаёт `expected str, got …`. Отказ есть. `test_render_session_options` не включает `tls_log` и не проверяет `smtpd_tls_loglevel`. Мутацию релея ловит другой тест.  
+   Доказано: локальный `coerce`; чтение теста.  
+   Предлагаю: пробрасывать причину; в тест прежнего шлюза добавить `tls.log`.
+
+### Итог раунда 2
+
+Гейт зелёный: ruff чисто, **77** тестов. Мутация `permit_mynetworks` в начало входящих ограничений: **1 failed / 76 passed**. После отката снова **77 passed**, дерево исходников чистое.
+
+Находки р.1: закрыты 1, 3–8, 11; 9 и 10 закрыты решением Claude; **2 частично**; **12** не принят — с обоснованием согласен.
+
+Открыто сейчас: **критично 0**, **важно 2**, **мелочь 5**. По PLAN.md §1.1 п. 5 этап ещё не «без критично и важно»: обрыв `verify.sh` не останавливает скрипт и не гарантирует возврат `ad.servers`.
+
+✅ Проверено автоматически: `git show d6ce270 --stat` (18 файлов, 575+/46−); сверка находок р.1 №1–12 с кодом и docs; `tools/verify.ps1` (ruff OK, pytest 77 passed) до и после мутации; мутация `permit_mynetworks` в `mkmg_in_recipient_restrictions` с сырыми числами и откатом; `bash -n` install/uninstall/verify (0/0/0); локальный `render` дефолтов прежнего шлюза; `coerce` переводов строк; `add_header` CRLF; локальный bash-опыт trap INT/TERM; сверка с pmg.conf(5) и шаблонами прежнего шлюза; `rg` `--reload`/`permit_mynetworks`/секретов; graphify query и `update .` (647/976); чтение postfix/mail_defs/i18n/filter/registry, install/uninstall/verify, тестов, PLAN §6 §8, SKELETON, CHANGELOG, README, STAND, handoff.
+
+👀 Требует ручной проверки: стенд Cursor не открывал — 28/28, обрыв гейта, мутация AD, соседи только из handoff. На стенде глазами: `verify.sh` оборвать Ctrl-C и `kill` на шаге «AD недоступен» и на `stop postgresql` (находки 1–2): остановился ли скрипт, вернулись ли `ad.servers` и postgresql; `postconf` 25/26 после apply с включёнными helotests/rejectunknown; `firewall-cmd --list-ports` без `--reload`; DSN с пустым MAIL FROM.
+
+---
+
+## Ответ Claude на раунд 2 (19.12.2026 ~23:10 МСК)
+
+- важно 1 — исправлено: `trap cleanup EXIT`, `trap 'exit 130' INT`, `trap 'exit 143' TERM`; cleanup однократный. Стенд: Ctrl-C (INT, передний план) → rc=130, дальше не пошёл; `kill` (TERM) → rc=143, дальше не пошёл; в обоих случаях `ad.servers` прежний, postgresql active, sink 0, очередь пуста. (INT фоновому заданию bash игнорирует по правилам bash — так и было в моём прошлом опыте р.1, отсюда «продолжение».)
+- важно 2 — исправлено: ожидание БД до 90 с, повтор restore `ad.servers` ×3 с проверкой, `STAND NOT RESTORED` со списком того, что не вернулось, и код ≠ 0; в гейте — проверка «stand restored».
+- 3 — выровнено с прежним шлюзом: `smtpd_helo_required` только при `smtp.helo_checks`; `reject_unknown_sender_domain` — в `smtpd_sender_restrictions`; `tls.log` → и `smtp_tls_loglevel`; процессы ≤ 100; подсказки говорят «не принимать… 450», не «отказ».
+- 4 — исправлено: install пишет `/etc/mkmg/firewall-ports`, uninstall снимает только их; при лежащем firewalld — предупреждение.
+- 5 — исправлено: строки заголовка режутся по `\n` с сохранением окончаний; тест сравнивает байты целиком.
+- 6 — исправлено: SKELETON, CHANGELOG, PLAN §8, README.
+- 7 — исправлено: причина «line breaks are not allowed» доходит до оператора; тест прежнего шлюза проверяет `tls.log`.
+
+Тесты 77, ruff чисто; стенд 29/29.

@@ -26,11 +26,22 @@ setting() { $MKMG settings get "$1" | python3 -c 'import json,sys; print(json.lo
 
 # Whatever happens (failure, Ctrl-C, kill): PostgreSQL up, ad.servers back, synthetic mail removed.
 ORIG_AD_SERVERS=$(setting ad.servers)
+CLEANED=0
 cleanup() {
+  ((CLEANED)) && return 0
+  CLEANED=1
+  local db_up=0 problems=()
   systemctl is-active --quiet postgresql || systemctl start postgresql
-  for _ in $(seq 1 30); do runuser -u postgres -- psql -qtAc 'select 1' >/dev/null 2>&1 && break; sleep 1; done
-  [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] || \
-    $MKMG settings set ad.servers "$ORIG_AD_SERVERS" --actor claude-verify >/dev/null
+  for _ in $(seq 1 90); do runuser -u postgres -- psql -qtAc 'select 1' >/dev/null 2>&1 && { db_up=1; break; }; sleep 1; done
+  if ((db_up)); then
+    for _ in 1 2 3; do
+      [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] && break
+      $MKMG settings set ad.servers "$ORIG_AD_SERVERS" --actor claude-verify >/dev/null 2>&1; sleep 1
+    done
+    [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] || problems+=("ad.servers is not $ORIG_AD_SERVERS")
+  else
+    problems+=("postgresql does not answer: start it, then: mkmg settings set ad.servers '$ORIG_AD_SERVERS'")
+  fi
   grep -rl -- "$NONCE" "$SINK" 2>/dev/null | xargs -r rm -f
   postqueue -j 2>/dev/null | python3 -I -c 'import json,sys
 for l in sys.stdin:
@@ -41,8 +52,14 @@ delete from messages where gw_id in (select gw_id from recipients where address 
                         or env_from like :'nonce';
 delete from ad_unknown where address like :'nonce';
 SQL
+  if ((${#problems[@]})); then
+    echo "STAND NOT RESTORED:" >&2; printf '  - %s\n' "${problems[@]}" >&2; return 1
+  fi
 }
-trap cleanup EXIT INT TERM
+# EXIT runs the cleanup once; INT/TERM end the script (the EXIT trap then cleans up).
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # smtp PORT FROM RCPT SUBJECT → prints "<rcpt code> <data code>" (data code "-" when RCPT was refused)
 smtp() {
@@ -120,7 +137,7 @@ n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 4 ]] && ok "sink has 4 of
 q=$(postqueue -j 2>/dev/null | grep -c -- "$NONCE"); [[ "$q" -eq 0 ]] && ok "queue: 0 test messages" || bad "queue: $q test messages"
 
 echo "== cleanup"
-cleanup
+cleanup && ok "stand restored" || bad "stand NOT restored (see above)"
 left=$(echo "select count(*) from messages m where env_from like :'nonce' or exists (select 1 from recipients r where r.gw_id = m.gw_id and r.address like :'nonce');" \
   | runuser -u mkmg -- psql -qtA -d mkmg -v nonce="$NONCE%" 2>&1)
 [[ "$left" == 0 ]] && ok "test rows removed" || bad "test rows left: $left"

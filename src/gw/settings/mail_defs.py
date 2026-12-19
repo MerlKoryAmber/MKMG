@@ -99,20 +99,22 @@ MAIL_DEFS = [
     SettingDef(
         key="smtp.helo_checks",
         label="HELO checks",
-        hint="Refuse clients whose HELO name is not a valid, fully qualified host name.",
+        hint="Require HELO and turn away clients whose HELO name is not a valid, fully qualified host "
+             "name.",
         type=str, default="off", choices=("on", "off"),
     ),
     SettingDef(
         key="smtp.reject_unknown_client",
-        label="Refuse clients without reverse DNS",
-        hint="Refuse clients whose IP address has no matching host name in DNS. "
-             "Many legitimate small servers fail this check.",
+        label="Check reverse DNS of clients",
+        hint="Turn away clients whose IP address has no matching host name in DNS; they are told to "
+             "retry later (450). Many legitimate small servers fail this check.",
         type=str, default="off", choices=("on", "off"),
     ),
     SettingDef(
         key="smtp.reject_unknown_sender_domain",
-        label="Refuse unknown sender domains",
-        hint="Refuse mail whose sender domain has no DNS record.",
+        label="Check sender domain in DNS",
+        hint="Turn away mail whose sender domain has no DNS record; usually answered with 450, "
+             "retry later.",
         type=str, default="off", choices=("on", "off"),
     ),
     SettingDef(
@@ -125,13 +127,13 @@ MAIL_DEFS = [
         key="smtp.max_processes_in",
         label="Inbound SMTP processes",
         hint="Most simultaneous inbound SMTP sessions on port 25.",
-        type=int, default=100, min=3, max=1000,
+        type=int, default=100, min=3, max=100,
     ),
     SettingDef(
         key="smtp.max_processes_out",
         label="Outbound SMTP processes",
         hint="Most simultaneous outbound SMTP sessions on port 26.",
-        type=int, default=100, min=3, max=1000,
+        type=int, default=100, min=3, max=100,
     ),
     SettingDef(
         key="tls.received_header",

@@ -41,10 +41,10 @@ class SettingDef:
                 value = float(raw)
             else:
                 value = str(raw)
-                if any(c in value for c in "\r\n\x00"):
-                    raise ValueError("line breaks are not allowed")
         except (TypeError, ValueError) as exc:
             raise SettingError(f"{self.key}: expected {self.type.__name__}, got {raw!r}") from exc
+        if isinstance(value, str) and any(c in value for c in "\r\n\x00"):
+            raise SettingError(f"{self.key}: line breaks are not allowed")
         if self.choices and value not in self.choices:
             raise SettingError(f"{self.key}: {value!r} is not one of {', '.join(self.choices)}")
         if self.min is not None and value < self.min:

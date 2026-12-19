@@ -299,7 +299,7 @@ def test_apply_restores_backup_when_check_fails(tmp_path):
 def test_add_header_crlf_keeps_body():
     raw = b"Subject: a\r\nX-MKMG-ID: forged\r\n\r\nX-MKMG-ID: body line\r\n"
     out = mfilter.add_header(raw, "gw-y")
-    assert out.startswith(b"X-MKMG-ID: gw-y\n") and b"forged" not in out and out.endswith(b"X-MKMG-ID: body line\r\n")
+    assert out == b"X-MKMG-ID: gw-y\nSubject: a\r\n\r\nX-MKMG-ID: body line\r\n"
 
 
 def test_filter_null_sender_and_two_recipients(factory):
@@ -345,20 +345,21 @@ def test_cli_parses_null_sender():
 
 @pytest.mark.parametrize("key", ["mail.relay_domains", "ad.base_dn", "ad.sync_filter", "smtp.banner"])
 def test_line_breaks_refused_in_string_settings(key):
-    with pytest.raises(SettingError):
+    with pytest.raises(SettingError, match="line breaks"):
         get_def(key).coerce("(a=b)\n(c=d)" if key == "ad.sync_filter" else "DC=a,DC=b\nx")
 
 
 def test_render_session_options():
     ms = _ms(helo_checks=True, reject_unknown_client=True, reject_unknown_sender_domain=True, smtputf8=False,
-             max_processes_in=20, max_processes_out=7, tls_received_header=True, delay_warning_hours=0,
+             max_processes_in=20, max_processes_out=7, tls_received_header=True, tls_log=True, delay_warning_hours=0,
              queue_lifetime_days=3, dnsbl_skip_networks=("192.0.2.0/24",), banner="ESMTP MK")
     files = postfix.render(ms, "mx.example.local")
     p = _params(files["main.cf"])
     assert p["smtpd_banner"] == "$myhostname ESMTP MK"
     assert "reject_non_fqdn_helo_hostname" in p["smtpd_helo_restrictions"]
     assert "reject_unknown_client_hostname" in p["smtpd_client_restrictions"]
-    assert "reject_unknown_sender_domain" in p["mkmg_in_recipient_restrictions"]
+    assert p["smtpd_sender_restrictions"] == "permit_mynetworks, reject_unknown_sender_domain"
+    assert p["smtpd_helo_required"] == "yes" and p["smtpd_tls_loglevel"] == p["smtp_tls_loglevel"] == "1"
     assert p["smtputf8_enable"] == "no" and p["delay_warning_time"] == "0h"
     assert p["maximal_queue_lifetime"] == p["bounce_queue_lifetime"] == "3d"
     assert p["postscreen_access_list"].endswith(postfix.DNSBL_SKIP)
@@ -366,6 +367,7 @@ def test_render_session_options():
     assert "-       20       smtpd" in files["master.cf"] and "-       7       smtpd" in files["master.cf"]
     off = _params(postfix.render_main(_ms(), "mx.example.local"))
     assert off["smtpd_helo_restrictions"] == "" and off["smtpd_client_restrictions"] == ""
+    assert off["smtpd_sender_restrictions"] == "" and off["smtpd_tls_loglevel"] == "0"
 
 
 def test_apply_restores_when_reload_fails(tmp_path):

@@ -119,15 +119,14 @@ RU: dict[str, str] = {
     "SMTP greeting text": "Текст приветствия SMTP",
     "Text after the host name in the SMTP greeting.": "Текст после имени хоста в приветствии SMTP.",
     "HELO checks": "Проверки HELO",
-    "Refuse clients whose HELO name is not a valid, fully qualified host name.":
-        "Отказывать клиентам, чьё имя в HELO не является правильным полным именем хоста.",
-    "Refuse clients without reverse DNS": "Отказ клиентам без обратной записи DNS",
-    "Refuse clients whose IP address has no matching host name in DNS. Many legitimate small servers fail this check.":
-        "Отказывать клиентам, у IP которых нет соответствующего имени в DNS. "
-        "Многие честные небольшие серверы эту проверку не проходят.",
-    "Refuse unknown sender domains": "Отказ неизвестным доменам отправителя",
-    "Refuse mail whose sender domain has no DNS record.":
-        "Отказывать письмам, у домена отправителя которых нет записи в DNS.",
+    "Require HELO and turn away clients whose HELO name is not a valid, fully qualified host name.":
+        "Требовать HELO и не принимать клиентов, чьё имя в HELO не является правильным полным именем хоста.",
+    "Check reverse DNS of clients": "Проверять обратную запись DNS клиента",
+    "Turn away clients whose IP address has no matching host name in DNS; they are told to retry later (450). Many legitimate small servers fail this check.":
+        "Не принимать клиентов, у IP которых нет соответствующего имени в DNS; им отвечают «повторите позже» (450). Многие честные небольшие серверы эту проверку не проходят.",
+    "Check sender domain in DNS": "Проверять домен отправителя в DNS",
+    "Turn away mail whose sender domain has no DNS record; usually answered with 450, retry later.":
+        "Не принимать письма, у домена отправителя которых нет записи в DNS; обычно ответ 450 «повторите позже».",
     "International addresses (SMTPUTF8)": "Международные адреса (SMTPUTF8)",
     "Accept mail with non-ASCII addresses.": "Принимать почту с адресами не в ASCII.",
     "Inbound SMTP processes": "Процессов SMTP для входящих",

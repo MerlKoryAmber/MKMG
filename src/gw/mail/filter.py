@@ -49,11 +49,13 @@ class Envelope:
 
 def add_header(raw: bytes, gw_id: str) -> bytes:
     """Prepend our header and drop any X-MKMG-ID that is already in the header section."""
-    m = re.search(rb"\r?\n\r?\n", raw)
-    head, body = (raw, b"") if m is None else (raw[: m.start() + 1], raw[m.start() + 1 :])
+    m = re.search(rb"(\r?\n)\r?\n", raw)
+    head, body = (raw, b"") if m is None else (raw[: m.end(1)], raw[m.end(1) :])
     kept: list[bytes] = []
     skipping = False
-    for line in head.splitlines(keepends=True):
+    for line in re.split(rb"(?<=\n)", head):  # keeps each line's own ending (LF or CRLF)
+        if not line:
+            continue
         if skipping and line[:1] in (b" ", b"\t"):
             continue  # folded continuation of a removed header
         skipping = line.split(b":", 1)[0].strip().lower() == HEADER.lower()

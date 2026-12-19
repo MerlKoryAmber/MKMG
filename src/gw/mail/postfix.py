@@ -128,7 +128,7 @@ def render_main(ms: MailSettings, hostname: str) -> str:
         ("message_size_limit", str(ms.message_size_limit_mb * 1024 * 1024)),
         # SMTP session
         ("smtpd_banner", f"$myhostname {ms.banner}"),
-        ("smtpd_helo_required", "yes"),
+        ("smtpd_helo_required", "yes" if ms.helo_checks else "no"),
         ("smtpd_helo_restrictions",
          "permit_mynetworks, reject_invalid_helo_hostname, reject_non_fqdn_helo_hostname"
          if ms.helo_checks else ""),
@@ -140,9 +140,9 @@ def render_main(ms: MailSettings, hostname: str) -> str:
         ("maximal_queue_lifetime", f"{ms.queue_lifetime_days}d"),
         ("bounce_queue_lifetime", f"{ms.queue_lifetime_days}d"),
         ("mkmg_in_recipient_restrictions",
-         "reject_non_fqdn_recipient, reject_unauth_destination, "
-         + ("reject_unknown_sender_domain, " if ms.reject_unknown_sender_domain else "")
-         + f"check_policy_service {POLICY}"),
+         f"reject_non_fqdn_recipient, reject_unauth_destination, check_policy_service {POLICY}"),
+        ("smtpd_sender_restrictions",
+         "permit_mynetworks, reject_unknown_sender_domain" if ms.reject_unknown_sender_domain else ""),
         ("mkmg_out_recipient_restrictions", f"check_policy_service {POLICY}, permit_mynetworks, reject"),
         ("smtpd_relay_restrictions", "reject_unauth_destination"),
         ("smtpd_recipient_restrictions", "$mkmg_in_recipient_restrictions"),
@@ -164,6 +164,7 @@ def render_main(ms: MailSettings, hostname: str) -> str:
         ("smtpd_tls_security_level", "may"),
         ("smtpd_tls_received_header", "yes" if ms.tls_received_header else "no"),
         ("smtpd_tls_loglevel", "1" if ms.tls_log else "0"),
+        ("smtp_tls_loglevel", "1" if ms.tls_log else "0"),
         ("smtp_tls_security_level", "may"),
         # filter hand-off: every pass through cleanup logs our id with the queue id
         ("header_checks", f"regexp:/etc/postfix/{HEADER_CHECKS}"),

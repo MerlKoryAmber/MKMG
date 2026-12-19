@@ -182,6 +182,7 @@ if wait_health && wait_port 10040; then
       for p in 25 26; do
         firewall-cmd -q --add-port="$p/tcp" && firewall-cmd -q --permanent --add-port="$p/tcp"
       done
+      echo "25/tcp 26/tcp" > /etc/mkmg/firewall-ports  # uninstall removes only what is listed here
       log "firewalld: 25/tcp and 26/tcp open (no reload)"
     fi
     log "OK $(basename "$REL"): postfix listening on 25 and 26"; exit 0
