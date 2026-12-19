@@ -1,6 +1,7 @@
 # secrets and local config
 .env
 .env.*
+!.env.example
 *.key
 *.pem
 *.pfx
@@ -22,6 +23,10 @@ tools/.cache/
 # real mail and exports never go to git (synthetic testdata only)
 *.eml.real
 exports/
+real-mail/
+*.dump
+*.sql.gz
+*.bak
 # editors
 .vs/
 .vscode/

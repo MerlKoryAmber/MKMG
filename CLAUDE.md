@@ -200,12 +200,11 @@ IP стенда, имена хостов, домены, учётки AD, bind-п
 | Деплой | AlmaLinux 10, **без контейнеров**, systemd, SELinux enforcing, `/opt/mkmg`; порты 25 (вход) и 26 (выход), порт консоли — в ADR этапа 1 |
 | План | `PLAN.md` |
 | Роли | код и выкладка — Claude; проверка — Cursor по `docs/cursor/TASK-cursor-review-<этап>.md` (владелец, 19.12.2026) |
-| Стенд | `ssh stand` (алиас в `~/.ssh/config` рабочей машины), AlmaLinux 10.3, 2 CPU / 3.5 ГБ, **общий** с LinuxOps.Web и MK FW — PLAN.md §1.2 п. 9 |
+| Стенд | `ssh stand` (алиас в `~/.ssh/config` рабочей машины), AlmaLinux 10.3, 2 CPU / 3.5 ГБ, **общий** с LinuxOps.Web и MK FW — PLAN.md §1.2 п. 9. Факты — `docs/STAND.md`/handoff, без секретов и IP |
 | Handoff / отчёты | `docs/handoff/CURRENT.md`, `docs/agent_reports/<этап>/REPORT.md` |
 | ADR | `docs/adr/README.md` |
-| Стенд | Факты — handoff/`docs/STAND.md`, без секретов |
 | Ветки | `main`; код — `feature/…`/`fix/…`, слияние по команде владельца; docs — сразу в main |
-| Git | на 18.12.2026 папка ещё не репозиторий — `git init` на этапе 0; в `.gitignore` сразу `graphify-out/`, `tools/.cache/` |
+| Git | локальный репозиторий с 19.12.2026, ветка `main`; remote — вопрос №11. Реальная почта — только в `real-mail/` (в `.gitignore`) |
 
 ## graphify
 

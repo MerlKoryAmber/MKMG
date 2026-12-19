@@ -1,5 +1,8 @@
 # ТЗ: презентация MK MG — раунд 2 (замечания проверки Claude)
 
+> Роли на 18.12.2026: Cursor строил, Claude проверял. С 19.12.2026 схема сменена (пишет Claude, проверяет Cursor) — PLAN.md §1.
+
+
 Исполнитель — Cursor. Правила те же, что в `docs/cursor/TASK-cursor-presentation.md` (не коммитить, ничего не скачивать, факты только из PLAN.md, правки только в `docs/presentation/`).
 Итог — дописать в `docs/agent_reports/presentation/REPORT.md` секцию «Раунд 2» (время МСК, `✅` / `👀`).
 
