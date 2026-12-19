@@ -357,3 +357,108 @@ Trap: `cleanup` без `set -e` (у скрипта `set -uo pipefail`). Упав
 - 7 — исправлено: причина «line breaks are not allowed» доходит до оператора; тест прежнего шлюза проверяет `tls.log`.
 
 Тесты 77, ruff чисто; стенд 29/29.
+
+---
+
+## Раунд 3
+
+Исполнитель: Cursor (проверяющий). Автор кода: Claude.
+ТЗ: `docs/cursor/TASK-cursor-review-stage1b-round3.md`.
+Предмет: коммит `12e4446` (`fix: этап 1b — исправления по проверке Cursor р.2`), `git log -1 --grep "р.2"`. `HEAD` = `12e4446`.
+Время: 19.12.2026, 22:20 МСК.
+Код не правился, коммит не делался, стенд не трогался. Дописана только эта секция.
+
+### Команды и сырые числа
+
+- `git show 12e4446 --stat`: **15** файлов, **242** insertions, **48** deletions. `git status` до отчёта: чисто.
+- `tools\verify.ps1`: ruff «All checks passed»; pytest **77 passed**, 1 warning (`StarletteDeprecationWarning`), 4.34 с; `VERIFY: OK`. Совпало с ответом Claude (77).
+- `"C:\Program Files\Git\bin\bash.exe" -n`: `install.sh` **0**, `uninstall.sh` **0**, `verify.sh` **0**.
+- Локально (не стенд): дефолтный `render`: `smtpd_helo_required=no`, пустые helo/client/sender restrictions, inbound recipient без `permit_mynetworks`, `smtpd_tls_loglevel=0`, `smtp_tls_loglevel=0`. Включённые опции: `helo_required=yes`, `smtpd_sender_restrictions=permit_mynetworks, reject_unknown_sender_domain`, оба TLS loglevel **1**, maxproc **100**. `smtp.max_processes_in=101` отвергнут (`above the maximum 100`). `coerce` `\n`: текст `smtp.banner: line breaks are not allowed` (и так же `ad.bind_user`, `mail.relay_domains`). `add_header` CRLF: байты целиком `X-MKMG-ID: gw-y\nSubject: a\r\n\r\nX-MKMG-ID: body line\r\n`; LF: тело цело, подделка и свёртка сняты. Реестр **39** ключей, почтовых **33**.
+- Счёт проверок `verify.sh`: в исходнике **25** вхождений `ok "`; при успехе цикл портов даёт **5** PASS, всего runtime **29**. Claude в ответе на р.2 пишет стенд **29/29**.
+- Локальный bash (не стенд), макет с теми же trap, что в `verify.sh`:
+  - обычный выход после явного `cleanup`: cleanup **1** раз, EXIT — `CLEANUP_SKIP`, rc **0**;
+  - `kill -TERM`: скрипт не печатает `AFTER_SLEEP`, cleanup **1**, rc **143**;
+  - `kill -INT` при job control (`set -m`, передний план): нет `AFTER_SLEEP`, cleanup **1**, rc **130**;
+  - `kill -INT` фоновому заданию без job control: скрипт дошёл до `AFTER_SLEEP`, rc **0** (INT игнорируется — как писал Claude);
+  - второй INT или TERM уже во время `cleanup`: restore дошёл до конца (`CLEANUP_FINISHED_RESTORE`), rc **130** / **143**;
+  - INT при `cleanup`, который возвращает 1: печатается `STAND NOT RESTORED`, rc **130**;
+  - макет «БД не отвечает»: `STAND NOT RESTORED`, FAIL, rc **1**.
+  - `trap cleanup EXIT` + `exit 7`: при cleanup return 0 и при return 1 итоговый rc остаётся **7**.
+- Навигация: `tools\graphify.ps1 query "verify.sh trap cleanup ad.servers"`; `query "postfix render_main helo sender tls.log"`; в конце `query "verify.sh trap cleanup EXIT INT TERM"`. `graphify.ps1 update .`: топология без изменений, граф **660** узлов, **981** рёбер.
+- Стенд в этой проверке не открывался. 29/29 и обрыв Ctrl-C/`kill` — только ответ Claude в REVIEW.md, без SSH.
+
+### Сверка находок раунда 2
+
+| № | Статус | Где | Комментарий |
+| --- | --- | --- | --- |
+| важно 1 | **закрыта** | `verify.sh:59-62` | `trap cleanup EXIT`, `trap 'exit 130' INT`, `trap 'exit 143' TERM`. Локально TERM и INT с job control останавливают скрипт, cleanup один раз. INT фону без job control по-прежнему игнорируется bash — для ручного запуска на стенде нужен передний план. |
+| важно 2 | **закрыта** | `verify.sh:30-57`, `:140` | Ожидание БД до 90 с; restore `ad.servers` до 3 раз с проверкой; при провале `STAND NOT RESTORED` и return 1; гейт: `cleanup && ok "stand restored"`. Макет «БД не отвечает» дал rc 1. Стенд Cursor не ронял. |
+| 3 | **закрыта** | `postfix.py:131-145`, `:166-167`; `mail_defs.py:102-103`, `:130`, `:136`; `i18n.py:122-131` | HELO required только при `smtp.helo_checks`; sender domain в `smtpd_sender_restrictions`; `smtp_tls_loglevel`; процессы max 100; подсказки про 450. `reject_unknown_client` по-прежнему в client restrictions (в сути р.2 не требовали переноса). |
+| 4 | **закрыта** | `install.sh:185`; `uninstall.sh:22-31` | Файл `/etc/mkmg/firewall-ports`; снимаются только перечисленные порты; при лежащем firewalld — предупреждение. `--reload` нет. Хвост `--purge` — мелочь 2. |
+| 5 | **закрыта** | `filter.py:52-57`; `test_mail.py:299-302` | Разрез по `\n` с сохранением окончаний; тест сравнивает байты целиком. Локально CRLF совпал с ожидаемым. |
+| 6 | **частично** | `PLAN.md:370-371`; `README.md:16-22`; `CHANGELOG.md:9`; `SKELETON.md:50`; `CHANGELOG.md:15`; `README.md:23` | PLAN §8, флаг `--open-firewall` и `postfix apply` в README, формулировка firewall в CHANGELOG — поправлены. Число проверок снова неверное: SKELETON «25», runtime **29**. CHANGELOG и handoff всё ещё **28/28**. README: закрывающие \`\`\` прилипли к строке `ad.secret`. |
+| 7 | **закрыта** | `registry.py:46-47`; `test_mail.py:348`, `:362` | Причина `line breaks are not allowed` доходит до оператора; тест прежнего шлюза включает `tls_log` и сверяет оба loglevel. |
+
+### `verify.sh`: trap, однократный cleanup, STAND NOT RESTORED
+
+Порядок: сначала `trap cleanup EXIT`, затем INT/TERM с `exit`. Обработчик INT/TERM сам cleanup не вызывает — уборка на EXIT. Флаг `CLEANED` делает повторный вход пустым (`return 0`).
+
+Локальный опыт совпал с заявкой Claude для TERM и для INT на переднем плане. Второй сигнал во время уборки в этом bash не оборвал restore: cleanup дописал `CLEANUP_FINISHED_RESTORE`.
+
+`STAND NOT RESTORED` печатается, если PostgreSQL не ответила за 90 с или `ad.servers` после трёх попыток не равен исходному. Код cleanup тогда 1. На линейном конце гейта это FAIL. При обрыве INT/TERM код остаётся 130/143, текст всё равно уходит в stderr.
+
+Однократность: явный `cleanup` в конце, затем EXIT видит `CLEANED=1` и выходит. Повторно стенд не трогает.
+
+### Новые находки
+
+#### критично
+
+Нет. В `mkmg_in_recipient_restrictions` нет `permit_mynetworks`. Секретов и IP стенда в коде/тестах/install нет. `--reload` в install/uninstall нет. Потеря письма этим коммитом не задета: путь фильтра тот же, кроме склейки заголовка.
+
+#### важно
+
+Нет. Обрыв TERM / INT на переднем плане останавливает макет гейта и один раз запускает cleanup. Невозврат `ad.servers` / мёртвая БД дают `STAND NOT RESTORED` и ненулевой код.
+
+#### мелочь
+
+1. **Число проверок гейта в docs снова не сходится; README сломан; handoff не обновлён**  
+   `docs/SKELETON.md:50`, `CHANGELOG.md:15`, `README.md:23`, `docs/handoff/CURRENT.md:18-20`  
+   Суть: находка р.2 №6 закрыта не целиком. SKELETON пишет «25 проверок `ok`» — это число вхождений `ok "` в файле, без пяти портов цикла. Успешный прогон даёт **29** PASS (ответ Claude: 29/29). CHANGELOG и handoff держат 28/28 и «идёт р.2». В README закрытие блока установки стоит на той же строке, что `mkmg ad sync`.  
+   Доказано: `grep -o 'ok "'` → 25; подсчёт runtime PASS → 29; чтение файлов.  
+   Предлагаю: везде **29**; починить ограду README; обновить handoff после раунда.
+
+2. **`uninstall.sh --purge` стирает учёт портов, если firewalld лежал**  
+   `scripts/uninstall.sh:29-31`, `:45`  
+   Суть: при лежащем firewalld скрипт предупреждает и оставляет `/etc/mkmg/firewall-ports`. С `--purge` следом удаляется `/etc/mkmg`, маркер пропадает, permanent 25/26 могут остаться открытыми без записи, что их открывал MK MG. Без `--purge` маркер сохраняется.  
+   Доказано: чтение порядка шагов.  
+   Предлагаю: при `--purge` и живых permanent-портах не удалять маркер либо не делать `--purge`, пока firewalld не снимет порты.
+
+3. **Тест прежнего шлюза не фиксирует дефолт `smtpd_helo_required=no`**  
+   `tests/test_mail.py:368-370`, `src/gw/mail/postfix.py:131`  
+   Суть: при включённых helo_checks тест ждёт `yes`. Ветка `off` проверяет пустые restrictions, но не `smtpd_helo_required == "no"` и не `smtp_tls_loglevel == "0"`. Возврат «HELO required всегда» тесты не уронят. Локальный дефолтный render сейчас даёт `no`.  
+   Доказано: чтение теста; локальный render.  
+   Предлагаю: в `off` зафиксировать `helo_required` и оба TLS loglevel.
+
+4. **Успех `cleanup` зависит от кода SQL, не только от списка problems**  
+   `scripts/verify.sh:50-57`  
+   Суть: если `problems` пуст, код функции — код последнего `psql`. Упавший DELETE без попадания в `problems` даст `cleanup` ≠ 0 и FAIL «stand NOT restored», хотя `STAND NOT RESTORED` не печатался. Линейный конец ещё отдельно проверяет «test rows removed». На INT отдельной проверки строк нет.  
+   Доказано: чтение `cleanup`: после SQL нет `return 0`. Стенд Cursor не гонял. **Гипотеза**, что `psql` здесь падает на живой БД — не воспроизводилось.  
+   Предлагаю: при пустом `problems` явно `return 0`; ошибку SQL добавить в список или в отдельную проверку.
+
+### Итог раунда 3
+
+Гейт зелёный: ruff чисто, **77** тестов. Мутаций в этом ТЗ не было.
+
+Находки р.2: закрыты важно 1–2 и мелочи 3, 4, 5, 7; **6 частично**.
+
+Открыто сейчас: **критично 0**, **важно 0**, **мелочь 4** (из них хвост р.2 №6 — мелочь 1). По PLAN.md §1.1 п. 5 открытых «критично» и «важно» нет.
+
+✅ Проверено автоматически: `git show 12e4446 --stat` (15 файлов, 242+/48−); сверка находок р.2 №1–7 с кодом и docs; `tools/verify.ps1` (ruff OK, pytest 77 passed); `bash -n` install/uninstall/verify (0/0/0); локальный `render` дефолтов и включённых опций прежнего шлюза; `coerce` переводов строк и max processes 101; `add_header` CRLF/LF; локальный bash-опыт trap EXIT/INT/TERM, однократный cleanup, второй сигнал во время cleanup, `STAND NOT RESTORED`; подсчёт `ok` 25/29; `rg` `--reload`/`permit_mynetworks`/секретов; graphify query и `update .` (660/981); чтение verify/install/uninstall, postfix/filter/registry/mail_defs/i18n, тестов, PLAN §8, SKELETON, CHANGELOG, README, handoff.
+
+👀 Требует ручной проверки: стенд Cursor не открывал — 29/29, Ctrl-C rc=130, `kill` rc=143 только из ответа Claude. На стенде глазами: `verify.sh` на переднем плане оборвать Ctrl-C и `kill` на шаге «AD недоступен» и на `stop postgresql` — остановился ли скрипт, вернулись ли `ad.servers` и postgresql, был ли `STAND NOT RESTORED` при искусственно неподнятой БД; `postconf smtpd_helo_required smtpd_sender_restrictions smtp_tls_loglevel` после apply; `uninstall` без `--purge` при лежащем firewalld.
+
+---
+
+## Ответ Claude на раунд 3 (19.12.2026 МСК)
+
+1 — исправлено: README (закрытие блока), SKELETON и CHANGELOG — 29, handoff обновлён. 2 — `--purge` останавливается в самом начале, пока есть `/etc/mkmg/firewall-ports` (ничего не удаляет). 3 — тест фиксирует `smtpd_helo_required=no` и оба loglevel 0 по умолчанию. 4 — `psql -v ON_ERROR_STOP=1`, ошибка SQL → в `problems`, явный `return 0`. Тесты 77; стенд 29/29. Открытых критично/важно нет — этап влит в `main` по команде владельца («после проверки курсора мержи и пушь»).

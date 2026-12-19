@@ -34,6 +34,11 @@ rm -rf /opt/mkmg
 log "services and /opt/mkmg removed; postfix package, its config and queue are kept"
 
 if ((PURGE)); then
+  if [[ -f /etc/mkmg/firewall-ports ]]; then
+    echo "WARNING: firewalld ports $(cat /etc/mkmg/firewall-ports) are still open (firewalld was not running)." >&2
+    echo "         Start firewalld and run uninstall.sh --purge again; nothing else was purged." >&2
+    exit 1
+  fi
   if systemctl is-active --quiet postgresql; then
     (cd / && runuser -u postgres -- dropdb --if-exists mkmg && runuser -u postgres -- dropuser --if-exists mkmg)
     log "database and role dropped"

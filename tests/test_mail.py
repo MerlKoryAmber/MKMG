@@ -367,7 +367,8 @@ def test_render_session_options():
     assert "-       20       smtpd" in files["master.cf"] and "-       7       smtpd" in files["master.cf"]
     off = _params(postfix.render_main(_ms(), "mx.example.local"))
     assert off["smtpd_helo_restrictions"] == "" and off["smtpd_client_restrictions"] == ""
-    assert off["smtpd_sender_restrictions"] == "" and off["smtpd_tls_loglevel"] == "0"
+    assert off["smtpd_sender_restrictions"] == "" and off["smtpd_tls_loglevel"] == off["smtp_tls_loglevel"] == "0"
+    assert off["smtpd_helo_required"] == "no"
 
 
 def test_apply_restores_when_reload_fails(tmp_path):

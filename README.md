@@ -2,7 +2,7 @@
 
 Пограничный почтовый шлюз на месте первого шлюза: приём SMTP, проверка получателя в AD, SpamAssassin/ClamAV/DNSBL/SPF/DKIM/DMARC, правила с явной областью применения, три карантина, исходящие, веб-консоль (английский по умолчанию, русский переключением).
 
-Статус: **этап 1a** — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО (в `main`); **этап 1b** (приём на 25/26, список ящиков из AD, фильтр с `gw_id`, доставка на следующий узел) — на проверке Cursor, ветка `feature/stage1b-receive`. Порты: 25 вход, 26 выход, `127.0.0.1:10040` policy, `127.0.0.1:8600` `/health`. Настройки — `mkmg settings`, конфиг Postfix — `mkmg postfix apply`, поиск письма — `mkmg trace gw-…`.
+Статус: **этап 1a** — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО (в `main`); **этап 1b** (приём на 25/26, список ящиков из AD, фильтр с `gw_id`, доставка на следующий узел) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО (в `main`). Порты: 25 вход, 26 выход, `127.0.0.1:10040` policy, `127.0.0.1:8600` `/health`. Настройки — `mkmg settings`, конфиг Postfix — `mkmg postfix apply`, поиск письма — `mkmg trace gw-…`.
 
 ## Разработка
 
@@ -20,7 +20,8 @@ mkmg settings list --lang ru                   # под root команды БД
 mkmg settings set mail.hostname mx.example.local
 mkmg settings set mail.relay_domains example.local
 mkmg postfix apply && systemctl enable --now postfix
-echo -n '<пароль служебной учётки AD>' > /etc/mkmg/ad.secret; mkmg ad sync```
+echo -n '<пароль служебной учётки AD>' > /etc/mkmg/ad.secret; mkmg ad sync
+```
 Карта кода: [docs/SKELETON.md](docs/SKELETON.md).
 
 - План: [PLAN.md](PLAN.md)
