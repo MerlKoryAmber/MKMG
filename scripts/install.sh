@@ -87,7 +87,7 @@ fi
 # A venv cannot be moved (absolute paths in its scripts), so it is built in place. REL is unique per wheel
 # and is never the running release unless it is this very wheel; the .wheel.sha256 marker is written last,
 # so a half-built dir (interrupted install) is detected and rebuilt.
-if [[ "$(cat "$REL/.wheel.sha256" 2>/dev/null)" != "$WHEEL_SHA" ]]; then
+if [[ "$(cat "$REL/.wheel.sha256" 2>/dev/null)" != "$WHEEL_SHA" || ! -x "$REL/venv/bin/mkmg" ]]; then
   log "release $(basename "$REL")"
   rm -rf "$REL"
   python3 -m venv "$REL/venv"

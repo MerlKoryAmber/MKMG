@@ -353,3 +353,127 @@ README по-прежнему «РЕАЛИЗОВАНО НО НЕ ПРИНЯТО»
 ✅ Проверено автоматически: `git show --stat 9576a09` (21 файл, 360+/36−); сверка находок 1–15 с кодом и docs; `tools/verify.ps1` (ruff OK, pytest 36 passed); мутации (а)(б)(в) с сырыми числами и откатом; `bash -n` install/uninstall (0/0); `git check-attr` LF; разбор PREV/sha256/юнита/отката; локальные `config.load` / `urlparse` для `::1`; graphify query/explain/path и `update .`; поиск секретов/IP/firewalld/`alert|confirm|prompt`.
 
 👀 Требует ручной проверки: стенд в этой проверке не открывался (откат 0.1.99, пересборка sha256, health, соседи — только handoff Claude); битый wheel **той же** версии 0.1.0 (находка р.2 важно №1) на AlmaLinux; запуск `scripts/install.sh` из git-дерева; `mkmg health` при `MKMG_WEB_HOST=::1`; симлинки `current` глазами на AlmaLinux (локальный Git Bash симлинк не создал).
+
+---
+
+# Раунд 3
+
+Исполнитель: Cursor (проверяющий). Автор кода: Claude.
+ТЗ: `docs/cursor/TASK-cursor-review-stage1a-round3.md`.
+Предмет: коммит `ced2791` (`fix: этап 1a — исправления по проверке Cursor р.2 (релиз на каждый wheel, откат)`), `git show ced2791`. `HEAD` на момент проверки: `1796ce3` (docs ТЗ р.3 поверх `ced2791`). ТЗ пишет «`git show HEAD`»; у `HEAD` только файл ТЗ, код и docs исправлений — в `ced2791`.
+Время: 19.12.2026, 20:20 МСК.
+Код не правился, коммит не делался, стенд не трогался. Дописана только эта секция.
+
+## Команды и сырые числа
+
+- `git show --stat ced2791`: **11** файлов, **202** insertions, **18** deletions; дата коммита `2026-12-19 20:15:37 +0300`. Файлы: `CHANGELOG.md`, `PLAN.md`, `docs/SKELETON.md`, `docs/agent_reports/stage1a/REVIEW.md`, `docs/handoff/CURRENT.md`, `scripts/install.sh`, `scripts/uninstall.sh`, `src/gw/cli.py`, `src/gw/config.py`, `src/gw/i18n.py`, `tests/test_gwid_config.py`.
+- `git show --stat HEAD` (`1796ce3`): **1** файл, **11** insertions (`docs/cursor/TASK-cursor-review-stage1a-round3.md`).
+- `git status` до отчёта: `working tree clean`. Ветка `feature/stage1a-skeleton`, не запушена.
+- `tools\verify.ps1`: ruff «All checks passed»; pytest **38 passed**, 1 warning (`StarletteDeprecationWarning` про httpx/testclient), 3.34 с; `VERIFY: OK`. Ожидание CHANGELOG (38) сошлось. Мутации в этом ТЗ не требовались и не делались.
+- `"C:\Program Files\Git\bin\bash.exe" -n scripts/install.sh` → код **0**; `-n scripts/uninstall.sh` → код **0**.
+- `git check-attr`: `scripts/install.sh`, `scripts/uninstall.sh`, `src/gw/cli.py`, `deploy/systemd/mkmg-web.service` → `text: set`, `eol: lf`.
+- Локально `config.load`: `127.0.0.1` принимается; `localhost`, `::1`, `0.0.0.0` — `ValueError`.
+- Локально Git Bash: `ln -sfn` симлинк не создал (`[[ -L ]]` ложно, `readlink` пусто) — prune на живых симлинках AlmaLinux этим не доказан. Разбор prune — по коду и по модели сравнения путей (см. ниже).
+- Навигация: `tools\graphify.ps1 query "install release prune rollback sha256 venv current PREV"`; `explain prune_releases()` (`scripts/install.sh` L122); `path install.sh → prune_releases()`; `query "LOOPBACK_HOSTS web not reachable uninstall purge"`. В конце ТЗ: `graphify.ps1 update .` (439 узлов, 553 ребра).
+- Поиск: `rg` по `releases/`, `mv`/`rename`/`mktemp`, `::1`/`localhost`/`LOOPBACK`, секретам, IP в `src/`, `firewall-cmd`, `alert`/`confirm`/`prompt`, `550`/`450`, `verify.sh`.
+
+Стенд в этой проверке не открывался. Откат битого wheel той же версии, новый путь `releases/0.1.0-<sha12>`, соседи — только CHANGELOG/handoff Claude, без SSH.
+
+## Находки р.2: закрыта / частично / нет
+
+### важно 1. Пересборка той же версии сносит живой релиз до health — **закрыта**
+
+`scripts/install.sh:3-4`, `scripts/install.sh:31-32`, `scripts/install.sh:87-96`, `scripts/install.sh:100-102`, `scripts/install.sh:136-139`  
+Каталог релиза — `releases/<версия>-<sha12>`. Другой wheel той же версии даёт другой `REL`; живой каталог не удаляется. `PREV` — цель существующего симлинка; при провале health и `PREV != REL` симлинк возвращается, если у `PREV` есть `venv/bin/mkmg`. Комментарий больше не признаёт «отката нет». Предложение р.2 (каталог на wheel, старый не трогать до health) выполнено. Стенд Cursor не повторял; CHANGELOG пишет, что откат битой сборки той же версии проверен на стенде.
+
+### мелочь 1. `::1` и URL health — **закрыта**
+
+`src/gw/config.py:19-20`, `src/gw/config.py:41-42`, `src/gw/cli.py:69`, `scripts/install.sh:117`, `tests/test_gwid_config.py:35-38`  
+Выбран узкий вариант: только `127.0.0.1`. `::1` и `localhost` отвергаются; тест их включает. Install и CLI health снова сходятся на одном IPv4 loopback. Локально `config.load` подтвердил отказ `localhost`/`::1`.
+
+### мелочь 2. Статус README / CURRENT — **закрыта**
+
+`README.md:5`, `docs/handoff/CURRENT.md:5`  
+Оба: этап 1a — `РЕАЛИЗОВАНО НО НЕ ПРИНЯТО`.
+
+### мелочь 3. `web not reachable at` вне каталога — **закрыта**
+
+`src/gw/cli.py:78`, `src/gw/i18n.py:39`, `src/gw/i18n.py:51`, `tests/test_i18n.py:11`  
+Строка идёт через `tr`, есть в RU, входит в `CODE_MSGIDS`. `cmd_health` вызывает `tr` без `lang` — всегда английский msgid; комментарий каталога по-прежнему оставляет ошибки CLI английскими.
+
+### мелочь 4. `verify.sh` в дереве PLAN.md — **закрыта**
+
+`PLAN.md:142`, `PLAN.md:128`, `docs/SKELETON.md:43`  
+Каркас: `verify.sh` — с этапа 1b. Файла по-прежнему нет, план это больше не обещает на 1a.
+
+### мелочь 5. `uninstall.sh --purge` при лежащем PostgreSQL — **закрыта**
+
+`scripts/uninstall.sh:23-33`  
+Если postgresql не active: предупреждение, данные/конфиг/пользователь не трогаются, код 1. `userdel` только после успешного `dropdb`/`dropuser`. Повторный `--purge` после старта postgresql может снять БД и роль.
+
+Сводка закрытия: **закрыта 6**, **частично 0**, **нет 0**.
+
+## install.sh: релиз, venv, маркер, откат, prune, инцидент
+
+Разбор по коду после `bash -n` = 0. Стенд не открывался. В `scripts/` нет `mv`/`rename`/`mktemp`.
+
+- **Релиз на каждый wheel.** `WHEEL_SHA` = sha256 файла; `REL=/opt/mkmg/releases/$VERSION-${WHEEL_SHA:0:12}` (`install.sh:31-32`). Тот же wheel → тот же каталог (идемпотентность). Другой wheel той же версии → другой каталог.
+- **venv на месте.** `python3 -m venv "$REL/venv"` и pip в этом каталоге (`:93-94`). Переноса нет. Это закрывает первую половину инцидента handoff (venv во временном каталоге и переименование → rc=127).
+- **Маркер последним.** `.wheel.sha256` пишется после pip (`:95`). Обрыв до маркера: следующий запуск видит несовпадение, `rm -rf "$REL"` только этого каталога, сборка заново. Пока маркер не записан, `current` на этот `REL` ещё не переключён (`:90-102`).
+- **Рабочий каталог.** Комментарий `:3-4` и `:87-88`: `REL` совпадает с текущим только для того же wheel. Тогда при совпавшем маркере `rm -rf` не вызывается. Другой wheel живой каталог не трогает.
+- **PREV и откат.** `PREV` пуст, пока `current` не симлинк; `readlink` без `-f` (`:100-101`). Health новой версии не прошёл, `PREV` непустой, `PREV != REL`, есть бинарник PREV → симлинк назад, restart, снова `wait_health` (`:136-139`). Иначе — stop, код 1. Первая установка по-прежнему без отката на выдуманный путь. Health install — `http://127.0.0.1:$PORT/health` (`:117`).
+- **prune_releases** (`:122-130`, вызов только после успешного health `:131-132`). Из списка `releases/*/` выкидываются строки, равные `readlink current` и `PREV`; из оставшихся `tail -n +3` удаляет всё после двух новейших (`ls -1dt`). Текущий и PREV в список удаления не попадают, если пути совпали побайтно. Штатный `ln -sfn "$REL"` пишет абсолютный `REL` (`:32`, `:102`); `ls` печатает тот же абсолютный путь после снятия хвостового `/`. Модель: при абсолютных current/PREV старый current сохраняется даже если он самый старый; при относительном `current` → `releases/…` и шести каталогах старый current из модели выпал из keep и попал в delete. Штатный install относительный симлинк не создаёт. На AlmaLinux симлинки Cursor не смотрел.
+- **Инцидент, вторая половина** (очистка по `grep broken` удалила рабочий релиз). В текущем `install.sh` очистки по подстроке нет; `grep` только для `/etc/almalinux-release` и занятости порта (`:23`, `:45`). prune удаляет точные пути и не берёт current/PREV. Ручной `grep`+`rm` на стенде скрипт не запрещает; handoff фиксирует урок «удалять только по точному имени».
+- **Старый layout** `releases/0.1.0` без sha. Новый install строит `0.1.0-<sha12>`, PREV — старый абсолютный путь, после успеха prune держит оба. Откат на каталог без sha код допускает, если там есть `venv/bin/mkmg`.
+
+## Новые находки раунда 3
+
+### критично
+
+Нет. Приёма SMTP нет; в `src/gw` нет 550/450. Секретов и IP стенда в коде/тестах/install нет. firewalld install/uninstall не вызывают.
+
+### важно
+
+Нет.
+
+### мелочь
+
+1. **Пропуск сборки смотрит только маркер, без `venv/bin/mkmg`**  
+   `scripts/install.sh:90-96`  
+   Суть: в р.2 условие было `нет бинарника ИЛИ хеш не совпал`. Сейчас только хеш маркера. Если маркер на месте, а venv снесён или битый, install не пересоберёт каталог. Для того же wheel `PREV == REL`, откатываться некуда, health валит службу. Маркер пишется последним, поэтому штатный обрыв pip маркера не оставляет. Сценарий — ручная порча каталога при живом маркере.  
+   Доказано: чтение условия; в diff `ced2791` проверка `-x "$REL/venv/bin/mkmg"` снята.  
+   Предлагаю: вернуть в условие отсутствие исполняемого `mkmg` (или отсутствие каталога venv).
+
+2. **`docs/handoff/CURRENT.md` не обновлён под этот коммит**  
+   `docs/handoff/CURRENT.md:18`, `CHANGELOG.md:11`  
+   Суть: в «Проверено» по-прежнему `pytest 36 passed` и сценарии «пересобрала релиз (sha256)» / откат на каталог `0.1.0`. Гейт сейчас **38**; CHANGELOG пишет 38 и откат битой сборки той же версии. Стенд в срезе уже `releases/0.1.0-<sha12>` (`CURRENT.md:14`), блок проверки отстал.  
+   Доказано: чтение handoff, CHANGELOG и вывод `verify.ps1`.  
+   Предлагаю: в CURRENT записать 38 тестов и фактический стендовый прогон новой раскладки (если он был).
+
+3. **ADR-0009 всё ещё кладёт venv в `releases/<версия>`**  
+   `docs/adr/0009.md:10`, `docs/SKELETON.md:38`, `scripts/install.sh:32`  
+   Суть: скелет и код — `releases/<версия>-<sha12>`; ADR — `releases/<версия>`. Решение «откат сменой симлинка» то же, путь другой.  
+   Доказано: чтение трёх файлов.  
+   Предлагаю: в ADR-0009 указать каталог на wheel и что прошлый каталог не снимается до health.
+
+## Проверено, замечаний нет
+
+- Шесть находок р.2 закрыты по коду и docs, перечисленным выше.
+- Идемпотентность того же wheel: маркер совпал — venv не пересобирается, `current` переключается на тот же `REL`, `db upgrade`, health, prune.
+- Юнит по-прежнему ищется до изменений системы (`install.sh:37-39`); firewalld нет; 25/26 нет.
+- `uninstall.sh` без `--purge` снимает юнит и `/opt/mkmg`; кластер PostgreSQL не удаляет (`uninstall.sh:7`).
+- Реестр, `/health` 503, loopback-only веб, каталог CLI — без регресса в этом коммите; 38 тестов зелёные.
+- SKELETON описывает релиз на wheel, venv на месте, маркер последним, хранение текущего+предыдущего+2 новейших — совпадает с `install.sh` и комментарием prune.
+- README: статус совпал с CURRENT; забор установки закрыт.
+
+## Итог проверки этапа 1a, раунд 3
+
+Все шесть находок р.2 закрыты. Релиз на каждый wheel, venv на месте, маркер последним, откат при `PREV != REL`, prune не берёт current/PREV при совпадении абсолютных путей. Инцидент handoff новая логика закрывает: venv не переносится, в install нет удаления по `grep`. Гейт зелёный: ruff чисто, **38** тестов. `bash -n` install/uninstall — 0/0. По PLAN.md §1.1 п. 5 открытых «критично» и «важно» нет; остаются мелочи docs и ослабленное условие пересборки.
+
+Закрытие р.2: закрыта **6**, частично **0**, нет **0**.
+
+Открыто сейчас: **критично 0**, **важно 0**, **мелочь 3**.
+
+✅ Проверено автоматически: `git show --stat ced2791` (11 файлов, 202+/18−) и `HEAD` `1796ce3` (только ТЗ); сверка находок р.2 с кодом и docs; `tools/verify.ps1` (ruff OK, pytest 38 passed); `bash -n` install/uninstall (0/0); `git check-attr` LF; разбор REL/venv/маркера/PREV/отката/prune; сверка с инцидентом handoff; локальный `config.load` для `127.0.0.1`/`localhost`/`::1`; модель prune при абсолютных и относительных путях; graphify query/explain/path и `update .`; поиск секретов/IP/firewalld/`alert|confirm|prompt`/`mv`/`550|450`.
+
+👀 Требует ручной проверки: стенд в этой проверке не открывался (откат битого wheel той же 0.1.0 на новый каталог `<ver>-<sha12>`, health, соседи, prune на живых релизах — только CHANGELOG/handoff Claude); симлинки `current` и совпадение путей prune глазами на AlmaLinux (локальный Git Bash симлинк не создал); повторный `install.sh` того же wheel после ручного удаления venv при живом маркере (находка р.3 мелочь №1).
