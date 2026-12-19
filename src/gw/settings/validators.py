@@ -98,6 +98,7 @@ def https_url_or_empty(value: str) -> str | None:
     if value == "":
         return None
     m = re.fullmatch(r"https://([A-Za-z0-9.-]+)(/[A-Za-z0-9._~/-]*)?", value)
-    if not m or not _DOMAIN.match(m.group(1)):
+    path = m.group(2) or "" if m else ""
+    if not m or not _DOMAIN.match(m.group(1)) or ".." in path.split("/"):
         return "expected https://host or https://host/path"
     return None

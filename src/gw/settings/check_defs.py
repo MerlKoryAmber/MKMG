@@ -10,7 +10,8 @@ CHECK_DEFS = [
         key="checks.antivirus",
         label="Antivirus check",
         hint="Scan every message with ClamAV. Until the rules stage, a message with a virus is held "
-             "in the gateway queue and not delivered.",
+             "in the gateway queue and not delivered (so is a message whose MIME structure is broken, "
+             "whatever this switch says).",
         type=str, default="on", choices=("on", "off"),
     ),
     SettingDef(

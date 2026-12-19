@@ -61,7 +61,7 @@ class SpfChecker:
         self._done: OrderedDict[str, None] = OrderedDict()
 
     def decide(self, attrs: dict[str, str], skip_networks: tuple[str, ...], fail_action: str,
-               host: str) -> str | None:
+               host: str, timeout: float = 20) -> str | None:
         """Postfix action, or None when SPF has nothing to add (already done, skipped)."""
         instance = attrs.get("instance", "")
         if instance and instance in self._done:
@@ -73,7 +73,7 @@ class SpfChecker:
         helo = attrs.get("helo_name", "") or "unknown"
         identity = sender or f"postmaster@{helo}"
         try:
-            result, explanation = self.check(ip, identity, helo)
+            result, explanation = self.check(ip, identity, helo, timeout)
         except Exception as exc:  # noqa: BLE001 — a broken lookup is a temporary error, never a pass
             result, explanation = "temperror", f"{type(exc).__name__}"
         if result == "temperror":

@@ -41,7 +41,8 @@ NO_MAILBOX = "550 5.1.1 <{rcpt}>: Recipient address rejected: no such mailbox"
 
 KEYS = ("mail.relay_domains", "ad.recipient_check", "ad.servers", "ad.security", "ad.base_dn", "ad.bind_user",
         "ad.sync_filter", "ad.timeout_seconds", "ad.sync_interval_minutes", "ad.max_list_age_hours",
-        "ad.sync_max_drop_percent", "spf.check", "spf.fail_action", "mail.trusted_networks",
+        "ad.sync_max_drop_percent", "spf.check", "spf.fail_action",
+        "check.timeout_seconds", "mail.trusted_networks",
         "dnsbl.skip_networks", "mail.hostname")
 
 
@@ -123,7 +124,8 @@ class Policy:
         if v["spf.check"] != "on":
             return None
         skip = tuple(items(v["mail.trusted_networks"])) + tuple(items(v["dnsbl.skip_networks"]))
-        return self.spf.decide(attrs, skip, v["spf.fail_action"], v["mail.hostname"] or "mkmg")
+        return self.spf.decide(attrs, skip, v["spf.fail_action"], v["mail.hostname"] or "mkmg",
+                               timeout=float(v["check.timeout_seconds"]))
 
     def _recipient(self, rcpt: str) -> str:
         try:

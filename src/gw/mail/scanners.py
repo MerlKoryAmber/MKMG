@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import email
 import email.policy
+import re
 import socket
 import struct
 from dataclasses import dataclass
@@ -17,15 +18,20 @@ CLAMD = ("127.0.0.1", 3310)
 SPAMD = ("127.0.0.1", 783)
 CHUNK = 64 * 1024
 
-# MIME defects that make the structure unreliable: the parts other checks and rules see may not be
-# the parts the mail client shows. Header-only cosmetic defects are not counted.
+# "broken": the structure cannot be trusted — the parts other checks and rules see may not be the
+# parts the mail client shows. Such a message is held until the rules stage.
 STRUCTURE_DEFECTS = (
     errors.NoBoundaryInMultipartDefect,
     errors.StartBoundaryNotFoundDefect,
-    errors.CloseBoundaryNotFoundDefect,
     errors.MultipartInvariantViolationDefect,
     errors.FirstHeaderLineIsContinuationDefect,
     errors.MissingHeaderBodySeparatorDefect,
+)
+# "defects": sloppy but readable — decoders (ours and mail clients') still get the content: base64
+# without padding or with stray characters, a missing closing boundary, an unknown charset. Common in
+# ordinary mail, so recorded in the verdict, never held.
+TOLERATED_DEFECTS = (
+    errors.CloseBoundaryNotFoundDefect,
     errors.InvalidBase64PaddingDefect,
     errors.InvalidBase64CharactersDefect,
     errors.InvalidBase64LengthDefect,
@@ -125,29 +131,31 @@ def dkim_from_tests(spam: Result) -> Result:
 
 def mime(raw: bytes) -> Result:
     msg = email.message_from_bytes(raw, policy=email.policy.default)
-    found: list[str] = []
+    broken: set[str] = set()
+    tolerated: set[str] = set()
     for part in msg.walk():
+        if not (part.is_multipart() or part.get_content_maintype() == "multipart"):
+            try:
+                part.get_content()  # decodes base64 / quoted-printable, records decoding defects
+            except LookupError:  # unknown charset: clients fall back to a default one
+                tolerated.add("UnknownCharset")
+            except (ValueError, AssertionError) as exc:
+                broken.add(type(exc).__name__)
         for d in part.defects:
             if isinstance(d, STRUCTURE_DEFECTS):
-                found.append(type(d).__name__)
-        if part.is_multipart() or part.get_content_maintype() == "multipart":
-            continue
-        try:
-            part.get_content()  # decodes base64 / quoted-printable, records decoding defects
-        except (LookupError, ValueError, AssertionError) as exc:
-            found.append(f"{type(exc).__name__}")
-        for d in part.defects:
-            if isinstance(d, STRUCTURE_DEFECTS) and type(d).__name__ not in found:
-                found.append(type(d).__name__)
-    if found:
-        return Result("mime", "broken", detail=",".join(sorted(set(found))))
+                broken.add(type(d).__name__)
+            elif isinstance(d, TOLERATED_DEFECTS):
+                tolerated.add(type(d).__name__)
+    if broken:
+        return Result("mime", "broken", detail=",".join(sorted(broken | tolerated)))
+    if tolerated:
+        return Result("mime", "defects", detail=",".join(sorted(tolerated)))
     return Result("mime", "ok")
 
 
 def spf_from_header(raw: bytes) -> Result:
     """The policy service prepends ``Received-SPF`` (topmost one is ours); turn it into a verdict."""
-    sep = raw.find(b"\n\n")
-    head = raw if sep < 0 else raw[:sep]
+    head = re.split(rb"\r?\n\r?\n", raw, maxsplit=1)[0]
     for line in head.split(b"\n"):
         if line.lower().startswith(b"received-spf:"):
             value = line.split(b":", 1)[1].strip().decode("ascii", errors="replace")

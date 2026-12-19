@@ -134,15 +134,15 @@ def attrs(instance="i1", ip="192.0.2.10", sender="a@example.com"):
 
 
 def test_spf_fail_reject_or_tag():
-    s = SpfChecker(check=lambda ip, snd, helo: ("fail", "not allowed"))
+    s = SpfChecker(check=lambda ip, snd, helo, t: ("fail", "not allowed"))
     assert s.decide(attrs(), (), "reject", "gw") == FAIL.format(sender="a@example.com", ip="192.0.2.10")
-    t = SpfChecker(check=lambda ip, snd, helo: ("fail", "not allowed"))
+    t = SpfChecker(check=lambda ip, snd, helo, t: ("fail", "not allowed"))
     assert t.decide(attrs(), (), "tag", "gw").startswith("PREPEND Received-SPF: fail (gw: not allowed)")
 
 
 def test_spf_once_per_transaction_and_skip_networks():
     calls = []
-    s = SpfChecker(check=lambda ip, snd, helo: calls.append(ip) or ("pass", "ok"))
+    s = SpfChecker(check=lambda ip, snd, helo, t: calls.append(ip) or ("pass", "ok"))
     assert s.decide(attrs(), (), "reject", "gw").startswith("PREPEND Received-SPF: pass")
     assert s.decide(attrs(), (), "reject", "gw") is None  # second RCPT of the same message
     assert s.decide(attrs(instance="i2", ip="10.1.2.3"), ("10.0.0.0/8",), "reject", "gw") is None
@@ -152,7 +152,7 @@ def test_spf_once_per_transaction_and_skip_networks():
 def test_spf_temperror_and_exception_defer_and_are_rechecked():
     calls = []
 
-    def boom(ip, snd, helo):
+    def boom(ip, snd, helo, t):
         calls.append(1)
         raise OSError("dns down")
 
@@ -164,7 +164,7 @@ def test_spf_temperror_and_exception_defer_and_are_rechecked():
 
 def test_spf_null_sender_uses_helo_identity():
     seen = {}
-    SpfChecker(check=lambda ip, snd, helo: seen.update(s=snd) or ("none", "")).decide(
+    SpfChecker(check=lambda ip, snd, helo, t: seen.update(s=snd) or ("none", "")).decide(
         attrs(sender=""), (), "reject", "gw")
     assert seen["s"] == "postmaster@mx.example.com"
 
@@ -307,3 +307,76 @@ def test_apply_writes_restarts_on_change_and_reports_lint(tmp_path, monkeypatch)
 
     ok, text = services_conf.apply({str(unbound): "b\n"}, run=lint_fails)
     assert not ok and "lint" in text
+
+
+# --- review round 1 ---------------------------------------------------------------------------------
+def _single(cte: str, body: bytes, ctype: str = "application/octet-stream") -> bytes:
+    return (f"Subject: x\nMIME-Version: 1.0\nContent-Type: {ctype}\nContent-Transfer-Encoding: {cte}\n\n"
+            .encode() + body + b"\n")
+
+
+@pytest.mark.parametrize(("raw", "result"), [
+    (_single("base64", b"SGVsbG8"), "defects"),                       # no padding: still decodes
+    (_single("base64", b"SGVs bG8h"), "defects"),                     # stray character
+    (_single("8bit", b"hi", "text/plain; charset=x-unknown-cs"), "defects"),
+    (b"Subject: x\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=b\n\n--b\n"
+     b"Content-Type: text/plain\n\nhello\n", "defects"),              # no closing boundary
+    (b"Subject: x\nContent-Type: text/plain; charset=windows-1251\n\n\xcf\xf0\xe8\xe2\xe5\xf2\n", "ok"),
+    (b" continuation first\nSubject: x\n\nbody\n", "broken"),
+])
+def test_mime_tolerates_readable_defects_and_holds_structure(raw, result):
+    assert scanners.mime(raw).result == result
+
+
+def test_spf_from_header_with_crlf_ignores_body():
+    raw = b"Subject: x\r\nFrom: a@example.org\r\n\r\nReceived-SPF: fail forged\r\n"
+    assert scanners.spf_from_header(raw).result == "none"
+
+
+def test_spf_timeout_is_passed_to_the_lookup():
+    seen = {}
+    SpfChecker(check=lambda ip, snd, helo, t: seen.update(t=t) or ("pass", "")).decide(
+        attrs(), (), "reject", "gw", timeout=7.0)
+    assert seen["t"] == 7.0
+
+
+def test_filter_holds_broken_mime_even_with_antivirus_off(factory, monkeypatch, session):
+    SettingsService(session).set("checks.antivirus", "off", "test")
+    sent: list[bytes] = []
+    monkeypatch.setattr(mfilter.subprocess, "run", fake_sendmail(sent))
+    raw = b"X-MKMG-Hold: no\n" + (EML / "broken-mime.eml").read_bytes()
+    assert mfilter.run(factory, env(), raw, emit=lambda _: None, services=services()) == 0
+    head = sent[0].split(b"\n\n", 1)[0]
+    assert b"X-MKMG-Hold: broken MIME" in head and b"X-MKMG-Hold: no" not in head
+    with factory() as s:
+        assert s.scalars(select(Message)).one().outcome == "held"
+
+
+def test_filter_delivers_tolerated_mime_defects(factory, monkeypatch):
+    sent: list[bytes] = []
+    monkeypatch.setattr(mfilter.subprocess, "run", fake_sendmail(sent))
+    assert mfilter.run(factory, env(), _single("base64", b"SGVsbG8"), emit=lambda _: None,
+                       services=services()) == 0
+    head = sent[0].split(b"\n\n", 1)[0]
+    assert b"X-MKMG-MIME: defects" in head and b"X-MKMG-Hold" not in head
+
+
+@pytest.mark.parametrize(("value", "ok"), [
+    ("", True), ("https://packages.microsoft.com/clamav", True), ("https://mirror.example.local", True),
+    ("https://10.0.0.5/clamav", True), ("http://packages.microsoft.com/clamav", False),
+    ("https://host.example/a/../b", False), ("https://host.example/..", False), ("ftp://x", False),
+    ("https://host .example", False), ("https://host.example/a?b=c", False),
+])
+def test_https_url_or_empty(value, ok):
+    from gw.settings.validators import https_url_or_empty
+
+    assert (https_url_or_empty(value) is None) == ok
+
+
+def test_clamd_stream_limit_covers_the_largest_message():
+    from gw.settings.registry import get_def
+
+    conf = (Path(__file__).resolve().parent.parent / "deploy" / "checks" / "clamd.conf").read_text()
+    stream = next(int(line.split()[1].rstrip("M")) for line in conf.splitlines()
+                  if line.startswith("StreamMaxLength"))
+    assert stream > get_def("mail.message_size_limit_mb").max

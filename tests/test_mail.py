@@ -403,7 +403,7 @@ def test_policy_spf_after_recipient_check(factory, tmp_path):
     from gw.mail.spf import SpfChecker
 
     p, _, _ = _policy(factory, tmp_path)
-    p.spf = SpfChecker(check=lambda ip, s, h: ("fail", "not allowed"))
+    p.spf = SpfChecker(check=lambda ip, s, h, t: ("fail", "not allowed"))
     p.sync_once()
     a = {**rcpt("in@example.local"), "instance": "t1", "client_address": "192.0.2.9", "sender": "x@example.com"}
     assert p.decide(a).startswith("550 5.7.23")

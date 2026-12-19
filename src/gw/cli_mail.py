@@ -20,9 +20,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+from sqlalchemy import select
+
 from gw import config
 from gw.db import make_engine, make_session_factory
-from gw.db.models import Message
+from gw.db.models import Message, Verdict
 
 
 def _factory(cfg: config.BootstrapConfig):
@@ -127,6 +129,9 @@ def _db_record(cfg: config.BootstrapConfig, gw_id: str) -> dict | None:
             "port": msg.port, "client_ip": msg.client_ip, "from": msg.env_from, "size": msg.size,
             "queue_id": msg.queue_id, "outcome": msg.outcome,
             "recipients": [{"address": r.address, "status": r.status} for r in msg.recipients],
+            "verdicts": [{"check": v.source, "result": v.result, "score": v.score, "detail": v.detail}
+                         for v in session.scalars(
+                             select(Verdict).where(Verdict.gw_id == gw_id).order_by(Verdict.id))],
         }
 
 
