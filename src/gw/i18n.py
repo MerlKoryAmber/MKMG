@@ -23,12 +23,12 @@ RU: dict[str, str] = {
         "но не теряется.",
     "How long a message in the spam or attachment quarantine is kept before it is deleted.":
         "Сколько хранится письмо в карантине до удаления.",
-    "Inbound messages with a SpamAssassin score at or above this go to the spam quarantine.":
-        "Входящие письма со счётом SpamAssassin не ниже этого идут в карантин спама.",
-    "Inbound messages with a score at or above this go to the spam quarantine.":
-        "Входящие письма со счётом не ниже этого идут в карантин спама.",
-    "Inbound messages with a score at or above this are blocked.":
-        "Входящим письмам со счётом не ниже этого — отказ.",
+    "Messages with a SpamAssassin score at or above this: inbound go to the spam quarantine, outbound are blocked (starter rules).":
+        "Письма со счётом SpamAssassin не ниже этого: входящие — в карантин спама, исходящие блокируются (стартовые правила).",
+    "Inbound messages with a score at or above this go to the spam quarantine (starter rules).":
+        "Входящие письма со счётом не ниже этого попадают в карантин спама (стартовые правила).",
+    "Inbound messages with a score at or above this are blocked (starter rules).":
+        "Входящие письма со счётом не ниже этого блокируются (стартовые правила).",
     "Language of the console for users who have not chosen one.":
         "Язык консоли для пользователей, которые его не выбрали.",
     # CLI (stage 1a operator interface). Error messages stay English (operational logs).

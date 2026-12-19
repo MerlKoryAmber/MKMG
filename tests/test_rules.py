@@ -1,67 +1,19 @@
-"""Stages 3–4: rule engine (PLAN.md §5.6), starter set, YAML import, per-recipient delivery, quarantine."""
+"""Stages 3–4: rule engine (PLAN.md §5, §5.6), starter set, YAML import, AD owners and groups."""
 
 from __future__ import annotations
 
-import os
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.orm import sessionmaker
 
-from gw.db.models import AdAddress, Audit, Message, Recipient
-from gw.db.models_rules import ActionLog, AdGroupMember, AdOwner, QuarantineItem, Rule, RuleHit, RuleVersion
-from gw.mail import checks
-from gw.mail import filter as mfilter
-from gw.mail.scanners import Result
-from gw.quarantine import report
-from gw.quarantine import store as qstore
-from gw.rules import engine, store
+from gw.db.models import Audit
+from gw.db.models_rules import AdOwner, Rule, RuleVersion
 from gw.rules import facts as F
+from gw.rules import store
 from gw.rules.engine import RuleError
 from gw.settings import SettingsService
-from gw.web.app import create_app
-
-EICAR = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
-SALES_DN = "cn=sales,ou=groups,dc=example,dc=local"
-
-
-@pytest.fixture()
-def factory(engine):
-    return sessionmaker(bind=engine, expire_on_commit=False)
-
-
-@pytest.fixture()
-def starter(session):
-    store.import_rules(session, store.starter_text(), "test", apply=True)
-    return session
-
-
-@pytest.fixture()
-def vault(tmp_path):
-    return qstore.Vault(tmp_path / "quarantine", os.urandom(32))
-
-
-def facts(direction="in", score=None, av="clean", mime="ok", sender="a@example.org", body=b"hello\n",
-          ctype="text/plain", filename=None, ip="192.0.2.7", subject="hi", at=None):
-    disp = f'Content-Disposition: attachment; filename="{filename}"\n' if filename else ""
-    raw = f"Subject: {subject}\nMIME-Version: 1.0\nContent-Type: {ctype}\n{disp}\n".encode() + body
-    v = {"mime": F.Verdict(mime), "antivirus": F.Verdict(av),
-         "spam": F.Verdict("scored", score) if score is not None else F.Verdict("not_checked")}
-    return F.build(raw, direction, sender, ip, v, received_at=at)
-
-
-def decide(session, f, rcpt="u@example.local"):
-    return engine.evaluate(store.load(session), f, rcpt, store.DbDirectory(session))
-
-
-def add_owner(session, address, dn, groups=()):
-    session.add(AdAddress(address=address, synced_at=datetime.now(UTC), owner_dn=dn))
-    session.merge(AdOwner(dn=dn, sam=dn.split(",")[0][3:], upn=address))
-    for g in groups:
-        session.add(AdGroupMember(group_dn=g, owner_dn=dn, group_name=g.split(",")[0][3:]))
-    session.commit()
+from rules_support import SALES_DN, SALES_RULES, add_owner, decide, facts
 
 
 # --- PLAN §5.6 on the starter set ---------------------------------------------------------------------------
@@ -119,15 +71,6 @@ def test_dangerous_attachment_is_a_change_not_a_stop(starter):
 
 
 # --- who: AD user / group, other recipient, several recipients ----------------------------------------------
-SALES_RULES = """
-groups:
-  - {name: sales, kind: who, items: [{type: ad_group, value: sales}]}
-  - {name: boss, kind: who, items: [{type: ad_user, value: boss}]}
-  - {name: spam-low, kind: what, items: [{type: spam_score, value: {setting: spam.threshold_low}}]}
-rules:
-  - {name: Sales spam, direction: in, priority: 50, to: [sales], what: [spam-low], actions: [{type: quarantine, kind: spam}]}
-  - {name: Boss tag, direction: both, priority: 40, to: [boss], actions: [{type: header, field: X-Boss, value: "yes __SCORE__"}]}
-"""
 
 
 def test_ad_group_rule_touches_only_members(session):
@@ -207,222 +150,6 @@ def test_export_round_trip(starter):
     assert not store.import_rules(starter, text, "test").changed
 
 
-# --- filter: per-recipient delivery, quarantine, retry ------------------------------------------------------
-class Sendmail:
-    def __init__(self, fail_on: int | None = None):
-        self.calls: list[tuple[list[str], bytes]] = []
-        self.fail_on = fail_on
-
-    def __call__(self, cmd, input, **_):  # noqa: A002 — mirrors subprocess.run
-        self.calls.append((cmd, input))
-        rc = 75 if self.fail_on is not None and len(self.calls) == self.fail_on else 0
-        return type("R", (), {"returncode": rc, "stderr": b"", "stdout": b""})()
-
-    def rcpts(self):
-        return [c[c.index("--") + 1:] for c, _ in self.calls]
-
-
-def services(av="clean", score=0.5):
-    return checks.Services(
-        clamav=lambda raw, t: Result("antivirus", av, detail="Eicar-Signature" if av == "virus" else None),
-        spamassassin=lambda raw, t, m: Result("spam", "scored", score, "TEST"))
-
-
-def env(*rcpts, direction="in", sender="a@example.org"):
-    return mfilter.Envelope(direction=direction, queue_id="QX1", client_ip="192.0.2.7", sender=sender,
-                            recipients=tuple(rcpts) or ("u@example.local",))
-
-
-def run(factory, monkeypatch, vault, raw, e, sm=None, **kw):
-    sm = sm or Sendmail()
-    monkeypatch.setattr(mfilter.subprocess, "run", sm)
-    rc = mfilter.run(factory, e, raw, emit=lambda _: None, services=services(**kw), vault=lambda: vault)
-    return rc, sm
-
-
-def test_virus_goes_to_encrypted_quarantine_not_delivered(factory, starter, monkeypatch, vault):
-    raw = b"Subject: v\n\n" + EICAR + b"\n"
-    rc, sm = run(factory, monkeypatch, vault, raw, env(), av="virus")
-    assert rc == 0 and sm.calls == []
-    with factory() as s:
-        item = s.scalars(select(QuarantineItem)).one()
-        assert (item.kind, item.state, item.recipient) == ("virus", "held", "u@example.local")
-        with open(item.path, "rb") as fh:
-            data = fh.read()
-        assert EICAR not in data and data.startswith(qstore.MAGIC)
-        assert s.get(Message, item.gw_id).outcome == "quarantined"
-        assert s.scalars(select(RuleHit)).one().rule_name == "Virus"
-
-
-def test_spam_split_by_recipient(factory, session, monkeypatch, vault):
-    store.import_rules(session, SALES_RULES, "test", apply=True)
-    add_owner(session, "ann@example.local", "cn=ann,ou=u,dc=example,dc=local", [SALES_DN])
-    rc, sm = run(factory, monkeypatch, vault, b"Subject: s\n\nbuy\n", env("ann@example.local", "ivan@example.local"),
-                 score=4.0)
-    assert rc == 0 and sm.rcpts() == [["ivan@example.local"]]
-    with factory() as s:
-        st = {r.address: r.status for r in s.scalars(select(Recipient))}
-        assert st == {"ann@example.local": "quarantined", "ivan@example.local": "delivered"}
-        assert s.scalars(select(Message)).one().outcome == "split"
-
-
-def test_retry_does_not_deliver_twice(factory, session, monkeypatch, vault):
-    store.import_rules(session, SALES_RULES, "test", apply=True)
-    add_owner(session, "boss@example.local", "cn=boss,ou=u,dc=example,dc=local")
-    e = env("boss@example.local", "ivan@example.local")
-    rc, first = run(factory, monkeypatch, vault, b"Subject: s\n\nhello\n", e, sm=Sendmail(fail_on=2))
-    assert rc == 75 and len(first.calls) == 2  # one group delivered, the second failed
-    rc, second = run(factory, monkeypatch, vault, b"Subject: s\n\nhello\n", e)
-    assert rc == 0 and len(second.calls) == 1
-    delivered = [r for c in first.rcpts()[:1] + second.rcpts() for r in c]
-    assert sorted(delivered) == ["boss@example.local", "ivan@example.local"]
-    boss_copy = next(body for c, body in first.calls + second.calls if "boss@example.local" in c)
-    assert b"X-Boss: yes 0.5" in boss_copy
-
-
-def test_dangerous_attachment_removed_original_quarantined(factory, starter, monkeypatch, vault):
-    raw = (b"Subject: inv\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=b\n\n--b\n"
-           b"Content-Type: text/plain\n\nsee attached\n--b\nContent-Type: application/octet-stream; name=x.exe\n"
-           b"Content-Disposition: attachment; filename=x.exe\nContent-Transfer-Encoding: base64\n\nTVo=\n--b--\n")
-    rc, sm = run(factory, monkeypatch, vault, raw, env())
-    assert rc == 0 and len(sm.calls) == 1
-    out = sm.calls[0][1]
-    assert b"x.exe" in out and b"TVo=" not in out and b"was removed by the mail gateway" in out
-    assert b"see attached" in out
-    with factory() as s:
-        item = s.scalars(select(QuarantineItem)).one()
-        assert item.kind == "attachment" and qstore.original(s, vault, item.id) == raw
-
-
-def test_block_without_and_with_ndr(factory, starter, monkeypatch, vault):
-    rc, sm = run(factory, monkeypatch, vault, b"Subject: s\n\nx\n", env(), score=20.0)
-    assert rc == 0 and sm.calls == []
-    SettingsService(starter).set("rules.ndr_on_block", "on", "test")
-    rc, sm = run(factory, monkeypatch, vault, b"Subject: s2\n\nx\n", env(), score=20.0)
-    assert rc == 0 and len(sm.calls) == 1
-    cmd, body = sm.calls[0]
-    assert cmd[cmd.index("-f") + 1] == "" and cmd[-1] == "a@example.org" and b"u@example.local" in body
-    rc, sm = run(factory, monkeypatch, vault, b"Subject: s3\n\nx\n", env(sender=""), score=20.0)
-    assert sm.calls == []  # never a report to the null sender
-
-
-def test_broken_rule_defers(factory, starter, monkeypatch, vault):
-    with factory() as s:
-        r = s.scalars(select(Rule).where(Rule.name == "Virus")).one()
-        r.body = {**r.body, "what": ["missing-group"]}
-        s.commit()
-    rc, sm = run(factory, monkeypatch, vault, b"Subject: s\n\nx\n", env())
-    assert rc == 75 and sm.calls == []
-
-
-def test_no_rules_keeps_stage2_hold(factory, monkeypatch, vault):
-    rc, sm = run(factory, monkeypatch, vault, b"Subject: v\n\n" + EICAR, env(), av="virus")
-    assert rc == 0 and b"X-MKMG-Hold: virus" in sm.calls[0][1]
-
-
-def test_quarantine_needs_the_key(factory, starter, monkeypatch):
-    sm = Sendmail()
-    monkeypatch.setattr(mfilter.subprocess, "run", sm)
-    rc = mfilter.run(factory, env(), b"Subject: v\n\n" + EICAR, emit=lambda _: None, services=services(av="virus"))
-    assert rc == 75 and sm.calls == []
-
-
-# --- release, delete, expiry, links --------------------------------------------------------------------------
-def held(factory, monkeypatch, vault, av="clean", score=6.0):
-    raw = b"Subject: q\nFrom: a@example.org\n\nbody\n"
-    run(factory, monkeypatch, vault, raw, env(), av=av, score=score)
-    with factory() as s:
-        return s.scalars(select(QuarantineItem)).one().id, raw
-
-
-def test_release_delete_and_log(factory, starter, monkeypatch, vault):
-    item_id, raw = held(factory, monkeypatch, vault)
-    sm = Sendmail()
-    with factory() as s:
-        qstore.release(s, vault, item_id, "admin", run=sm)
-        item = s.get(QuarantineItem, item_id)
-        assert item.state == "released" and not os.path.exists(item.path)
-        cmd, body = sm.calls[0]
-        assert cmd[-1] == "u@example.local" and body.endswith(raw) and b"X-MKMG-Released:" in body
-        with pytest.raises(qstore.QuarantineError, match="already released"):
-            qstore.delete(s, item_id, "admin")
-        assert [a.action for a in s.scalars(select(ActionLog))] == ["release"]
-
-
-def test_virus_release_needs_flag(factory, starter, monkeypatch, vault):
-    item_id, _ = held(factory, monkeypatch, vault, av="virus")
-    with factory() as s:
-        with pytest.raises(qstore.QuarantineError, match="virus"):
-            qstore.release(s, vault, item_id, "user", run=Sendmail())
-        qstore.release(s, vault, item_id, "admin", allow_virus=True, run=Sendmail())
-
-
-def test_purge_expires(factory, starter, monkeypatch, vault):
-    item_id, _ = held(factory, monkeypatch, vault)
-    with factory() as s:
-        assert qstore.purge(s, datetime.now(UTC) + timedelta(days=6)) == 0
-        assert qstore.purge(s, datetime.now(UTC) + timedelta(days=8)) == 1
-        item = s.get(QuarantineItem, item_id)
-        assert item.state == "expired" and not os.path.exists(item.path)
-
-
-def test_wrong_key_cannot_read(factory, starter, monkeypatch, vault):
-    item_id, _ = held(factory, monkeypatch, vault)
-    with factory() as s, pytest.raises(qstore.QuarantineError, match="decrypted"):
-        qstore.original(s, qstore.Vault(vault.directory, os.urandom(32)), item_id)
-
-
-def test_tokens():
-    key = os.urandom(32)
-    exp = datetime.now(UTC) + timedelta(days=1)
-    tok = report.make_token(key, 7, exp)
-    assert report.check_token(key, tok) == 7
-    assert report.check_token(os.urandom(32), tok) is None
-    assert report.check_token(key, tok.replace("7.", "8.", 1)) is None
-    assert report.check_token(key, report.make_token(key, 7, datetime.now(UTC) - timedelta(seconds=1))) is None
-    assert report.check_token(key, "garbage") is None
-
-
-def test_daily_report_and_link_page(factory, engine, starter, monkeypatch, vault):
-    SettingsService(starter).set("quarantine.public_url", "https://mail.example.local", "test")
-    item_id, _ = held(factory, monkeypatch, vault)
-    sm = Sendmail()
-    with factory() as s:
-        assert report.send_daily(s, vault.key, run=sm) == 1
-        assert report.send_daily(s, vault.key, run=sm) == 0  # already reported
-    body = sm.calls[0][1].decode()
-    token = body.split("/quarantine/")[1].split()[0]
-    client = TestClient(create_app(engine, vault=lambda: vault))
-    page = client.get(f"/quarantine/{token}")
-    assert page.status_code == 200 and "u@example.local" in page.text
-    with factory() as s:
-        assert s.get(QuarantineItem, item_id).state == "held"  # GET never acts
-    monkeypatch.setattr(qstore, "release", lambda s, v, i, actor, **k: _mark_released(s, i, actor))
-    assert client.post(f"/quarantine/{token}", data={"action": "release"}).status_code == 200
-    assert client.get("/quarantine/1.1.AAAA").status_code == 404
-
-
-def _mark_released(s, item_id, actor):
-    item = s.get(QuarantineItem, item_id)
-    item.state = "released"
-    s.commit()
-    assert actor == "link:u@example.local"
-    return item
-
-
-def test_virus_never_in_report_or_link(factory, starter, monkeypatch, vault):
-    item_id, _ = held(factory, monkeypatch, vault, av="virus")
-    with factory() as s:
-        item = s.get(QuarantineItem, item_id)
-        assert report.send_daily(s, vault.key, run=Sendmail()) == 0
-        token = report.make_token(vault.key, item.id, item.expires_at)
-    from gw.web.app import create_app as mk
-
-    with factory() as s:
-        client = TestClient(mk(s.get_bind(), vault=lambda: vault))
-    assert client.get(f"/quarantine/{token}").status_code == 404
-
-
 # --- AD download: owners and nested groups ------------------------------------------------------------------
 def test_ad_sync_keeps_owners_and_nested_groups(session):
     from gw.mail import ad
@@ -450,3 +177,92 @@ def test_ad_sync_keeps_owners_and_nested_groups(session):
     assert not d.in_group("cn=ivan,ou=u,dc=example,dc=local", "sales")
     ok, _ = ad.sync(session, cfg, frozenset({"example.local"}), 50, fetch=lambda c: entries)  # repeatable
     assert ok and len(session.scalars(select(AdOwner)).all()) == 2
+
+
+# --- review round 1: priority order, PLAN §5.6 matrix for every starter rule -------------------------------
+def test_priority_order_not_insertion_order(session):
+    text = """
+rules:
+  - {name: A-low, direction: in, priority: 10, actions: [{type: block}]}
+  - {name: Z-high, direction: in, priority: 90, actions: [{type: accept}]}
+"""
+    store.import_rules(session, text, "test", apply=True)
+    d = decide(session, facts())
+    assert d.final == "accept" and [h.rule_name for h in d.hits] == ["Z-high"]
+
+
+LISTED = None
+
+
+@pytest.fixture()
+def listed(starter):
+    text = store.export_rules(starter)
+    text = text.replace("  items: []\n", "  items: [{type: email, value: bad@example.org}]\n", 1)  # blocklist
+    text = text.replace("  items: []\n", "  items: [{type: domain, value: example.net}]\n", 1)  # welcomelist
+    store.import_rules(starter, text, "test", apply=True)
+    return starter
+
+
+EXE = {"ctype": "application/octet-stream", "filename": "a.exe", "body": b"MZ\n"}
+MATRIX = [  # rule, direction, facts that trigger it, expected final
+    ("Blocklist", "in", {"sender": "bad@example.org"}, "block"),
+    ("Virus", "in", {"av": "virus"}, "quarantine"),
+    ("Broken MIME", "in", {"mime": "broken"}, "quarantine"),
+    ("Dangerous attachments", "in", EXE, "accept"),
+    ("Welcomelist", "in", {"sender": "friend@example.net", "score": 6.0}, "accept"),
+    ("Spam high", "in", {"score": 12.0}, "block"),
+    ("Spam medium", "in", {"score": 6.0}, "quarantine"),
+    ("Spam low", "in", {"score": 3.5}, "quarantine"),
+    ("Outbound virus", "out", {"av": "virus"}, "block"),
+    ("Outbound spam", "out", {"score": 4.0}, "block"),
+]
+
+
+@pytest.mark.parametrize(("rule", "direction", "kw", "final"), MATRIX, ids=[m[0] for m in MATRIX])
+def test_starter_matrix(listed, rule, direction, kw, final):
+    f = facts(direction=direction, **kw)
+    d1 = decide(listed, f, "u@example.local")
+    # 1. the message it is meant for
+    assert rule in [h.rule_name for h in d1.hits] and d1.final == final
+    # 2. another recipient: starter rules have "to: any", so the same decision for everyone
+    d2 = decide(listed, f, "other@example.local")
+    assert (d2.final, d2.kind, [h.rule_name for h in d2.hits]) == (d1.final, d1.kind, [h.rule_name for h in d1.hits])
+    # 3. the other direction: this rule never applies
+    other = facts(direction="out" if direction == "in" else "in", **kw)
+    assert rule not in [h.rule_name for h in decide(listed, other, "u@example.local").hits]
+    # 4. several recipients with different outcomes: the starter set has none ("to" is empty);
+    #    test_ad_group_rule_touches_only_members and test_spam_split_by_recipient cover a split
+
+
+def test_envelope_not_header_from(listed):
+    f = facts(sender="someone@example.org", subject="x")
+    f = F.build(b"From: bad@example.org\nSubject: x\n\nhi\n", "in", "someone@example.org", "192.0.2.7", f.verdicts)
+    assert decide(listed, f).final == "accept"  # the blocklist matches the envelope, not From:
+
+
+def test_import_replaces_the_whole_set(starter):
+    text = "rules: [{name: Only, direction: in, priority: 1, actions: [{type: accept}]}]"
+    rep = store.import_rules(starter, text, "test", apply=True)
+    assert len(rep.rules_removed) == 10 and len(rep.groups_removed) == 8
+    assert [r.name for r in starter.scalars(select(Rule))] == ["Only"]
+
+
+def test_if_empty_never_touches_existing_rules(starter, monkeypatch, capsys):
+    from argparse import Namespace
+
+    from gw import cli_rules
+
+    class S:
+        def __enter__(self):
+            return starter
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(cli_rules, "_session", lambda cfg: S())
+    store.import_rules(starter, "rules: [{name: Mine, direction: in, priority: 1, actions: [{type: accept}]}]",
+                       "test", apply=True)
+    args = Namespace(file=None, starter=True, apply=True, if_empty=True, actor="t")
+    assert cli_rules.cmd_rules_import(None, args) == 0
+    assert "already exist" in capsys.readouterr().out
+    assert [r.name for r in starter.scalars(select(Rule))] == ["Mine"]

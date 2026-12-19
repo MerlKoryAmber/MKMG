@@ -82,19 +82,20 @@ _DEFS = [
     SettingDef(
         key="spam.threshold_low",
         label="Spam score: low",
-        hint="Inbound messages with a SpamAssassin score at or above this go to the spam quarantine.",
+        hint="Messages with a SpamAssassin score at or above this: inbound go to the spam quarantine, "
+             "outbound are blocked (starter rules).",
         type=float, default=3.0, unit="points", min=0, max=100,
     ),
     SettingDef(
         key="spam.threshold_mid",
         label="Spam score: medium",
-        hint="Inbound messages with a score at or above this go to the spam quarantine.",
+        hint="Inbound messages with a score at or above this go to the spam quarantine (starter rules).",
         type=float, default=5.0, unit="points", min=0, max=100,
     ),
     SettingDef(
         key="spam.threshold_high",
         label="Spam score: high",
-        hint="Inbound messages with a score at or above this are blocked.",
+        hint="Inbound messages with a score at or above this are blocked (starter rules).",
         type=float, default=10.0, unit="points", min=0, max=100,
     ),
     SettingDef(

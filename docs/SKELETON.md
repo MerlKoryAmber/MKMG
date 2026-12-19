@@ -68,7 +68,7 @@
 | `scripts/install.sh --wheel …` | пакеты (только недостающие), PostgreSQL, пользователь `mkmg`, роль/БД, env, релиз на каждый wheel `releases/<версия>-<sha12>` (venv на месте, маркер sha256 последним), `db upgrade`, юнит (рядом или `../deploy/systemd`), health, откат симлинка на прошлую версию с проверкой health |
 | `scripts/uninstall.sh [--purge]` | снять своё; `--purge` — БД, данные, конфиг, пользователь |
 | `deploy/systemd/mkmg-web.service`, `mkmg-policy.service`, `mkmg-test-sink.service` | юниты: веб, policy+выкачка AD, тестовый приёмник (только `--test-sink`) |
-| `scripts/verify.sh --rcpt ящик@домен` | стендовый гейт (только лаборатория с sink): 65 проверок (PASS) с этапов 3–4, при любом выходе — восстановление стенда (trap EXIT), синтетика `claude-verify-` убирается |
+| `scripts/verify.sh --rcpt ящик@домен` | стендовый гейт (только лаборатория с sink): 73 проверки (PASS) с этапов 3–4, при любом выходе — восстановление стенда (trap EXIT), синтетика `claude-verify-` убирается |
 | `/etc/mkmg/ad.secret`, `/etc/mkmg/tls/` | пароль учётки AD (root:mkmg 640); самоподписанный сертификат SMTP |
 | `/etc/mkmg/mail.key`, `/var/lib/mkmg/quarantine/` | ключ карантина (root:mkmg 640, создаётся один раз, бэкапить вместе с данными); зашифрованные письма |
 | `mkmg-quarantine.timer` | 07:00 ежедневно: истечение срока и сводки |

@@ -1,9 +1,10 @@
 """What happens to a checked message, recipient by recipient (stages 3–4, ADR-0012).
 
 The rules give each recipient a decision; recipients with the same decision and the same changes get
-one delivery. Each finished recipient is written to the database before the next step, so when a later
-step fails (exit 75, Postfix retries the whole message) the retry skips the recipients already done:
-nobody gets a message twice, nobody loses one.
+one delivery. Each finished recipient is written to the database right after its step, so when a later
+step fails (exit 75, Postfix retries the whole message) the retry skips the recipients already done.
+Nobody loses a message. Delivery is at-least-once: only a crash in the moment between a successful
+``sendmail`` and the database commit can repeat that one group on the retry (never a loss).
 
 Order inside one attempt: quarantine first (the encrypted original is on disk before anything else),
 then deliveries group by group, then blocks (with a non-delivery report if ``rules.ndr_on_block``).
@@ -14,6 +15,7 @@ from __future__ import annotations
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC
 
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
@@ -87,7 +89,8 @@ def dispatch(session: Session, gw_id: str, env, raw: bytes, results: list[Result
         return _legacy_hold(session, gw_id, raw, results, pending, reinject, add_headers, out)
     s = SettingsService(session)
     lang = s.get("notify.language")
-    facts = F.build(raw, env.direction, env.sender, env.client_ip, _verdicts(results))
+    received = msg.received_at if msg.received_at.tzinfo else msg.received_at.replace(tzinfo=UTC)
+    facts = F.build(raw, env.direction, env.sender, env.client_ip, _verdicts(results), received_at=received)
     directory = DbDirectory(session)
     decisions = {r.address: engine.evaluate(ruleset, facts, r.address, directory) for r in pending}
     _store_hits(session, gw_id, decisions)

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import re
 import sys
 
 from sqlalchemy import select
@@ -137,7 +138,7 @@ def cmd_q_show(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
 
     with _session(cfg) as session:
         raw = q.original(session, _vault(cfg), args.id)
-    head = raw.split(b"\n\n", 1)[0].split(b"\r\n\r\n", 1)[0]
+    head = re.split(rb"\r?\n\r?\n", raw, maxsplit=1)[0]
     sys.stdout.write(head.decode("utf-8", errors="replace") + "\n")
     return 0
 

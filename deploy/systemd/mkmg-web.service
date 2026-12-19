@@ -12,11 +12,11 @@ EnvironmentFile=/etc/mkmg/mkmg.env
 ExecStart=/opt/mkmg/current/venv/bin/mkmg web
 Restart=on-failure
 RestartSec=3
-NoNewPrivileges=yes
+# no NoNewPrivileges: sendmail(1) hands the message to the setgid postdrop (quarantine release, reports)
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/var/lib/mkmg
+ReadWritePaths=/var/lib/mkmg /var/spool/postfix/maildrop
 MemoryMax=512M
 
 [Install]

@@ -22,12 +22,14 @@ T = {
            "release": "Release to my mailbox", "delete": "Delete", "released": "The message was released.",
            "deleted": "The message was deleted.", "gone": "This link is not valid any more.",
            "virus": "A message with a virus cannot be released here. Contact your administrator.",
-           "state": "This message was already handled ({state})."},
+           "state": "This message was already handled ({state}).",
+           "failed": "The message could not be handled now. It stays in the quarantine; try again later."},
     "ru": {"title": "Письмо в карантине", "from": "От", "subject": "Тема", "to": "Кому",
            "release": "Доставить в мой ящик", "delete": "Удалить", "released": "Письмо доставлено.",
            "deleted": "Письмо удалено.", "gone": "Ссылка больше не действует.",
            "virus": "Письмо с вирусом нельзя выпустить здесь. Обратитесь к администратору.",
-           "state": "С этим письмом уже работали ({state})."},
+           "state": "С этим письмом уже работали ({state}).",
+           "failed": "Сейчас не получилось. Письмо остаётся в карантине; попробуйте позже."},
 }
 
 
@@ -79,12 +81,16 @@ def router(session_factory, vault: Callable[[], qstore.Vault]) -> APIRouter:
             if item is None:
                 return _page(lang, f"<p>{html.escape(problem)}</p>", 404)
             actor = f"link:{item.recipient}"
-            if action == "release":
-                qstore.release(session, vault(), item.id, actor)
-                return _page(lang, f"<p>{html.escape(T[lang]['released'])}</p>")
-            if action == "delete":
-                qstore.delete(session, item.id, actor)
-                return _page(lang, f"<p>{html.escape(T[lang]['deleted'])}</p>")
+            try:
+                if action == "release":
+                    qstore.release(session, vault(), item.id, actor)
+                    return _page(lang, f"<p>{html.escape(T[lang]['released'])}</p>")
+                if action == "delete":
+                    qstore.delete(session, item.id, actor)
+                    return _page(lang, f"<p>{html.escape(T[lang]['deleted'])}</p>")
+            except qstore.QuarantineError:
+                # the item stays held; details are in the service log, not on a public page
+                return _page(lang, f"<p>{html.escape(T[lang]['failed'])}</p>", 503)
             return _page(lang, "<p>?</p>", 400)
 
     return r

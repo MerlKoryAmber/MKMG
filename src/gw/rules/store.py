@@ -170,7 +170,9 @@ def import_rules(session: Session, text: str, actor: str, apply: bool = False) -
     if not apply or not rep.changed:
         return rep
     for name in rep.rules_removed:
-        _audit(session, actor, "rule.delete", name, _rule_dict(have_r[name]), None)
+        _audit(session, actor, "rule.delete", name, _rule_dict(have_r[name]), None)  # content kept here
+        # versions go with the rule explicitly (not only by the FK cascade, which SQLite does not enforce)
+        session.execute(delete(RuleVersion).where(RuleVersion.rule_id == have_r[name].id))
         session.delete(have_r[name])
     for name in rep.groups_removed:
         _audit(session, actor, "group.delete", name, _group_dict(have_g[name]), None)

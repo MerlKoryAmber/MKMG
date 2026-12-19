@@ -28,6 +28,8 @@ setting() { $MKMG settings get "$1" | python3 -c 'import json,sys; print(json.lo
 # synthetic mail removed (sink, queue, database, quarantine files).
 ORIG_AD_SERVERS=$(setting ad.servers)
 ORIG_LOW=$(setting spam.threshold_low); ORIG_MID=$(setting spam.threshold_mid)
+ORIG_PUBLIC_URL=$(setting quarantine.public_url)
+PORT=$(sed -n 's/^MKMG_WEB_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null); PORT=${PORT:-8600}
 restore_thresholds() {  # mid first: the three thresholds must stay in order low <= mid <= high
   $MKMG settings set spam.threshold_mid "$ORIG_MID" --actor claude-verify >/dev/null 2>&1
   $MKMG settings set spam.threshold_low "$ORIG_LOW" --actor claude-verify >/dev/null 2>&1
@@ -47,6 +49,8 @@ cleanup() {
     done
     [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] || problems+=("ad.servers is not $ORIG_AD_SERVERS")
     restore_thresholds
+    $MKMG settings set quarantine.public_url "$ORIG_PUBLIC_URL" --actor claude-verify >/dev/null 2>&1
+    [[ "$(setting quarantine.public_url)" == "$ORIG_PUBLIC_URL" ]] || problems+=("quarantine.public_url is not '$ORIG_PUBLIC_URL'")
     [[ "$(setting spam.threshold_low)" == "$ORIG_LOW" && "$(setting spam.threshold_mid)" == "$ORIG_MID" ]] \
       || problems+=("spam thresholds are not $ORIG_LOW / $ORIG_MID")
   else
@@ -230,6 +234,28 @@ f=$(sink_file "$NONCE-spamq") && grep -q '^X-MKMG-Released:' "$f" && ok "release
 [[ $(q_items spam released) -eq 1 ]] && ok "item state released" || bad "item not released"
 [[ $(actions release) -eq 1 ]] && ok "actions_log: release recorded" || bad "actions_log release: $(actions release)"
 
+echo "== stage 4b: daily report (systemd unit) and release by its link (web unit)"
+$MKMG settings set spam.threshold_low 0 --actor claude-verify >/dev/null && $MKMG settings set spam.threshold_mid 0 --actor claude-verify >/dev/null
+r=$(send_file "$IP" "$NONCE@example.invalid" "$RCPT" "$TESTDATA/clean.eml" "$NONCE-spamlink"); [[ "$r" == "250 250" ]] && ok "second message accepted" || bad "spamlink: $r"
+for _ in $(seq 1 60); do [[ $(q_items spam held) -ge 1 ]] && break; sleep 1; done
+restore_thresholds
+$MKMG settings set quarantine.public_url "https://quarantine.example.local" --actor claude-verify >/dev/null
+systemctl start mkmg-quarantine.service && ok "mkmg-quarantine.service ran" || bad "mkmg-quarantine.service failed"
+rep=""
+for _ in $(seq 1 60); do rep=$(grep -l '^Subject: Quarantine report' $(grep -rl -- "$NONCE-spamlink" "$SINK" 2>/dev/null) 2>/dev/null | head -1); [[ -n "$rep" ]] && break; sleep 1; done
+[[ -n "$rep" ]] && ok "daily report in the sink" || bad "no daily report"
+token=$(grep -o 'https://quarantine.example.local/quarantine/[^ ]*' "$rep" 2>/dev/null | head -1 | sed 's#.*/quarantine/##')
+code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/quarantine/$token")
+[[ "$code" == 200 ]] && ok "link page opens (GET 200)" || bad "link page: $code"
+[[ $(q_items spam held) -eq 1 ]] && ok "GET changed nothing" || bad "GET changed the item"
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST --data 'action=release' "http://127.0.0.1:$PORT/quarantine/$token")
+[[ "$code" == 200 ]] && ok "release by link (POST 200, web unit)" || bad "release by link: $code"
+for _ in $(seq 1 60); do
+  n=$(grep -l '^X-MKMG-Released:' $(grep -rl -- "$NONCE-spamlink" "$SINK") 2>/dev/null | wc -l); ((n >= 1)) && break; sleep 1
+done
+[[ "$n" -eq 1 ]] && ok "released copy (by link) in the sink" || bad "released by link copies: $n"
+[[ $(q_items spam released) -eq 2 ]] && ok "both spam items released" || bad "released items: $(q_items spam released)"
+
 echo "== stage 2: DKIM forgery → dkim=fail, delivered"
 send_file 127.0.0.1 "$FROM" "$RCPT" "$TESTDATA/dkim-bad.eml" "$NONCE-dkim" >/dev/null
 f=$(sink_file "$NONCE-dkim") && grep -q '^X-MKMG-DKIM: fail' "$f" && ok "DKIM forgery: fail" || bad "DKIM forgery verdict"
@@ -251,8 +277,8 @@ for svc in mkmg-clamd spamassassin; do
   sink_file "$NONCE-$svc" >/dev/null && ok "delivered after $svc recovery" || bad "not delivered after $svc recovery"
 done
 
-echo "== count: sink 9 (1b: 4, .exe, released spam, DKIM, 2 after recovery); blocked 1; held in quarantine 3; queue 0"
-n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 9 ]] && ok "sink has 9 of 9" || bad "sink has $n of 9"
+echo "== count: sink 11 (1b: 4, .exe, 2 released spam, report, DKIM, 2 after recovery); blocked 1; held 3; queue 0"
+n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 11 ]] && ok "sink has 11 of 11" || bad "sink has $n of 11"
 [[ $(hits "Spam high") -eq 1 ]] && ok "blocked 1" || bad "blocked $(hits "Spam high")"
 held=$(( $(q_items virus held) + $(q_items attachment held) )); [[ "$held" -eq 3 ]] && ok "quarantine held 3" || bad "quarantine held $held"
 q=$(in_queue "$NONCE"); [[ "$q" -eq 0 ]] && ok "queue: 0 test messages" || bad "queue: $q test messages"
