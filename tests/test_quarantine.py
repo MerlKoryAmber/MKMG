@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -207,19 +207,23 @@ def test_virus_never_in_report_or_link(factory, starter, monkeypatch, vault):
 
 # --- review round 1 -----------------------------------------------------------------------------------------
 def test_when_uses_time_of_receipt_not_of_retry(factory, session, monkeypatch, vault):
-    text = """
+    # the frame is built away from "now" (two hours ahead, one hour long): never contains the wall clock
+    msk = timezone(timedelta(hours=3))
+    start = (datetime.now(msk) + timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
+    frame = f'{{start: "{start:%H}:00", end: "{(start + timedelta(hours=1)):%H}:00"}}'
+    text = f"""
 groups:
-  - {name: night, kind: when, items: [{type: timeframe, value: {days: [1, 2, 3, 4, 5, 6, 7], start: "01:00", end: "02:00"}}]}
+  - {{name: frame, kind: when, items: [{{type: timeframe, value: {frame}}}]}}
 rules:
-  - {name: Night, direction: in, priority: 10, when: [night], actions: [{type: block}]}
+  - {{name: Frame, direction: in, priority: 10, when: [frame], actions: [{{type: block}}]}}
 """
     store.import_rules(session, text, "test", apply=True)
     sm = Sendmail(fail_on=1)
     rc, _ = run(factory, monkeypatch, vault, b"Subject: s\n\nx\n", env(), sm=sm)
-    assert rc == 75  # first attempt failed at delivery (outside the night frame)
-    with factory() as s:  # pretend it was received at 01:30 МСК; the retry happens now
+    assert rc == 75 and len(sm.calls) == 1  # received now (outside the frame): delivery tried, failed
+    with factory() as s:  # say it was received inside the frame; the retry happens now (outside it)
         msg = s.scalars(select(Message)).one()
-        msg.received_at = datetime(2026, 12, 21, 1, 30, tzinfo=UTC) - timedelta(hours=3)
+        msg.received_at = (start + timedelta(minutes=30)).astimezone(UTC)
         s.commit()
     rc, sm2 = run(factory, monkeypatch, vault, b"Subject: s\n\nx\n", env())
     assert rc == 0 and sm2.calls == []  # blocked by the night rule: the time of receipt counts

@@ -13,7 +13,7 @@ from __future__ import annotations
 import os
 import subprocess
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import select
@@ -88,9 +88,13 @@ def retention_days(s: SettingsService, kind: str) -> int:
 def put(session: Session, vault: Vault, gw_id: str, raw: bytes, entries: list[tuple[str, str]],
         sender: str, subject: str, score: float | None, now: datetime | None = None) -> list[QuarantineItem]:
     """Store the message once and add an item per (recipient, kind); repeated calls add nothing twice."""
-    now = now or utcnow()
     msg = session.get(Message, gw_id)
-    path = vault.path_for(gw_id, msg.received_at if msg is not None else now)
+    received = msg.received_at if msg is not None else None
+    if received is not None and received.tzinfo is None:
+        received = received.replace(tzinfo=UTC)  # SQLite returns naive UTC
+    # dates count from the moment the gateway received the message, not from a later retry
+    now = now or received or utcnow()
+    path = vault.path_for(gw_id, now)
     vault.write(path, gw_id, raw)
     s = SettingsService(session)
     out = []

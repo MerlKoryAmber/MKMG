@@ -191,9 +191,6 @@ rules:
     assert d.final == "accept" and [h.rule_name for h in d.hits] == ["Z-high"]
 
 
-LISTED = None
-
-
 @pytest.fixture()
 def listed(starter):
     text = store.export_rules(starter)

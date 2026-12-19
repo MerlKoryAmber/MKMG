@@ -13,6 +13,7 @@ import argparse
 import getpass
 import re
 import sys
+from datetime import datetime
 
 from sqlalchemy import select
 
@@ -92,7 +93,11 @@ def cmd_rules_test(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int
         cc = checks.CheckConfig.load(session)
         results = checks.run_checks(raw, args.direction, args.client or None, cc)
         ruleset = store.load(session)
-        facts = F.build(raw, args.direction, args.sender, args.client or None, _verdicts(results))
+        at = datetime.fromisoformat(args.at) if args.at else None
+        if at is not None and at.tzinfo is None:
+            raise ValueError("--at needs a time zone, e.g. 2026-12-21T01:30+03:00")
+        facts = F.build(raw, args.direction, args.sender, args.client or None, _verdicts(results),
+                        received_at=at)
         shown = (f"{r.source}={r.result}" + (f"/{r.score:.1f}" if r.score is not None else "")
                  for r in results)
         print("verdicts: " + " ".join(shown))
@@ -197,6 +202,7 @@ def add_parsers(sub) -> None:
     te.add_argument("--from", dest="sender", default="", help="envelope sender")
     te.add_argument("--direction", choices=("in", "out"), default="in")
     te.add_argument("--client", default="", help="client IP address")
+    te.add_argument("--at", help="time of receipt for \"when\" conditions (ISO with zone); default: now")
     te.set_defaults(func=cmd_rules_test)
 
     qu = sub.add_parser("quarantine", help="quarantine").add_subparsers(dest="q_cmd", required=True)
