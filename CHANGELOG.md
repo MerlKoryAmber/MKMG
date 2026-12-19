@@ -7,7 +7,7 @@
 - До правил: вирус и битый MIME → HOLD в очереди Postfix (через отдельный cleanup `mkmg-reinject` — заголовки снаружи ничего не включают).
 - Свой Unbound 127.0.0.1:5353 (`dns.mode`: recursive / forward на резолверы хоста); сигнатуры — freshclam с зеркала Microsoft (`av.update_mirror`), официальное отдаёт 403 из РФ.
 - `mkmg checks render/apply`; `install.sh` ставит spamassassin, clamd, clamav-data/update, unbound и юниты `mkmg-unbound`, `mkmg-clamd`, `mkmg-freshclam.timer`; `testdata/eml` (чистое, GTUBE, битый MIME, поддельная DKIM; EICAR собирается на лету).
-- Стенд: гейт 52/52 (GTUBE 999.8 → доставлен со счётом, EICAR и битый MIME → hold, DKIM-подделка → fail, SPF fail с внешнего адреса → 550, clamd/spamd остановлены → письмо в очереди → после подъёма доставлено; счёт 8 в sink + 2 hold); мутация (антивирус выкл.) → 7 FAIL; `daily.cvd` 28088 → 28207 с зеркала Microsoft. Тесты 104, ruff чисто.
+- Стенд: гейт 52/52 (GTUBE 999.8 → доставлен со счётом, EICAR и битый MIME → hold, DKIM-подделка → fail, SPF fail с внешнего адреса → 550, clamd/spamd остановлены → письмо в очереди → после подъёма доставлено; счёт 8 в sink + 2 hold); мутация (антивирус выкл.) → 7 FAIL; `daily.cvd` 28088 → 28207 с зеркала Microsoft. После двух раундов Cursor: MIME в hold только за структуру (огрехи → `defects`), clamd `AlertExceedsMax` → вердикт `partial` вместо «чисто», таймаут SPF из настройки, `trace` с вердиктами. Тесты 131, ruff чисто.
 ## 19.12.2026 МСК — этап 1b: приём на 25/26, список ящиков из AD, фильтр с gw_id (0.2.0)
 
 - Postfix из настроек (`mkmg postfix apply`: бэкап, `postfix check`, откат файлов, reload): 25 — postscreen (DNSBL, лимиты на IP) → smtpd; 26 — только доверенные сети. ADR-0010.

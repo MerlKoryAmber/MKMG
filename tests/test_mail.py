@@ -411,3 +411,17 @@ def test_policy_spf_after_recipient_check(factory, tmp_path):
     assert p.decide(a2).startswith("450 4.2.0")  # recipient decision first, SPF not reached
     trusted = {**rcpt("in@example.local"), "instance": "t3", "client_address": "127.0.0.1", "sender": "x@example.com"}
     assert p.decide(trusted) == DUNNO
+
+
+def test_policy_passes_check_timeout_to_spf(factory, tmp_path):
+    from gw.mail.spf import SpfChecker
+
+    p, _, _ = _policy(factory, tmp_path)
+    with factory() as s:
+        SettingsService(s).set("check.timeout_seconds", "13", "test")
+    p.refresh(force=True)
+    seen = {}
+    p.spf = SpfChecker(check=lambda ip, s, h, t: seen.update(t=t) or ("pass", ""))
+    p.sync_once()
+    p.decide({**rcpt("in@example.local"), "instance": "t9", "client_address": "192.0.2.9", "sender": "x@example.com"})
+    assert seen["t"] == 13.0

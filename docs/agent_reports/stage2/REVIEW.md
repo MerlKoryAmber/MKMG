@@ -169,3 +169,129 @@ spamd: install ставит пакетный `spamassassin`, своего drop-i
 9. **Принято.** Подсказка en+ru.
 
 Стенд после правок: гейт **52/52**, 3310/783/5353 слушают только loopback (`127.0.0.1`, у spamd ещё `[::1]`). Тесты **125**, ruff чисто.
+
+---
+
+## Раунд 2
+
+Исполнитель: Cursor (проверяющий). Автор кода: Claude.
+ТЗ: `docs/cursor/TASK-cursor-review-stage2-round2.md`.
+Предмет: `git diff 391c68d..feature/stage2-checks` (коммит `ab65915`) и раздел «Ответ Claude на раунд 1». `HEAD` = `ef3891b` (docs поверх фикса).
+Время: 19.12.2026, 23:11 МСК.
+Код не правился (мутации — временно, затем `git checkout -- <файл>`), коммит не делался, стенд не трогался. Дописан только этот раздел.
+
+## Команды и сырые числа
+
+- `git diff 391c68d..HEAD --stat`: **14** файлов, **323** insertions, **37** deletions. Код фикса — `ab65915`; `ef3891b` — только REVIEW/ТЗ.
+- `tools\verify.ps1` до мутаций: ruff «All checks passed»; pytest **125 passed**, 1 warning (`StarletteDeprecationWarning`), 11.97 с; `VERIFY: OK`. После отката мутаций повтор: снова **125 passed**, 12.07 с, `VERIFY: OK`. Совпало с ответом Claude (125), не с CHANGELOG (104).
+- Мутации (каждая — правка → pytest → `git checkout -- <файл>`):
+  1. (а) `CloseBoundaryNotFoundDefect` обратно в `STRUCTURE_DEFECTS` → **1 failed, 124 passed**. Упал `test_mime_tolerates_readable_defects_and_holds_structure[raw3-defects]` (`broken == defects`).
+  2. (б) в `policy._spf` не передавать `timeout` → **0 failed, 125 passed**.
+  3. (в) убрать `"verdicts"` из `_db_record` → **0 failed, 125 passed**.
+- После отката: `git diff HEAD` пустой. Дерево исходников чистое.
+- Локально `scanners.mime` / `email.policy.default` (синтетика, не стенд), числа — в разборе MIME ниже.
+- Валидатор: `https://10.0.0.5/clamav`, `https://10.0.0.5`, `https://127.0.0.1/x`, `https://192.0.2.10/clamav` приняты; `https://host.example/a/../b` отвергнут; `https://[::1]/x` и `https://mirror` отвергнуты.
+- Навигация: `tools\graphify.ps1 query "MIME defects broken hold CloseBoundaryNotFoundDefect scanners mime"`; `explain mime`; `query "SPF timeout check.timeout_seconds policy _spf SpfChecker"`; `explain _db_record`. В конце ТЗ: `graphify.ps1 update .` (топология без изменений).
+- Документация ClamAV (`clamd.conf.5`): `MaxFileSize` — файлы больше лимита не сканируются; `AlertExceedsMax` по умолчанию `no`. Ответ сопровождающего Talos (issue 1414): и `clamscan`, и `clamd` INSTREAM для файла больше `MaxFileSize` отвечают OK. На стенде clamd Cursor не гонял.
+
+Стенд в этой проверке не открывался. 52/52 после раунда 1 — только из ответа Claude / handoff, без SSH.
+
+---
+
+## Находки
+
+### критично
+
+Нет. Письмо по-прежнему не теряется: сбой проверки → 75. Незакрытая граница + вложение не прячет часть от `walk()` Python (числа ниже). Секретов и IP стенда в коде/тестах нет (`10.0.0.5` в тесте валидатора — нейтральный пример).
+
+### важно
+
+1. **Потолок clamd: `StreamMaxLength` подняли, `MaxFileSize` оставили 100M — письмо больше 100 МБ может пройти как `clean`**  
+   `deploy/checks/clamd.conf:10-14`, `src/gw/mail/scanners.py:80-84`, `src/gw/settings/mail_defs.py:53-57`, `tests/test_checks.py:376-382`  
+   Суть: ответ 2 поднял `StreamMaxLength` до 1100M, чтобы письмо до 1024 МБ не крутилось в вечном 75. `MaxFileSize 100M` и `MaxScanSize 400M` оставлены; `AlertExceedsMax` в нашем `clamd.conf` нет (дефолт `no`). По man и ответу Talos файл больше `MaxFileSize` **не сканируется** и clamd отвечает `OK`. `scanners.clamav` любой `: OK` пишет как `clean`. Дефолт шлюза 50 МБ в 100M укладывается. Если выставить `mail.message_size_limit_mb` в 101…1024, Postfix примет письмо, INSTREAM пройдёт StreamMaxLength, антивирус может вернуть `clean` без полной проверки. До фикса то же письмо упиралось в StreamMaxLength 100M → ERROR → 75, не «чистое». Тест сверяет только `StreamMaxLength > max` реестра.  
+   Доказано: чтение трёх файлов; документация ClamAV; локальный clamd на стенде не запускался — поэтому не «критично» до стендового числа.  
+   Предлагаю: `MaxFileSize`/`MaxScanSize` не ниже потолка письма (и StreamMaxLength), **или** `AlertExceedsMax yes` и не считать `Heuristics.Limits.Exceeded.*` чистым; тест — все три лимита из `clamd.conf` против `mail.message_size_limit_mb.max`. Решение «: сверх лимита OK» — только явным словом владельца, с вердиктом не `clean`.
+
+### мелочь
+
+2. **Мутации (б) и (в) тесты не ловят**  
+   `tests/test_checks.py:336-340`, `src/gw/mail/policy.py:122-128`, `src/gw/cli_mail.py:132-134`  
+   Суть: `test_spf_timeout_is_passed_to_the_lookup` зовёт `SpfChecker.decide(..., timeout=7.0)` напрямую. Убрать `timeout=` из `Policy._spf` — 125 passed; SPF тогда берёт дефолт `decide(..., timeout=20)`, не `check.timeout_seconds`. Вердикты в `trace` юнитом не закрыты: выкинуть `"verdicts"` из `_db_record` — 125 passed. `scripts/verify.sh` в `trace` смотрит `direction`/`outcome`, не ключ `verdicts`. Код ответов 3 и 5 на месте (чтение файлов); регресс юниты не увидят.  
+   Доказано: мутации (б)(в) — 0 failed.  
+   Предлагаю: policy-тест, что в `check` уходит значение настройки; тест `_db_record`/`trace --db-only` с ключом `verdicts`.
+
+3. **Два `Content-Type`: вердикт `ok`, части расходятся с клиентом last-wins**  
+   `src/gw/mail/scanners.py:144-153`  
+   Суть: дефект на дубль заголовка Python не ставит (или он не в списках) → `mime=ok`, hold нет. Образец: сначала `text/plain`, потом `multipart/mixed; boundary=b` + вложение. `walk()` — одна часть `text/plain`, имя `a.bin` нет, EICAR внутри сырого тела (`payload_len=203`). Перепись «оставить только multipart» — вложение `a.bin` видно. ClamAV на этапе 2 сканирует сырые байты, EICAR в файле есть. Для правил этапа 3 парсер шлюза вложение не увидит. К переносу `CloseBoundary` в `defects` это не относится — так было и в раунде 1.  
+   Доказано: локальный прогон (числа в разборе MIME).  
+   Предлагаю: два `Content-Type` (или неизвестный структурный дефект) → `broken`/`defects` явно; тест на образец.
+
+4. **Дефекты вне двух кортежей молча отбрасываются**  
+   `src/gw/mail/scanners.py:23-38`, `:144-148`  
+   Суть: `mime()` учитывает только `STRUCTURE_DEFECTS` и `TOLERATED_DEFECTS`. `InvalidMultipartContentTransferEncodingDefect` на «multipart + CTE base64, тело не base64» даёт `mime=ok` (части при этом `walk()` видит). Если тело — настоящий base64 multipart, рядом уже `StartBoundaryNotFoundDefect` → `broken`. Дыра уже, чем п. 3, но список закрытый без «всё прочее — defects».  
+   Доказано: прогон образца `multipart-cte-base64` → `ok`, дефект `InvalidMultipartContentTransferEncodingDefect`.  
+   Предлагаю: неизвестный `MessageDefect` писать хотя бы в `defects`.
+
+5. **CHANGELOG всё ещё «тесты 104»**  
+   `CHANGELOG.md:10`  
+   Суть: после фикса тестов 125, ruff чисто — в ответе Claude и в этом прогоне. На путь письма не влияет.  
+   Предлагаю: выровнять в docs-срезе.
+
+---
+
+## Ответы 1–9
+
+1. **Исправлено по существу.** HOLD только `STRUCTURE_DEFECTS` + ошибка декодирования кроме неизвестной кодировки. Base64 без `=`, мусор в base64, нет закрывающей границы, неизвестный charset → `defects`, фильтр без Hold (тесты). Соседнее: testdata `broken-mime.eml` по-прежнему `broken`; hold битого MIME при выключенном антивирусе — тест фильтра. Обратная дыра на «незакрытая граница + вложение» не подтвердилась (ниже).
+2. **Частично.** Вечный 75 из-за `StreamMaxLength 100M` снят (`1100M` > 1024). Дыра сместилась: `MaxFileSize 100M` + OK без скана — находка 1.
+3. **Исправлено в коде.** `KEYS` содержит `check.timeout_seconds`, `_spf` передаёт `timeout=float(...)`. Соседние SPF-тесты переведены на 4 аргумента, 550/tag/skip живы. Регресс проводки Policy тест не держит — находка 2.
+4. **Исправлено.** Разделитель `\r?\n\r?\n`, тест CRLF: тело `Received-SPF: fail forged` → `none`.
+5. **Исправлено в коде.** `_db_record` отдаёт `verdicts`. Юнита нет — находка 2.
+6. **Исправлено.** Фильтр: `broken-mime.eml` → `held`, поддельный Hold снят; base64 без `=` доставляется с `X-MKMG-MIME: defects`.
+7. **Частично по формулировке раунда 1; с решением согласен** — см. отдельный пункт.
+8. **Исправлено.** README — этап 2, порты 5353/3310/783, `checks apply`, `trace` с вердиктами. SKELETON — `checks.py`, CLI, ключи проверок, MIME `broken`/`defects`.
+9. **Исправлено.** Подсказка `checks.antivirus` en+ru: битый MIME держится независимо от переключателя.
+
+Соседнее после фикса не сломано: 125 passed; testdata clean/gtube/dkim `ok`, broken `broken`; SPF 550 только fail+reject на месте (`test_policy_spf_after_recipient_check`).
+
+---
+
+## MIME: обратная дыра после перевода close-boundary в `defects`
+
+Критерий комментария в коде: части, которые видят проверки/правила, могут не совпасть с тем, что покажет клиент. Ниже — локальный разбор Python (тот же `walk()`, что `mime()`). Живой Outlook/Thunderbird не открывался.
+
+| Образец | `mime` | hold | что видит `walk()` |
+| --- | --- | --- | --- |
+| multipart закрыт, текст + `a.bin` с EICAR | `ok` | нет | 3 узла: mixed, text `hello` (5), `a.bin` (68), EICAR во вложении |
+| тот же, без `--b--` | `defects` `CloseBoundaryNotFoundDefect` | нет | **те же 3 узла**, те же длины 5 и 68, EICAR во вложении |
+| без `--b--`, только текст | `defects` | нет | 1 часть `hello` |
+| без `--b--`, CRLF | `defects` | нет | снова 2 листовые части, EICAR во вложении |
+| вложенный inner без своей close, outer закрыт | `defects` | нет | inner `a.bin` с EICAR на месте |
+| testdata `broken-mime.eml` (граница объявлена, не встретилась) | `broken` | broken MIME | одна «каша», частей нет |
+| `boundary=declared`, в теле `--actual` | `broken` | broken MIME | start not found |
+| нет параметра `boundary` | `broken` | broken MIME | `NoBoundaryInMultipartDefect` |
+| часть после `--b--` с вторым вложением | `ok` | нет | только `hello`; эпилог по RFC 2046 не часть |
+| два `Content-Type` (сначала plain) | `ok` | нет | одна часть, `a.bin` нет — находка 3 |
+
+Итог по примеру ТЗ: незакрытая граница **не** даёт расхождения `walk()` с закрытым близнецом (длины 5 и 68 совпали, файл `a.bin` на месте). Классификация `defects` здесь значит «клиенты такое обычно показывают», не «части спрятаны». Прятать части по-прежнему умеют `StartBoundaryNotFound` / нет `boundary` — они остаются `broken` и HOLD.
+
+На этапе 2 ClamAV получает сырое письмо (`ScanMail` по умолчанию yes ещё и разбирает сам). Даже если `walk()` часть не видит, сигнатура в файле может найтись. Риск расхождения частей — для правил этапа 3.
+
+Клиенты, которые после незакрытой границы ведут себя иначе Python, этим прогоном не сняты — 👀.
+
+---
+
+## Ответ 7 (IP в зеркале оставлен)
+
+**Согласен.**
+
+Раунд 1 предлагал запретить IP, «если зеркало — только имя». Имя — не требование. Внутреннее HTTPS-зеркало сигнатур по адресу — обычная установка; `no-stand-ips-in-ui` запрещает подставлять стенд в код и дефолты, не запрещает администратору указать свой хост. Дефолт по-прежнему `https://packages.microsoft.com/clamav`.
+
+Что закрыто по делу: `http://` отказ, `..` в пути отказ, тесты есть. `https://10.0.0.5/...` валидатор принимает — так и должно быть при разрешённом IP. Побочно `_DOMAIN` пропускает и `999.1.2.3` (цифры как метки) — следствие той же маски, не отдельная дыра.
+
+Не соглашаться стоило бы, если бы IP открывал `http` или путь наружу из каталога. Этого нет.
+
+---
+
+✅ Проверено автоматически: `tools\verify.ps1` — ruff чисто, pytest **125 passed**, 0 failed; мутации (а)(б)(в) — **1 / 0 / 0** failed из 125; после отката снова 125, дерево чистое; локальный MIME (таблица) и валидатор; graphify update.
+
+👀 Требует ручной проверки: стенд Cursor не открывал — 52/52 после фикса только из ответа Claude. На стенде: clamd INSTREAM письма **> 100 МБ** при поднятом `mail.message_size_limit_mb` (ждём не `clean`, если файл не сканировался); живой клиент на письме без закрывающей границы + вложение; `mkmg trace` глазами — ключ `verdicts`.

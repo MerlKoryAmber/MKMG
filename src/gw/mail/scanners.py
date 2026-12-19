@@ -17,6 +17,9 @@ from email import errors
 CLAMD = ("127.0.0.1", 3310)
 SPAMD = ("127.0.0.1", 783)
 CHUNK = 64 * 1024
+# clamd.conf has AlertExceedsMax yes: content above MaxFileSize/MaxScanSize/archive limits is reported
+# under this name instead of a silent OK. Not scanned in full is not "clean": the verdict is "partial".
+LIMITS_EXCEEDED = "Heuristics.Limits.Exceeded"
 
 # "broken": the structure cannot be trusted — the parts other checks and rules see may not be the
 # parts the mail client shows. Such a message is held until the rules stage.
@@ -27,9 +30,9 @@ STRUCTURE_DEFECTS = (
     errors.FirstHeaderLineIsContinuationDefect,
     errors.MissingHeaderBodySeparatorDefect,
 )
-# "defects": sloppy but readable — decoders (ours and mail clients') still get the content: base64
-# without padding or with stray characters, a missing closing boundary, an unknown charset. Common in
-# ordinary mail, so recorded in the verdict, never held.
+# "defects": any other defect Python reports, e.g. sloppy but readable — decoders (ours and mail
+# clients') still get the content: base64 without padding or with stray characters, a missing
+# closing boundary, an unknown charset. Common in ordinary mail, so recorded in the verdict, never held.
 TOLERATED_DEFECTS = (
     errors.CloseBoundaryNotFoundDefect,
     errors.InvalidBase64PaddingDefect,
@@ -79,6 +82,8 @@ def clamav(raw: bytes, timeout: float, addr: tuple[str, int] = CLAMD) -> Result:
         raise CheckUnavailable(f"clamd: {exc}") from exc
     if reply.endswith(" FOUND"):
         name = reply.removeprefix("stream: ").removesuffix(" FOUND")
+        if name.startswith(LIMITS_EXCEEDED):  # AlertExceedsMax: part of the message was not scanned
+            return Result("antivirus", "partial", detail=name)
         return Result("antivirus", "virus", detail=name)
     if reply.endswith(": OK"):
         return Result("antivirus", "clean")
@@ -141,10 +146,13 @@ def mime(raw: bytes) -> Result:
                 tolerated.add("UnknownCharset")
             except (ValueError, AssertionError) as exc:
                 broken.add(type(exc).__name__)
+        for name in ("content-type", "content-transfer-encoding"):
+            if len(part.get_all(name) or ()) > 1:  # clients disagree on which one wins
+                broken.add(f"Duplicate-{name}")
         for d in part.defects:
             if isinstance(d, STRUCTURE_DEFECTS):
                 broken.add(type(d).__name__)
-            elif isinstance(d, TOLERATED_DEFECTS):
+            else:  # tolerated or not classified yet: recorded, never silently dropped
                 tolerated.add(type(d).__name__)
     if broken:
         return Result("mime", "broken", detail=",".join(sorted(broken | tolerated)))

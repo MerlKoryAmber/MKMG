@@ -380,3 +380,46 @@ def test_clamd_stream_limit_covers_the_largest_message():
     stream = next(int(line.split()[1].rstrip("M")) for line in conf.splitlines()
                   if line.startswith("StreamMaxLength"))
     assert stream > get_def("mail.message_size_limit_mb").max
+
+
+# --- review round 2 ---------------------------------------------------------------------------------
+def test_clamav_limits_exceeded_is_partial_not_clean(server):
+    addr, _ = server(b"stream: Heuristics.Limits.Exceeded.MaxFileSize FOUND\0")
+    r = scanners.clamav(b"x", 5, addr)
+    assert r.result == "partial" and r.detail.startswith("Heuristics.Limits.Exceeded")
+    assert checks.hold_reason([Result("mime", "ok"), r]) is None
+    assert ("X-MKMG-Virus", "partial") in checks.headers(
+        [Result("mime", "ok"), r, Result("spam", "scored", 1.0, ""), Result("dkim", "none"),
+         Result("spf", "none"), Result("dmarc", "not_checked")], None)
+
+
+def test_clamd_conf_alerts_on_limits():
+    conf = (Path(__file__).resolve().parent.parent / "deploy" / "checks" / "clamd.conf").read_text()
+    assert "\nAlertExceedsMax yes" in conf
+
+
+def test_mime_duplicate_content_type_is_broken():
+    raw = (b"Subject: x\nMIME-Version: 1.0\nContent-Type: text/plain\nContent-Type: multipart/mixed; boundary=b\n\n"
+           b"--b\nContent-Type: text/plain\n\nhello\n--b\nContent-Type: application/octet-stream; name=a.bin\n\n"
+           b"data\n--b--\n")
+    r = scanners.mime(raw)
+    assert r.result == "broken" and "Duplicate-content-type" in r.detail
+
+
+def test_mime_unclassified_defect_is_recorded():
+    raw = (b"Subject: x\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=b\n"
+           b"Content-Transfer-Encoding: base64\n\n--b\nContent-Type: text/plain\n\nhello\n--b--\n")
+    r = scanners.mime(raw)
+    assert r.result == "defects" and "InvalidMultipartContentTransferEncodingDefect" in r.detail
+
+
+def test_trace_record_includes_verdicts(factory, monkeypatch):
+    from gw import cli_mail
+
+    sent: list[bytes] = []
+    monkeypatch.setattr(mfilter.subprocess, "run", fake_sendmail(sent))
+    mfilter.run(factory, env(), b"Subject: x\n\nbody\n", emit=lambda _: None, services=services())
+    gw_id = sent[0].split(b"X-MKMG-ID: ", 1)[1].split(b"\n", 1)[0].decode()
+    monkeypatch.setattr(cli_mail, "_factory", lambda cfg: factory)
+    rec = cli_mail._db_record(None, gw_id)
+    assert [v["check"] for v in rec["verdicts"]] == ["mime", "antivirus", "spam", "dkim", "spf", "dmarc"]
