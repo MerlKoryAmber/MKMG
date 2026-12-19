@@ -1,0 +1,23 @@
+[Unit]
+Description=MK MG web service (health; console from stage 5)
+# network.target only — never network-online.target here (see docs/STAND.md, incident 19.12.2026).
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=mkmg
+Group=mkmg
+EnvironmentFile=/etc/mkmg/mkmg.env
+ExecStart=/opt/mkmg/current/venv/bin/mkmg web
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/mkmg
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

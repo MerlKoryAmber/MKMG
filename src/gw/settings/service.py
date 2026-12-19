@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from gw.db.models import Audit, Setting, utcnow
+from gw.settings.registry import REGISTRY, SettingDef, SettingError, get_def
+
+# Settings that must keep an order among themselves: (key, key, ...) ascending.
+ORDERED_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("spam.threshold_low", "spam.threshold_mid", "spam.threshold_high"),
+)
+
+
+class SettingsService:
+    """Read and change settings. Every change is written to ``audit`` (old → new, who)."""
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def get(self, key: str) -> Any:
+        definition = get_def(key)
+        row = self.session.get(Setting, key)
+        if row is None:
+            return definition.default
+        try:
+            return definition.coerce(json.loads(row.value))
+        except (ValueError, TypeError):
+            # A stored value that no longer fits the definition must not break mail handling:
+            # fall back to the default; the console shows the stored value as invalid.
+            return definition.default
+
+    def stored_invalid(self, key: str) -> bool:
+        """True when a row exists but its value no longer fits the definition (``get`` uses the default)."""
+        definition = get_def(key)
+        row = self.session.get(Setting, key)
+        if row is None:
+            return False
+        try:
+            definition.coerce(json.loads(row.value))
+            return False
+        except (ValueError, TypeError):
+            return True
+
+    def is_default(self, key: str) -> bool:
+        get_def(key)
+        return self.session.get(Setting, key) is None
+
+    def set(self, key: str, raw: Any, actor: str) -> Any:
+        definition: SettingDef = get_def(key)
+        value = definition.coerce(raw)
+        self._check_order(key, value)
+        row = self.session.get(Setting, key)
+        old = row.value if row is not None else None
+        new = json.dumps(value)
+        if row is None:
+            self.session.add(Setting(key=key, value=new, updated_by=actor, updated_at=utcnow()))
+        else:
+            row.value = new
+            row.updated_by = actor
+            row.updated_at = utcnow()
+        self.session.add(Audit(actor=actor, action="setting.set", object=key, old_value=old, new_value=new))
+        self.session.commit()
+        return value
+
+    def _check_order(self, key: str, value: Any) -> None:
+        for group in ORDERED_GROUPS:
+            if key not in group:
+                continue
+            values = [value if k == key else self.get(k) for k in group]
+            if any(a > b for a, b in zip(values, values[1:], strict=False)):
+                shown = ", ".join(f"{k}={v}" for k, v in zip(group, values, strict=True))
+                raise SettingError(f"{key}: must keep the order {' <= '.join(group)}: {shown}")
+
+    def all(self) -> dict[str, Any]:
+        return {key: self.get(key) for key in REGISTRY}

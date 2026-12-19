@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# MK MG install / update — AlmaLinux 10, no containers. Idempotent: safe to run again.
+# Every distinct wheel gets its own release dir <version>-<sha12>; the running release is never touched
+# until the new one passes /health, so a bad wheel (even with the same version) can always roll back.
+#
+#   install.sh --wheel /path/mkmg-<ver>-py3-none-any.whl
+#
+# Stage 1a scope (PLAN.md §8): PostgreSQL + schema, mkmg-web with /health on 127.0.0.1.
+# Ports 25/26 are NOT opened or used here (stage 1b). firewalld is not touched at all.
+# Shared host rules (PLAN.md §1.2 п. 9): only our own packages, users, dirs and unit; no reloads.
+set -euo pipefail
+
+WHEEL=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --wheel) WHEEL="${2:?}"; shift 2 ;;
+    -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+[[ $EUID -eq 0 ]] || { echo "run as root" >&2; exit 1; }
+[[ -f "$WHEEL" ]] || { echo "--wheel <file> is required" >&2; exit 2; }
+grep -q 'release 10' /etc/almalinux-release 2>/dev/null || { echo "AlmaLinux 10 expected" >&2; exit 1; }
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+WHEEL="$(cd "$(dirname "$WHEEL")" && pwd)/$(basename "$WHEEL")"
+cd /  # runuser to postgres/mkmg must not start in /root
+umask 022
+VERSION="$(basename "$WHEEL" | sed -E 's/^mkmg-([^-]+)-.*/\1/')"
+PREFIX=/opt/mkmg
+WHEEL_SHA="$(sha256sum "$WHEEL" | cut -d" " -f1)"
+REL="$PREFIX/releases/$VERSION-${WHEEL_SHA:0:12}"
+ENVFILE=/etc/mkmg/mkmg.env
+UNIT=/etc/systemd/system/mkmg-web.service
+# The unit file sits next to install.sh in dist/, or in deploy/systemd/ of a git checkout.
+# Resolve it before changing anything, so a missing file cannot leave a half-done install.
+UNIT_SRC=""
+for c in "$HERE/mkmg-web.service" "$HERE/../deploy/systemd/mkmg-web.service"; do [[ -f "$c" ]] && { UNIT_SRC="$c"; break; }; done
+[[ -n "$UNIT_SRC" ]] || { echo "mkmg-web.service not found next to install.sh or in ../deploy/systemd" >&2; exit 2; }
+log() { echo "[mkmg-install] $*"; }
+
+# --- web port must be free or already ours --------------------------------------------------------
+PORT=8600
+if [[ -f "$ENVFILE" ]]; then PORT="$(sed -n 's/^MKMG_WEB_PORT=//p' "$ENVFILE" | tail -1)"; PORT="${PORT:-8600}"; fi
+if ss -Hltn "sport = :$PORT" | grep -q . && ! systemctl is-active --quiet mkmg-web; then
+  echo "port $PORT is busy and not by mkmg-web — refusing to continue" >&2; exit 1
+fi
+
+# --- packages: install only what is missing, never upgrade others ---------------------------------
+need=()
+for p in postgresql-server python3 python3-pip; do rpm -q "$p" >/dev/null 2>&1 || need+=("$p"); done
+if ((${#need[@]})); then log "dnf install ${need[*]}"; dnf -y -q install "${need[@]}"; fi
+
+# --- PostgreSQL ----------------------------------------------------------------------------------
+if [[ ! -f /var/lib/pgsql/data/PG_VERSION ]]; then log "initdb"; postgresql-setup --initdb >/dev/null; fi
+systemctl enable --now postgresql >/dev/null 2>&1
+for _ in $(seq 1 30); do runuser -u postgres -- psql -qtAc 'select 1' >/dev/null 2>&1 && break; sleep 1; done
+
+# --- system user and directories -----------------------------------------------------------------
+id mkmg >/dev/null 2>&1 || { log "user mkmg"; useradd --system --home-dir /var/lib/mkmg --shell /sbin/nologin mkmg; }
+install -d -o mkmg -g mkmg -m 700 /var/lib/mkmg
+install -d -o root -g mkmg -m 750 /etc/mkmg
+install -d -m 755 "$PREFIX" "$PREFIX/releases"
+
+# --- database role and db (peer auth over the local socket: no password) --------------------------
+if [[ "$(runuser -u postgres -- psql -qtAc "select 1 from pg_roles where rolname='mkmg'")" != "1" ]]; then
+  log "db role mkmg"; runuser -u postgres -- createuser mkmg
+fi
+if [[ "$(runuser -u postgres -- psql -qtAc "select 1 from pg_database where datname='mkmg'")" != "1" ]]; then
+  log "database mkmg"; runuser -u postgres -- createdb -O mkmg mkmg
+fi
+
+# --- bootstrap config (kept on update) -----------------------------------------------------------
+if [[ ! -f "$ENVFILE" ]]; then
+  log "write $ENVFILE"
+  cat > "$ENVFILE" <<'EOF'
+# MK MG bootstrap config: only what is needed before the database. Everything else: `mkmg settings`.
+MKMG_DATABASE_URL=postgresql+psycopg://mkmg@/mkmg?host=/run/postgresql
+MKMG_WEB_HOST=127.0.0.1
+MKMG_WEB_PORT=8600
+MKMG_DATA_DIR=/var/lib/mkmg
+EOF
+  chown root:mkmg "$ENVFILE"; chmod 640 "$ENVFILE"
+fi
+
+# --- release: venv + wheel, then switch the symlink ----------------------------------------------
+# A venv cannot be moved (absolute paths in its scripts), so it is built in place. REL is unique per wheel
+# and is never the running release unless it is this very wheel; the .wheel.sha256 marker is written last,
+# so a half-built dir (interrupted install) is detected and rebuilt.
+if [[ "$(cat "$REL/.wheel.sha256" 2>/dev/null)" != "$WHEEL_SHA" || ! -x "$REL/venv/bin/mkmg" ]]; then
+  log "release $(basename "$REL")"
+  rm -rf "$REL"
+  python3 -m venv "$REL/venv"
+  "$REL/venv/bin/pip" install -q --disable-pip-version-check "$WHEEL"
+  echo "$WHEEL_SHA" > "$REL/.wheel.sha256"
+fi
+# Code is root-owned and read-only for the service user, whatever umask the caller had.
+chmod -R u=rwX,go=rX "$REL"
+# Previous release = target of an existing symlink only (readlink -f would invent a path on first install).
+PREV=""
+[[ -L "$PREFIX/current" ]] && PREV="$(readlink "$PREFIX/current")"
+ln -sfn "$REL" "$PREFIX/current"
+
+# --- schema --------------------------------------------------------------------------------------
+log "db upgrade"
+runuser -u mkmg -- bash -c "set -a; . '$ENVFILE'; set +a; exec '$PREFIX/current/venv/bin/mkmg' db upgrade"
+
+# --- service -------------------------------------------------------------------------------------
+install -m 644 "$UNIT_SRC" "$UNIT"
+systemctl daemon-reload
+systemctl enable mkmg-web >/dev/null 2>&1
+systemctl restart mkmg-web
+
+# --- health; roll the symlink back if the new release does not come up --------------------------
+wait_health() {
+  for _ in $(seq 1 30); do
+    curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  return 1
+}
+prune_releases() {
+  # keep the current and the previous release, plus the two newest others; never the running one
+  local keep_cur keep_prev
+  keep_cur="$(readlink "$PREFIX/current")"; keep_prev="$PREV"
+  ls -1dt "$PREFIX"/releases/*/ 2>/dev/null | sed "s#/\$##" | while read -r d; do
+    [[ "$d" == "$keep_cur" || "$d" == "$keep_prev" ]] && continue
+    echo "$d"
+  done | tail -n +3 | xargs -r rm -rf
+}
+if wait_health; then
+  log "OK $(basename "$REL"): $(curl -fsS "http://127.0.0.1:$PORT/health")"; prune_releases; exit 0
+fi
+echo "health check failed for $VERSION" >&2
+journalctl -u mkmg-web -n 30 --no-pager >&2 || true
+if [[ -n "$PREV" && "$PREV" != "$REL" && -x "$PREV/venv/bin/mkmg" ]]; then
+  log "rolling back to $PREV"; ln -sfn "$PREV" "$PREFIX/current"; systemctl restart mkmg-web
+  if wait_health; then log "rollback OK: $(curl -fsS "http://127.0.0.1:$PORT/health")"
+  else echo "rollback to $PREV did not come up either" >&2; fi
+else
+  log "no previous release to roll back to; stopping mkmg-web"; systemctl stop mkmg-web || true
+fi
+exit 1
