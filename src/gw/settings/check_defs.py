@@ -11,7 +11,8 @@ CHECK_DEFS = [
         label="Antivirus check",
         hint="Scan every message with ClamAV. Until the rules stage, a message with a virus is held "
              "in the gateway queue and not delivered (so is a message whose MIME structure is broken, "
-             "whatever this switch says).",
+             "whatever this switch says). Content above the scanner's size limits is marked partial "
+             "and delivered; rules decide what to do with it.",
         type=str, default="on", choices=("on", "off"),
     ),
     SettingDef(

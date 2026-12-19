@@ -30,15 +30,11 @@ STRUCTURE_DEFECTS = (
     errors.FirstHeaderLineIsContinuationDefect,
     errors.MissingHeaderBodySeparatorDefect,
 )
-# "defects": any other defect Python reports, e.g. sloppy but readable — decoders (ours and mail
+# Two Content-Type or Content-Transfer-Encoding headers in one part are "broken" too: clients disagree
+# on which one wins.
+# "defects": every other defect Python reports, e.g. sloppy but readable — decoders (ours and mail
 # clients') still get the content: base64 without padding or with stray characters, a missing
 # closing boundary, an unknown charset. Common in ordinary mail, so recorded in the verdict, never held.
-TOLERATED_DEFECTS = (
-    errors.CloseBoundaryNotFoundDefect,
-    errors.InvalidBase64PaddingDefect,
-    errors.InvalidBase64CharactersDefect,
-    errors.InvalidBase64LengthDefect,
-)
 
 
 class CheckUnavailable(Exception):

@@ -306,3 +306,112 @@ spamd: install ставит пакетный `spamassassin`, своего drop-i
 5. **Принято.** CHANGELOG.
 
 Стенд: гейт **52/52**. Тесты **131**, ruff чисто.
+
+---
+
+## Раунд 3
+
+Исполнитель: Cursor (проверяющий). Автор кода: Claude.
+ТЗ: `docs/cursor/TASK-cursor-review-stage2-round3.md`.
+Предмет: `git diff ef3891b..feature/stage2-checks` (коммит `a6a6619`) и раздел «Ответ Claude на раунд 2». `HEAD` = `90784c4` (docs поверх фикса).
+Время: 20.12.2026, 00:01 МСК.
+Код не правился (мутации — временно, затем `git checkout -- <файл>`), коммит не делался, стенд не трогался. Дописан только этот раздел.
+
+## Команды и сырые числа
+
+- `git diff ef3891b..a6a6619 --stat`: **6** файлов, **200** insertions, **6** deletions. Код фикса — `a6a6619`; `90784c4` — REVIEW/ТЗ.
+- `tools\verify.ps1` до мутаций: ruff «All checks passed»; pytest **131 passed**, 1 warning (`StarletteDeprecationWarning`), 12.18 с; `VERIFY: OK`. После отката мутаций повтор: снова **131 passed**, 12.75 с, `VERIFY: OK`. Совпало с ответом Claude (131) и CHANGELOG (131).
+- Мутации (каждая — правка → pytest → `git checkout -- <файл>`):
+  1. (а) в `scanners.clamav` вердикт `partial` заменён на `clean` → **1 failed, 130 passed**. Упал `test_clamav_limits_exceeded_is_partial_not_clean` (`clean == partial`).
+  2. (б) убран цикл проверки дублей `content-type` / `content-transfer-encoding` → **1 failed, 130 passed**. Упал `test_mime_duplicate_content_type_is_broken` (`ok == broken`).
+  3. (в) в `policy._spf` убран `timeout=` → **1 failed, 130 passed**. Упал `test_policy_passes_check_timeout_to_spf` (`20 == 13.0`).
+  4. (г) из `_db_record` убран ключ `"verdicts"` → **1 failed, 130 passed**. Упал `test_trace_record_includes_verdicts` (`KeyError: 'verdicts'`).
+- После отката: `git diff HEAD` пустой. Дерево исходников чистое.
+- Локально `scanners.mime` / `email.policy.default` (синтетика, не стенд) — таблица ниже.
+- Навигация: `tools\graphify.ps1 query "partial antivirus clamav AlertExceedsMax Heuristics.Limits"`; `explain hold_reason`; `query "Policy _spf check.timeout_seconds"`; `explain _db_record`. В конце ТЗ: `graphify.ps1 update .` (842 nodes, 1350 edges).
+- Поиск: `rg partial|X-MKMG-Virus|AlertExceedsMax`; `rg timeout=` в `src/gw`; `rg Duplicate-content-transfer` в `tests` — пусто.
+
+Стенд в этой проверке не открывался. 52/52 и INSTREAM 101 МБ → `Heuristics.Limits.Exceeded.MaxFileSize FOUND` — только из ответа Claude, без SSH.
+
+---
+
+## Находки
+
+### критично
+
+Нет. `partial` нигде не пишется как `clean`: `clamav` отдаёт `antivirus=partial`, заголовок `X-MKMG-Virus: partial`, в сводке фильтра `antivirus=partial`. Письмо со сбоем проверки по-прежнему 75. Testdata и типичные письма `Duplicate-*` не ловят. Секретов и IP стенда в diff нет.
+
+### важно
+
+Нет. Ответы 1–5 закрыты по существу; мутации раунда 2 (б)(в) теперь краснеют.
+
+### мелочь
+
+1. **ADR-0011, SKELETON и подсказка антивируса не знают `partial` и HOLD на дубль**  
+   `docs/adr/0011.md:12`, `docs/SKELETON.md:36`, `src/gw/settings/check_defs.py:12-14`  
+   Суть: ADR и подсказка по-прежнему: до правил hold только вирус и битый MIME. `partial` доставляется (`hold_reason` его не держит — так и задумано до этапа 3). Дубль `Content-Type` / `Content-Transfer-Encoding` теперь `broken` → HOLD. SKELETON перечисляет только старые огрехи `defects`. На путь письма не влияет.  
+   Предлагаю: дописать в ADR/SKELETON/подсказку en+ru: лимит clamd → `partial` (не hold до правил); дубль CT/CTE → hold.
+
+2. **`TOLERATED_DEFECTS` больше не читается**  
+   `src/gw/mail/scanners.py:36-40`, `:152-156`  
+   Суть: после ответа 4 любой неструктурный дефект идёт в `tolerated` через `else`. Кортеж остался комментарием в коде, классификацию не задаёт.  
+   Доказано: `rg TOLERATED_DEFECTS` — только определение.  
+   Предлагаю: убрать кортеж или снова использовать его, если список «известных огрехов» ещё нужен.
+
+3. **Дубль `Content-Transfer-Encoding` юнитом не закрыт**  
+   `tests/test_checks.py:401-406`, `src/gw/mail/scanners.py:149-151`  
+   Суть: код ловит оба имени; тест только `Duplicate-content-type`. Мутация (б) снимает весь цикл и тест красный. Убрать из цикла одно `content-transfer-encoding` — этот тест останется зелёным. Локально два CTE → `broken` / `Duplicate-content-transfer-encoding` / hold `broken MIME`.  
+   Предлагаю: такой же тест на два CTE.
+
+---
+
+## Ответы 1–5
+
+1. **Исправлено по существу.** В `clamd.conf` есть `AlertExceedsMax yes`. Ответ `stream: Heuristics.Limits.Exceeded.* FOUND` → `Result("antivirus","partial")`, не `clean` и не `virus`. `hold_reason` держит только `virus` и `broken` — `partial` даёт `None`, письмо проходит с явным вердиктом (решение — правила этапа 3, как в ответе Claude). `headers`: `X-MKMG-Virus` = `partial`. Поиск по репо: присвоения `clean` только у `: OK`. Мутация (а) — 1 failed. `install.sh` копирует `clamd.conf` при расхождении и перезапускает `mkmg-clamd`. `MaxFileSize 100M` / `MaxScanSize 400M` оставлены — лимиты сканирования не поднимали; сверх них теперь `partial`, не тихий OK. Живой clamd Cursor не гонял — 👀.
+
+2. **Исправлено.** Появились `test_policy_passes_check_timeout_to_spf` (настройка 13 → в lookup 13.0) и `test_trace_record_includes_verdicts`. Мутации (в) и (г) — по 1 failed (в раунде 2 было 0 / 0). В `_spf` по-прежнему `timeout=float(v["check.timeout_seconds"])`.
+
+3. **Исправлено по существу.** На каждой части `walk()` два `Content-Type` или два `Content-Transfer-Encoding` → `broken` + `Duplicate-…`, hold «broken MIME». Образец раунда 2 (сначала `text/plain`, потом `multipart/mixed`): `mime=broken`, `get_content_maintype()` по-прежнему `text` (first-wins) — письмо теперь не уходит дальше. Два одинаковых `text/plain` тоже hold (клиенты всё равно могут разойтись в выборе). Регистр `CONTENT-TYPE` ловится. На части внутри multipart дубль CT → hold.
+
+4. **Исправлено.** Ветка `else` пишет имя любого прочего дефекта в `defects`. Образец multipart + CTE base64, тело не base64: `defects` / `InvalidMultipartContentTransferEncodingDefect`. Testdata `broken-mime.eml` по-прежнему `broken`.
+
+5. **Исправлено.** CHANGELOG: тесты 131, упомянуты `AlertExceedsMax` → `partial`, MIME `defects`, таймаут SPF, `trace`.
+
+Соседнее после фикса: 131 passed; testdata и типичные письма — ниже.
+
+---
+
+## `Duplicate-*` на обычных письмах
+
+Проверка только `content-type` и `content-transfer-encoding`. Два `Received` / `To` / `Subject` на вердикт не влияют.
+
+| Образец | `mime` | hold |
+| --- | --- | --- |
+| testdata `clean.eml` / `gtube.eml` / `dkim-bad.eml` (LF и CRLF) | `ok` | нет |
+| testdata `broken-mime.eml` (LF и CRLF) | `broken` | broken MIME |
+| CRLF text/plain + CTE 8bit | `ok` | нет |
+| без `MIME-Version` | `ok` | нет |
+| quoted-printable, windows-1251 | `ok` | нет |
+| два `Received`, два `To`, два `Subject` | `ok` | нет |
+| multipart/alternative | `ok` | нет |
+| multipart/mixed + вложение base64 | `ok` | нет |
+| вложенный alternative внутри mixed + PDF | `ok` | нет |
+| multipart/related | `ok` | нет |
+| свёрнутый `Content-Type` (boundary на следующей строке) | `ok` | нет |
+| base64 без `=` | `defects` | нет |
+| два `Content-Type` (разные или одинаковые) | `broken` `Duplicate-content-type` | broken MIME |
+| `Content-Type` + `CONTENT-TYPE` | `broken` | broken MIME |
+| два CTE | `broken` `Duplicate-content-transfer-encoding` | broken MIME |
+| образец раунда 2 (plain, затем multipart) | `broken` | broken MIME |
+| два `Content-Disposition` | `ok` (в проверку дублей не входит) | нет |
+| два `MIME-Version` | `ok` | нет |
+
+Ложного HOLD на testdata и на перечисленных типичных письмах нет. У testdata по одному `Content-Type`, CTE нет.
+
+`partial` локально: `hold_reason` = `None`, заголовки содержат `('X-MKMG-Virus', 'partial')`, исход фильтра был бы `passed`.
+
+---
+
+✅ Проверено автоматически: `tools\verify.ps1` — ruff чисто, pytest **131 passed**, 0 failed; мутации (а)(б)(в)(г) — **1 / 1 / 1 / 1** failed из 131; после отката снова 131, дерево чистое; локальный MIME (таблица); graphify update.
+
+👀 Требует ручной проверки: стенд Cursor не открывал — 52/52 и INSTREAM 101 МБ → `Heuristics.Limits.Exceeded.MaxFileSize FOUND` только из ответа Claude. На стенде: `/etc/mkmg/clamd.conf` содержит `AlertExceedsMax yes` и clamd перезапущен после выкладки; письмо больше `MaxFileSize` при поднятом `mail.message_size_limit_mb` даёт в `trace` `antivirus=partial`, не `clean`; `mkmg trace` глазами — ключ `verdicts`.

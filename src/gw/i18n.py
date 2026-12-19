@@ -151,8 +151,8 @@ RU: dict[str, str] = {
     "Client networks that are never checked against the blocklists, separated by spaces or commas.":
         "Сети клиентов, которые никогда не проверяются по чёрным спискам, через пробел или запятую.",    # checks (stage 2)
     "Antivirus check": "Антивирусная проверка",
-    "Scan every message with ClamAV. Until the rules stage, a message with a virus is held in the gateway queue and not delivered (so is a message whose MIME structure is broken, whatever this switch says).":
-        "Проверять каждое письмо ClamAV. До этапа правил письмо с вирусом задерживается в очереди шлюза и не доставляется (как и письмо с битой структурой MIME — независимо от этого переключателя).",
+    "Scan every message with ClamAV. Until the rules stage, a message with a virus is held in the gateway queue and not delivered (so is a message whose MIME structure is broken, whatever this switch says). Content above the scanner's size limits is marked partial and delivered; rules decide what to do with it.":
+        "Проверять каждое письмо ClamAV. До этапа правил письмо с вирусом задерживается в очереди шлюза и не доставляется (как и письмо с битой структурой MIME — независимо от этого переключателя). Содержимое сверх лимитов размера сканера помечается partial и доставляется; что с ним делать, решают правила.",
     "Spam check": "Проверка на спам",
     "Score every inbound message with SpamAssassin; the score is recorded and added as a header.":
         "Оценивать каждое входящее письмо SpamAssassin; счёт записывается и добавляется заголовком.",

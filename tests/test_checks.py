@@ -423,3 +423,10 @@ def test_trace_record_includes_verdicts(factory, monkeypatch):
     monkeypatch.setattr(cli_mail, "_factory", lambda cfg: factory)
     rec = cli_mail._db_record(None, gw_id)
     assert [v["check"] for v in rec["verdicts"]] == ["mime", "antivirus", "spam", "dkim", "spf", "dmarc"]
+
+
+def test_mime_duplicate_cte_is_broken():
+    raw = (b"Subject: x\nMIME-Version: 1.0\nContent-Type: text/plain\nContent-Transfer-Encoding: base64\n"
+           b"Content-Transfer-Encoding: 7bit\n\naGVsbG8=\n")
+    r = scanners.mime(raw)
+    assert r.result == "broken" and "Duplicate-content-transfer-encoding" in r.detail
