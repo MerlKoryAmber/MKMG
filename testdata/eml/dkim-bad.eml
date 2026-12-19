@@ -1,0 +1,12 @@
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=example.com; s=claude-verify;
+ h=from:to:subject:date; bh=47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=;
+ b=Zm9yZ2VkIHNpZ25hdHVyZSBmb3IgYSBzeW50aGV0aWMgdGVzdCBtZXNzYWdlIG9ubHk=
+From: Claude Verify <claude-verify@example.com>
+To: <rcpt@example.local>
+Subject: claude-verify DKIM forgery
+Date: Sat, 19 Dec 2026 10:00:00 +0300
+Message-ID: <dkim.claude-verify@example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+
+This message carries a DKIM signature that cannot verify.

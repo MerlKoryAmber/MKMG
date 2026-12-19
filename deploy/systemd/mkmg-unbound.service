@@ -1,0 +1,14 @@
+[Unit]
+Description=MK MG resolver for checks (Unbound on 127.0.0.1:5353)
+After=network.target
+ConditionPathExists=/etc/mkmg/unbound.conf
+
+[Service]
+Type=simple
+ExecStartPre=-/usr/sbin/runuser -u unbound -- /usr/sbin/unbound-anchor -a /var/lib/unbound/root.key
+ExecStart=/usr/sbin/unbound -d -p -c /etc/mkmg/unbound.conf
+Restart=on-failure
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

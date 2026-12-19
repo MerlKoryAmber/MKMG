@@ -9,7 +9,7 @@ $version = (Select-String -Path (Join-Path $root 'pyproject.toml') -Pattern '^ve
 $dist = Join-Path $root "dist\mkmg-$version"
 $remote = "/root/mkmg-deploy/$version"
 ssh -o BatchMode=yes stand "rm -rf $remote && mkdir -p $remote"
-scp -q -o BatchMode=yes "$dist\*" "stand:$remote/"
+scp -q -r -o BatchMode=yes "$dist\*" "stand:$remote/"
 $wheel = (Get-ChildItem $dist -Filter *.whl).Name
 ssh -o BatchMode=yes stand "sed -i 's/\r$//' $remote/*.sh && bash $remote/install.sh --wheel $remote/$wheel --test-sink --open-firewall"
 if ($LASTEXITCODE -ne 0) { Write-Output 'DEPLOY: FAIL (install)'; exit 1 }

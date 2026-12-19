@@ -1,0 +1,9 @@
+From: Claude Verify <claude-verify@example.org>
+To: <rcpt@example.local>
+Subject: claude-verify clean message
+Date: Sat, 19 Dec 2026 10:00:00 +0300
+Message-ID: <clean.claude-verify@example.org>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Synthetic test message for MK MG (stage 2). Nothing to see here.

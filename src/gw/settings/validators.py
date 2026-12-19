@@ -93,3 +93,12 @@ def banner(value: str) -> str | None:
     if re.fullmatch(r"[A-Za-z0-9 .,:_()/+-]+", value):
         return None
     return "letters, digits, spaces and .,:_()/+- only"
+
+def https_url_or_empty(value: str) -> str | None:
+    if value == "":
+        return None
+    m = re.fullmatch(r"https://([A-Za-z0-9.-]+)(/[A-Za-z0-9._~/-]*)?", value)
+    path = m.group(2) or "" if m else ""
+    if not m or not _DOMAIN.match(m.group(1)) or ".." in path.split("/"):
+        return "expected https://host or https://host/path"
+    return None

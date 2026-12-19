@@ -2,7 +2,7 @@
 
 Пограничный почтовый шлюз на месте первого шлюза: приём SMTP, проверка получателя в AD, SpamAssassin/ClamAV/DNSBL/SPF/DKIM/DMARC, правила с явной областью применения, три карантина, исходящие, веб-консоль (английский по умолчанию, русский переключением).
 
-Статус: **этап 1a** — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО (в `main`); **этап 1b** (приём на 25/26, список ящиков из AD, фильтр с `gw_id`, доставка на следующий узел) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО (в `main`). Порты: 25 вход, 26 выход, `127.0.0.1:10040` policy, `127.0.0.1:8600` `/health`. Настройки — `mkmg settings`, конфиг Postfix — `mkmg postfix apply`, поиск письма — `mkmg trace gw-…`.
+Статус: **этап 1a** — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО (в `main`); **этап 1b** (приём на 25/26, список ящиков из AD, фильтр с `gw_id`, доставка на следующий узел) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО (в `main`); **этап 2** (ClamAV, SpamAssassin, SPF/DKIM, вердикты, hold вируса и битого MIME) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО (в `main`). Порты: 25 вход, 26 выход, `127.0.0.1:10040` policy, `127.0.0.1:8600` `/health`, `127.0.0.1:5353` резолвер проверок, `127.0.0.1:3310` clamd, `127.0.0.1:783` spamd. Настройки — `mkmg settings`, конфиг Postfix — `mkmg postfix apply`, проверок — `mkmg checks apply`, поиск письма с вердиктами — `mkmg trace gw-…`; задержанные письма — `postqueue -p` (`!` — hold), выпуск `postsuper -H <id>`.
 
 ## Разработка
 
@@ -19,6 +19,7 @@ bash install.sh --wheel mkmg-<версия>-py3-none-any.whl [--open-firewall] [
 mkmg settings list --lang ru                   # под root команды БД выполняются от пользователя mkmg
 mkmg settings set mail.hostname mx.example.local
 mkmg settings set mail.relay_domains example.local
+mkmg checks apply                              # SpamAssassin, freshclam (av.update_mirror), Unbound (dns.mode)
 mkmg postfix apply && systemctl enable --now postfix
 echo -n '<пароль служебной учётки AD>' > /etc/mkmg/ad.secret; mkmg ad sync
 ```

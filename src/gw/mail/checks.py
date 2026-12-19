@@ -1,0 +1,111 @@
+"""Runs the stage 2 checks for one message and decides what the filter does before rules exist.
+
+Until the rules stage (3) the only decision here is the safe one from the plan agreed 19.12.2026:
+a virus or a broken MIME structure → the message is put on HOLD in the Postfix queue (not delivered,
+not lost; released with ``postsuper -H``). Everything else passes with verdict headers.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from sqlalchemy import delete
+from sqlalchemy.orm import Session
+
+from gw.db.models import Verdict
+from gw.mail import scanners
+from gw.mail.scanners import Result
+from gw.mail.spf import in_networks
+from gw.settings import SettingsService
+from gw.settings.validators import items
+
+DMARC_NOT_CHECKED = Result("dmarc", "not_checked", detail="DMARC policy is not evaluated")
+
+
+@dataclass(frozen=True)
+class CheckConfig:
+    antivirus: bool
+    spam: bool
+    spam_max_bytes: int
+    timeout: float
+    spf: bool
+    spf_skip: tuple[str, ...]
+
+    @classmethod
+    def load(cls, session: Session) -> CheckConfig:
+        s = SettingsService(session)
+        return cls(
+            antivirus=s.get("checks.antivirus") == "on", spam=s.get("checks.spam") == "on",
+            spam_max_bytes=s.get("spam.max_size_kb") * 1024,
+            timeout=float(s.get("check.timeout_seconds")),
+            spf=s.get("spf.check") == "on",
+            spf_skip=tuple(items(s.get("mail.trusted_networks")))
+            + tuple(items(s.get("dnsbl.skip_networks"))),
+        )
+
+
+@dataclass
+class Services:
+    """The scanners, replaceable in tests."""
+
+    clamav: object = None  # None: the real scanner (looked up at call time)
+    spamassassin: object = None
+
+
+def run_checks(raw: bytes, direction: str, client_ip: str | None, cfg: CheckConfig,
+               services: Services | None = None) -> list[Result]:
+    """All verdicts; raises ``scanners.CheckUnavailable`` when a switched-on check cannot answer."""
+    sv = services or Services()
+    clamav = sv.clamav or scanners.clamav
+    spamassassin = sv.spamassassin or scanners.spamassassin
+    out = [scanners.mime(raw)]
+    out.append(clamav(raw, cfg.timeout) if cfg.antivirus
+               else Result("antivirus", "not_checked", detail="switched off"))
+    if direction != "in":
+        out += [Result(s, "not_checked", detail="outbound") for s in ("spam", "dkim", "spf", "dmarc")]
+        return out
+    spam = (spamassassin(raw, cfg.timeout, cfg.spam_max_bytes) if cfg.spam
+            else Result("spam", "not_checked", detail="switched off"))
+    out += [spam, scanners.dkim_from_tests(spam)]
+    if not cfg.spf:
+        out.append(Result("spf", "not_checked", detail="switched off"))
+    elif client_ip and in_networks(client_ip, cfg.spf_skip):
+        out.append(Result("spf", "skipped", detail="internal or welcomed network"))
+    else:
+        out.append(scanners.spf_from_header(raw))
+    out.append(DMARC_NOT_CHECKED)
+    return out
+
+
+def hold_reason(results: list[Result]) -> str | None:
+    by = {r.source: r for r in results}
+    if by["antivirus"].result == "virus":
+        return f"virus {by['antivirus'].detail}"
+    if by["mime"].result == "broken":
+        return "broken MIME"
+    return None
+
+
+def headers(results: list[Result], hold: str | None) -> list[tuple[str, str]]:
+    by = {r.source: r for r in results}
+    av = by["antivirus"]
+    out = [("X-MKMG-Virus", av.detail if av.result == "virus" else av.result),
+           ("X-MKMG-MIME", by["mime"].result)]
+    spam = by.get("spam")
+    if spam is not None and spam.result == "scored":
+        out.append(("X-MKMG-Spam-Score", f"{spam.score:.1f}"))
+        out.append(("X-MKMG-Spam-Tests", (spam.detail or "")[:900]))
+    for src in ("spf", "dkim", "dmarc"):
+        if src in by:
+            out.append((f"X-MKMG-{src.upper()}", by[src].result))
+    if hold:
+        out.append(("X-MKMG-Hold", hold))
+    return out
+
+
+def store(session: Session, gw_id: str, results: list[Result]) -> None:
+    """Replace the verdicts of this message (a retry recomputes them)."""
+    session.execute(delete(Verdict).where(Verdict.gw_id == gw_id))
+    session.add_all(Verdict(gw_id=gw_id, source=r.source, result=r.result, score=r.score,
+                            detail=(r.detail or "")[:2000] or None) for r in results)
+    session.commit()

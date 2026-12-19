@@ -375,7 +375,7 @@ Install: после `scripts/install.sh` на чистой AlmaLinux 10 шлюз
 
 ### Этап 2. Проверки
 
-ТЗ 2: SpamAssassin, ClamAV, DNSBL, SPF, DKIM, DMARC; вердикты в `verdicts`. Битый MIME по умолчанию не идёт дальше как обычное письмо. Таймаут каждой проверки — настройка; зависшая проверка → defer, не потеря.
+ТЗ 2: SpamAssassin, ClamAV, DNSBL, SPF, DKIM, DMARC; вердикты в `verdicts`. Как в прежнем шлюзе (ADR-0011): SPF на SMTP, DKIM через SpamAssassin, DMARC не оценивается (`not_checked`). Битый MIME по умолчанию не идёт дальше как обычное письмо. Таймаут каждой проверки — настройка; зависшая проверка → defer, не потеря.
 
 Проверка на `testdata/eml/`: чистое, EICAR, спам-образец (GTUBE), битый MIME. Падений нет, вердикт записан. `testdata` — только синтетика, не реальная почта.
 

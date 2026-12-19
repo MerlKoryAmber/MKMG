@@ -100,3 +100,17 @@ class AdSyncState(Base):
     last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
     address_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class Verdict(Base):
+    """Result of one check for one message (stage 2). Rules (stage 3) read these; the filter writes them."""
+
+    __tablename__ = "verdicts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    gw_id: Mapped[str] = mapped_column(ForeignKey("messages.gw_id", ondelete="CASCADE"), index=True)
+    source: Mapped[str] = mapped_column(String(32))  # antivirus | spam | spf | dkim | dmarc | mime
+    result: Mapped[str] = mapped_column(String(32))  # e.g. clean, virus, pass, fail, broken, not_checked
+    score: Mapped[float | None] = mapped_column()
+    detail: Mapped[str | None] = mapped_column(Text)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

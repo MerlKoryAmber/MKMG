@@ -1,0 +1,15 @@
+[Unit]
+Description=MK MG antivirus (clamd on 127.0.0.1:3310)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/clamd -c /etc/mkmg/clamd.conf
+Restart=on-failure
+RestartSec=5
+# loading the signatures takes a while; the filter defers mail (exit 75) until clamd answers
+TimeoutStartSec=300
+MemoryMax=2G
+
+[Install]
+WantedBy=multi-user.target

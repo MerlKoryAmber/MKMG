@@ -16,6 +16,17 @@ from gw.mail.policy import DB_DOWN, DUNNO, LIST_STALE, NO_MAILBOX, NOT_YET, Poli
 from gw.settings import SettingError, SettingsService
 from gw.settings.registry import get_def
 
+
+@pytest.fixture(autouse=True)
+def fake_scanners(monkeypatch):
+    """Unit tests never talk to clamd/spamd; stage 2 tests replace these explicitly."""
+    from gw.mail import scanners
+
+    monkeypatch.setattr(scanners, "clamav", lambda raw, timeout: scanners.Result("antivirus", "clean"))
+    monkeypatch.setattr(scanners, "spamassassin",
+                        lambda raw, timeout, max_size: scanners.Result("spam", "scored", 0.5, "ALL_TRUSTED"))
+
+
 RAW = b"Subject: hi\nX-MKMG-ID: forged\n  continued\nFrom: a@example.org\n\nbody X-MKMG-ID: stays\n"
 
 
@@ -272,6 +283,9 @@ def test_master_has_both_ports_and_filters():
     assert "content_filter=mkmg-in:filter" in master and "content_filter=mkmg-out:filter" in master
     assert "--direction in" in master and "--direction out" in master
     assert "${recipient}" in master and "${queue_id}" in master
+    assert "-o cleanup_service_name=mkmg-reinject" in master and "mkmg-reinject unix" in master
+    assert files[postfix.HEADER_CHECKS].index("/^X-MKMG-Hold:/ HOLD") >= 0
+    assert _params(files["main.cf"])["header_checks"] == ""  # mail from outside: no header actions
 
 
 def test_resolve_hostname_requires_fqdn():
@@ -383,3 +397,31 @@ def test_apply_restores_when_reload_fails(tmp_path):
     ok, text = postfix.apply({"main.cf": "new\n", "master.cf": "m\n", postfix.HEADER_CHECKS: "h\n"},
                              etc, tmp_path / "bk", run=run)
     assert not ok and "reload failed" in text and (etc / "main.cf").read_text() == "old\n"
+
+
+def test_policy_spf_after_recipient_check(factory, tmp_path):
+    from gw.mail.spf import SpfChecker
+
+    p, _, _ = _policy(factory, tmp_path)
+    p.spf = SpfChecker(check=lambda ip, s, h, t: ("fail", "not allowed"))
+    p.sync_once()
+    a = {**rcpt("in@example.local"), "instance": "t1", "client_address": "192.0.2.9", "sender": "x@example.com"}
+    assert p.decide(a).startswith("550 5.7.23")
+    a2 = {**rcpt("no@example.local"), "instance": "t2", "client_address": "192.0.2.9", "sender": "x@example.com"}
+    assert p.decide(a2).startswith("450 4.2.0")  # recipient decision first, SPF not reached
+    trusted = {**rcpt("in@example.local"), "instance": "t3", "client_address": "127.0.0.1", "sender": "x@example.com"}
+    assert p.decide(trusted) == DUNNO
+
+
+def test_policy_passes_check_timeout_to_spf(factory, tmp_path):
+    from gw.mail.spf import SpfChecker
+
+    p, _, _ = _policy(factory, tmp_path)
+    with factory() as s:
+        SettingsService(s).set("check.timeout_seconds", "13", "test")
+    p.refresh(force=True)
+    seen = {}
+    p.spf = SpfChecker(check=lambda ip, s, h, t: seen.update(t=t) or ("pass", ""))
+    p.sync_once()
+    p.decide({**rcpt("in@example.local"), "instance": "t9", "client_address": "192.0.2.9", "sender": "x@example.com"})
+    assert seen["t"] == 13.0
