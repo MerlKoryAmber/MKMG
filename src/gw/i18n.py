@@ -92,9 +92,10 @@ RU: dict[str, str] = {
         "Контроллер, не ответивший вовремя, считается недоступным; выкачка повторяется в следующий раз, прежний список остаётся.",
     "MB": "МБ",
     "per minute": "в минуту",
-    "Inbound mail for an address that is not in the mailbox list downloaded from AD is refused (550). An address first seen before the latest download is deferred (450).":
-        "Входящая почта на адрес, которого нет в списке ящиков из AD, отклоняется (550). Адрес, впервые "
-        "запрошенный до последней выкачки, получает «повторите позже» (450).",
+    "Inbound mail for an address that is not in the mailbox list downloaded from AD is deferred (450) until the next download; if that download still lacks the address, it is refused (550).":
+        "Почта на адрес, которого нет в списке ящиков из AD, откладывается (450) до следующей выкачки; "
+        "если и она адреса не дала — отказ (550).",
+    # Mail CLI diagnostics (trace, ad sync) stay English, like CLI errors since 1a: operational output.
     "Mailbox search filter": "Фильтр поиска ящиков",
     "LDAP filter for the objects whose addresses are downloaded (mail, proxyAddresses, userPrincipalName). Only addresses in the accepted domains are kept.":
         "LDAP-фильтр объектов, чьи адреса выкачиваются (mail, proxyAddresses, userPrincipalName). "
@@ -114,7 +115,42 @@ RU: dict[str, str] = {
     "minutes": "минуты",
     "hours": "часы",
     "%": "%",
-    # units
+    # other gateway Mail Proxy options (stage 1b)
+    "SMTP greeting text": "Текст приветствия SMTP",
+    "Text after the host name in the SMTP greeting.": "Текст после имени хоста в приветствии SMTP.",
+    "HELO checks": "Проверки HELO",
+    "Refuse clients whose HELO name is not a valid, fully qualified host name.":
+        "Отказывать клиентам, чьё имя в HELO не является правильным полным именем хоста.",
+    "Refuse clients without reverse DNS": "Отказ клиентам без обратной записи DNS",
+    "Refuse clients whose IP address has no matching host name in DNS. Many legitimate small servers fail this check.":
+        "Отказывать клиентам, у IP которых нет соответствующего имени в DNS. "
+        "Многие честные небольшие серверы эту проверку не проходят.",
+    "Refuse unknown sender domains": "Отказ неизвестным доменам отправителя",
+    "Refuse mail whose sender domain has no DNS record.":
+        "Отказывать письмам, у домена отправителя которых нет записи в DNS.",
+    "International addresses (SMTPUTF8)": "Международные адреса (SMTPUTF8)",
+    "Accept mail with non-ASCII addresses.": "Принимать почту с адресами не в ASCII.",
+    "Inbound SMTP processes": "Процессов SMTP для входящих",
+    "Most simultaneous inbound SMTP sessions on port 25.":
+        "Наибольшее число одновременных входящих SMTP-сессий на порту 25.",
+    "Outbound SMTP processes": "Процессов SMTP для исходящих",
+    "Most simultaneous outbound SMTP sessions on port 26.":
+        "Наибольшее число одновременных SMTP-сессий на порту 26.",
+    "TLS details in Received header": "Сведения TLS в заголовке Received",
+    "Record the TLS protocol and cipher of the incoming connection in the Received header.":
+        "Записывать протокол и шифр TLS входящего подключения в заголовок Received.",
+    "Log TLS sessions": "Журнал сессий TLS",
+    "Write a summary of each TLS handshake to the mail log.":
+        "Писать в почтовый журнал сводку каждого TLS-рукопожатия.",
+    "Delay warning": "Предупреждение о задержке",
+    "Tell the sender when a message could not be delivered for this long. 0: no warning.":
+        "Сообщать отправителю, если письмо не удаётся доставить столько времени. 0 — не сообщать.",
+    "Queue lifetime": "Срок жизни в очереди",
+    "How long an undeliverable message is retried before it is returned to the sender.":
+        "Сколько повторять доставку письма, прежде чем вернуть его отправителю.",
+    "Networks without blocklist check": "Сети без проверки по чёрным спискам",
+    "Client networks that are never checked against the blocklists, separated by spaces or commas.":
+        "Сети клиентов, которые никогда не проверяются по чёрным спискам, через пробел или запятую.",    # units
     "seconds": "секунды",
     "days": "дни",
     "points": "баллы",

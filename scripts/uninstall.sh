@@ -19,6 +19,12 @@ for u in mkmg-web mkmg-policy mkmg-test-sink; do
   rm -f "/etc/systemd/system/$u.service"
 done
 systemctl daemon-reload
+if systemctl is-active --quiet firewalld; then  # ports added by install.sh --open-firewall
+  for p in 25 26; do
+    firewall-cmd -q --remove-port="$p/tcp" 2>/dev/null || true
+    firewall-cmd -q --permanent --remove-port="$p/tcp" 2>/dev/null || true
+  done
+fi
 rm -rf /opt/mkmg
 log "services and /opt/mkmg removed; postfix package, its config and queue are kept"
 

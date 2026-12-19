@@ -8,17 +8,20 @@
 # Stage 1b scope (PLAN.md §8): PostgreSQL + schema, mkmg-web (/health on 127.0.0.1), mkmg-policy
 # (127.0.0.1:10040), Postfix on 25 (inbound) and 26 (outbound) configured by `mkmg postfix apply`.
 # --test-sink: lab only — smtp-sink on 127.0.0.1:2526 (mkmg-test-sink.service), mail is stored, not sent.
-# firewalld is not touched: opening 25/26 to the network is a separate, explicit step.
+# --open-firewall: add 25/tcp and 26/tcp to firewalld (runtime + permanent, --add-port, never --reload).
+# Without it firewalld is not touched.
 # Shared host rules (PLAN.md §1.2 п. 9): only our own packages, users, dirs and unit; no reloads.
 set -euo pipefail
 
 WHEEL=""
 TEST_SINK=0
+OPEN_FW=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --wheel) WHEEL="${2:?}"; shift 2 ;;
     --test-sink) TEST_SINK=1; shift ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    --open-firewall) OPEN_FW=1; shift ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -166,13 +169,23 @@ if wait_health && wait_port 10040; then
   log "web OK: $(curl -fsS "http://127.0.0.1:$PORT/health"); policy listening on 127.0.0.1:10040"
   prune_releases
   # --- Postfix: generated config, then (re)start; a config Postfix rejects is restored by apply ----
+  # A failed apply is a settings problem, not a code problem: the code is NOT rolled back, because the
+  # previous release may not know the settings that need fixing. Postfix keeps its last good files.
   if ! "$PREFIX/current/venv/bin/mkmg" postfix apply; then
     echo "postfix configuration not applied. Fix the settings (mkmg settings set ...)," >&2
     echo "then run: mkmg postfix apply && systemctl enable --now postfix" >&2
     exit 1
   fi
   systemctl enable --now postfix >/dev/null 2>&1
-  if wait_port 25 && wait_port 26; then log "OK $(basename "$REL"): postfix listening on 25 and 26"; exit 0; fi
+  if wait_port 25 && wait_port 26; then
+    if ((OPEN_FW)) && systemctl is-active --quiet firewalld; then
+      for p in 25 26; do
+        firewall-cmd -q --add-port="$p/tcp" && firewall-cmd -q --permanent --add-port="$p/tcp"
+      done
+      log "firewalld: 25/tcp and 26/tcp open (no reload)"
+    fi
+    log "OK $(basename "$REL"): postfix listening on 25 and 26"; exit 0
+  fi
   echo "postfix did not start listening on 25/26" >&2; journalctl -u postfix -n 30 --no-pager >&2 || true
   exit 1
 fi

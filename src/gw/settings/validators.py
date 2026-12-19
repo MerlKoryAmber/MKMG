@@ -86,3 +86,10 @@ def ldap_filter(value: str) -> str | None:
         if depth < 0:
             break
     return None if depth == 0 else "unbalanced parentheses"
+
+def banner(value: str) -> str | None:
+    if not value or len(value) > 200:
+        return "1 to 200 characters"
+    if re.fullmatch(r"[A-Za-z0-9 .,:_()/+-]+", value):
+        return None
+    return "letters, digits, spaces and .,:_()/+- only"

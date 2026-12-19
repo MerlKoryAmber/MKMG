@@ -8,7 +8,10 @@
 - CLI: `postfix render/apply`, `trace GW_ID` (БД + журнал по всем queue id), `ad sync/status`; под root команды БД идут от `mkmg`.
 - `install.sh`: postfix, openssl, самоподписанный TLS, `/etc/mkmg/ad.secret`, юниты `mkmg-policy`, `mkmg-test-sink` (`--test-sink`, только стенд); firewalld не трогается. `scripts/verify.sh` — стендовый гейт.
 - Реестр: удалена `ad.cache_ttl_seconds` (онлайн-кэш больше не нужен), добавлена 21 настройка почты/AD (en+ru).
-- Стенд: учётка AD `svc-example` (только чтение, OU=Lab), тестовый ящик `claude-user`; оба next hop → sink; гейт 27/27, мутация (проверка AD выкл.) → 3 FAIL; соседи живы. Тесты: 67, ruff чисто.
+- Опции почтового прокси прежнего шлюза как настройки (banner, HELO, reverse DNS клиента, домен отправителя, SMTPUTF8, процессы in/out, TLS-заголовок и журнал, предупреждение о задержке, срок очереди, сети без DNSBL). У прежнего шлюза список DNSBL по умолчанию пуст — у нас тоже. SPF (у прежнего шлюза вкл.) и greylisting (владелец: не нужен) — не на 1b.
+- `install.sh --open-firewall`: 25/26 в firewalld (`--add-port`, без reload); uninstall снимает.
+- Проверка Cursor р.1: 0/2/10 → исправлено (подсказка 450/550, trap в verify.sh, CRLF, переводы строк в настройках, повтор gw_id, reload с восстановлением); №12 не принят с обоснованием.
+- Стенд: учётка AD `svc-example` (только чтение, OU=Lab), тестовый ящик `claude-user`; оба next hop → sink; 25/26 открыты в firewalld; гейт 28/28, мутация (проверка AD выкл.) → 3 FAIL, обрыв гейта → стенд восстановлен; соседи живы. Тесты: 77, ruff чисто.
 ## 19.12.2026 МСК — этап 1a: каркас (0.1.0, ветка feature/stage1a-skeleton)
 
 - Пакет `mkmg` (Python 3.12): конфиг до старта, `gw_id`, модели `messages/recipients/settings/audit`, миграция Alembic 0001.

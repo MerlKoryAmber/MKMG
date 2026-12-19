@@ -89,12 +89,87 @@ MAIL_DEFS = [
         hint="A client whose combined blocklist score reaches this value is refused.",
         type=int, default=1, min=1, max=100,
     ),
+    # --- SMTP session options Mail Proxy → Options (pmg.conf, section mail) ---------------
+    SettingDef(
+        key="smtp.banner",
+        label="SMTP greeting text",
+        hint="Text after the host name in the SMTP greeting.",
+        type=str, default="ESMTP", validate=v.banner,
+    ),
+    SettingDef(
+        key="smtp.helo_checks",
+        label="HELO checks",
+        hint="Refuse clients whose HELO name is not a valid, fully qualified host name.",
+        type=str, default="off", choices=("on", "off"),
+    ),
+    SettingDef(
+        key="smtp.reject_unknown_client",
+        label="Refuse clients without reverse DNS",
+        hint="Refuse clients whose IP address has no matching host name in DNS. "
+             "Many legitimate small servers fail this check.",
+        type=str, default="off", choices=("on", "off"),
+    ),
+    SettingDef(
+        key="smtp.reject_unknown_sender_domain",
+        label="Refuse unknown sender domains",
+        hint="Refuse mail whose sender domain has no DNS record.",
+        type=str, default="off", choices=("on", "off"),
+    ),
+    SettingDef(
+        key="smtp.smtputf8",
+        label="International addresses (SMTPUTF8)",
+        hint="Accept mail with non-ASCII addresses.",
+        type=str, default="on", choices=("on", "off"),
+    ),
+    SettingDef(
+        key="smtp.max_processes_in",
+        label="Inbound SMTP processes",
+        hint="Most simultaneous inbound SMTP sessions on port 25.",
+        type=int, default=100, min=3, max=1000,
+    ),
+    SettingDef(
+        key="smtp.max_processes_out",
+        label="Outbound SMTP processes",
+        hint="Most simultaneous outbound SMTP sessions on port 26.",
+        type=int, default=100, min=3, max=1000,
+    ),
+    SettingDef(
+        key="tls.received_header",
+        label="TLS details in Received header",
+        hint="Record the TLS protocol and cipher of the incoming connection in the Received header.",
+        type=str, default="off", choices=("on", "off"),
+    ),
+    SettingDef(
+        key="tls.log",
+        label="Log TLS sessions",
+        hint="Write a summary of each TLS handshake to the mail log.",
+        type=str, default="off", choices=("on", "off"),
+    ),
+    SettingDef(
+        key="queue.delay_warning_hours",
+        label="Delay warning",
+        hint="Tell the sender when a message could not be delivered for this long. 0: no warning.",
+        type=int, default=4, unit="hours", min=0, max=240,
+    ),
+    SettingDef(
+        key="queue.lifetime_days",
+        label="Queue lifetime",
+        hint="How long an undeliverable message is retried before it is returned to the sender.",
+        type=int, default=5, unit="days", min=1, max=100,
+    ),
+    SettingDef(
+        key="dnsbl.skip_networks",
+        label="Networks without blocklist check",
+        hint="Client networks that are never checked against the blocklists, separated by spaces or "
+             "commas.",
+        type=str, default="", validate=v.network_list,
+    ),
     # --- Active Directory recipient check ------------------------------------------------------
     SettingDef(
         key="ad.recipient_check",
         label="Check recipients in Active Directory",
-        hint="Inbound mail for an address that is not in the mailbox list downloaded from AD is "
-             "refused (550). An address first seen before the latest download is deferred (450).",
+        hint="Inbound mail for an address that is not in the mailbox list downloaded from AD is deferred "
+             "(450) until the next download; if that download still lacks the address, it is refused (550).",
         type=str, default="on", choices=("on", "off"),
     ),
     SettingDef(

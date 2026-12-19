@@ -41,6 +41,8 @@ class SettingDef:
                 value = float(raw)
             else:
                 value = str(raw)
+                if any(c in value for c in "\r\n\x00"):
+                    raise ValueError("line breaks are not allowed")
         except (TypeError, ValueError) as exc:
             raise SettingError(f"{self.key}: expected {self.type.__name__}, got {raw!r}") from exc
         if self.choices and value not in self.choices:

@@ -25,7 +25,8 @@ MKMG_BIN = "/opt/mkmg/current/venv/bin/mkmg"
 TLS_CERT = "/etc/mkmg/tls/smtp.crt"
 TLS_KEY = "/etc/mkmg/tls/smtp.key"
 HEADER_CHECKS = "mkmg_header_checks"
-FILES = ("main.cf", "master.cf", HEADER_CHECKS)
+DNSBL_SKIP = "mkmg_dnsbl_skip.cidr"
+FILES = ("main.cf", "master.cf", HEADER_CHECKS, DNSBL_SKIP)
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,18 @@ class MailSettings:
     message_rate_limit: int
     dnsbl_sites: tuple[str, ...]
     dnsbl_threshold: int
+    dnsbl_skip_networks: tuple[str, ...] = ()
+    banner: str = "ESMTP"
+    helo_checks: bool = False
+    reject_unknown_client: bool = False
+    reject_unknown_sender_domain: bool = False
+    smtputf8: bool = True
+    max_processes_in: int = 100
+    max_processes_out: int = 100
+    tls_received_header: bool = False
+    tls_log: bool = False
+    delay_warning_hours: int = 4
+    queue_lifetime_days: int = 5
 
     @classmethod
     def from_service(cls, s) -> MailSettings:
@@ -56,6 +69,18 @@ class MailSettings:
             message_rate_limit=s.get("smtp.message_rate_limit"),
             dnsbl_sites=tuple(items(s.get("dnsbl.sites"))),
             dnsbl_threshold=s.get("dnsbl.threshold"),
+            dnsbl_skip_networks=tuple(items(s.get("dnsbl.skip_networks"))),
+            banner=s.get("smtp.banner"),
+            helo_checks=s.get("smtp.helo_checks") == "on",
+            reject_unknown_client=s.get("smtp.reject_unknown_client") == "on",
+            reject_unknown_sender_domain=s.get("smtp.reject_unknown_sender_domain") == "on",
+            smtputf8=s.get("smtp.smtputf8") == "on",
+            max_processes_in=s.get("smtp.max_processes_in"),
+            max_processes_out=s.get("smtp.max_processes_out"),
+            tls_received_header=s.get("tls.received_header") == "on",
+            tls_log=s.get("tls.log") == "on",
+            delay_warning_hours=s.get("queue.delay_warning_hours"),
+            queue_lifetime_days=s.get("queue.lifetime_days"),
         )
 
 
@@ -102,11 +127,22 @@ def render_main(ms: MailSettings, hostname: str) -> str:
         ("defer_transports", " ".join(defer)),
         ("message_size_limit", str(ms.message_size_limit_mb * 1024 * 1024)),
         # SMTP session
-        ("smtpd_banner", "$myhostname ESMTP"),
+        ("smtpd_banner", f"$myhostname {ms.banner}"),
         ("smtpd_helo_required", "yes"),
+        ("smtpd_helo_restrictions",
+         "permit_mynetworks, reject_invalid_helo_hostname, reject_non_fqdn_helo_hostname"
+         if ms.helo_checks else ""),
+        ("smtpd_client_restrictions",
+         "permit_mynetworks, reject_unknown_client_hostname" if ms.reject_unknown_client else ""),
         ("disable_vrfy_command", "yes"),
+        ("smtputf8_enable", "yes" if ms.smtputf8 else "no"),
+        ("delay_warning_time", f"{ms.delay_warning_hours}h"),
+        ("maximal_queue_lifetime", f"{ms.queue_lifetime_days}d"),
+        ("bounce_queue_lifetime", f"{ms.queue_lifetime_days}d"),
         ("mkmg_in_recipient_restrictions",
-         f"reject_non_fqdn_recipient, reject_unauth_destination, check_policy_service {POLICY}"),
+         "reject_non_fqdn_recipient, reject_unauth_destination, "
+         + ("reject_unknown_sender_domain, " if ms.reject_unknown_sender_domain else "")
+         + f"check_policy_service {POLICY}"),
         ("mkmg_out_recipient_restrictions", f"check_policy_service {POLICY}, permit_mynetworks, reject"),
         ("smtpd_relay_restrictions", "reject_unauth_destination"),
         ("smtpd_recipient_restrictions", "$mkmg_in_recipient_restrictions"),
@@ -117,7 +153,7 @@ def render_main(ms: MailSettings, hostname: str) -> str:
         ("smtpd_client_connection_rate_limit", str(ms.conn_rate_limit)),
         ("smtpd_client_message_rate_limit", str(ms.message_rate_limit)),
         # postscreen: DNSBL on connect
-        ("postscreen_access_list", "permit_mynetworks"),
+        ("postscreen_access_list", "permit_mynetworks, cidr:/etc/postfix/" + DNSBL_SKIP),
         ("postscreen_dnsbl_sites", ", ".join(ms.dnsbl_sites)),
         ("postscreen_dnsbl_threshold", str(ms.dnsbl_threshold)),
         ("postscreen_dnsbl_action", "enforce"),
@@ -126,6 +162,8 @@ def render_main(ms: MailSettings, hostname: str) -> str:
         ("smtpd_tls_cert_file", TLS_CERT),
         ("smtpd_tls_key_file", TLS_KEY),
         ("smtpd_tls_security_level", "may"),
+        ("smtpd_tls_received_header", "yes" if ms.tls_received_header else "no"),
+        ("smtpd_tls_loglevel", "1" if ms.tls_log else "0"),
         ("smtp_tls_security_level", "may"),
         # filter hand-off: every pass through cleanup logs our id with the queue id
         ("header_checks", f"regexp:/etc/postfix/{HEADER_CHECKS}"),
@@ -141,15 +179,15 @@ _FILTER = ("{name}   unix  -       n       n       -       4       pipe\n"
            "  argv=" + MKMG_BIN + " filter --direction {direction} --queue-id ${{queue_id}}"
            " --client ${{client_address}} -f ${{sender}} -- ${{recipient}}\n")
 
-MASTER = """# Generated by `mkmg postfix apply`. Do not edit: changes are overwritten.
+MASTER_TEMPLATE = """# Generated by `mkmg postfix apply`. Do not edit: changes are overwritten.
 # service type  private unpriv  chroot  wakeup  maxproc command + args
 25        inet  n       -       n       -       1       postscreen
-smtpd     pass  -       -       n       -       -       smtpd
+smtpd     pass  -       -       n       -       {max_in}       smtpd
   -o syslog_name=postfix/in
   -o content_filter=mkmg-in:filter
 dnsblog   unix  -       -       n       -       0       dnsblog
 tlsproxy  unix  -       -       n       -       0       tlsproxy
-26        inet  n       -       n       -       -       smtpd
+26        inet  n       -       n       -       {max_out}       smtpd
   -o syslog_name=postfix/out
   -o content_filter=mkmg-out:filter
   -o smtpd_client_restrictions=permit_mynetworks,reject
@@ -180,7 +218,9 @@ lmtp      unix  -       -       n       -       -       lmtp
 anvil     unix  -       -       n       -       1       anvil
 scache    unix  -       -       n       -       1       scache
 postlog   unix-dgram n  -       n       -       1       postlogd
-""" + _FILTER.format(name="mkmg-in", direction="in") + _FILTER.format(name="mkmg-out", direction="out")
+"""
+MASTER_FILTERS = (_FILTER.format(name="mkmg-in", direction="in")
+                  + _FILTER.format(name="mkmg-out", direction="out"))
 
 HEADER_CHECKS_TEXT = (
     "# Generated by `mkmg postfix apply`. Logs our id with each queue id.\n/^X-MKMG-ID:/ INFO\n"
@@ -188,7 +228,12 @@ HEADER_CHECKS_TEXT = (
 
 
 def render(ms: MailSettings, hostname: str) -> dict[str, str]:
-    return {"main.cf": render_main(ms, hostname), "master.cf": MASTER, HEADER_CHECKS: HEADER_CHECKS_TEXT}
+    master = MASTER_TEMPLATE.replace("{max_in}", str(ms.max_processes_in)).replace(
+        "{max_out}", str(ms.max_processes_out)) + MASTER_FILTERS
+    skip = "# Generated by `mkmg postfix apply`: networks never checked against DNSBL.\n" + "".join(
+        f"{n} permit\n" for n in ms.dnsbl_skip_networks)
+    return {"main.cf": render_main(ms, hostname), "master.cf": master, HEADER_CHECKS: HEADER_CHECKS_TEXT,
+            DNSBL_SKIP: skip}
 
 
 def apply(files: dict[str, str], etc: Path, backup_root: Path, run=subprocess.run) -> tuple[bool, str]:
@@ -204,16 +249,23 @@ def apply(files: dict[str, str], etc: Path, backup_root: Path, run=subprocess.ru
         tmp.write_text(body, encoding="utf-8")
         tmp.chmod(0o644)
         tmp.replace(etc / name)
-    check = run(["postfix", "check"], capture_output=True, text=True, check=False)
-    if check.returncode != 0:
+    def restore() -> None:
         for name in FILES:
             if (backup / name).exists():
                 shutil.copy2(backup / name, etc / name)
-            elif name == HEADER_CHECKS:
+            else:  # a file this apply created: remove it again
                 (etc / name).unlink(missing_ok=True)
+
+    check = run(["postfix", "check"], capture_output=True, text=True, check=False)
+    if check.returncode != 0:
+        restore()
         return False, f"postfix check failed, previous files restored from {backup}:\n{check.stderr}"
     active = run(["systemctl", "is-active", "--quiet", "postfix"], check=False).returncode == 0
     if active:
-        run(["systemctl", "reload", "postfix"], check=True)
+        reload = run(["systemctl", "reload", "postfix"], capture_output=True, text=True, check=False)
+        if reload.returncode != 0:
+            restore()
+            run(["systemctl", "reload", "postfix"], check=False)
+            return False, f"postfix reload failed, previous files restored from {backup}:\n{reload.stderr}"
     state = "reloaded" if active else "not running"
     return True, f"applied (backup {backup}); postfix {state}"

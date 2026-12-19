@@ -293,3 +293,90 @@ def test_apply_restores_backup_when_check_fails(tmp_path):
     assert not ok and "restored" in text
     assert (etc / "main.cf").read_text() == "old main\n"
     assert not (etc / postfix.HEADER_CHECKS).exists()
+
+
+# --- round 1 review fixes and the other gateway options ---------------------------------------------------------
+def test_add_header_crlf_keeps_body():
+    raw = b"Subject: a\r\nX-MKMG-ID: forged\r\n\r\nX-MKMG-ID: body line\r\n"
+    out = mfilter.add_header(raw, "gw-y")
+    assert out.startswith(b"X-MKMG-ID: gw-y\n") and b"forged" not in out and out.endswith(b"X-MKMG-ID: body line\r\n")
+
+
+def test_filter_null_sender_and_two_recipients(factory):
+    sent = {}
+
+    def fake(cmd, input, **_):  # noqa: A002
+        sent["cmd"] = cmd
+        return type("R", (), {"returncode": 0, "stderr": b""})()
+
+    mp = pytest.MonkeyPatch()
+    mp.setattr(mfilter.subprocess, "run", fake)
+    try:
+        rc = mfilter.run(factory, env(sender="", recipients=("a@example.local", "b@example.local")), RAW,
+                         emit=lambda _: None)
+    finally:
+        mp.undo()
+    assert rc == mfilter.EX_OK
+    assert sent["cmd"][3:] == ["-f", "", "--", "a@example.local", "b@example.local"]
+    with factory() as s:
+        assert sorted(r.address for r in s.scalars(select(Message)).one().recipients) == [
+            "a@example.local", "b@example.local"]
+
+
+def test_filter_does_not_reuse_gw_id_of_a_finished_message(factory):
+    mp = pytest.MonkeyPatch()
+    mp.setattr(mfilter.subprocess, "run", lambda *a, **k: type("R", (), {"returncode": 0, "stderr": b""})())
+    try:
+        mfilter.run(factory, env(), RAW, emit=lambda _: None)
+        mfilter.run(factory, env(), RAW, emit=lambda _: None)  # same queue id reused by Postfix later
+    finally:
+        mp.undo()
+    with factory() as s:
+        assert len(s.scalars(select(Message)).all()) == 2
+
+
+def test_cli_parses_null_sender():
+    from gw.cli import build_parser
+
+    a = build_parser().parse_args(["filter", "--direction", "in", "--queue-id", "Q1", "-f", "", "--",
+                                   "a@example.local", "b@example.local"])
+    assert a.sender == "" and a.recipients == ["a@example.local", "b@example.local"]
+
+
+@pytest.mark.parametrize("key", ["mail.relay_domains", "ad.base_dn", "ad.sync_filter", "smtp.banner"])
+def test_line_breaks_refused_in_string_settings(key):
+    with pytest.raises(SettingError):
+        get_def(key).coerce("(a=b)\n(c=d)" if key == "ad.sync_filter" else "DC=a,DC=b\nx")
+
+
+def test_render_session_options():
+    ms = _ms(helo_checks=True, reject_unknown_client=True, reject_unknown_sender_domain=True, smtputf8=False,
+             max_processes_in=20, max_processes_out=7, tls_received_header=True, delay_warning_hours=0,
+             queue_lifetime_days=3, dnsbl_skip_networks=("192.0.2.0/24",), banner="ESMTP MK")
+    files = postfix.render(ms, "mx.example.local")
+    p = _params(files["main.cf"])
+    assert p["smtpd_banner"] == "$myhostname ESMTP MK"
+    assert "reject_non_fqdn_helo_hostname" in p["smtpd_helo_restrictions"]
+    assert "reject_unknown_client_hostname" in p["smtpd_client_restrictions"]
+    assert "reject_unknown_sender_domain" in p["mkmg_in_recipient_restrictions"]
+    assert p["smtputf8_enable"] == "no" and p["delay_warning_time"] == "0h"
+    assert p["maximal_queue_lifetime"] == p["bounce_queue_lifetime"] == "3d"
+    assert p["postscreen_access_list"].endswith(postfix.DNSBL_SKIP)
+    assert files[postfix.DNSBL_SKIP].splitlines()[-1] == "192.0.2.0/24 permit"
+    assert "-       20       smtpd" in files["master.cf"] and "-       7       smtpd" in files["master.cf"]
+    off = _params(postfix.render_main(_ms(), "mx.example.local"))
+    assert off["smtpd_helo_restrictions"] == "" and off["smtpd_client_restrictions"] == ""
+
+
+def test_apply_restores_when_reload_fails(tmp_path):
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "main.cf").write_text("old\n")
+
+    def run(cmd, **_):
+        rc = 1 if cmd[:2] == ["systemctl", "reload"] else 0
+        return type("R", (), {"returncode": rc, "stderr": "reload failed"})()
+
+    ok, text = postfix.apply({"main.cf": "new\n", "master.cf": "m\n", postfix.HEADER_CHECKS: "h\n"},
+                             etc, tmp_path / "bk", run=run)
+    assert not ok and "reload failed" in text and (etc / "main.cf").read_text() == "old\n"

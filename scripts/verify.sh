@@ -24,6 +24,26 @@ ok()   { echo "PASS  $*"; PASS=$((PASS+1)); }
 bad()  { echo "FAIL  $*"; FAIL=$((FAIL+1)); }
 setting() { $MKMG settings get "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin))'; }
 
+# Whatever happens (failure, Ctrl-C, kill): PostgreSQL up, ad.servers back, synthetic mail removed.
+ORIG_AD_SERVERS=$(setting ad.servers)
+cleanup() {
+  systemctl is-active --quiet postgresql || systemctl start postgresql
+  for _ in $(seq 1 30); do runuser -u postgres -- psql -qtAc 'select 1' >/dev/null 2>&1 && break; sleep 1; done
+  [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] || \
+    $MKMG settings set ad.servers "$ORIG_AD_SERVERS" --actor claude-verify >/dev/null
+  grep -rl -- "$NONCE" "$SINK" 2>/dev/null | xargs -r rm -f
+  postqueue -j 2>/dev/null | python3 -I -c 'import json,sys
+for l in sys.stdin:
+    m = json.loads(l)
+    if sys.argv[1] in json.dumps(m): print(m["queue_id"])' "$NONCE" | xargs -r -n1 postsuper -d >/dev/null 2>&1
+  runuser -u mkmg -- psql -qtA -d mkmg -v nonce="$NONCE%" <<'SQL' >/dev/null
+delete from messages where gw_id in (select gw_id from recipients where address like :'nonce')
+                        or env_from like :'nonce';
+delete from ad_unknown where address like :'nonce';
+SQL
+}
+trap cleanup EXIT INT TERM
+
 # smtp PORT FROM RCPT SUBJECT → prints "<rcpt code> <data code>" (data code "-" when RCPT was refused)
 smtp() {
   python3 -I - "$@" <<'PY'
@@ -76,13 +96,12 @@ if f=$(sink_file "$NONCE-out"); then
 else bad "outbound not in the sink after 60 s"; fi
 
 echo "== AD unavailable → download refused, previous list keeps serving (existing mailbox accepted)"
-ORIG=$(setting ad.servers)
 $MKMG settings set ad.servers claude-unreachable.invalid --actor claude-verify >/dev/null
 $MKMG ad sync >/dev/null 2>&1 && bad "sync against an unreachable DC reported ok" || ok "sync against an unreachable DC refused"
 r=$(smtp 25 "$FROM" "$RCPT" "$NONCE-adown"); [[ "$r" == "250 250" ]] && ok "AD down, known mailbox accepted" || bad "AD down: $r"
 sink_file "$NONCE-adown" >/dev/null && ok "AD-down message delivered" || bad "AD-down message missing"
-$MKMG settings set ad.servers "$ORIG" --actor claude-verify >/dev/null
-[[ "$(setting ad.servers)" == "$ORIG" ]] && ok "ad.servers restored" || bad "ad.servers NOT restored (was: $ORIG)"
+$MKMG settings set ad.servers "$ORIG_AD_SERVERS" --actor claude-verify >/dev/null
+[[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] && ok "ad.servers restored" || bad "ad.servers NOT restored"
 $MKMG ad sync >/dev/null && ok "sync after restore ok" || bad "sync after restore failed"
 echo "== database down → 450 at RCPT, filter defers (75)"
 systemctl stop postgresql; sleep 7
@@ -101,15 +120,10 @@ n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 4 ]] && ok "sink has 4 of
 q=$(postqueue -j 2>/dev/null | grep -c -- "$NONCE"); [[ "$q" -eq 0 ]] && ok "queue: 0 test messages" || bad "queue: $q test messages"
 
 echo "== cleanup"
-grep -rl -- "$NONCE" "$SINK" | xargs -r rm -f
-postqueue -j 2>/dev/null | python3 -c 'import json,sys
-for l in sys.stdin:
-    m=json.loads(l)
-    if sys.argv[1] in (m.get("sender") or ""): print(m["queue_id"])' "$NONCE" | xargs -r -n1 postsuper -d >/dev/null 2>&1
-runuser -u mkmg -- psql -qtA -d mkmg -c "delete from ad_unknown where address like 'claude-verify-%'" >/dev/null
-runuser -u mkmg -- psql -qtA -d mkmg -c "delete from messages where env_from like 'claude-verify-%' or env_from = '$RCPT' and gw_id in (select gw_id from recipients where address like 'claude-verify-%')" >/dev/null
-left=$(runuser -u mkmg -- psql -qtA -d mkmg -c "select count(*) from messages where env_from like 'claude-verify-%'")
+cleanup
+left=$(echo "select count(*) from messages m where env_from like :'nonce' or exists (select 1 from recipients r where r.gw_id = m.gw_id and r.address like :'nonce');" \
+  | runuser -u mkmg -- psql -qtA -d mkmg -v nonce="$NONCE%" 2>&1)
 [[ "$left" == 0 ]] && ok "test rows removed" || bad "test rows left: $left"
-
+[[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] && ok "ad.servers as before" || bad "ad.servers changed"
 echo "== result: $PASS passed, $FAIL failed"
 ((FAIL == 0))

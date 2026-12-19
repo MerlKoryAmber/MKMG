@@ -14,6 +14,7 @@ The message is never lost and never silently dropped (PLAN.md §1.2 п. 4).
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
 from dataclasses import dataclass
 from datetime import timedelta
@@ -29,8 +30,10 @@ EX_TEMPFAIL = 75
 HEADER = b"X-MKMG-ID"
 SENDMAIL = "/usr/sbin/sendmail"
 PORT_BY_DIRECTION = {"in": 25, "out": 26}
-# A queue id is only unique while the queue file exists; reuse a gw_id only for a recent attempt.
+# Built-in, not settings: they only bound internal bookkeeping, never what happens to a message.
+# A queue id is unique only while its queue file exists: reuse a gw_id only for an unfinished recent attempt.
 REUSE_WINDOW = timedelta(days=7)
+SENDMAIL_TIMEOUT = 120  # seconds; on timeout the filter exits 75 and Postfix retries
 
 log = logging.getLogger("gw.filter")
 
@@ -46,8 +49,8 @@ class Envelope:
 
 def add_header(raw: bytes, gw_id: str) -> bytes:
     """Prepend our header and drop any X-MKMG-ID that is already in the header section."""
-    sep = raw.find(b"\n\n")
-    head, body = (raw, b"") if sep < 0 else (raw[: sep + 1], raw[sep + 1 :])
+    m = re.search(rb"\r?\n\r?\n", raw)
+    head, body = (raw, b"") if m is None else (raw[: m.start() + 1], raw[m.start() + 1 :])
     kept: list[bytes] = []
     skipping = False
     for line in head.splitlines(keepends=True):
@@ -63,7 +66,8 @@ def record(session: Session, env: Envelope, size: int) -> str:
     """Store the message (or find the earlier attempt of the same queue file) and return its gw_id."""
     since = utcnow() - REUSE_WINDOW
     earlier = session.scalars(
-        select(Message).where(Message.queue_id == env.queue_id, Message.received_at >= since)
+        select(Message).where(Message.queue_id == env.queue_id, Message.received_at >= since,
+                              Message.outcome.in_(("filtering", "deferred")))
         .order_by(Message.received_at.desc())
     ).first()
     if earlier is not None:
@@ -92,7 +96,7 @@ def set_outcome(session: Session, gw_id: str, outcome: str) -> None:
 
 def reinject(raw: bytes, env: Envelope, sendmail: str = SENDMAIL) -> None:
     cmd = [sendmail, "-G", "-i", "-f", env.sender, "--", *env.recipients]
-    done = subprocess.run(cmd, input=raw, capture_output=True, timeout=120, check=False)
+    done = subprocess.run(cmd, input=raw, capture_output=True, timeout=SENDMAIL_TIMEOUT, check=False)
     if done.returncode != 0:
         raise RuntimeError(f"sendmail exit {done.returncode}: {done.stderr.decode(errors='replace')[:300]}")
 
