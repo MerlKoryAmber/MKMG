@@ -26,7 +26,7 @@
 | `rules/store.py`, `rules/starter.yaml` | загрузка набора, справочник AD (владелец адреса, группы с вложенностью), импорт/экспорт YAML с версиями и аудитом; стартовый набор §5.4 |
 | `quarantine/store.py` | файлы AES-256-GCM (`/etc/mkmg/mail.key`), элементы по получателю, выпуск/удаление/истечение, `actions_log` |
 | `quarantine/report.py` | ежедневная сводка спам-карантина, подписанные ссылки (HMAC, срок = срок элемента) |
-| `cli_rules.py` | `mkmg rules import/export/list/test`, `mkmg quarantine list/show/release/delete/daily` |
+| `cli_rules.py` | `mkmg rules import/export/list/test` (`--at` — время приёма для «когда»), `mkmg quarantine list/show/release/delete/daily` |
 | `settings/rule_defs.py` | настройки правил и карантина: `rules.ndr_on_block`, `rules.dangerous_extensions`, `rules.timezone`, `quarantine.*`, `notify.language` |
 | `mail/policy.py` | policy-служба 127.0.0.1:10040: 550/450 по списку из БД, 450 при лежащей БД; цикл выкачки списка AD |
 | `mail/ad.py` | выкачка адресов из AD (ldap3, paged) с владельцем и группами (вложенность раскрыта), защита от пустой/урезанной выкачки, `ad_unknown` |

@@ -12,6 +12,7 @@ from sqlalchemy import select
 from gw.db.models import Message, Recipient
 from gw.db.models_rules import ActionLog, QuarantineItem, Rule, RuleHit
 from gw.mail import filter as mfilter
+from gw.mail.scanners import Result
 from gw.quarantine import report
 from gw.quarantine import store as qstore
 from gw.rules import store
@@ -267,3 +268,65 @@ def test_page_escapes_subject_and_sender(factory, engine, starter, monkeypatch, 
         token = report.make_token(vault.key, item.id, item.expires_at)
     page = TestClient(create_app(engine, vault=lambda: vault)).get(f"/quarantine/{token}").text
     assert "<script>" not in page and "<img" not in page and "&lt;script&gt;" in page
+
+
+# --- review round 3 -----------------------------------------------------------------------------------------
+def test_quarantine_dates_count_from_receipt(factory, starter, monkeypatch, vault):
+    item_id, _ = held(factory, monkeypatch, vault)
+    received = datetime.now(UTC) - timedelta(days=5)
+    with factory() as s:
+        item = s.get(QuarantineItem, item_id)
+        gw_id = item.gw_id
+        s.delete(item)
+        s.get(Message, gw_id).received_at = received
+        s.commit()
+        qstore.put(s, vault, gw_id, b"Subject: q\n\nbody\n", [("u@example.local", "spam")], "a@example.org", "q", 6.0)
+        item = s.scalars(select(QuarantineItem)).one()
+        created = item.created_at.replace(tzinfo=UTC) if item.created_at.tzinfo is None else item.created_at
+        assert abs((created - received).total_seconds()) < 1
+        assert qstore.purge(s, datetime.now(UTC) + timedelta(days=3)) == 1  # 5 + 3 > 7 days after receipt
+
+
+def test_report_shows_moscow_time(factory, starter, monkeypatch, vault):
+    item_id, _ = held(factory, monkeypatch, vault)
+    with factory() as s:
+        item = s.get(QuarantineItem, item_id)
+        item.created_at = datetime(2026, 12, 19, 22, 16)  # naive UTC, as SQLite returns it
+        s.commit()
+        body = report.compose("u@example.local", [s.get(QuarantineItem, item_id)], SettingsService(s), vault.key)
+    assert b"20.12.2026 01:16" in body
+
+
+def test_rules_test_cli_at(starter, monkeypatch, capsys, tmp_path):
+    from argparse import Namespace
+
+    from gw import cli_rules
+    from gw.mail import checks as mchecks
+
+    text = """
+groups:
+  - {name: night, kind: when, items: [{type: timeframe, value: {start: "01:00", end: "02:00"}}]}
+rules:
+  - {name: Night, direction: in, priority: 10, when: [night], actions: [{type: block}]}
+"""
+    store.import_rules(starter, text, "test", apply=True)
+
+    class S:
+        def __enter__(self):
+            return starter
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(cli_rules, "_session", lambda cfg: S())
+    monkeypatch.setattr(mchecks, "run_checks", lambda raw, d, ip, cc, sv=None: [Result("mime", "ok")])
+    eml = tmp_path / "m.eml"
+    eml.write_bytes(b"Subject: x\n\nhi\n")
+    base = dict(file=str(eml), to=["u@example.local"], sender="", direction="in", client="")
+    cli_rules.cmd_rules_test(None, Namespace(**base, at="2026-12-21T01:30+03:00"))
+    cli_rules.cmd_rules_test(None, Namespace(**base, at="2026-12-21T03:30+03:00"))
+    out = capsys.readouterr().out.splitlines()
+    rows = [line for line in out if line.startswith("u@example.local")]
+    assert rows[0].startswith("u@example.local: block") and rows[1].startswith("u@example.local: accept")
+    with pytest.raises(ValueError, match="time zone"):
+        cli_rules.cmd_rules_test(None, Namespace(**base, at="2026-12-21T01:30"))

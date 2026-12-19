@@ -13,7 +13,7 @@ import base64
 import hashlib
 import hmac
 import subprocess
-from datetime import datetime
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -80,7 +80,9 @@ def compose(rcpt: str, items: list[QuarantineItem], s: SettingsService, mail_key
     lines = [t["intro"].format(rcpt=rcpt, days=days), "", t["head"].format(tz=tz_name)]
     for it in items:
         score = f"{it.score:.1f}" if it.score is not None else "-"
-        when = it.created_at.astimezone(tz)
+        # SQLite returns naive UTC
+        created = it.created_at if it.created_at.tzinfo else it.created_at.replace(tzinfo=UTC)
+        when = created.astimezone(tz)
         lines.append(f"{when:%d.%m.%Y %H:%M} | {it.sender or '<>'} | {it.subject or '-'} | {score}")
         if base:
             url = f"{base}/quarantine/{make_token(mail_key, it.id, it.expires_at)}"

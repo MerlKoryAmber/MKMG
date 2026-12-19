@@ -2,7 +2,7 @@
 
     mkmg rules import FILE|- [--apply] | rules import --starter [--apply] [--if-empty]
     mkmg rules export | rules list
-    mkmg rules test FILE.eml --to ADDR [--to ADDR] [--from ADDR] [--direction in|out] [--client IP]
+    mkmg rules test FILE.eml --to ADDR [--to ADDR] [--from ADDR] [--direction in|out] [--client IP] [--at ISO]
     mkmg quarantine list [--recipient ADDR] [--state held] | show ID
     mkmg quarantine release ID [--virus-confirmed] | delete ID | daily
 """
