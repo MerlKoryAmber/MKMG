@@ -33,6 +33,7 @@ ORIG_PUBLIC_URL=$(setting quarantine.public_url)
 ORIG_DKIM_SIGN=$(setting dkim.sign); ORIG_DKIM_SEL=$(setting dkim.selector)
 ORIG_TRANSPORTS=$(setting mail.transports); ORIG_RATE=$(setting out.rate_limit_per_domain)
 ORIG_HOSTS=$(setting mail.delivery_hosts); ORIG_SCORES=$(setting spam.custom_scores)
+ORIG_DNSBL=$(setting dnsbl.sites); ORIG_DNSBL_T=$(setting dnsbl.threshold)
 ORIG_MODEL_SHADOW=$(setting model.shadow); ORIG_MODEL_PATH=$(setting model.path)
 ORIG_LEARN=$(setting learn.enabled); ORIG_LEARN_NETS=$(setting learn.networks); LEARN_PORT=$(setting learn.port)
 LEARN_MAXID=$(runuser -u mkmg -- psql -qtA -d mkmg -c "select coalesce(max(id), 0) from labels" 2>/dev/null)
@@ -82,6 +83,12 @@ cleanup() {
       $MKMG checks apply >/dev/null 2>&1
     fi
     [[ "$(setting spam.custom_scores)" == "$ORIG_SCORES" ]] || problems+=("spam.custom_scores is not '$ORIG_SCORES'")
+    if [[ "$(setting dnsbl.sites)" != "$ORIG_DNSBL" || "$(setting dnsbl.threshold)" != "$ORIG_DNSBL_T" ]]; then
+      $MKMG settings set dnsbl.sites "$ORIG_DNSBL" --actor claude-verify >/dev/null 2>&1
+      $MKMG settings set dnsbl.threshold "$ORIG_DNSBL_T" --actor claude-verify >/dev/null 2>&1
+      $MKMG postfix apply >/dev/null 2>&1
+    fi
+    [[ "$(setting dnsbl.sites)" == "$ORIG_DNSBL" ]] || problems+=("dnsbl.sites is not '$ORIG_DNSBL'")
     if [[ "$(setting learn.enabled)" != "$ORIG_LEARN" || "$(setting learn.networks)" != "$ORIG_LEARN_NETS" ]]; then
       $MKMG settings set learn.networks "$ORIG_LEARN_NETS" --actor claude-verify >/dev/null 2>&1
       $MKMG settings set learn.enabled "$ORIG_LEARN" --actor claude-verify >/dev/null 2>&1
@@ -528,6 +535,20 @@ out=$($MKMG checks apply 2>&1); grep -qx 'score CLAUDE_VERIFY_NONE 2.5' "$SA_FIL
 systemctl is-active --quiet spamassassin && ok "spamassassin running after the custom score" || bad "spamassassin not active"
 $MKMG settings set spam.custom_scores "$ORIG_SCORES" --actor claude-verify >/dev/null && $MKMG checks apply >/dev/null
 ! grep -q CLAUDE_VERIFY_NONE "$SA_FILE" && ok "custom score removed again" || bad "custom score left in $SA_FILE"
+
+# DNS blocklists (20.12.2026): a catalogue entry reaches postscreen with its codes and weight, then goes back
+ZEN='zen.spamhaus.org=127.0.0.[2..11]*3'
+$MKMG settings set dnsbl.sites "$ZEN" --actor claude-verify >/dev/null
+$MKMG settings set dnsbl.threshold 3 --actor claude-verify >/dev/null
+out=$($MKMG postfix apply 2>&1)
+[[ "$(postconf -h postscreen_dnsbl_sites)" == "$ZEN" && "$(postconf -h postscreen_dnsbl_threshold)" == "3" ]] \
+  && ok "DNSBL entry with return codes and weight in postscreen ($(tail -1 <<<"$out"))" || bad "DNSBL: $out"
+t=$(dig +short +time=3 +tries=1 @127.0.0.1 -p 5353 2.0.0.127.zen.spamhaus.org A | tr '\n' ' ')
+grep -q '127\.0\.0\.2' <<<"$t" && ok "own resolver answers the Spamhaus test point ($t)" || bad "Spamhaus test point: '$t'"
+$MKMG settings set dnsbl.sites "$ORIG_DNSBL" --actor claude-verify >/dev/null
+$MKMG settings set dnsbl.threshold "$ORIG_DNSBL_T" --actor claude-verify >/dev/null
+$MKMG postfix apply >/dev/null
+[[ "$(postconf -h postscreen_dnsbl_sites)" == "$ORIG_DNSBL" ]] && ok "DNSBL back to '$ORIG_DNSBL'" || bad "DNSBL not restored"
 
 echo "== stage 7: labels and the model in shadow (never changes a decision)"
 S7="$NONCE-s7"; MODEL=/var/lib/mkmg/model/claude-verify.json

@@ -120,9 +120,6 @@ msgstr "Чёрные списки DNS (DNSBL)"
 msgid "Blocklist score to refuse"
 msgstr "Порог отказа по чёрным спискам"
 
-msgid "A client whose combined blocklist score reaches this value is refused."
-msgstr "Клиенту, чей суммарный вес по спискам достиг этого значения, — отказ."
-
 msgid "Check recipients in Active Directory"
 msgstr "Проверять получателей в Active Directory"
 
@@ -2245,13 +2242,6 @@ msgstr ""
 "Куда уходит проверенная исходящая почта: имя или IP-адрес узла и порт (пусто — 25). Пустой узел — почта "
 "ждёт в очереди (сам шлюз в интернет не доставляет)."
 
-msgid ""
-"Blocklist zones checked when a client connects, one per row; zone*2 gives a list double weight. No rows: no"
-" blocklist check."
-msgstr ""
-"Зоны чёрных списков, проверяемые при подключении клиента, по одной в строке; зона*2 даёт списку двойной "
-"вес. Нет строк — проверки нет."
-
 msgid "Client networks that are never checked against the blocklists, one per row."
 msgstr ""
 "Сети клиентов, которые никогда не проверяются по чёрным спискам, по одной в строке."
@@ -2933,4 +2923,100 @@ msgid ""
 msgstr ""
 "От 0 до 1. Срабатывает, только пока включены и «Модель спама», и «Модель может влиять на почту» (Детектор "
 "спама → Модель); иначе никогда."
+
+msgid "0spam blocklist."
+msgstr "Блок-лист 0spam."
+
+msgid ""
+"A client whose combined weight reaches this value is refused before it may send. With the weights of the "
+"known lists, 3 is usual: Spamhaus alone, or two smaller lists together."
+msgstr ""
+"Клиенту, у которого сумма весов достигла этого значения, отказывают до отправки письма. С весами известных "
+"списков обычно ставят 3: хватит одного Spamhaus или двух списков поменьше."
+
+msgid "Allowlist"
+msgstr "Белый список"
+
+msgid ""
+"Barracuda Reputation Block List. Free; register the address of the gateway's resolver at "
+"barracudacentral.org first, otherwise it answers nothing."
+msgstr ""
+"Barracuda Reputation Block List. Бесплатный; сначала зарегистрируйте адрес резолвера шлюза на "
+"barracudacentral.org, иначе он ничего не отвечает."
+
+msgid "Blocklist"
+msgstr "Блок-лист"
+
+msgid "Blocklist zone"
+msgstr "Зона списка"
+
+msgid ""
+"Checked from the gateway on 20.12.2026; closed lists (SORBS, manitu) are not offered. Nothing is on until "
+"you add it. Read the terms of a list before adding it."
+msgstr ""
+"Проверено со шлюза 20.12.2026; закрытые списки (SORBS, manitu) не предлагаются. Ничего не работает, пока вы"
+" не добавите. Перед добавлением прочитайте условия списка."
+
+msgid "Comments of DNS blocklists"
+msgstr "Комментарии к блок-листам DNS"
+
+msgid "DNSBL"
+msgstr "DNSBL"
+
+msgid "DNSWL allowlist: known good mail servers (medium and high trust) lower the score. Free for small volume."
+msgstr ""
+"Белый список DNSWL: известные честные почтовые серверы (среднее и высокое доверие) снижают сумму. Бесплатен"
+" при небольшом объёме."
+
+msgid "Every known list is already in the table."
+msgstr "Все известные списки уже в таблице."
+
+msgid "GBUdb Truncate: addresses with a very bad record."
+msgstr "GBUdb Truncate: адреса с очень плохой историей."
+
+msgid "Known open lists"
+msgstr "Известные открытые списки"
+
+msgid ""
+"Lists asked when a client connects (postscreen). Each list that knows the client adds its weight; a "
+"negative weight (allowlist) subtracts. Return codes: only these answers count (empty: any). No rows: no "
+"blocklist check. Add from the known lists below or your own."
+msgstr ""
+"Списки, которые опрашиваются при подключении клиента (postscreen). Каждый список, где есть клиент, "
+"добавляет свой вес; отрицательный вес (белый список) вычитает. Коды ответа: считаются только эти ответы "
+"(пусто — любой). Нет строк — проверки нет. Добавьте из известных списков ниже или свой."
+
+msgid "Mailspike allowlist: servers with a good reputation lower the score."
+msgstr "Белый список Mailspike: серверы с хорошей репутацией снижают сумму."
+
+msgid "Mailspike blocklist."
+msgstr "Блок-лист Mailspike."
+
+msgid "Notes"
+msgstr "Примечания"
+
+msgid "Passive Spam Block List: addresses that hit spam traps."
+msgstr "Passive Spam Block List: адреса, попавшие в спам-ловушки."
+
+msgid "Return codes"
+msgstr "Коды ответа"
+
+msgid "SpamCop: sources of reported spam; entries expire by themselves."
+msgstr "SpamCop: источники спама по жалобам; записи истекают сами."
+
+msgid ""
+"Spamhaus ZEN (SBL, XBL, PBL). Free only for small volume and never through public DNS resolvers (the "
+"gateway has its own); larger or commercial use needs a Spamhaus DQS key."
+msgstr ""
+"Spamhaus ZEN (SBL, XBL, PBL). Бесплатен только при небольшом объёме и никогда — через публичные DNS (у "
+"шлюза свой резолвер); для большого или коммерческого использования нужен ключ Spamhaus DQS."
+
+msgid "UCEPROTECT level 1 (single addresses). Lists aggressively: keep its weight low."
+msgstr "UCEPROTECT уровень 1 (отдельные адреса). Вносит агрессивно — держите вес малым."
+
+msgid "Weight"
+msgstr "Вес"
+
+msgid "any"
+msgstr "любой"
 

@@ -12,7 +12,7 @@ from fastapi import APIRouter, Request
 
 from gw import rootreq
 from gw.i18n import tr
-from gw.mail import dkim_sign
+from gw.mail import dkim_sign, dnsbl_catalog
 from gw.settings import REGISTRY, SettingsService
 from gw.settings.validators import items
 from gw.web import labels, pages_model, setting_forms
@@ -82,12 +82,11 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                     "rules.ndr_on_block",
                     "spf.check",
                     "spf.fail_action",
-                    "dnsbl.sites",
-                    "dnsbl.threshold",
                     "dns.mode",
                 ],
             ),
             ("networks", "Networks", ["mail.trusted_networks", "dnsbl.skip_networks"]),
+            ("dnsbl", "DNSBL", ["dnsbl.threshold", "dnsbl.sites"]),
             ("tls", "TLS", ["tls.received_header", "tls.log"]),
             ("transports", "Transports", ["mail.transports", "mail.delivery_hosts"]),
             ("dkim", "DKIM",
@@ -221,6 +220,7 @@ def _page(
         domains = svc.get("mail.relay_domains")
         dkim = _dkim_view(svc) if (page, tab) == ("mailproxy", "dkim") else None
         model = pages_model.view(session, days) if (page, tab) == ("spam", "model") else None
+        catalog = _catalog(svc, p.language) if (page, tab) == ("mailproxy", "dnsbl") else None
         grid_keys = setting_forms.GRIDS.get((page, tab), [])
         grids = [
             setting_forms.grid_view(f["key"], f["label"], f["hint"], svc.get(f["key"]),
@@ -242,6 +242,7 @@ def _page(
         fields=fields,
         plain=[f for f in fields if f["key"] not in grid_keys],
         model=model,
+        catalog=catalog,
         editable=p.can("edit_config"),
         action=f"{base}?tab={tab}",
         page=page,
@@ -251,6 +252,13 @@ def _page(
         grids=grids,
         error=tr("Nothing was saved: correct the marked fields.", p.language) if errors or grid_error else "",
     )
+
+
+def _catalog(svc: SettingsService, lang: str) -> list[dict[str, Any]]:
+    """Known open lists not in the table yet; each one is added with the grid's own "add" request."""
+    have = {r[0].lower() for r in setting_forms.rows(setting_forms.DNSBL, svc.get(setting_forms.DNSBL))}
+    return [{"zone": k.zone, "codes": k.codes, "weight": k.weight, "note": tr(k.note, lang),
+             "allow": k.weight < 0} for k in dnsbl_catalog.missing(have)]
 
 
 def _dkim_view(svc: SettingsService) -> dict:

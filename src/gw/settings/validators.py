@@ -67,7 +67,18 @@ def hostname_or_empty(value: str) -> str | None:
 
 def dnsbl_sites(value: str) -> str | None:
     bad = [s for s in items(value) if not _DNSBL.match(s)]
-    return f"not a DNSBL entry (zone, zone=ip, zone*weight): {', '.join(bad)}" if bad else None
+    if bad:
+        return f"not a DNSBL entry (zone, zone=ip, zone*weight): {', '.join(bad)}"
+    heavy = [s for s in items(value) if "*" in s and abs(int(s.rpartition("*")[2])) > 20]
+    if heavy:
+        return f"weight from -20 to 20: {', '.join(heavy)}"
+    seen: set[str] = set()
+    for s in items(value):
+        key = s.partition("*")[0].lower()
+        if key in seen:
+            return f"listed twice: {key}"
+        seen.add(key)
+    return None
 
 
 def ad_servers(value: str) -> str | None:

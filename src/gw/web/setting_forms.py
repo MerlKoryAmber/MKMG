@@ -22,7 +22,6 @@ LIST_KEYS = {
     "mail.relay_domains",
     "mail.trusted_networks",
     "dnsbl.skip_networks",
-    "dnsbl.sites",
     "ad.servers",
     "dkim.domains",
     "rules.dangerous_extensions",
@@ -31,6 +30,8 @@ LIST_KEYS = {
 ROUTES = "mail.transports"
 HOSTS = "mail.delivery_hosts"  # same columns as ROUTES: name instead of domain
 SCORES = "spam.custom_scores"  # SpamAssassin rule=score
+DNSBL = "dnsbl.sites"  # postscreen zone[=codes][*weight]
+_DNSBL_ENTRY = re.compile(r"^(?P<zone>[^=*]+)(?:=(?P<codes>[^*]*))?(?:\*(?P<weight>-?\d+))?$")
 HOP_KEYS = {"mail.inbound_next_hop", "mail.outbound_next_hop"}
 COMMA_JOINED = {"rules.dangerous_extensions"}  # stored with commas (its default), the others with spaces
 GRIDS: dict[tuple[str, str], list[str]] = {
@@ -38,6 +39,7 @@ GRIDS: dict[tuple[str, str], list[str]] = {
     ("mailproxy", "networks"): ["mail.trusted_networks", "dnsbl.skip_networks"],
     ("mailproxy", "transports"): [ROUTES, HOSTS],
     ("spam", "scores"): [SCORES],
+    ("mailproxy", "dnsbl"): [DNSBL],
     ("spam", "learn"): ["learn.networks"],
 }
 # grid columns: (label msgid, kind); kinds: text, port, score, mx (checkbox), comment
@@ -50,6 +52,8 @@ COLUMNS: dict[str, list[tuple[str, str]]] = {
              ("Comment", "comment")],
     HOSTS: [("Name", "text"), ("Host", "text"), ("Port", "port"), ("Use MX", "mx"), ("Comment", "comment")],
     SCORES: [("SpamAssassin rule", "text"), ("Points", "score"), ("Comment", "comment")],
+    DNSBL: [("Blocklist zone", "text"), ("Return codes", "codes"), ("Weight", "weight"),
+            ("Comment", "comment")],
 }
 PAIRED = (ROUTES, HOSTS)  # name=next hop entries
 _HOP = re.compile(r"^(?:\[(?P<b>[^\]]*)\]|(?P<h>[^\[\]:]+))(?::(?P<port>\d{1,5}))?$")
@@ -105,6 +109,11 @@ def rows(key: str, value: str, comments: str = "") -> list[list[str]]:
         elif key == SCORES:
             name, _eq, score = entry.partition("=")
             cells, ident = [name, score], name.lower()
+        elif key == DNSBL:
+            m = _DNSBL_ENTRY.match(entry)
+            zone, codes, weight = (m.group("zone"), m.group("codes") or "", m.group("weight") or "1") if m \
+                else (entry, "", "1")
+            cells, ident = [zone, codes, weight], f"{zone}={codes}".lower()
         else:
             cells, ident = [entry], entry.lower()
         if any(kind == "comment" for _l, kind in COLUMNS.get(key, [])):
@@ -125,6 +134,14 @@ def join_rows(key: str, entries: list[list[str]]) -> tuple[str, str]:
             ident = domain.strip().lower()
             parts.append(f"{ident}={join_hop(host, port, mx == '1')}")
             note = e[4] if len(e) > 4 else ""
+        elif key == DNSBL:
+            zone, codes, weight = ((e + ["", "", ""])[:3])
+            zone, codes, weight = zone.strip().lower(), codes.strip(), weight.strip() or "1"
+            if not zone:
+                continue
+            parts.append(zone + (f"={codes}" if codes else "") + ("" if weight == "1" else f"*{weight}"))
+            ident = f"{zone}={codes}".lower()
+            note = e[3] if len(e) > 3 else ""
         elif key == SCORES:
             name, score = (e + ["", ""])[:2]
             if not name.strip():
