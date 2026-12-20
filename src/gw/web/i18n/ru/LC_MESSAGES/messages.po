@@ -486,11 +486,6 @@ msgstr "Действие или объект"
 msgid "Actions"
 msgstr "Действия"
 
-msgid "Actions are chosen in each rule. This list shows what each action does and which rules use it."
-msgstr ""
-"Действия выбираются в каждом правиле. Здесь видно, что делает каждое действие и какие правила его "
-"используют."
-
 msgid "Actions on messages (release, delete)"
 msgstr "Действия с письмами (выпуск, удаление)"
 
@@ -641,11 +636,6 @@ msgstr ""
 msgid "Changes of settings, rules, accounts"
 msgstr "Изменения настроек, правил, учётных записей"
 
-msgid "Changes to the message run first, then the final action. A final action stops the rules for that recipient."
-msgstr ""
-"Сначала выполняются изменения письма, затем финальное действие. Финальное действие останавливает правила "
-"для этого получателя."
-
 msgid "Check"
 msgstr "Проверка"
 
@@ -675,9 +665,6 @@ msgstr "Сертификат консоли (HTTPS)"
 
 msgid "Console for administrators"
 msgstr "Консоль для администраторов"
-
-msgid "Content: spam score, virus, MIME, headers, attachments. Groups are What Objects; any of them matches."
-msgstr "Содержимое: спам-счёт, вирус, MIME, заголовки, вложения. Группы — объекты «Что»; достаточно любой из них."
 
 msgid "DKIM result"
 msgstr "Результат DKIM"
@@ -759,9 +746,6 @@ msgstr "Истёк срок"
 
 msgid "Export (YAML)"
 msgstr "Экспорт (YAML)"
-
-msgid "Final action"
-msgstr "Финальное действие"
 
 msgid "Final. Delivers the message to this recipient."
 msgstr "Финальное. Доставляет письмо этому получателю."
@@ -1000,9 +984,6 @@ msgstr "Новый пароль"
 msgid "New password (empty: keep)"
 msgstr "Новый пароль (пусто — не менять)"
 
-msgid "New rule"
-msgstr "Новое правило"
-
 msgid "No certificate found."
 msgstr "Сертификат не найден."
 
@@ -1026,9 +1007,6 @@ msgstr "Правил нет. Без правил письмо с вирусом 
 msgid "No tasks yet."
 msgstr "Задач пока нет."
 
-msgid "None (continue with the next rule)"
-msgstr "Нет (перейти к следующему правилу)"
-
 msgid "None (plain LDAP)"
 msgstr "Нет (обычный LDAP)"
 
@@ -1037,9 +1015,6 @@ msgstr "Нет доступа"
 
 msgid "Nothing found."
 msgstr "Ничего не найдено."
-
-msgid "Nothing selected:"
-msgstr "Ничего не выбрано:"
 
 msgid "Nothing was saved: correct the marked fields."
 msgstr "Ничего не сохранено: исправьте отмеченные поля."
@@ -1064,9 +1039,6 @@ msgstr "Только пометить (заголовок)"
 
 msgid "Open"
 msgstr "Открыть"
-
-msgid "Optional. Headers starting with X-MKMG- belong to the gateway."
-msgstr "Необязательно. Заголовки, начинающиеся с X-MKMG-, принадлежат шлюзу."
 
 msgid "Options"
 msgstr "Параметры"
@@ -1153,13 +1125,6 @@ msgstr "Получатели"
 msgid "Recipients and reason"
 msgstr "Получатели и причина"
 
-msgid ""
-"Recipients: the envelope recipient (RCPT TO), not the To: header. The decision is made for every recipient "
-"separately."
-msgstr ""
-"Получатели: получатель конверта (RCPT TO), не заголовок To:. Решение принимается для каждого получателя "
-"отдельно."
-
 msgid "Regular expression"
 msgstr "Регулярное выражение"
 
@@ -1198,9 +1163,6 @@ msgstr "Убрать"
 
 msgid "Remove attachments"
 msgstr "Снять вложения"
-
-msgid "Remove attachments selected by the What groups (file type, name, dangerous extension)"
-msgstr "Снять вложения, выбранные группами «Что» (тип файла, имя, опасное расширение)"
 
 msgid "Remove this object from the group?"
 msgstr "Убрать объект из группы?"
@@ -1291,11 +1253,6 @@ msgid ""
 msgstr ""
 "Отправители из личного белого списка получают −100 к спам-счёту — только для этого ящика. Вирусы и опасные "
 "вложения по-прежнему ловятся."
-
-msgid "Senders: the envelope sender (MAIL FROM), not the From: header. Groups are Who Objects; any of them matches."
-msgstr ""
-"Отправители: отправитель конверта (MAIL FROM), не заголовок From:. Группы — объекты «Кто»; достаточно любой"
-" из них."
 
 msgid "Service"
 msgstr "Служба"
@@ -1413,9 +1370,6 @@ msgstr "Чт"
 msgid "Time frame"
 msgstr "Интервал времени"
 
-msgid "Time of receipt. Groups are When Objects."
-msgstr "Время приёма письма. Группы — объекты «Когда»."
-
 msgid "Times are in the console time zone (Configuration → Options)."
 msgstr "Время — в часовом поясе консоли («Конфигурация → Параметры»)."
 
@@ -1437,12 +1391,6 @@ msgstr "Центр отслеживания"
 msgid "Tue"
 msgstr "Вт"
 
-msgid "Turn off"
-msgstr "Выключить"
-
-msgid "Turn on"
-msgstr "Включить"
-
 msgid "Type"
 msgstr "Тип"
 
@@ -1460,9 +1408,6 @@ msgstr "Используется в правилах"
 
 msgid "Used by rules:"
 msgstr "Используется в правилах:"
-
-msgid "Used when the final action is Quarantine."
-msgstr "Используется, если финальное действие — «Карантин»."
 
 msgid "User"
 msgstr "Пользователь"
@@ -1485,14 +1430,8 @@ msgstr "Действует до"
 msgid "Value"
 msgstr "Значение"
 
-msgid "Value; __SCORE__ and __SUBJECT__ are replaced"
-msgstr "Значение; __SCORE__ и __SUBJECT__ подставляются"
-
 msgid "Version"
 msgstr "Версия"
-
-msgid "Versions"
-msgstr "Версии"
 
 msgid "Virus"
 msgstr "Вирус"
@@ -1551,26 +1490,11 @@ msgstr "Учётная запись Windows (домена)"
 msgid "Write the Postfix, SpamAssassin, ClamAV and DNS files from the settings and reload them?"
 msgstr "Записать файлы Postfix, SpamAssassin, ClamAV и DNS из настроек и перечитать их?"
 
-msgid "Your role can view rules but not change them."
-msgstr "Ваша роль может просматривать правила, но не менять их."
-
 msgid "Your role can view the configuration but not change it."
 msgstr "Ваша роль может просматривать конфигурацию, но не менять её."
 
 msgid "Your role does not allow this page or action."
 msgstr "Ваша роль не даёт доступа к этой странице или действию."
-
-msgid "any content"
-msgstr "любое содержимое"
-
-msgid "any recipient"
-msgstr "любой получатель"
-
-msgid "any sender"
-msgstr "любой отправитель"
-
-msgid "any time"
-msgstr "в любое время"
 
 msgid "bytes"
 msgstr "байт"
@@ -1824,9 +1748,6 @@ msgstr "Имя пользователя: буквы, цифры, точка, д�
 msgid "Wrong user name or password, or the account is locked for a while after failed attempts."
 msgstr "Неверное имя пользователя или пароль, либо учётная запись временно заблокирована после неудачных попыток."
 
-msgid "a rule needs at least one action"
-msgstr "правилу нужно хотя бы одно действие"
-
 msgid "choose a result"
 msgstr "выберите результат"
 
@@ -1851,23 +1772,11 @@ msgstr "нет такой группы"
 msgid "no such rule"
 msgstr "нет такого правила"
 
-msgid "priority must be a number 0..100"
-msgstr "приоритет — число от 0 до 100"
-
-msgid "quarantine needs a kind"
-msgstr "для карантина нужен его тип"
-
 msgid "quarantine portal"
 msgstr "портал карантина"
 
 msgid "spam score: a number or a threshold setting"
 msgstr "спам-счёт: число или настройка порога"
-
-msgid "the kind of a group (who / what / when) cannot change"
-msgstr "тип группы (кто / что / когда) менять нельзя"
-
-msgid "unknown final action"
-msgstr "неизвестное финальное действие"
 
 msgid "OK"
 msgstr "ОК"
@@ -1906,9 +1815,6 @@ msgstr ""
 
 msgid "Administrator address for notices"
 msgstr "Адрес администратора для уведомлений"
-
-msgid "Another address to notify"
-msgstr "Другой адрес для уведомления"
 
 msgid ""
 "At most this many messages a minute from one sender domain through port 26; more are refused with a "
@@ -1962,21 +1868,6 @@ msgstr "Уведомить"
 
 msgid "On: sign mail from every accepted domain. Off: only from the domains in the list below."
 msgstr "Вкл.: подписывать письма всех принимаемых доменов. Выкл.: только доменов из списка ниже."
-
-msgid "Optional. A copy of the message goes to this address; the decision for the recipients does not change."
-msgstr "Необязательно. Копия письма уходит на этот адрес; решение для получателей не меняется."
-
-msgid ""
-"Optional. A short notice about the message (sender, recipients, subject, message id); the message itself is"
-" never attached."
-msgstr ""
-"Необязательно. Короткое уведомление о письме (отправитель, получатели, тема, идентификатор); само письмо не"
-" вкладывается никогда."
-
-msgid ""
-"Optional. Text added at the end of the message (plain and HTML). Signed or encrypted messages are not "
-"changed."
-msgstr "Необязательно. Текст в конце письма (обычный текст и HTML). Подписанные и зашифрованные письма не меняются."
 
 msgid "Outgoing messages per sender domain"
 msgstr "Исходящих писем на домен отправителя"
@@ -2418,9 +2309,6 @@ msgstr "После темы"
 msgid "Before the subject"
 msgstr "Перед темой"
 
-msgid "Block (report as set in Options)"
-msgstr "Заблокировать (отчёт — по «Параметрам»)"
-
 msgid "Bounce (report to the sender)"
 msgstr "Вернуть (с отчётом отправителю)"
 
@@ -2479,39 +2367,6 @@ msgstr "Помечает письмо; в Центре отслеживания 
 msgid "Notification sent"
 msgstr "Уведомление отправлено"
 
-msgid ""
-"Optional. A mark shown in the message card; the Tracking Center can search by it. Letters, digits, spaces "
-"and . : - only, at most 24 characters."
-msgstr ""
-"Необязательно. Метка видна в карточке письма, по ней ищет Центр отслеживания. Только буквы, цифры, пробелы "
-"и . : -, не длиннее 24 символов."
-
-msgid ""
-"Optional. Added once: a subject that already has the tag is not changed. __SCORE__ is replaced by the spam "
-"score."
-msgstr "Необязательно. Ставится один раз: тема, где метка уже есть, не меняется. __SCORE__ заменяется спам-счётом."
-
-msgid ""
-"Optional. Every header with this name is removed. From, To, Cc, Date, Message-ID, MIME and Content headers "
-"cannot be removed."
-msgstr ""
-"Необязательно. Удаляются все заголовки с этим именем. From, To, Cc, Date, Message-ID, MIME и Content-* "
-"удалить нельзя."
-
-msgid ""
-"Optional. Hosts are listed in Mail Proxy → Routes → Delivery hosts. If the host is unreachable or removed "
-"from the list, the message waits in the queue."
-msgstr ""
-"Необязательно. Узлы задаются в «Почтовый прокси → Маршруты → Узлы доставки». Если узел недоступен или убран"
-" из списка, письмо ждёт в очереди."
-
-msgid ""
-"Optional. The message goes to this address instead of the recipient (written in the message card). To keep "
-"the recipient and add a copy, use Send a copy to."
-msgstr ""
-"Необязательно. Письмо уходит на этот адрес вместо получателя (видно в карточке письма). Чтобы оставить "
-"получателя и добавить копию — «Отправить копию»."
-
 msgid "Remove header"
 msgstr "Удалить заголовок"
 
@@ -2530,17 +2385,11 @@ msgstr "Метка"
 msgid "Tag the subject"
 msgstr "Изменить тему"
 
-msgid "The usual next hop"
-msgstr "Обычный следующий узел"
-
 msgid "a rule may have only one final action"
 msgstr "у правила может быть только одно финальное действие"
 
 msgid "header_remove needs a header name (letters, digits, hyphens)"
 msgstr "для удаления заголовка нужно его имя (буквы, цифры, дефисы)"
-
-msgid "not in the list"
-msgstr "нет в списке"
 
 msgid "notify and bcc need an address (notify also __SENDER__/__ADMIN__/__RCPT__)"
 msgstr "уведомлению и копии нужен адрес (уведомлению также отправитель, администратор или получатель)"
@@ -2583,14 +2432,6 @@ msgstr "Порядок правил"
 
 msgid "Order of rules changed"
 msgstr "Порядок правил изменён"
-
-msgid ""
-"Rules run from the top of the list down. A final action (accept, block, bounce, drop, quarantine) stops the"
-" rules for that recipient. The decision is made for every recipient separately; an empty field means any."
-msgstr ""
-"Правила выполняются сверху вниз по списку. Финальное действие (принять, заблокировать, вернуть, удалить, "
-"карантин) останавливает правила для этого получателя. Решение принимается для каждого получателя отдельно; "
-"пустое поле означает «любой»."
 
 msgid "Save order"
 msgstr "Сохранить порядок"
@@ -3028,4 +2869,213 @@ msgstr ""
 "(пусто — любой), четыре части, например 127.0.0.2, диапазон 127.0.0.[2..11] или варианты 127.0.0.[2;4]. Вес"
 " от −20 до 20; каждая зона с теми же кодами — один раз. Нет строк — проверки нет. Добавьте из известных "
 "списков ниже или свой."
+msgid ""
+"A mark shown in the message card; the Tracking Center can search by it. Letters, digits, spaces and . : - "
+"only, at most 24 characters."
+msgstr ""
+"Метка в карточке письма; по ней ищет Центр отслеживания. Только буквы, цифры, пробелы и . : -, не больше 24"
+" символов."
+
+msgid ""
+"A short notice about the message (sender, recipients, subject, message id); the message itself is never "
+"attached."
+msgstr ""
+"Короткое уведомление о письме (отправитель, получатели, тема, идентификатор); само письмо не прикладывается"
+" никогда."
+
+msgid "Action object"
+msgstr "Объект действия"
+
+msgid ""
+"Actions are objects: create one here and add it to any rule in the Mail Filter. A rule may have "
+"one final action and any number of other actions."
+msgstr ""
+"Действия — объекты: создайте здесь и добавляйте в любые правила почтового фильтра. У правила "
+"одно финальное действие и сколько угодно остальных."
+
+msgid "Added once: a subject that already has the tag is not changed. __SCORE__ is replaced by the spam score."
+msgstr "Добавляется один раз: тема, где метка уже есть, не меняется. __SCORE__ заменяется оценкой спама."
+
+msgid "Address"
+msgstr "Адрес"
+
+msgid ""
+"Changes to the message run first, then the final action. One final action per rule. Own actions are made in"
+" Action Objects."
+msgstr ""
+"Сначала выполняются изменения письма, потом финальное действие. У правила одно финальное действие. Свои "
+"действия создаются в «Объектах действий»."
+
+msgid "Choose a rule on the left to see and change it, or add a new one."
+msgstr "Выберите правило слева, чтобы посмотреть и изменить его, или добавьте новое."
+
+msgid ""
+"Content: spam score, virus, MIME, headers, attachments. What objects; any of them matches. Empty: any "
+"content."
+msgstr ""
+"Содержимое: оценка спама, вирус, MIME, заголовки, вложения. Объекты «Что»; срабатывает любой. Пусто — любое"
+" содержимое."
+
+msgid "Delete rule"
+msgstr "Удалить правило"
+
+msgid "Delete this action object?"
+msgstr "Удалить этот объект действия?"
+
+msgid "Final actions (built in)"
+msgstr "Финальные действия (встроенные)"
+
+msgid "Header value"
+msgstr "Значение заголовка"
+
+msgid "Headers starting with X-MKMG- belong to the gateway."
+msgstr "Заголовки на X-MKMG- принадлежат шлюзу."
+
+msgid "History"
+msgstr "История"
+
+msgid ""
+"Hosts are listed in Mail Proxy → Routes → Delivery hosts. If the host is unreachable or removed from the "
+"list, the message waits in the queue."
+msgstr ""
+"Узлы задаются в «Почтовый прокси → Маршруты → Узлы доставки». Если узел недоступен или убран из списка, "
+"письмо ждёт в очереди."
+
+msgid "No actions: the rule does nothing."
+msgstr "Действий нет: правило ничего не делает."
+
+msgid "No own action objects yet."
+msgstr "Своих объектов действий пока нет."
+
+msgid "Nothing: matches any."
+msgstr "Ничего: подходит любое."
+
+msgid "Object to add"
+msgstr "Объект для добавления"
+
+msgid "Own action objects"
+msgstr "Свои объекты действий"
+
+msgid "Position"
+msgstr "Место"
+
+msgid "Quarantine: attachment"
+msgstr "Карантин: вложения"
+
+msgid "Quarantine: spam"
+msgstr "Карантин: спам"
+
+msgid "Quarantine: virus"
+msgstr "Карантин: вирусы"
+
+msgid ""
+"Recipients: the envelope recipient (RCPT TO). The decision is made for every recipient separately. Empty: "
+"any recipient."
+msgstr ""
+"Получатели: получатель конверта (RCPT TO). Решение принимается для каждого получателя отдельно. Пусто — "
+"любой получатель."
+
+msgid "Remove from the rule"
+msgstr "Убрать из правила"
+
+msgid "Removes the attachments the rule's What objects select (file type, name, dangerous extension)."
+msgstr "Удаляет вложения, которые выбирают объекты «Что» правила (тип файла, имя, опасное расширение)."
+
+msgid ""
+"Rules run from the top of the list down. A final action (accept, block, bounce, drop, quarantine) stops the"
+" rules for that recipient. The decision is made for every recipient separately; an empty block means any."
+msgstr ""
+"Правила выполняются сверху вниз. Финальное действие (принять, заблокировать, отбить, удалить, в карантин) "
+"останавливает правила для этого получателя. Решение — для каждого получателя отдельно; пустой блок — любое."
+
+msgid ""
+"Senders: the envelope sender (MAIL FROM), not the From: header. Who objects; any of them matches. Empty: "
+"any sender."
+msgstr ""
+"Отправители: отправитель конверта (MAIL FROM), не заголовок From:. Объекты «Кто»; срабатывает любой. Пусто "
+"— любой отправитель."
+
+msgid "Shown in the rules, e.g. tag-spam-subject."
+msgstr "Показывается в правилах, например tag-spam-subject."
+
+msgid "Time of receipt. When objects. Empty: any time."
+msgstr "Время приёма. Объекты «Когда». Пусто — любое время."
+
+#, python-brace-format
+msgid "Unknown action object {name}"
+msgstr "Неизвестный объект действия {name}"
+
+msgid "actions must be a list"
+msgstr "действия должны быть списком"
+
+msgid "choose an action type"
+msgstr "выберите тип действия"
+
+msgid "final"
+msgstr "финальное"
+
+msgid "no actions yet"
+msgstr "действий пока нет"
+
+msgid "the kind of a group (who / what / when / action) cannot change"
+msgstr "вид группы (кто / что / когда / действие) менять нельзя"
+
+msgid "unknown part of a rule"
+msgstr "неизвестная часть правила"
+
+msgid "unknown request"
+msgstr "неизвестный запрос"
+
+msgid "Action objects"
+msgstr "Объекты действий"
+
+msgid "Nothing more to add."
+msgstr "Добавить больше нечего."
+
+msgid "Create objects"
+msgstr "Создать объекты"
+
+msgid ""
+"Change. Adds a text at the end of the message (plain and HTML); signed or encrypted messages are not "
+"changed."
+msgstr "Изменение. Добавляет текст в конец письма (обычный и HTML); подписанные и зашифрованные письма не меняются."
+
+msgid "Unknown action type"
+msgstr "Неизвестный тип действия"
+
+msgid "Quarantine needs a kind: spam, virus or attachment"
+msgstr "Для карантина нужен вид: спам, вирусы или вложения"
+
+msgid "Add header needs a header name and a value"
+msgstr "Для добавления заголовка нужны имя и значение"
+
+msgid "The disclaimer needs a text"
+msgstr "Для дисклеймера нужен текст"
+
+msgid "Enter an e-mail address"
+msgstr "Укажите адрес электронной почты"
+
+msgid "Header name: letters, digits and hyphens"
+msgstr "Имя заголовка: буквы, цифры и дефисы"
+
+msgid "These headers cannot be removed: From, To, Cc, Date, Message-ID, MIME, Content-* and X-MKMG-*"
+msgstr "Эти заголовки удалять нельзя: From, To, Cc, Date, Message-ID, MIME, Content-* и X-MKMG-*"
+
+msgid "The subject tag is one line of at most 64 characters"
+msgstr "Метка темы — одна строка, не больше 64 символов"
+
+msgid "Position: before or after the subject"
+msgstr "Место: перед темой или после неё"
+
+msgid "Choose a delivery host from the list"
+msgstr "Выберите узел доставки из списка"
+
+msgid "Tag: letters, digits, spaces and . : - only, at most 24 characters"
+msgstr "Метка: только буквы, цифры, пробелы и . : -, не больше 24 символов"
+
+msgid "The rule starts empty and turned off, at the bottom of the list: add objects to its blocks, then turn it on."
+msgstr "Правило создаётся пустым и выключенным внизу списка: добавьте объекты в его блоки, затем включите."
+
+msgid "The rule is off: it does not touch mail. Turn it on when its blocks are ready."
+msgstr "Правило выключено и не трогает почту. Включите, когда блоки готовы."
 

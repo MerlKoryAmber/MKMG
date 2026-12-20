@@ -187,7 +187,8 @@ async def form(request: Request, p: auth.Principal) -> dict[str, Any]:
 
 
 def back(path: str, ok: str | None = None) -> RedirectResponse:
-    return RedirectResponse(path + (f"?ok={ok}" if ok else ""), status_code=303)
+    sep = "&" if "?" in path else "?"
+    return RedirectResponse(path + (f"{sep}ok={ok}" if ok else ""), status_code=303)
 
 
 def actor(p: auth.Principal) -> str:

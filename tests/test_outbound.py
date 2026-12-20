@@ -306,17 +306,23 @@ def test_console_dkim_tab_keygen_and_rule_side_actions(engine, starter, vault, t
     (req,) = (tmp_path / "data" / "requests").glob("*.json")
     body = json.loads(req.read_text())
     assert body["kind"] == "dkim-keygen" and body["args"] == {"selector": "mkmg", "bits": 2048}
-    r = client.post("/rules/save", data={"csrf": token, "name": "claude-side", "direction": "out",
-                                         "priority": "40", "enabled": "1", "final": "none",
-                                         "notify_sender": "1", "bcc_address": "archive@example.local",
-                                         "bcc_original": "1", "disclaimer_text": "Claude text"},
+    for name, data in (("claude-disc", {"type": "disclaimer", "text": "Claude text", "separator": "1"}),
+                       ("claude-tell", {"type": "notify", "target": "__SENDER__"}),
+                       ("claude-copy", {"type": "bcc", "to": "archive@example.local", "original": "1"})):
+        r = client.post("/objects/action", data={"csrf": token, "name": name, **data}, follow_redirects=False)
+        assert r.status_code == 303, r.text[:400]
+    r = client.post("/rules", data={"csrf": token, "action": "create", "name": "claude-side", "direction": "out"},
                     follow_redirects=False)
-    assert r.status_code == 303
-    rule = starter.scalars(select(Rule).where(Rule.name == "claude-side")).one()
-    types = [a["type"] for a in rule.body["actions"]]
-    assert types == ["disclaimer", "notify", "bcc"]
-    page = client.get(f"/rules/{rule.id}").text
+    rid = int(r.headers["location"].split("id=")[1].split("&")[0])
+    for name in ("claude-disc", "claude-tell", "claude-copy"):
+        client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": "actions",
+                                    "name": name})
+    starter.expire_all()
+    rule = starter.get(Rule, rid)
+    assert rule.body["actions"] == ["claude-disc", "claude-tell", "claude-copy"]
+    page = client.get(f"/rules?id={rule.id}").text
     assert "archive@example.local" in page and "Claude text" in page
+    assert "Claude text" in client.get("/objects/action").text
     login(client, "claude-audit")
     r = client.post("/config/dkim/keygen", data={"csrf": csrf(client, "/dashboard")})
     assert r.status_code == 403

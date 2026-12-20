@@ -235,3 +235,12 @@ table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light
 /* Mail Proxy → DNSBL: the zone cell carries the note; codes stay on one line */
 .dnsbl-catalog td:first-child { width: 60%; }
 .dnsbl-catalog td:nth-child(3) { white-space: nowrap; }
+/* Mail Filter: the rules on the left, the chosen rule on the right (ADR-0019) */
+.rule-split { display: grid; grid-template-columns: minmax(320px, 2fr) 3fr; gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .rule-split { grid-template-columns: 1fr; } }
+.rule-list tr.selected td { background: var(--surface-2); }
+.rule-block table.grid td.row-tools { width: 1%; white-space: nowrap; text-align: right; }
+.rule-add { display: flex; gap: 8px; margin-top: 8px; }
+.rule-add select { flex: 1; min-width: 0; }
+.rule-props .field { max-width: 520px; }
+.field select + input { margin-top: 6px; }

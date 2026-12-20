@@ -16,7 +16,7 @@ from gw.db.models_rules import Rule
 from gw.mail import filter as mfilter
 from gw.web import auth, nav
 
-PAGES = ["/dashboard", "/rules", "/rules/new", "/objects/action", "/objects/who", "/objects/what", "/objects/when",
+PAGES = ["/dashboard", "/rules", "/rules?id=1", "/objects/action", "/objects/who", "/objects/what", "/objects/when",
          "/config", "/config/mailproxy",
     "/config/mailproxy?tab=dkim", "/config/mailproxy?tab=greeting", "/config/mailproxy?tab=domains",
     "/config/mailproxy?tab=transports", "/config/mailproxy?tab=relaying", "/config/mailproxy?tab=ports",
@@ -150,12 +150,15 @@ def test_auditor_cannot_save_a_rule(app, session):
     client, _ = app
     login(client, "claude-audit")
     token = csrf(client, "/rules")
-    r = client.post("/rules/save", data={"csrf": token, "name": "claude-x", "direction": "in", "priority": "5",
-                                         "final": "block"})
+    r = client.post("/rules", data={"csrf": token, "action": "create", "name": "claude-x", "direction": "in"})
     assert r.status_code == 403
     assert session.scalars(select(Rule).where(Rule.name == "claude-x")).first() is None
-    page = client.get("/rules/1").text
-    assert "disabled" in page and 'action="/rules/save"' in page and ">Save<" not in page
+    rid = session.scalars(select(Rule.id)).first()
+    r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": "actions",
+                                    "name": "drop"})
+    assert r.status_code == 403
+    page = client.get(f"/rules?id={rid}").text
+    assert 'value="add"' not in page and 'value="props"' not in page and "data-open=\"rule-new\"" not in page
 
 
 def test_rule_from_the_web_keeps_from_to_and_changes_mail(app, factory, session, monkeypatch, vault):
@@ -173,28 +176,76 @@ def test_rule_from_the_web_keeps_from_to_and_changes_mail(app, factory, session,
     gid2 = int(r.headers["location"].split("/")[-1].split("?")[0])
     client.post(f"/objects/who/{gid2}", data={"csrf": token, "action": "add_item", "type": "email",
                                               "value": "u@example.local"})
-    r = client.post("/rules/save", data={"csrf": token, "name": "claude-web-block", "direction": "in",
-                                         "priority": "99", "enabled": "1", "from[]": "claude-senders",
-                                         "to[]": "claude-rcpts", "final": "block"}, follow_redirects=False)
+    r = client.post("/rules", data={"csrf": token, "action": "create", "name": "claude-web-block",
+                                    "direction": "in"}, follow_redirects=False)
     assert r.status_code == 303
+    rid = int(r.headers["location"].split("id=")[1].split("&")[0])
+    # an empty rule does nothing; it is built block by block, each step saved
+    for field, name in (("from", "claude-senders"), ("to", "claude-rcpts"), ("actions", "block")):
+        r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": field,
+                                        "name": name}, follow_redirects=False)
+        assert r.status_code == 303, r.text[:300]
     session.expire_all()
-    rule = session.scalars(select(Rule).where(Rule.name == "claude-web-block")).one()
+    assert session.get(Rule, rid).enabled is False  # a draft never touches mail
+    r = client.post("/rules", data={"csrf": token, "action": "props", "id": str(rid), "name": "claude-web-block",
+                                    "direction": "in", "enabled": "1"}, follow_redirects=False)
+    assert r.status_code == 303
+    # the new rule runs last: move it to the top
+    from gw.rules import edit
+
+    ids = [x.id for x in edit.ordered(session)]
+    client.post("/rules", data={"csrf": token, "action": "order",
+                                "order[]": [str(rid)] + [str(i) for i in ids if i != rid]})
+    session.expire_all()
+    rule = session.get(Rule, rid)
     assert rule.body["from"] == ["claude-senders"] and rule.body["to"] == ["claude-rcpts"]
+    assert rule.body["actions"] == ["block"] and rule.version == 5 and rule.enabled
+    page = client.get(f"/rules?id={rid}").text
+    assert "claude-senders" in page and 'value="remove"' in page
     # the rule decides for the listed recipient only
     rc, sm = run(factory, monkeypatch, vault, b"Subject: s\n\nx\n",
                  env("u@example.local", "other@example.local", sender="x@bad.example"))
     assert rc == 0
     assert sm.rcpts() == [["other@example.local"]]
+    # remove: saved at once, a new version
+    client.post("/rules", data={"csrf": token, "action": "remove", "id": str(rid), "field": "from",
+                                "name": "claude-senders"})
+    session.expire_all()
+    assert session.get(Rule, rid).body["from"] == [] and session.get(Rule, rid).version == 6
+    # a who group is not an action; an action object is not a sender
+    for field, name in (("actions", "claude-senders"), ("from", "notify-admin")):
+        r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": field,
+                                        "name": name})
+        assert r.status_code == 400, (field, name)
+    # Action Objects deletes action objects only
+    r = client.post("/objects/action", data={"csrf": token, "id": str(gid), "op": "delete"})
+    assert r.status_code == 400
+    session.expire_all()
+    from gw.db.models_rules import ObjectGroup
+
+    assert session.get(ObjectGroup, gid) is not None
 
 
 def test_bad_rule_is_not_saved(app, session):
     client, _ = app
     login(client, "claude-admin")
     token = csrf(client, "/rules")
-    r = client.post("/rules/save", data={"csrf": token, "name": "claude-bad", "direction": "in",
-                                         "priority": "500", "final": "block"})
-    assert r.status_code == 400 and "priority" in r.text
-    assert session.scalars(select(Rule).where(Rule.name == "claude-bad")).first() is None
+    r = client.post("/rules", data={"csrf": token, "action": "create", "name": "", "direction": "in"})
+    assert r.status_code == 400
+    rule = session.scalars(select(Rule).where(Rule.body["actions"].as_string().contains("block"))).first()
+    rule = rule or session.scalars(select(Rule)).first()
+    before = (dict(rule.body), rule.version)
+    for name in ("claude-none", "bounce" if "bounce" not in rule.body["actions"] else "drop"):
+        r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rule.id), "field": "actions",
+                                        "name": name})
+        if name == "claude-none":
+            assert r.status_code == 400 and "claude-none" in r.text
+    session.expire_all()
+    rule = session.get(Rule, rule.id)
+    finals = [a for a in rule.body["actions"] if a in ("accept", "block", "bounce", "drop") or
+              str(a).startswith("quarantine-")]
+    assert len(finals) <= 1
+    assert (rule.body, rule.version) == before or len(finals) == 1
 
 
 def test_settings_form_validates_all_before_saving(app, session):
@@ -319,9 +370,10 @@ def test_russian_admin_tabs_and_errors(app, session):
     for word in ("Состояние", "Службы", "Системный журнал", "Задачи"):
         assert word in page, word
     token = csrf(client, "/rules")
-    r = client.post("/rules/save", data={"csrf": token, "name": "claude-bad", "direction": "in",
-                                         "priority": "500", "final": "block"})
-    assert r.status_code == 400 and "приоритет" in r.text and "must be a number" not in r.text
+    rule = next(x for x in session.scalars(select(Rule)) if "block" in x.body["actions"])
+    r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rule.id), "field": "actions",
+                                    "name": "drop"})
+    assert r.status_code == 400 and "только одно финальное" in r.text and "only one final" not in r.text
     token = csrf(client, "/config/spam")
     r = client.post("/config/spam?tab=options", data={"csrf": token, "checks.spam": "on", "spam.max_size_kb": "512",
                                                       "spam.threshold_low": "6", "spam.threshold_mid": "5",

@@ -185,49 +185,67 @@ def test_tag_is_searchable_in_the_tracking_center(engine, session, factory, monk
 
 def test_rule_editor_round_trip_of_new_actions(engine, session, vault, tmp_path):
     from console_support import add_users, csrf, login, make_client
-    from gw.db.models_rules import Rule
+    from gw.db.models_rules import ObjectGroup, Rule
+    from gw.rules import actions
 
     SettingsService(session).set("mail.delivery_hosts", "claude-relay=[10.0.0.5]", "test")
     add_users(session)
     client, _host = make_client(engine, vault, tmp_path)
     login(client, "claude-admin")
-    token = csrf(client, "/rules/new")
-    page = client.get("/rules/new").text
-    assert '<option value="claude-relay">' in page
-    r = client.post("/rules/save", data={
-        "csrf": token, "name": "claude-all", "direction": "in", "priority": "40", "enabled": "1",
-        "subject_tag": "[EXT]", "subject_position": "suffix", "header_remove": "X-Mailer",
-        "redirect_to": "claude-review@example.local", "route_host": "claude-relay", "notify_rcpt": "1",
-        "tag": "claude-t", "final": "bounce"}, follow_redirects=False)
-    assert r.status_code == 303, r.text[:300]
+    token = csrf(client, "/objects/action")
+    page = client.get("/objects/action").text
+    assert '<option value="claude-relay">' in page and 'data-open="action-new"' in page
+    made = (("claude-tag", {"type": "subject_tag", "tag": "[EXT]", "position": "suffix"}),
+            ("claude-hdr", {"type": "header_remove", "field": "X-Mailer"}),
+            ("claude-redir", {"type": "redirect", "to": "claude-review@example.local"}),
+            ("claude-route", {"type": "route", "host": "claude-relay"}),
+            ("claude-tell", {"type": "notify", "target": "__RCPT__"}),
+            ("claude-mark", {"type": "tag", "tag": "claude-t"}))
+    for name, data in made:
+        r = client.post("/objects/action", data={"csrf": token, "name": name, **data}, follow_redirects=False)
+        assert r.status_code == 303, (name, r.text[:300])
+    r = client.post("/rules", data={"csrf": token, "action": "create", "name": "claude-all", "direction": "in"},
+                    follow_redirects=False)
+    rid = int(r.headers["location"].split("id=")[1].split("&")[0])
+    for name in [n for n, _ in made] + ["bounce"]:
+        r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": "actions",
+                                        "name": name}, follow_redirects=False)
+        assert r.status_code == 303, (name, r.text[:300])
     session.expire_all()
-    rule = session.scalars(select(Rule).where(Rule.name == "claude-all")).one()
-    types = {a["type"]: a for a in rule.body["actions"]}
-    assert types["subject_tag"] == {"type": "subject_tag", "tag": "[EXT]", "position": "suffix"}
-    assert types["route"]["host"] == "claude-relay" and types["notify"]["to"] == "__RCPT__"
-    assert set(types) == {"subject_tag", "header_remove", "redirect", "route", "notify", "tag", "bounce"}
-    page = client.get(f"/rules/{rule.id}").text
-    assert 'value="X-Mailer"' in page and 'value="claude-review@example.local"' in page
-    assert '<option value="claude-relay" selected>' in page and '<option value="bounce" selected>' in page
-    bad = client.post("/rules/save", data={"csrf": token, "name": "claude-bad", "direction": "in",
-                                           "priority": "40", "header_remove": "From", "subject_tag": "[keep]",
-                                           "tag": "claude-keep", "final": "drop"})
+    rule = session.get(Rule, rid)
+    objs = {g.name: actions.describe(g.items[0].type, g.items[0].value)
+            for g in session.scalars(select(ObjectGroup).where(ObjectGroup.kind == "action"))}
+    descs = {a["type"]: a for a in actions.resolve(rule.body["actions"], objs, rule.name)}
+    assert descs["subject_tag"] == {"type": "subject_tag", "tag": "[EXT]", "position": "suffix"}
+    assert descs["route"]["host"] == "claude-relay" and descs["notify"]["to"] == "__RCPT__"
+    assert set(descs) == {"subject_tag", "header_remove", "redirect", "route", "notify", "tag", "bounce"}
+    page = client.get(f"/rules?id={rid}").text
+    assert "X-Mailer" in page and "claude-review@example.local" in page
+    # a final action is offered only while the rule has none
+    assert '<option value="drop">' not in page
+    # a refused object: the window opens again with what was typed and the reason without technical text
+    bad = client.post("/objects/action", data={"csrf": token, "name": "claude-bad", "type": "header_remove",
+                                               "field": "From"})
+    assert bad.status_code == 400 and 'value="From"' in bad.text and 'value="claude-bad"' in bad.text
+    assert "action object claude-bad" not in bad.text
+    # a built-in name cannot be taken; an object in use cannot be deleted
+    bad = client.post("/objects/action", data={"csrf": token, "name": "drop", "type": "tag", "tag": "x"})
     assert bad.status_code == 400
-    # what was typed stays in the form, the reason is in Russian without technical text
-    assert 'value="From"' in bad.text and 'value="[keep]"' in bad.text and 'value="claude-keep"' in bad.text
-    assert '<option value="drop" selected>' in bad.text
-    assert "claude-bad: header_remove" not in bad.text  # the reason from the catalog, not the technical text
+    gid = session.scalars(select(ObjectGroup.id).where(ObjectGroup.name == "claude-mark")).one()
+    bad = client.post("/objects/action", data={"csrf": token, "id": str(gid), "op": "delete"})
+    assert bad.status_code == 400 and "claude-all" in bad.text
+    # a rename is carried into the rule
+    r = client.post("/objects/action", data={"csrf": token, "id": str(gid), "name": "claude-mark2", "type": "tag",
+                                             "tag": "claude-t2"}, follow_redirects=False)
+    assert r.status_code == 303
+    session.expire_all()
+    assert "claude-mark2" in session.get(Rule, rid).body["actions"]
     from gw.rules.engine import prepare_rule
     from gw.web import labels
 
     with pytest.raises(RuleError) as exc:
         prepare_rule(None, "claude-bad", 1, "in", 40, {"actions": [{"type": "header_remove", "field": "From"}]}, {})
     assert str(exc.value).startswith("claude-bad: ") and "удалять нельзя" in labels.error(exc.value, "ru")
-    # editing an existing rule: the refused input is shown, not the saved values
-    bad = client.post("/rules/save", data={"csrf": token, "id": str(rule.id), "name": "claude-all",
-                                           "direction": "in", "priority": "40", "header_remove": "Content-ID",
-                                           "final": "none"})
-    assert bad.status_code == 400 and 'value="Content-ID"' in bad.text and 'value="X-Mailer"' not in bad.text
 
 
 def test_redirect_retry_after_partial_delivery_sends_nothing_twice(engine, session, factory, monkeypatch, vault,

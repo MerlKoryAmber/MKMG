@@ -54,6 +54,7 @@ def create_app(
 def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, extra: dict) -> None:
     from gw.i18n import tr
     from gw.web import (
+        pages_actions,
         pages_admin,
         pages_config,
         pages_filter,
@@ -122,6 +123,7 @@ def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, 
         pages_session,
         pages_portal,
         pages_filter,
+        pages_actions,
         pages_objects,
         pages_config,
         pages_model,
