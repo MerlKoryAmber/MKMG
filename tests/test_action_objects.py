@@ -135,3 +135,21 @@ def test_migration_0008_with_a_clashing_group_and_an_empty_rule(engine, session,
 def test_a_bad_entry_is_a_rule_error():
     with pytest.raises(RuleError):
         actions.to_objects([None], {})
+
+
+def test_cli_rules_list_shows_action_names(starter, monkeypatch, capsys):
+    from argparse import Namespace
+
+    from gw import cli_rules
+
+    class S:
+        def __enter__(self):
+            return starter
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(cli_rules, "_session", lambda cfg: S())
+    assert cli_rules.cmd_rules_list(None, Namespace()) == 0
+    out = capsys.readouterr().out
+    assert " Virus |" in out and "quarantine-virus" in out and "add-disclaimer" in out

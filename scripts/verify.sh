@@ -390,6 +390,11 @@ curl -sk -b "$CJ" -o /dev/null -d "csrf=$T" -d action=delete -d "id=$rid" "$CB/r
 curl -sk -b "$CJ" -o /dev/null -d "csrf=$T" -d action=delete -d "id=$gid" "$CB/objects/who"
 [[ $(sqlv "select count(*) from rules where name like :'nonce';") == 0 && $(sqlv "select count(*) from object_groups where name like :'nonce';") == 0 ]] \
   && ok "web rule and group deleted in the web" || bad "web rule/group left"
+# the drag above gave every rule a new priority: the order as it was before the run (the owner's numbers)
+if [[ -s "$RULES_BAK" ]] && ! diff -q <($MKMG rules export 2>/dev/null) "$RULES_BAK" >/dev/null; then
+  $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null 2>&1 && ok "rule order restored after the drag" \
+    || bad "rule order not restored: mkmg rules import $RULES_BAK --apply"
+fi
 grep -q 'could not be read' <<<"$(curl -sk -b "$CJ" "$CB/queues")" && bad "queue not readable by the console" || ok "Queues page reads the Postfix queue"
 [[ $(curl -sk -b "$CJ" "$CB/admin?tab=syslog&unit=postfix&lines=50" | grep -c 'postfix/') -ge 1 ]] && ok "Syslog page reads the journal" || bad "journal not readable"
 before=$(ls /var/lib/mkmg/requests-done 2>/dev/null | wc -l)
