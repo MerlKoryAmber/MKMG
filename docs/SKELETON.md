@@ -11,8 +11,8 @@
 | `gwid.py` | `new_gw_id()` / `is_gw_id()` — идентификатор письма `gw-…` (время + случайная часть) |
 | `i18n.py` | английский = msgid, русский — `web/i18n/ru/LC_MESSAGES/messages.po` (Babel, без компиляции); `tr(msgid, lang)`, `Translations` для Jinja; `CODE_MSGIDS` — строки CLI |
 | `db/engine.py` | engine (pool_pre_ping), сессии, `ping()`, `upgrade_to_head()` (Alembic) |
-| `db/models.py` | таблицы: `messages` (+`queue_id`), `recipients`, `settings`, `audit`, `ad_addresses`, `ad_unknown`, `ad_sync_state`, `verdicts`; этапы 3–4 — `db/models_rules.py`: `object_groups`/`object_items`, `rules`, `rule_versions`, `rule_hits`, `quarantine_items`, `actions_log`, `ad_owners`, `ad_group_members`; этап 5 — `db/models_console.py`: `console_users`, `web_sessions`, `user_lists; `models_model.py` — `labels` (этап 7)` |
-| `migrations/` | Alembic: `0001_initial`, `0002_queue_id`, `0003_ad_list`, `0004_verdicts`, `0005_rules_quarantine`, `0006_console, 0007_labels` |
+| `db/models.py` | таблицы: `messages` (+`queue_id`), `recipients`, `settings`, `audit`, `ad_addresses`, `ad_unknown`, `ad_sync_state`, `verdicts`; этапы 3–4 — `db/models_rules.py`: `object_groups`/`object_items`, `rules`, `rule_versions`, `rule_hits`, `quarantine_items`, `actions_log`, `ad_owners`, `ad_group_members`; этап 5 — `db/models_console.py`: `console_users`, `web_sessions`, `user_lists`; `models_model.py` — `labels` (этап 7)` |
+| `migrations/` | Alembic: `0001_initial`, `0002_queue_id`, `0003_ad_list`, `0004_verdicts`, `0005_rules_quarantine`, `0006_console`, `0007_labels` |
 | `settings/registry.py` | реестр настроек `SettingDef` (подпись/пояснение msgid, тип, единицы, мин/макс, выбор, дефолт) |
 | `settings/service.py` | `SettingsService.get/set/all/is_default/stored_invalid`; set → проверка диапазона и порядка (`ORDERED_GROUPS`: пороги спама low ≤ mid ≤ high) + аудит |
 | `web/app.py` | FastAPI: `GET /health` → 200 / 503 (БД); страницы карантина по подписанной ссылке; `console=True` — консоль (роутеры, CSP и заголовки безопасности) |

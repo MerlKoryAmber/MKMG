@@ -133,3 +133,107 @@
 ✅ Проверено автоматически: ruff чисто; pytest 265 passed, 1 skipped; мутации 1 / 1 / 1 / 1; `bash -n` трёх скриптов = 0; локальные прогоны тени, отказов модели, подделки заголовка, меток, holdout 2/0/2/0, миграции 0007, консоли ru; `graphify.ps1 update .`.
 
 👀 Требует ручной проверки: стенд (Cursor не заходил) — гейт 112, файл модели 644, каталог mkmg:mkmg 755, `labels`/`model` от root, соседи; UI глазами на Spam Detector → Options. Приёмка — человек.
+
+---
+
+# REVIEW: этап 7, раунд 2
+
+Исполнитель: Cursor (проверяющий). Автор кода: Claude.
+ТЗ: `docs/cursor/TASK-cursor-review-stage7-round2.md`.
+Предмет: последний коммит `924db31` на `feature/stage7-model` (diff от `ed9b4a0`). `HEAD` = `924db31`. ADR-0015 смотрел в `main`: `git show main:docs/adr/0015.md` (уточнение в `53ee992`; в дереве ветки файла ADR нет). Версия 0.7.0.
+Время: 20.12.2026, 07:05 МСК.
+Код не правился. Мутации — правка на месте, затем `git checkout -- <файл>`. Коммит не делался, стенд не трогался. Раунд 1 выше не менялся. Дописан только этот раздел.
+
+Дерево на старте чистое. После мутаций `git status` снова чистый (кроме этого отчёта).
+
+## Команды и сырые числа
+
+- `git diff ed9b4a0...HEAD --shortstat`: **12** файлов, **249** insertions, **14** deletions.
+- `tools\verify.ps1` в этом worktree не запускался: нет `C:\Code\MKMG-s7\.venv`, скрипт создал бы его. Тот же гейт (ruff + pytest) на `C:\Code\MKMG\.venv` и `PYTHONPATH=src`: ruff «All checks passed»; pytest **273 passed, 1 skipped** (`tests/test_console_ops.py:220`, POSIX only), 1 warning (`StarletteDeprecationWarning`), 72.55 с. Совпало с REPORT (273). `tests/test_model.py`: **16 passed**.
+- Мутации (каждая — правка → полный pytest → откат файла):
+  1. `dispatch.dispatch`: факты снова из исходного `raw` (убран `add_headers(raw, [])`) → **1 failed, 272 passed, 1 skipped**. Упал `test_rules_do_not_see_planted_mkmg_headers` (`len(sm.calls)` **0 != 1**).
+  2. `labels.collect`: `source` снова `a.actor` → **1 failed, 272 passed, 1 skipped**. Упал `test_label_source_is_a_kind_never_an_address` (`portal:owner@…` / `link:victim@…` / `admin` вместо `portal` / `link` / `console`).
+- `"C:\Program Files\Git\bin\bash.exe" -n scripts/install.sh` → **0**; `uninstall.sh` → **0**; `verify.sh` → **0**.
+- Локально (не стенд), без записи в репозиторий:
+  - `source_kind`: `portal:owner@example.local` → `portal`; `link:victim@example.local` → `link`; `cli:root` → `cli`; `web:admin` (так пишет консоль, `web/core.py:173-174`) → `console`; `admin` → `console`. Collect четырёх действий → источники `portal` / `link` / `console` / `cli`; `@` в `source`+`features` **нет**.
+  - Повторный collect после ручной подмены уже записанного `source` на `portal:owner@example.local` (метка та же) → `added 0, changed 0`, в строке снова адрес. Код: `labels.py:48-52` пишет `source` только при смене метки.
+  - Признаки `feat.build`: ключи `bias`, `dir:in`, `size_log`, `sa_score`, `sa:BAYES_99`, `sa:URIBL_BLACK`, `mime:ok`, `antivirus:clean`, `spf:fail`, `dkim:pass`. Счётчиков вложений нет.
+  - `load()`: веса `nan` / `inf` / `-inf` / `"1"` / `True` / `False` → `ValueError`; порог `0`, `1`, `1.5`, `True`, `"0.5"`, `NaN` → `ValueError`; порог `0.5` читается. `shadow.verdict` на тех же битых файлах → `model: error` / `ValueError`, без исключения наружу; годный файл → `ham 0.4779`.
+  - Holdout: n=20 → 16/4; n=21 → 17/4 (`round(4.2)=4`); n=23 → 18/5 (`round(4.6)=5`).
+  - `create_all`: `label='maybe'` → `IntegrityError` `ck_labels_label`.
+  - Правила: `Subject` ~ hello → доставок **0**; `Subject: other` → **1**; то же + подложенный `X-MKMG-Model` → **1**; `hello` + подложенный заголовок → **0**; `X-Custom: keep-me` → **0**, и с подложенным `X-MKMG-ID` тоже **0**. Сложенный `X-MKMG-Model` снимается, обычное письмо доставлено. `add_headers` оставляет `Subject` / `From` / `X-Custom`.
+  - `_abs_path`: `/var/lib/mkmg/model/model.json` принят; `relative.json`, `/var/../etc/passwd`, пустая строка, `C:/Windows/x` — отказ. CLI `--out` зовёт тот же `_abs_path` (`cli_model.py:48-50`).
+- `git show main:src/gw/migrations/versions/0007_labels.py` → файла на `main` нет. Этап 7 в `main` не влит (`main` = `6d3e5ee`). Стенд Cursor не открывал: пустая ли сейчас таблица `labels` — из ТЗ и REPORT («меток 0» после гейта), без SSH.
+- `tools\graphify.ps1 update .` → **1909** узлов, **4471** рёбер.
+
+## Закрытие находок раунда 1
+
+| № р1 | Суть | Статус | Доказательство |
+| --- | --- | --- | --- |
+| важно 1 | в `labels.source` адреса | закрыто для новой записи | `source_kind` + collect → только `portal`/`link`/`cli`/`console`; тест без `@`. Хвост уже записанных строк — мелочь 1 ниже |
+| важно 2 | вложения в признаках vs ADR | закрыто | ADR-0015 в `main`: вложения не входят; `feat.build` их не считает |
+| мелочь 1 | CHECK на `Label` | закрыто | ORM `ck_labels_label`; `create_all` отверг `maybe` |
+| мелочь 2 | NaN/inf в весах | закрыто | `load` → `ValueError`; тень → `model: error` |
+| мелочь 3 | тест «всегда spam» на чистом письме | закрыто | `test_model_calling_spam_never_stops_a_clean_message`: SA 0.1, доставок 1 и без тени, и с ней |
+| мелочь 4 | правило видит поддельный `X-MKMG-Model` | закрыто | факты из `add_headers(raw, [])`; подделка не блокирует; мутация → 1 FAIL. Обычные `Subject`/`X-Custom` живы |
+| мелочь 5 | текст `skipped` | закрыто | «message or its verdicts already purged» |
+| мелочь 6 | `int(n * 0.2)` | закрыто | `round`; тест n=21 и n=23 |
+| мелочь 7 | SKELETON без `0007` / `labels` | закрыто по составу | строки есть; разметка сломана — мелочь 2 |
+| мелочь 8 | `CURRENT.md` не сдвинут | не закрыто | срез по-прежнему этап 5 / `feature/stage5-console` |
+| мелочь 9 | `--out` не как `model.path` | закрыто | `_abs_path`; отказ rc 2 |
+| мелочь 10 | «сила» в PLAN §7 | закрыто | уточнение ADR-0015: сила не хранится, равный вес |
+
+## Миграция 0007 на месте (`source` 320 → 16)
+
+Согласен при двух условиях ТЗ: ревизия не в `main` (проверено: файла `0007` на `main` нет) и на уже накатанной базе строк нет либо колонка длиннее 16 никому не мешает. Новая установка получит `String(16)`. Уже применённый `0007` Alembic повторно не гоняет: на стенде колонка останется той, что создали при первой выкладке этапа (после р1 — 320), пока базу не пересоздадут. Код пишет вид источника длиной ≤ 7, обе ширины принимают запись. Если на стенде остались старые строки с адресом в `source` длиннее 16, смена файла миграции их не укоротит и не сотрёт.
+
+## Находки
+
+### критично
+
+Нет. Тень по-прежнему не решает судьбу письма: битые веса и порог → `model: error`, фильтр не бросает исключение.
+
+### важно
+
+Нет.
+
+### мелочь
+
+1. **Повторный collect не снимает адрес из уже записанного `source`**  
+   `src/gw/model/labels.py:48-52`  
+   Суть: ADR-0015 (уточнение) — в `labels.source` только вид источника. Новые строки такие. Если строка уже есть и метка та же, `source` не переписывается.  
+   Доказано: после collect строка с `portal`; подмена `source` на `portal:owner@example.local`; повторный collect → `changed 0`, адрес на месте.  
+   Предлагаю: при существующей строке всегда приводить `source` к `source_kind` (и считать это `changed`, если значение другое). На пустой таблице не проявляется.
+
+2. **`docs/SKELETON.md`: при дописывании этапа 7 сломана разметка**  
+   `docs/SKELETON.md:14-15`  
+   Было `` `user_lists` `` и `` `0006_console` ``. Стало `` `user_lists; `models_model.py` `` и `` `0006_console, 0007_labels` `` — закрывающие кавычки съехали. Состав (`labels`, `0007`) на месте.  
+   Предлагаю: закрыть код как `` `user_lists`; `models_model.py` — `labels` `` и `` `0006_console`, `0007_labels` ``.
+
+3. **`docs/handoff/CURRENT.md` по-прежнему срез этапа 5**  
+   `docs/handoff/CURRENT.md:1-12`  
+   Находка р1 мелочь 8. В коммите р2 файл не менялся. PLAN.md §9: перед сдачей этапа обновляют CURRENT.  
+   Предлагаю: срез 0.7.0, ветка `feature/stage7-model`, хвосты этапа 7, старт проверяющего.
+
+4. **Тест подделки задаёт `pattern`, движок читает `regex`**  
+   `tests/test_model.py:188`, `src/gw/rules/objects.py:108`  
+   Ключ `pattern` отбрасывается, остаётся пустой regex; `re.search("")` истинен на любой строке. Тест всё равно краснеет, если правила снова видят `X-MKMG-Model`: мутация 1 уронила его. Смысл «поле ~ spam» тест не проверяет.  
+   Предлагаю: в YAML `regex: spam`.
+
+## Что сверилось с ТЗ раунда 2
+
+1. **`labels.source`.** Новая запись — только четыре вида, `@` нет. Консольный actor `web:…` падает в `console` (префикс не из `SOURCE_KINDS`).
+2. **ADR-0015 п. 2 и уточнение.** Признаки: счёт и тесты SA, MIME/AV/SPF/DKIM, размер, направление. Вложений, текста, темы, адресов нет. «Сила» в схеме нет, в ADR сказано.
+3. **Мелочи р1 из списка ТЗ** — см. таблицу; живые проверки load / CHECK / holdout / `--out` / skipped / обычные header-правила.
+4. **Миграция на месте** — согласен при невлитом этапе; оговорка про уже накатанный стенд выше.
+5. **Мутации.** 1 / 1.
+
+Направление по порту, конверт vs заголовок, 550 вместо 450 на этом diff не ломались. Соседей стенда Cursor не проверял.
+
+---
+
+Итог раунда 2: **0 критично / 0 важно / 4 мелочь**. Из р1 не закрыта мелочь 8 (`CURRENT.md`); она же мелочь 3 этого раунда.
+
+✅ Проверено автоматически: ruff чисто; pytest 273 passed, 1 skipped; мутации 1 / 1; `bash -n` трёх скриптов = 0; локальные прогоны `source_kind`/collect, load+shadow на битых весах и пороге, holdout, CHECK, header-правила на `Subject`/`X-Custom` и подделке `X-MKMG-*`; `graphify.ps1 update .`.
+
+👀 Требует ручной проверки: стенд (Cursor не заходил) — ширина `labels.source` после уже накатанного 0007, пустая ли таблица, гейт 112; UI Spam Detector → Options. Приёмка — человек.

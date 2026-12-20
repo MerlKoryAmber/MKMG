@@ -65,6 +65,10 @@ def test_labels_from_human_actions_only_and_idempotent(session):
     session.commit()
     assert labels.collect(session).changed == 1
     assert session.scalars(select(Label).where(Label.gw_id == a)).one().label == "ham"
+    old = session.scalars(select(Label).where(Label.gw_id == b)).one()
+    old.source = "portal:owner@example.local"  # a row written before the source became a kind
+    session.commit()
+    assert labels.collect(session).changed == 1 and old.source == "console"
     stored = json.loads(session.scalars(select(Label).where(Label.gw_id == b)).one().features)
     assert stored["sa:HTML_MESSAGE"] == 1.0
 
@@ -185,7 +189,7 @@ def test_rules_do_not_see_planted_mkmg_headers(session, factory, monkeypatch, va
 
     store.import_rules(session, """
 groups:
-  - {name: claude-forged, kind: what, items: [{type: header, value: {field: X-MKMG-Model, pattern: spam}}]}
+  - {name: claude-forged, kind: what, items: [{type: header, value: {field: X-MKMG-Model, regex: spam}}]}
 rules:
   - {name: claude-block-forged, direction: in, priority: 90, what: [claude-forged], actions: [{type: block}]}
 """, "test", apply=True)

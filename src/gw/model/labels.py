@@ -46,7 +46,7 @@ def collect(session: Session) -> Collected:
     for gw_id, (label, actor, at) in latest.items():
         row = have.get(gw_id)
         if row is not None:
-            if row.label != label:
+            if (row.label, row.source) != (label, actor):  # also cleans a source written before ADR-0015
                 row.label, row.source, row.at = label, actor, at
                 out.changed += 1
             continue
