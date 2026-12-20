@@ -2244,3 +2244,6 @@ msgstr "Войти как"
 msgid "Sign-in without a password (development mode)"
 msgstr "Вход без пароля (режим разработки)"
 
+msgid "sign-in"
+msgstr "вход"
+

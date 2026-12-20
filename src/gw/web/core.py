@@ -113,7 +113,9 @@ def render(
         "title": title,
         "path": path,
         "version": __version__,
-        "dev_passwordless": bool(w.extra.get("dev_passwordless")),
+        # lab sign-in without a password: the console only, the mailbox owner's portal stays as it was
+        "dev_passwordless": bool(w.extra.get("dev_passwordless")) and not path.startswith("/portal")
+        and (p is None or p.kind == "console"),
         "tree": nav.visible(p.can) if p is not None and p.kind == "console" else [],
         "nav_top": top,
         "nav_child": child,

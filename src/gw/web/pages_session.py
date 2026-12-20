@@ -114,6 +114,7 @@ async def login(request: Request):
                 next=str(data.get("next", "")),
                 name=name,
                 error=text,
+                dev_users=_dev_users(request),
                 label_name=tr("User name", lang),
                 other_href="/portal/login",
                 other_label=tr("Mailbox owner? Open your quarantine", lang),
@@ -134,11 +135,13 @@ def _dev_users(request: Request) -> list:
         return [{"name": u.name, "role": u.role} for u in rows]
 
 
-@router.post("/login/dev")
+@router.api_route("/login/dev", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"])
 async def login_dev(request: Request):
     """Lab only (install.sh --dev-passwordless on): sign in as an enabled console account, audited."""
     if not web(request).extra.get("dev_passwordless"):
         raise HTTPException(status_code=404)
+    if request.method != "POST":
+        return RedirectResponse("/login", status_code=303)
     data = await request.form()
     lang = str(data.get("lang", "en"))
     lang = lang if lang in LANGUAGES else "en"

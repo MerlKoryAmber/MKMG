@@ -3,7 +3,7 @@
 # Every distinct wheel gets its own release dir <version>-<sha12>; the running release is never touched
 # until the new one passes /health, so a bad wheel (even with the same version) can always roll back.
 #
-#   install.sh --wheel /path/mkmg-<ver>-py3-none-any.whl [--test-sink]
+#   install.sh --wheel /path/mkmg-<ver>-py3-none-any.whl [--test-sink] [--open-firewall] [--dev-passwordless on|off]
 #
 # Stage 1b scope (PLAN.md §8): PostgreSQL + schema, mkmg-web (/health on 127.0.0.1), mkmg-policy
 # (127.0.0.1:10040), Postfix on 25 (inbound) and 26 (outbound) configured by `mkmg postfix apply`.
@@ -30,7 +30,7 @@ while [[ $# -gt 0 ]]; do
     --test-sink) TEST_SINK=1; shift ;;
     --open-firewall) OPEN_FW=1; shift ;;
     --dev-passwordless) DEV_PWLESS="${2:?on|off}"; [[ "$DEV_PWLESS" =~ ^(on|off)$ ]] || { echo "--dev-passwordless on|off" >&2; exit 2; }; shift 2 ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done

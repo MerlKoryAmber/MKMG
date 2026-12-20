@@ -118,6 +118,8 @@ def actor(raw: str | None, lang: str) -> str:
         return f"{raw[7:]} ({tr('quarantine portal', lang)})"
     if raw.startswith("cli:"):
         return f"{raw[4:]} ({tr('command line', lang)})"
+    if raw.startswith("login:"):
+        return f"{raw[6:]} ({tr('sign-in', lang)})"
     return raw
 
 

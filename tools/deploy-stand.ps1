@@ -1,4 +1,4 @@
-﻿# Выкладка MK MG на стенд (`ssh stand`): сборка → копирование в /root/mkmg-deploy/<версия> → install.sh
+# Выкладка MK MG на стенд (`ssh stand`): сборка → копирование в /root/mkmg-deploy/<версия> → install.sh
 # → проверка соседей (LinuxOps.Web, MK FW, nginx, cockpit, SSH) — PLAN.md §1.2 п. 9.
 # Запуск: powershell -NoProfile -ExecutionPolicy Bypass -File tools\deploy-stand.ps1
 # Стенд всегда с тестовым приёмником (--test-sink): наружу почта не уходит (PLAN.md §1.2).
