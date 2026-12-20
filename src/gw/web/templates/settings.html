@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf_field, tabs as tabbar, setting with context %}
+{% from "macros.html" import csrf_field, tabs as tabbar with context %}
+{% from "settings_macros.html" import props, list_grid with context %}
 {% block content %}
 {{ tabbar(tabs, tab) }}
 {% if page == "mailproxy" and tab == "ports" %}
@@ -10,18 +11,13 @@
   </table>
   <p class="field-hint">{{ _("The direction of a message is decided by the port it arrives on, never by its addresses. The ports are fixed.") }}</p>
 </div>
+{% elif grids %}
+{% for g in grids %}{{ list_grid(g, editable, action) }}{% endfor %}
+{% if editable and page != "system" %}<p class="muted">{{ _("Every change also applies the mail service configuration (a root task).") }}</p>{% endif %}
 {% else %}
-<form method="post" action="{{ action }}">
-  {{ csrf_field() }}
-  <fieldset class="settings-section">
-    <legend>{{ tabs | selectattr(0, "equalto", tab) | map(attribute=1) | first }}</legend>
-    {% for f in fields %}{{ setting(f, editable) }}{% endfor %}
-  </fieldset>
-  {% if editable %}
-  <div class="actions"><button type="submit">{{ _("Save") }}</button>
-    {% if page != "system" %}<span class="muted">{{ _("Saving also applies the mail service configuration (a root task).") }}</span>{% endif %}</div>
-  {% else %}<p class="muted">{{ _("Your role can view the configuration but not change it.") }}</p>{% endif %}
-</form>
+{{ props(fields, editable, action) }}
+{% if not editable %}<p class="muted">{{ _("Your role can view the configuration but not change it.") }}</p>
+{% elif page != "system" %}<p class="muted">{{ _("Every change also applies the mail service configuration (a root task).") }}</p>{% endif %}
 {% if dkim %}
 <h2 class="spaced">{{ _("DNS records for DKIM") }}</h2>
 <div class="card">

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "macros.html" import csrf_field, tabs as tabbar, setting, confirm_button with context %}
+{% from "settings_macros.html" import props with context %}
 {% block content %}
 {{ tabbar(tabs, tab) }}
 {% if tab == "local" %}
@@ -61,13 +62,8 @@
     <button type="submit" class="ghost">{{ _("Download now") }}</button></form>
   {% endif %}
 </div>
-<form method="post" action="/config/users?tab=ldap">
-  {{ csrf_field() }}<input type="hidden" name="action" value="ad_save">
-  <fieldset class="settings-section"><legend>{{ _("Connection and download") }}</legend>
-    {% for f in fields %}{{ setting(f, edit_config) }}{% endfor %}
-  </fieldset>
-  {% if edit_config %}<div class="actions"><button type="submit">{{ _("Save") }}</button></div>{% endif %}
-</form>
+<h2 class="spaced">{{ _("Connection and download") }}</h2>
+{{ props(fields, edit_config, "/config/users?tab=ldap", {"action": "ad_save"}) }}
 {% if edit_config %}
 <form method="post" action="/config/users?tab=ldap" class="card">
   {{ csrf_field() }}<input type="hidden" name="action" value="ad_secret">

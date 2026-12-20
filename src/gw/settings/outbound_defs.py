@@ -37,8 +37,7 @@ OUTBOUND_DEFS = [
     SettingDef(
         key="dkim.domains",
         label="Domains to sign",
-        hint="Used when signing all our domains is off: sender domains to sign, separated by spaces or "
-        "commas.",
+        hint="Used when signing all our domains is off: sender domains to sign, one per row.",
         type=str,
         default="",
         validate=v.domain_list,
@@ -64,8 +63,8 @@ OUTBOUND_DEFS = [
     SettingDef(
         key="mail.transports",
         label="Routes per domain",
-        hint="Inbound next hop for single domains, as domain=[host]:port, separated by "
-        "spaces or commas. Domains without a route use the inbound next hop.",
+        hint="Inbound next hop for single domains: domain, host and port (25 if empty). "
+        "Domains without a route use the inbound next hop.",
         type=str,
         default="",
         validate=v.transports,

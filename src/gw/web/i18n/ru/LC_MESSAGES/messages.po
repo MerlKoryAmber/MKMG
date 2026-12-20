@@ -81,34 +81,14 @@ msgstr "Полное имя, которым шлюз представляетс�
 msgid "Accepted domains"
 msgstr "Принимаемые домены"
 
-msgid ""
-"Domains the gateway accepts inbound mail for on port 25, separated by spaces or commas. Mail for any other "
-"domain is refused."
-msgstr ""
-"Домены, для которых шлюз принимает входящую почту на порту 25, через пробел или запятую. Почта для других "
-"доменов отклоняется."
-
 msgid "Internal mail servers"
 msgstr "Внутренние почтовые серверы"
-
-msgid "Networks allowed to send outbound mail through port 26, separated by spaces or commas."
-msgstr "Сети, которым разрешено отправлять исходящую почту через порт 26, через пробел или запятую."
 
 msgid "Inbound next hop"
 msgstr "Следующий узел для входящих"
 
-msgid "Where checked inbound mail goes, as [host] or [host]:port. Empty: mail waits in the queue."
-msgstr "Куда уходит проверенная входящая почта: [хост] или [хост]:порт. Пусто — почта ждёт в очереди."
-
 msgid "Outbound next hop"
 msgstr "Следующий узел для исходящих"
-
-msgid ""
-"Where checked outbound mail goes, as [host] or [host]:port. Empty: mail waits in the queue (the gateway "
-"does not deliver to the internet by itself)."
-msgstr ""
-"Куда уходит проверенная исходящая почта: [хост] или [хост]:порт. Пусто — почта ждёт в очереди (сам в "
-"интернет шлюз не доставляет)."
 
 msgid "Maximum message size"
 msgstr "Максимальный размер письма"
@@ -137,13 +117,6 @@ msgstr "Сколько писем один IP может отправить за
 msgid "DNS blocklists"
 msgstr "Чёрные списки DNS (DNSBL)"
 
-msgid ""
-"Blocklist zones checked when a client connects, separated by spaces or commas; zone*2 gives a list double "
-"weight. Empty: no blocklist check."
-msgstr ""
-"Зоны чёрных списков, проверяемые при подключении, через пробел или запятую; zone*2 — двойной вес. Пусто — "
-"проверки нет."
-
 msgid "Blocklist score to refuse"
 msgstr "Порог отказа по чёрным спискам"
 
@@ -155,11 +128,6 @@ msgstr "Проверять получателей в Active Directory"
 
 msgid "Domain controllers"
 msgstr "Контроллеры домена"
-
-msgid ""
-"Host names of domain controllers, optionally with :port, separated by spaces or commas. They are tried in "
-"order."
-msgstr "Имена контроллеров домена, можно с :порт, через пробел или запятую. Опрашиваются по порядку."
 
 msgid "Connection security"
 msgstr "Защита подключения"
@@ -328,11 +296,6 @@ msgstr "Сколько повторять доставку письма, пре�
 msgid "Networks without blocklist check"
 msgstr "Сети без проверки по чёрным спискам"
 
-msgid ""
-"Client networks that are never checked against the blocklists, separated by spaces or commas."
-msgstr ""
-"Сети клиентов, которые никогда не проверяются по чёрным спискам, через пробел или запятую."
-
 msgid "Antivirus check"
 msgstr "Антивирусная проверка"
 
@@ -395,11 +358,6 @@ msgstr ""
 
 msgid "Dangerous file extensions"
 msgstr "Опасные расширения файлов"
-
-msgid ""
-"Attachments with these extensions match the \"dangerous attachment\" condition of rules (comma-separated, "
-"without the dot)."
-msgstr "Вложения с такими расширениями подходят под условие правил «опасное вложение» (через запятую, без точки)."
 
 msgid "Time zone for rules"
 msgstr "Часовой пояс правил"
@@ -1329,9 +1287,6 @@ msgstr "Сохранить пароль"
 msgid "Saved."
 msgstr "Сохранено."
 
-msgid "Saving also applies the mail service configuration (a root task)."
-msgstr "Сохранение также применяет конфигурацию почтовых служб (задача root)."
-
 msgid "Score"
 msgstr "Счёт"
 
@@ -2006,13 +1961,6 @@ msgstr "Создать ключ"
 msgid "In our domains"
 msgstr "В наших доменах"
 
-msgid ""
-"Inbound next hop for single domains, as domain=[host]:port, separated by spaces or "
-"commas. Domains without a route use the inbound next hop."
-msgstr ""
-"Следующий узел для входящих отдельных доменов в виде домен=[хост]:порт, через пробел или "
-"запятую. Домены без маршрута идут на следующий узел для входящих."
-
 msgid "Message larger than"
 msgstr "Письмо больше"
 
@@ -2097,11 +2045,6 @@ msgstr "Для этого селектора ключа ещё нет."
 
 msgid "Transports"
 msgstr "Маршруты"
-
-msgid "Used when signing all our domains is off: sender domains to sign, separated by spaces or commas."
-msgstr ""
-"Используется, когда подпись всех наших доменов выключена: домены отправителей для подписи, через пробел или"
-" запятую."
 
 msgid ""
 "Where rule notices addressed to the administrator go (for example the outbound virus rule). Empty: such "
@@ -2312,4 +2255,77 @@ msgstr "Для этого письма строк в журнале нет (жу
 
 msgid "Passed without checks"
 msgstr "Пропущено без проверок"
+
+msgid "Domains the gateway accepts inbound mail for on port 25, one per row. Mail for any other domain is refused."
+msgstr ""
+"Домены, для которых шлюз принимает входящую почту на порту 25, по одному в строке. Почта для других доменов"
+" отклоняется."
+
+msgid "Networks allowed to send outbound mail through port 26, one per row (e.g. 10.0.0.0/8)."
+msgstr "Сети, которым разрешено отправлять исходящую почту через порт 26, по одной в строке (например, 10.0.0.0/8)."
+
+msgid ""
+"Where checked inbound mail goes: host name or IP address and port (25 if empty). Empty host: mail waits in "
+"the queue."
+msgstr ""
+"Куда уходит проверенная входящая почта: имя или IP-адрес узла и порт (пусто — 25). Пустой узел — почта ждёт"
+" в очереди."
+
+msgid ""
+"Where checked outbound mail goes: host name or IP address and port (25 if empty). Empty host: mail waits in"
+" the queue (the gateway does not deliver to the internet by itself)."
+msgstr ""
+"Куда уходит проверенная исходящая почта: имя или IP-адрес узла и порт (пусто — 25). Пустой узел — почта "
+"ждёт в очереди (сам шлюз в интернет не доставляет)."
+
+msgid ""
+"Blocklist zones checked when a client connects, one per row; zone*2 gives a list double weight. No rows: no"
+" blocklist check."
+msgstr ""
+"Зоны чёрных списков, проверяемые при подключении клиента, по одной в строке; зона*2 даёт списку двойной "
+"вес. Нет строк — проверки нет."
+
+msgid "Client networks that are never checked against the blocklists, one per row."
+msgstr ""
+"Сети клиентов, которые никогда не проверяются по чёрным спискам, по одной в строке."
+
+msgid "Host names of domain controllers, optionally with :port, one per row. They are tried in order."
+msgstr "Имена контроллеров домена, при необходимости с :порт, по одному в строке. Опрашиваются по порядку."
+
+msgid "Used when signing all our domains is off: sender domains to sign, one per row."
+msgstr ""
+"Используется, когда подпись всех наших доменов выключена: домены отправителей для подписи, по одному в "
+"строке."
+
+msgid ""
+"Inbound next hop for single domains: domain, host and port (25 if empty). Domains without"
+" a route use the inbound next hop."
+msgstr ""
+"Свой следующий узел для отдельных доменов: домен, узел и порт (пусто — 25). Домены без "
+"маршрута идут на общий следующий узел для входящих."
+
+msgid ""
+"Attachments with these extensions match the \"dangerous attachment\" condition of rules (one per row, "
+"without the dot)."
+msgstr ""
+"Вложения с этими расширениями подпадают под условие правил «опасное вложение» (по одному в строке, без "
+"точки)."
+
+msgid "Create"
+msgstr "Создать"
+
+msgid "Edit"
+msgstr "Изменить"
+
+msgid "Every change also applies the mail service configuration (a root task)."
+msgstr "Каждое изменение сразу применяется к почтовой службе (задача root)."
+
+msgid "No entries."
+msgstr "Записей нет."
+
+msgid "Port"
+msgstr "Порт"
+
+msgid "Remove the selected entry?"
+msgstr "Удалить выбранную запись?"
 

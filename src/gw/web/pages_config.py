@@ -15,7 +15,7 @@ from gw.i18n import tr
 from gw.mail import dkim_sign
 from gw.settings import REGISTRY, SettingsService
 from gw.settings.validators import items
-from gw.web import labels
+from gw.web import labels, setting_forms
 from gw.web.core import actor, back, form, need, render, web
 
 router = APIRouter()
@@ -170,7 +170,7 @@ def field_view(
 ) -> dict[str, Any]:
     d = REGISTRY[key]
     value = svc.get(key) if posted is None else posted
-    return {
+    return setting_forms.decorate({
         "key": key,
         "label": tr(d.label, lang),
         "hint": tr(d.hint, lang),
@@ -184,7 +184,7 @@ def field_view(
         "changed": not svc.is_default(key),
         "invalid": svc.stored_invalid(key),
         "error": error,
-    }
+    }, key, value, lang)
 
 
 def _page(
@@ -196,6 +196,7 @@ def _page(
     errors: dict | None = None,
     status: int = 200,
     note: str = "",
+    grid_error: str = "",
 ):
     title, tabs, _apply = PAGES[page]
     tab_keys = {t: (label, keys) for t, label, keys in tabs}
@@ -209,6 +210,11 @@ def _page(
         ]
         domains = svc.get("mail.relay_domains")
         dkim = _dkim_view(svc) if (page, tab) == ("mailproxy", "dkim") else None
+        grids = [
+            setting_forms.grid_view(f["key"], f["label"], f["hint"], svc.get(f["key"]), p.language,
+                                    f["error"] or grid_error)
+            for f in fields
+        ] if (page, tab) in setting_forms.GRIDS else []
     base = PATHS[page]
     items = [(t, tr(label, p.language), f"{base}?tab={t}") for t, label, _k in tabs]
     return render(
@@ -226,7 +232,8 @@ def _page(
         note=note,
         domains=domains,
         dkim=dkim,
-        error=tr("Nothing was saved: correct the marked fields.", p.language) if errors else "",
+        grids=grids,
+        error=tr("Nothing was saved: correct the marked fields.", p.language) if errors or grid_error else "",
     )
 
 
@@ -266,11 +273,17 @@ def _route(page: str):
         data = await form(request, p)
         _title, tabs, apply = PAGES[page]
         keys = next((k for t, _l, k in tabs if t == tab), tabs[0][2])
-        posted = {k: data.get(k, "") for k in keys}
         w = web(request)
         with w.factory() as session:
-            errors = SettingsService(session).set_many(posted, actor(p))
+            svc = SettingsService(session)
+            posted = setting_forms.collect(data, keys, svc.get)
+            if not posted:  # a grid operation on an entry that no longer exists: nothing to do
+                return back(f"{PATHS[page]}?tab={tab}")
+            errors = svc.set_many(posted, actor(p))
         if errors:
+            if "__op" in data:  # a grid entry: the page shows the reason above the grid
+                return _page(request, p, page, tab, None, None, status=400,
+                             grid_error=labels.setting_error(next(iter(errors.values())), p.language))
             return _page(request, p, page, tab, posted, errors, status=400)
         if apply and keys:
             rootreq.submit(w.data_dir, "apply", {}, actor(p))

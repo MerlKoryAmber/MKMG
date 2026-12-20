@@ -27,27 +27,28 @@ MAIL_DEFS = [
     SettingDef(
         key="mail.relay_domains",
         label="Accepted domains",
-        hint="Domains the gateway accepts inbound mail for on port 25, separated by spaces or commas. "
+        hint="Domains the gateway accepts inbound mail for on port 25, one per row. "
              "Mail for any other domain is refused.",
         type=str, default="", validate=v.domain_list,
     ),
     SettingDef(
         key="mail.trusted_networks",
         label="Internal mail servers",
-        hint="Networks allowed to send outbound mail through port 26, separated by spaces or commas.",
+        hint="Networks allowed to send outbound mail through port 26, one per row (e.g. 10.0.0.0/8).",
         type=str, default="127.0.0.0/8", validate=v.network_list,
     ),
     SettingDef(
         key="mail.inbound_next_hop",
         label="Inbound next hop",
-        hint="Where checked inbound mail goes, as [host] or [host]:port. Empty: mail waits in the queue.",
+        hint="Where checked inbound mail goes: host name or IP address and port (25 if empty). "
+             "Empty host: mail waits in the queue.",
         type=str, default="", validate=v.next_hop,
     ),
     SettingDef(
         key="mail.outbound_next_hop",
         label="Outbound next hop",
-        hint="Where checked outbound mail goes, as [host] or [host]:port. Empty: mail waits in the queue "
-             "(the gateway does not deliver to the internet by itself).",
+        hint="Where checked outbound mail goes: host name or IP address and port (25 if empty). Empty host: "
+             "mail waits in the queue (the gateway does not deliver to the internet by itself).",
         type=str, default="", validate=v.next_hop,
     ),
     SettingDef(
@@ -79,8 +80,8 @@ MAIL_DEFS = [
     SettingDef(
         key="dnsbl.sites",
         label="DNS blocklists",
-        hint="Blocklist zones checked when a client connects, separated by spaces or commas; "
-             "zone*2 gives a list double weight. Empty: no blocklist check.",
+        hint="Blocklist zones checked when a client connects, one per row; zone*2 gives a list double "
+             "weight. No rows: no blocklist check.",
         type=str, default="", validate=v.dnsbl_sites,
     ),
     SettingDef(
@@ -196,8 +197,7 @@ MAIL_DEFS = [
     SettingDef(
         key="dnsbl.skip_networks",
         label="Networks without blocklist check",
-        hint="Client networks that are never checked against the blocklists, separated by spaces or "
-             "commas.",
+        hint="Client networks that are never checked against the blocklists, one per row.",
         type=str, default="", validate=v.network_list,
     ),
     # --- Active Directory recipient check ------------------------------------------------------
@@ -211,8 +211,8 @@ MAIL_DEFS = [
     SettingDef(
         key="ad.servers",
         label="Domain controllers",
-        hint="Host names of domain controllers, optionally with :port, separated by spaces or commas. "
-             "They are tried in order.",
+        hint="Host names of domain controllers, optionally with :port, one per row. They are tried in "
+             "order.",
         type=str, default="", validate=v.ad_servers,
     ),
     SettingDef(

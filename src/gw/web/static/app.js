@@ -96,7 +96,7 @@
     if (a[1] < b[1]) { return -1; }
     return a[1] > b[1] ? 1 : 0;
   }
-  document.querySelectorAll("table.grid:not(.kv)").forEach(function (table) {
+  document.querySelectorAll("table.grid:not(.kv):not(.props):not(.list-edit)").forEach(function (table) {
     var head = table.tHead ? table.tHead.rows[0] : table.rows[0];
     var body = table.tBodies[0];
     if (!head || !body || body.rows.length < 2) { return; }
@@ -124,6 +124,97 @@
       if (ev.target.closest("a, button, input, select, label")) { return; }
       window.location.href = tr.dataset.href;
     });
+  });
+
+  // --- settings in the the other gateway manner ------------------------------------------------------------------------
+  function dialog(name) { return document.querySelector("[data-dialog='" + name + "']"); }
+  function openDialog(d) {
+    d.classList.remove("hidden");
+    var first = d.querySelector("input:not([type=hidden]):not([disabled]), select");
+    if (first) { first.focus(); }
+  }
+  document.addEventListener("click", function (ev) {
+    var c = ev.target.closest("[data-dialog-cancel]");
+    if (c) { c.closest(".modal-overlay").classList.add("hidden"); }
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") {
+      document.querySelectorAll(".modal-overlay[data-dialog]").forEach(function (d) { d.classList.add("hidden"); });
+    }
+  });
+  function selectRow(table, tr) {
+    table.querySelectorAll("tbody tr.selected").forEach(function (r) { r.classList.remove("selected"); });
+    tr.classList.add("selected");
+  }
+  // property grid: select a row, Edit (or double click / Enter) opens the window of that value
+  document.querySelectorAll("table[data-props]").forEach(function (table) {
+    var bar = table.closest(".table-wrap").previousElementSibling;
+    var edit = bar && bar.querySelector("[data-prop-edit]");
+    function open(tr) { var d = dialog(tr.dataset.key); if (d) { openDialog(d); } }
+    table.querySelectorAll("tbody tr").forEach(function (tr) {
+      tr.addEventListener("click", function () { selectRow(table, tr); if (edit) { edit.disabled = false; } });
+      tr.addEventListener("dblclick", function () { open(tr); });
+      tr.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { open(tr); } });
+    });
+    if (edit) {
+      edit.addEventListener("click", function () {
+        var tr = table.querySelector("tbody tr.selected");
+        if (tr) { open(tr); }
+      });
+    }
+  });
+  // list inside a value: one entry per row
+  document.addEventListener("click", function (ev) {
+    var add = ev.target.closest("[data-row-add]");
+    if (add) {
+      var body = add.parentNode.querySelector("[data-list-edit] tbody");
+      var tpl = body.querySelector("[data-row-template]");
+      var row = tpl.cloneNode(true);
+      row.classList.remove("hidden"); row.removeAttribute("data-row-template");
+      row.querySelector("input").disabled = false;
+      body.insertBefore(row, tpl);
+      row.querySelector("input").focus();
+      return;
+    }
+    var rm = ev.target.closest("[data-row-remove]");
+    if (rm) { rm.closest("tr").remove(); }
+  });
+  // grid of entries: Create / Edit / Remove
+  document.querySelectorAll("[data-list-grid]").forEach(function (box) {
+    var key = box.dataset.listGrid;
+    var table = box.querySelector("table[data-entries]");
+    var d = dialog("grid-" + key);
+    var editBtn = box.querySelector("[data-grid-edit]");
+    var rmBtn = box.querySelector("[data-grid-remove]");
+    var rmForm = document.getElementById("rm-" + key);
+    function fill(op, tr) {
+      var f = d.querySelector("form");
+      f.elements.__op.value = op;
+      f.elements.__idx.value = tr ? tr.dataset.idx : "";
+      var title = d.querySelector(".modal-title");
+      title.textContent = op === "add" ? title.dataset.titleAdd : title.dataset.titleEdit;
+      for (var i = 0; f.elements["c" + i]; i++) {
+        var v = tr ? tr.cells[i].textContent.trim() : "";
+        f.elements["c" + i].value = v === "—" ? "" : v;
+      }
+      openDialog(d);
+    }
+    table.querySelectorAll("tbody tr[data-idx]").forEach(function (tr) {
+      tr.addEventListener("click", function () {
+        selectRow(table, tr);
+        if (editBtn) { editBtn.disabled = false; }
+        if (rmBtn) { rmBtn.disabled = false; rmForm.elements.__idx.value = tr.dataset.idx; }
+      });
+      tr.addEventListener("dblclick", function () { if (d) { fill("edit", tr); } });
+    });
+    var create = box.querySelector("[data-grid-create]");
+    if (create) { create.addEventListener("click", function () { fill("add", null); }); }
+    if (editBtn) {
+      editBtn.addEventListener("click", function () {
+        var tr = table.querySelector("tbody tr.selected");
+        if (tr) { fill("edit", tr); }
+      });
+    }
   });
 
   // item editors: show only the value fields of the chosen object type

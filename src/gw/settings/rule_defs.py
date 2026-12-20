@@ -16,7 +16,7 @@ RULE_DEFS = [
         key="rules.dangerous_extensions",
         label="Dangerous file extensions",
         hint="Attachments with these extensions match the \"dangerous attachment\" condition of rules "
-             "(comma-separated, without the dot).",
+             "(one per row, without the dot).",
         type=str, default="exe,com,scr,pif,bat,cmd,vbs,vbe,js,jse,wsf,wsh,hta,cpl,msi,msp,ps1,lnk,jar,reg",
         validate=v.extension_list,
     ),

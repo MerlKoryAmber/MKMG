@@ -80,6 +80,17 @@ a { color: #2f4a7a; }
   min-width: 0; overflow-x: auto; }
 .content { min-width: 0; }
 td.detail { overflow-wrap: anywhere; min-width: 14em; }
+.grid-toolbar { display: flex; gap: 8px; margin: 0 0 8px; }
+table.grid.props td:first-child { width: 40%; }
+table.grid.props tbody tr, table.grid[data-entries] tbody tr:not(.empty) { cursor: pointer; }
+table.grid.props tbody tr:hover td, table.grid[data-entries] tbody tr:not(.empty):hover td { background: #f7f8fa; }
+table.grid tbody tr.selected td { background: #fbf3e2; }
+.modal-card.wide { width: min(560px, 94vw); }
+.modal-card .field { max-width: none; }
+.modal-card input:not([type=checkbox]):not([type=radio]), .modal-card select { max-width: none; }
+table.list-edit { margin-bottom: 8px; }
+table.list-edit td { border-bottom: 0; padding: 3px 0; }
+table.list-edit td.row-actions { width: 1%; padding-left: 8px; white-space: nowrap; }
 tr.row-link { cursor: pointer; }
 tr.row-link:hover td { background: #f7f8fa; }
 tr.row-link.selected td { background: #fbf3e2; }
