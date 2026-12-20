@@ -41,6 +41,8 @@ def test_on_buttons_banner_sign_in_and_audit(engine, starter, vault, tmp_path):
     dash = client.get("/dashboard")
     assert dash.status_code == 200 and "dev-banner" in dash.text and "claude-admin" in dash.text
     assert starter.scalars(select(Audit).where(Audit.action == "login.dev")).first().object == "claude-admin"
+    log = client.get("/audit").text
+    assert "Вход без пароля (режим разработки)" in log and "login:claude-admin" not in log
     # unknown or disabled: no session
     fresh, _ = make_client(engine, vault, tmp_path, dev_passwordless=True)
     for name in ("claude-nobody", "claude-audit"):

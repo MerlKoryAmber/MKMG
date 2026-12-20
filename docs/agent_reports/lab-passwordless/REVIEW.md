@@ -107,3 +107,93 @@
 ✅ Проверено автоматически: diff vs `main`, чтение кода и образца MK FW, ruff, pytest **289 passed / 3 skipped**, `bash -n install.sh` **0**, мутация проверки флага → **1 FAIL**, зонды TestClient (выкл./вкл., роли, портал, заголовки, методы, блокировка), i18n-тест в общем прогоне, `graphify update` **2099 / 4798**.
 
 👀 Требует ручной проверки: стенд Cursor не открывал — включение на лабе, гейт 119/119, вид кнопок и плашки в браузере, соседи после выкладки. Приёмка — владелец, в консоли `https://<стенд>:8006/`.
+
+---
+
+## Раунд 2
+
+Исполнитель: Cursor (проверяющий). Автор кода: Claude.
+ТЗ: `docs/cursor/TASK-cursor-review-lab-passwordless-round2.md`.
+Предмет: последний коммит на `feature/lab-passwordless` после `a1cd2cb` — `86a3d84`. `HEAD` = `86a3d84`. `main` = `0d1ae6c`.
+Время: 20.12.2026, 13:50 МСК.
+Код не правился. Мутации — правка на месте, затем `git checkout -- src/gw/web/core.py`. Коммит не делался, стенд не трогался. Раунд 1 выше не менялся. Дописан только этот раздел.
+
+Дерево на старте чистое. После мутаций `git status` снова чистый (кроме этого отчёта).
+
+### Команды и сырые числа
+
+- `git diff main...HEAD --shortstat`: **20** файлов, **338** insertions, **9** deletions. Коммит `86a3d84`: **11** файлов, **166** / **7**.
+- pytest: `C:\Code\MKMG\.venv`, `PYTHONPATH=src`: **290 passed, 3 skipped**, 1 warning (`StarletteDeprecationWarning`), 76.55 с. В раунде 1 было 289; добавлен один тест. Пропуски: POSIX.
+- ruff (`src tests`): All checks passed.
+- `"C:\Program Files\Git\bin\bash.exe" -n scripts/install.sh`: код выхода **0**. `--help`: код **0**, в тексте есть `[--dev-passwordless on|off]` и описание ключа (строки 6 и 18–19).
+- `tools/deploy-stand.ps1`: первые байты `23 20` (`# `), BOM нет. То же начало, что у `main`.
+- Мутация 1 (ТЗ): в `core.render` условие портала снято, осталось `bool(w.extra.get("dev_passwordless"))` → полный pytest **1 failed, 289 passed, 3 skipped**. Упал `test_portal_untouched_role_kept_buttons_after_typo`: на `GET /portal/login` снова есть `dev-banner`. После отката тот же файл: **4 passed**.
+- Мутация 2 (дополнительно): снята только проверка `p.kind == "console"`, путь `/portal*` оставлен → `tests/test_dev_login.py` **4 passed**. Страницы портала после входа набор не открывает; их закрывает `path.startswith("/portal")`.
+- Локально (TestClient, не стенд), без записи в репозиторий, флаг вкл.:
+  - `GET /login`: плашка и кнопки. Неверный пароль → **401**, плашка есть, `/login/dev` и «Sign in as» на месте.
+  - `POST /login/dev` как `claude-qmanager` → 303 `/dashboard`, сессия `kind=console role=qmanager`, `/rules` и `/config/users` и `/audit` → **403**, на `/dashboard` плашка есть. `claude-helpdesk` → 303 `/dashboard` с плашкой.
+  - `GET /portal/login`: **200**, `dev-banner` нет, `/login/dev` нет. `POST /portal/login` с пустым и неверным паролем → **401**, плашки нет. Верный bind → 303 `/portal`. `GET /portal`, `/portal/q/spam`, `/portal/q/attachment`, `/portal/lists/welcome`, `/portal/lists/block` — **200**, плашки нет. Портальная сессия на `/dashboard` → **303**.
+  - После `POST /login/dev` как `claude-admin`: `/audit` en — `claude-admin (sign-in)`, сырого `login:claude-admin` нет, действие «Sign-in without a password (development mode)». ru — `claude-admin (вход)`, «Вход без пароля (режим разработки)». После блокировки `claude-helpdesk` актор на `/audit` — `claude-helpdesk (sign-in)`, сырого `login:` нет.
+  - После 6 неверных паролей вход паролем **401**, `POST /login/dev` → **303** `/dashboard` и cookie.
+- Флаг выкл.: `GET`/`HEAD`/`POST`/`PUT`/`PATCH`/`DELETE /login/dev` → **404**, cookie нет. `OPTIONS` и `TRACE` → **405**, заголовок `Allow: DELETE, GET, POST, HEAD, PUT, PATCH`. `GET /Login/dev` и `/login/DEV` → **404**. `POST /login/dev/` → **307** на `/login/dev`.
+- Флаг вкл., не POST: `GET`/`HEAD`/`PUT`/`PATCH`/`DELETE /login/dev` → **303** `/login`, cookie нет. `OPTIONS`/`TRACE` → **405**.
+- `mkmg-web` без `console=True`: `POST /login/dev` → **404**.
+- Стенд Cursor не открывал.
+- `tools\graphify.ps1 update .` → **2113** узлов, **4814** рёбер.
+
+### Закрытие находок раунда 1
+
+| р1 | Суть | Статус | Доказательство |
+| --- | --- | --- | --- |
+| важно 1 | плашка режима на портале владельца ящика | **закрыто** | `core.py:116-118`: флаг шаблона только если путь не `/portal*` и сессии нет или `kind=console`. Зонд: `/portal/login`, 401 и пять страниц портала без `dev-banner`. Мутация условия → 1 FAIL на `GET /portal/login`. |
+| мелочь 1 | после неверного пароля пропадают кнопки «Войти как» | **закрыто** | `pages_session.py:117`: в ветке 401 снова `dev_users=_dev_users(request)`. Зонд: 401, `/login/dev` и «Sign in as» есть. Тест `tests/test_dev_login.py:59-60`. |
+| мелочь 2 | `GET /login/dev` отвечал 405 | **закрыто** | `pages_session.py:138-144`: выкл. → 404 на GET/HEAD/POST/PUT/PATCH/DELETE; вкл. и не POST → 303 `/login`. Тест: GET выкл. → 404 (`:27`), GET вкл. → `/login` (`:61`). Хвост OPTIONS/TRACE — мелочь 1 этого раунда. |
+| мелочь 3 | `install.sh --help` без `--dev-passwordless` | **закрыто** | `install.sh:6,33`: usage с ключом, `sed -n '2,19p'`. Прогон `--help` печатает оба фрагмента. |
+| мелочь 4 | в SKELETON не было `/login/dev` | **закрыто** | `docs/SKELETON.md:95`: `POST /login/dev`, лаба, выкл. → 404. |
+| мелочь 5 | UTF-8 BOM в `tools/deploy-stand.ps1` | **закрыто** | Файл начинается с `23 20`, как `main`. |
+| мелочь 6 | тесты не закрывали портал, роль и GET | **частично** | Добавлен `test_portal_untouched_role_kept_buttons_after_typo`: портал login без плашки, кнопки после опечатки, GET, qmanager и 403 на `/config/users`. Нет: 401 портала, страницы карантина после входа, актор на `/audit`, PUT. Мутация проверки `kind` набор не роняет. |
+| мелочь 7 | актор `login:имя` в журнале аудита | **закрыто** | `labels.py:121-122`, `messages.po:2258-2259`. Зонд `/audit`: `claude-admin (sign-in)` / `(вход)`; то же для `user.locked`. Тест страницу аудита не открывает (qmanager получает 403). |
+| README | оговорка про блокировку и портал | **закрыто** | `README.md:19-20`: блокировка кнопок не касается, портал режимом не затронут. |
+
+### Находки
+
+#### критично
+
+Нет. Путь письма эта правка не меняет. Выключенный режим не выдаёт сессию. Портал по-прежнему требует пароль AD.
+
+#### важно
+
+Нет. Плашка и флаг шаблона на портале сняты; консоль при включённом флаге плашку показывает.
+
+#### мелочь
+
+1. **`OPTIONS` и `TRACE /login/dev` по-прежнему 405**  
+   `src/gw/web/pages_session.py:138`  
+   Суть: ТЗ р2 — выкл. → 404 на любой метод; вкл. и не POST → `/login`. В маршрут внесены GET/HEAD/POST/PUT/PATCH/DELETE. Starlette на неперечисленный метод отвечает 405 до обработчика, проверка флага не вызывается. Обхода входа нет, cookie нет.  
+   Доказано: TestClient, флаг выкл. и вкл.: `OPTIONS` и `TRACE` → **405**, `Allow: DELETE, GET, POST, HEAD, PUT, PATCH`. GET при выкл. уже **404**.  
+   Предлагаю: при выключенном флаге любой метод, включая OPTIONS, отвечает 404 (перехват до маршрутизации или полный список методов). Тест на OPTIONS.
+
+2. **Новый тест не открывает страницы портала после входа, 401 и журнал аудита**  
+   `tests/test_dev_login.py:52-67`  
+   Суть: р1 предлагал проверить и `GET /portal/login`, и страницу портала без `dev-banner`. Сейчас проверяется только страница входа портала. Роль qmanager проверяется 403 на `/config/users`; `/rules` в этом тесте нет (зонд: тоже 403). Актор `login:` тест не видит: у qmanager `/audit` → 403, вход admin в первом тесте смотрит только строку БД. Мутация «снять `p.kind == "console"`» даёт **4 passed**.  
+   Доказано: чтение теста; мутация 2; зонды 401 портала, пяти страниц портала и `/audit` выше — поведение кода верное, набор его не держит.  
+   Предлагаю: в том же тесте после входа на портал открыть `/portal` (нужен `ad_bind`); отдельно admin после `POST /login/dev` читает `/audit` и видит подпись актора без префикса `login:`.
+
+3. **CHANGELOG не догнал правку р1: плашка «на всех страницах» и 289 тестов**  
+   `CHANGELOG.md:6-9`  
+   Суть: после `86a3d84` портал плашку не показывает, pytest здесь **290**. CHANGELOG в этом коммите не менялся: «на всех страницах — красная плашка», «тесты 289». README оговорку про портал получил.  
+   Доказано: чтение CHANGELOG; pytest 290.  
+   Предлагаю: плашка на страницах консоли, портал без плашки; число тестов 290.
+
+### Что предлагаю не считать дефектом этой проверки
+
+- `POST /login/dev/` по-прежнему **307** на `/login/dev`, затем 404 или вход — как в раунде 1.
+- Вход без пароля обходит блокировку: README это теперь пишет.
+- Проверка `p.kind == "console"` при живых маршрутах `/portal*` почти запасная: все страницы портала начинаются с `/portal`. Имеет смысл оставить.
+- CSRF на `/login/dev` нет — как на обычном `POST /login` с этапа 5.
+
+---
+
+✅ Проверено автоматически: diff `86a3d84` и ветки vs `main`, чтение кода, ruff, pytest **290 passed / 3 skipped**, `bash -n install.sh` **0**, `--help` с ключом, BOM снят, мутация условия портала → **1 FAIL**, зонды TestClient (портал login/401/карантин, кнопки после опечатки, методы, qmanager, аудит, блокировка), `graphify update` **2113 / 4814**.
+
+👀 Требует ручной проверки: стенд Cursor не открывал — вид консоли и портала в браузере на лабе, гейт, соседи после выкладки. Приёмка — владелец.
