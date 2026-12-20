@@ -55,14 +55,15 @@ def table_msgids():
 
 def extracted_msgids():
     method_map = [("web/templates/**.html", "jinja2"), ("**.py", "python")]
-    keywords = {"_": None, "gettext": None, "ngettext": (1, 2), "tr": (1,)}
+    # refusals shown in the console carry their console text as the 2nd argument (``ui``)
+    keywords = {"_": None, "gettext": None, "ngettext": (1, 2), "tr": (1,), "AuthError": (2,),
+                "SettingError": (2,), "QuarantineError": (1,), "RuleError": (1,)}
     for _file, _line, msg, _comments, _ctx in extract_from_dir(
             str(SRC), method_map=method_map, keywords=keywords,
             options_map={"web/templates/**.html": {"extensions": "jinja2.ext.i18n"}}):
-        if isinstance(msg, tuple):
-            yield from (m for m in msg if m)
-        elif msg:
-            yield msg
+        for m in (msg if isinstance(msg, tuple) else (msg,)):
+            if m and any(c.isalpha() for c in m):  # separators such as ", " are not interface text
+                yield m
 
 
 def all_msgids() -> set[str]:

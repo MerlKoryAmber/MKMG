@@ -267,12 +267,13 @@ echo "health check failed for $VERSION" >&2
 journalctl -u mkmg-web -u mkmg-policy -n 30 --no-pager >&2 || true
 if [[ -n "$PREV" && "$PREV" != "$REL" && -x "$PREV/venv/bin/mkmg" ]]; then
   log "rolling back to $PREV"; ln -sfn "$PREV" "$PREFIX/current"; systemctl restart mkmg-web
+  systemctl restart mkmg-console 2>/dev/null || true  # it may already run the new release
   # an older release may not have the policy command: Postfix then answers 451 (retry), mail waits
   systemctl restart mkmg-policy || true
   if wait_health; then log "rollback OK: $(curl -fsS "http://127.0.0.1:$PORT/health")"
   else echo "rollback to $PREV did not come up either" >&2; fi
 else
   log "no previous release to roll back to; stopping mkmg-web and mkmg-policy"
-  systemctl stop mkmg-web mkmg-policy || true
+  systemctl stop mkmg-web mkmg-policy mkmg-console || true
 fi
 exit 1

@@ -53,7 +53,8 @@ def test_portal_login_by_ad_and_only_own_items(app, factory, session, monkeypatc
     r = client.post("/portal/login", data={"name": "claude-user", "password": "wrong", "lang": "en"})
     assert r.status_code == 401
     r = client.post("/portal/login", data={"name": "nobody", "password": "claude-ad-pass", "lang": "en"})
-    assert r.status_code == 401 and binds == ["claude-user@example.local"]  # unknown login: AD not even asked
+    assert r.status_code == 401 and binds[0] == "claude-user@example.local"
+    assert binds[1].endswith("@invalid")  # unknown login: the same AD round trip, with a name that cannot exist
     r = client.post("/portal/login", data={"name": "claude-user", "password": "claude-ad-pass", "lang": "en"},
                     follow_redirects=False)
     assert r.status_code == 303
@@ -89,8 +90,10 @@ def test_portal_never_shows_or_releases_a_virus(app, factory, session, monkeypat
     assert r.status_code == 303
     token = csrf(client, "/portal/q/spam")
     client.post("/portal/q/spam", data={"csrf": token, "action": "release", "ids[]": [str(item.id)]})
+    client.post("/portal/q/spam", data={"csrf": token, "action": "delete", "ids[]": [str(item.id)]})
+    client.post(f"/portal/q/spam/{item.id}", data={"csrf": token, "action": "delete"})
     with factory() as s:
-        assert s.get(QuarantineItem, item.id).state == "held"
+        assert s.get(QuarantineItem, item.id).state == "held"  # neither released nor deleted from the portal
 
 
 def test_portal_lists_change_the_decision_for_that_mailbox_only(app, factory, session, monkeypatch, vault):
@@ -118,11 +121,27 @@ def test_blocklist_raises_score_for_that_mailbox_only(factory, starter, monkeypa
 
 
 def test_outbound_mail_ignores_personal_lists(factory, starter, monkeypatch, vault):
+    # the recipient is one of our mailboxes with a blocklist entry for the sender: inbound it would be blocked
     add_owner(starter, "u@example.local", OWNER)
-    userlists.add(starter, OWNER, "block", "u@example.local", "test")
+    userlists.add(starter, OWNER, "block", "pest@example.org", "test")
     rc, sm = run(factory, monkeypatch, vault, b"Subject: s\n\nx\n",
-                 env("someone@example.org", direction="out", sender="u@example.local"), score=0.5)
-    assert rc == 0 and sm.rcpts() == [["someone@example.org"]]
+                 env("u@example.local", direction="out", sender="pest@example.org"), score=0.5)
+    assert rc == 0 and sm.rcpts() == [["u@example.local"]]
+
+
+def test_portal_sign_in_is_throttled(app, session):
+    from gw.web import pages_session
+
+    client, _host, binds = app
+    _owner(session)
+    pages_session.PORTAL_THROTTLE._fails.clear()
+    for _ in range(5):
+        r = client.post("/portal/login", data={"name": "claude-user", "password": "wrong", "lang": "en"})
+        assert r.status_code == 401
+    n = len(binds)
+    r = client.post("/portal/login", data={"name": "claude-user", "password": "claude-ad-pass", "lang": "en"})
+    assert r.status_code == 401 and len(binds) == n  # locked: AD is not asked, the right password is refused
+    pages_session.PORTAL_THROTTLE._fails.clear()
 
 
 def test_list_patterns_are_checked():
@@ -178,6 +197,20 @@ def test_request_shapes_are_checked(tmp_path):
         with pytest.raises(rootreq.RequestError):
             rootreq.submit(str(tmp_path), kind, args, "t")
     assert not list((tmp_path / "requests").glob("*.json")) if (tmp_path / "requests").exists() else True
+
+
+@pytest.mark.skipif(not hasattr(__import__("os"), "O_NOFOLLOW"), reason="POSIX only")
+def test_root_side_never_follows_links(tmp_path):
+    import os
+
+    rootreq.submit(str(tmp_path), "apply", {}, "t")
+    secret = tmp_path / "secret.json"
+    secret.write_text("{}")
+    req = next((tmp_path / "requests").glob("*.json"))
+    req.unlink()
+    os.symlink(secret, req)
+    rootreq.run_all(str(tmp_path), "/bin/true", run=lambda *a, **k: None)
+    assert secret.exists() and [r["state"] for r in rootreq.recent(str(tmp_path))] == ["rejected"]
 
 
 def test_run_all_runs_fixed_commands_and_records(tmp_path):

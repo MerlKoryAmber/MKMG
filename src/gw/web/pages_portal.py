@@ -17,6 +17,7 @@ from gw.i18n import tr
 from gw.quarantine import store as qstore
 from gw.quarantine.view import view
 from gw.rules import userlists
+from gw.web import labels
 from gw.web.core import actor, back, form, need, render, web
 from gw.web.pages_quarantine import _act, _ids, items_query
 
@@ -187,6 +188,6 @@ async def portal_lists_action(request: Request, kind: str):
                 editable=True,
                 base=f"/portal/lists/{kind}",
                 portal=True,
-                error=str(exc),
+                error=labels.error(exc, p.language),
             )
     return back(f"/portal/lists/{kind}", "added")

@@ -74,6 +74,11 @@ TOUCH_EVERY = timedelta(seconds=60)
 class AuthError(ValueError):
     """Bad input for an account (name, role, password)."""
 
+    def __init__(self, message: str, ui: str | None = None, **params: object) -> None:
+        super().__init__(message)
+        self.ui = ui
+        self.params = params
+
 
 @dataclass(frozen=True)
 class Principal:
@@ -119,7 +124,8 @@ def verify_password(password: str, stored: str) -> bool:
 def check_password_rules(session: Session, password: str) -> None:
     minimum = SettingsService(session).get("web.password_min_length")
     if len(password) < minimum:
-        raise AuthError(f"password must be at least {minimum} characters")
+        raise AuthError(f"password must be at least {minimum} characters",
+                        "The password must be at least {n} characters long", n=minimum)
 
 
 # --- accounts ----------------------------------------------------------------------------------------------
@@ -128,11 +134,12 @@ def add_user(
 ) -> ConsoleUser:
     name = name.strip().lower()
     if not NAME_RE.match(name):
-        raise AuthError("name: letters, digits, dot, dash and underscore; up to 64 characters")
+        raise AuthError("name: letters, digits, dot, dash and underscore; up to 64 characters",
+                        "User name: letters, digits, dot, dash and underscore; up to 64 characters")
     if role not in ROLES:
-        raise AuthError(f"role must be one of: {', '.join(ROLES)}")
+        raise AuthError(f"role must be one of: {', '.join(ROLES)}", "Choose a role from the list")
     if session.scalars(select(ConsoleUser).where(ConsoleUser.name == name)).first() is not None:
-        raise AuthError(f"user {name} already exists")
+        raise AuthError(f"user {name} already exists", "A user named {name} already exists", name=name)
     check_password_rules(session, password)
     user = ConsoleUser(
         name=name,
@@ -163,7 +170,7 @@ def update_user(
     old = f"{user.role} enabled={user.enabled}"
     if role is not None:
         if role not in ROLES:
-            raise AuthError(f"role must be one of: {', '.join(ROLES)}")
+            raise AuthError(f"role must be one of: {', '.join(ROLES)}", "Choose a role from the list")
         user.role = role
     if enabled is not None:
         user.enabled = enabled
@@ -206,13 +213,14 @@ def _last_admin_guard(session: Session, user: ConsoleUser) -> None:
     ).first()
     if others is None:
         session.rollback()
-        raise AuthError("the last enabled administrator cannot be removed, disabled or demoted")
+        raise AuthError("the last enabled administrator cannot be removed, disabled or demoted",
+                        "The last enabled administrator cannot be removed, disabled or demoted")
 
 
 def get_user(session: Session, name: str) -> ConsoleUser:
     user = session.scalars(select(ConsoleUser).where(ConsoleUser.name == name.strip().lower())).first()
     if user is None:
-        raise AuthError(f"no such user: {name}")
+        raise AuthError(f"no such user: {name}", "No user named {name}", name=name)
     return user
 
 

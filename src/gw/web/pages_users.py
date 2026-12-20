@@ -14,7 +14,7 @@ from gw.db.models_console import ConsoleUser
 from gw.i18n import tr
 from gw.mail import ad
 from gw.settings import SettingsService
-from gw.web import auth
+from gw.web import auth, labels
 from gw.web.core import actor, back, form, need, render, web
 from gw.web.pages_config import AD_KEYS, field_view
 
@@ -95,7 +95,7 @@ async def users_action(request: Request, tab: str = ""):
             try:
                 rootreq.submit(w.data_dir, "ad-secret", {"password": str(data["password"])}, actor(p))
             except rootreq.RequestError as exc:
-                return _users_page(request, p, "ldap", str(exc), 400)
+                return _users_page(request, p, "ldap", labels.error(exc, p.language), 400)
         else:
             rootreq.submit(w.data_dir, "ad-sync", {}, actor(p))
         return back("/config/users?tab=ldap&ok=requested")
@@ -130,7 +130,7 @@ async def users_action(request: Request, tab: str = ""):
                 )
                 return back("/config/users", "saved")
         except auth.AuthError as exc:
-            return _users_page(request, p, "local", str(exc), 400)
+            return _users_page(request, p, "local", labels.error(exc, p.language), 400)
     return back("/config/users")
 
 

@@ -64,7 +64,7 @@ def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, 
         pages_stats,
         pages_users,
     )
-    from gw.web.core import Forbidden, LoginRequired, Web, principal, render
+    from gw.web.core import Forbidden, LoginRequired, StaleForm, Web, principal, render
 
     run = extra.pop("run", None)
     app.state.web = Web(
@@ -80,6 +80,14 @@ def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, 
     def _login(request: Request, exc: LoginRequired):
         target = "/portal/login" if exc.portal else f"/login?next={request.url.path}"
         return RedirectResponse(target, status_code=303)
+
+    @app.exception_handler(StaleForm)
+    def _stale(request: Request, _exc: StaleForm):
+        p = principal(request)
+        lang = p.language if p else "en"
+        return render(request, "message.html", p, tr("Page out of date", lang), status=403,
+                      text=tr("This form is out of date or was opened in another sign-in. "
+                              "Reload the page and try again.", lang))
 
     @app.exception_handler(Forbidden)
     def _forbidden(request: Request, _exc: Forbidden):

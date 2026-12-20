@@ -11,6 +11,7 @@ from gw.db.models_rules import ObjectGroup, Rule
 from gw.i18n import tr
 from gw.rules import edit, objects
 from gw.rules.engine import RuleError
+from gw.web import labels
 from gw.web.core import actor, back, form, need, render, web
 
 router = APIRouter()
@@ -70,10 +71,10 @@ def describe(type_: str, value: Any, lang: str) -> str:
         return f"{label}: {value}"
     if type_ == "spam_score":
         if isinstance(value, dict) and "setting" in value:
-            return f"{label}: {tr('setting', lang)} {value['setting']}"
+            return f"{label}: {labels.setting(value['setting'], lang)}"
         return f"{label}: {(value or {}).get('min')}"
     if type_ in RESULTS:
-        return f"{label}: {(value or {}).get('result')}"
+        return f"{label}: {labels.result(str((value or {}).get('result')), lang)}"
     if type_ == "header":
         return f"{label}: {(value or {}).get('field')} ~ {(value or {}).get('regex')}"
     if type_ in ("content_type", "filename"):
@@ -166,7 +167,7 @@ async def objects_add(request: Request, kind: str):
                 kind=kind,
                 rows=rows,
                 editable=True,
-                error=str(exc),
+                error=labels.error(exc, p.language),
             )
 
 
@@ -274,5 +275,5 @@ async def group_save(request: Request, kind: str, group_id: int):
             session.rollback()
             g = session.get(ObjectGroup, group_id)
             g.items  # noqa: B018
-            return _group_view(request, p, g, error=str(exc), status=400)
+            return _group_view(request, p, g, error=labels.error(exc, p.language), status=400)
     return back(f"/objects/{kind}/{group_id}", "saved")

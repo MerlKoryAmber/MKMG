@@ -39,6 +39,10 @@ class LoginRequired(Exception):
         self.portal = portal
 
 
+class StaleForm(Exception):
+    """The form's CSRF token does not match the session (an old page or another sign-in)."""
+
+
 class Forbidden(Exception):
     pass
 
@@ -68,6 +72,17 @@ def _env(lang: str) -> Environment:
         lstrip_blocks=True,
     )
     env.install_gettext_translations(Translations(lang), newstyle=True)
+    from gw.web import labels
+
+    env.globals.update(
+        audit_label=lambda code: labels.audit_action(code, lang),
+        task_label=lambda kind: labels.task(kind, lang),
+        queue_label=lambda name: labels.queue(name, lang),
+        audit_value=labels.value,
+        setting_label=lambda key: labels.setting(key, lang),
+        who=lambda raw: labels.actor(raw, lang),
+        result_label=lambda code: labels.result(code, lang),
+    )
     return env
 
 
@@ -78,7 +93,8 @@ def fmt_time(value: datetime | None, tz: ZoneInfo, lang: str, seconds: bool = Fa
         value = value.replace(tzinfo=UTC)
     local = value.astimezone(tz)
     pattern = ("%d.%m.%Y %H:%M" if lang == "ru" else "%Y-%m-%d %H:%M") + (":%S" if seconds else "")
-    return local.strftime(pattern)
+    # no line breaks inside a date in narrow table columns: non-breaking space and hyphen
+    return local.strftime(pattern).replace(" ", "\u00a0").replace("-", "\u2011")
 
 
 def render(
@@ -142,7 +158,7 @@ async def form(request: Request, p: auth.Principal) -> dict[str, Any]:
     data = await request.form()
     token = str(data.get("csrf", ""))
     if not token or not hmac.compare_digest(token, p.csrf):
-        raise Forbidden()
+        raise StaleForm()
     out: dict[str, Any] = {}
     for key in data:
         values = data.getlist(key)

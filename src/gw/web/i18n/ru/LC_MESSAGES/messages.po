@@ -342,13 +342,6 @@ msgstr ""
 msgid "Antivirus check"
 msgstr "Антивирусная проверка"
 
-msgid ""
-"Scan every message with ClamAV. What happens to a message with a virus is decided by the rules (starter "
-"set: virus quarantine). Content above the scanner's size limits is marked partial, not clean."
-msgstr ""
-"Проверять каждое письмо ClamAV. Что делать с письмом с вирусом, решают правила (стартовый набор — карантин "
-"вирусов). Содержимое сверх лимитов размера сканера помечается partial, а не «чисто»."
-
 msgid "Spam check"
 msgstr "Проверка на спам"
 
@@ -396,15 +389,6 @@ msgstr "КБ"
 
 msgid "Resolver for checks"
 msgstr "Резолвер для проверок"
-
-msgid ""
-"How the gateway's own resolver (used by blocklists, SPF and the spam check) finds answers: recursive asks "
-"the internet directly (recommended, many blocklists refuse public resolvers); forward sends "
-"queries to the host's resolvers, for networks that intercept DNS."
-msgstr ""
-"Как собственный резолвер шлюза (чёрные списки, SPF, проверка на спам) получает ответы: recursive — сам "
-"спрашивает интернет (рекомендуется, многие чёрные списки не отвечают публичным резолверам); "
-"forward — пересылает на резолверы хоста, для сетей, где DNS перехватывают."
 
 msgid "Notify sender on block"
 msgstr "Сообщать отправителю о блокировке"
@@ -1021,9 +1005,6 @@ msgstr "Мегабайт"
 msgid "Message"
 msgstr "Письмо"
 
-msgid "Message ID (gw_id)"
-msgstr "Идентификатор письма (gw_id)"
-
 msgid "Messages"
 msgstr "Письма"
 
@@ -1638,15 +1619,6 @@ msgstr "Учётная запись Windows (домена)"
 msgid "Write the Postfix, SpamAssassin, ClamAV and DNS files from the settings and reload them?"
 msgstr "Записать файлы Postfix, SpamAssassin, ClamAV и DNS из настроек и перечитать их?"
 
-msgid "Wrong account or password."
-msgstr "Неверная учётная запись или пароль."
-
-msgid "Wrong user name or password."
-msgstr "Неверное имя пользователя или пароль."
-
-msgid "Too many failed attempts. The account is locked for a while."
-msgstr "Слишком много неудачных попыток. Учётная запись временно заблокирована."
-
 msgid "Your role can view rules but not change them."
 msgstr "Ваша роль может просматривать правила, но не менять их."
 
@@ -1655,9 +1627,6 @@ msgstr "Ваша роль может просматривать конфигур
 
 msgid "Your role does not allow this page or action."
 msgstr "Ваша роль не даёт доступа к этой странице или действию."
-
-msgid "any"
-msgstr "любой"
 
 msgid "any content"
 msgstr "любое содержимое"
@@ -1698,9 +1667,6 @@ msgstr "порт"
 msgid "self-signed"
 msgstr "самоподписанный"
 
-msgid "setting"
-msgstr "настройка"
-
 msgid "shown as plain text: links and images are not opened"
 msgstr "показан как простой текст: ссылки и картинки не открываются"
 
@@ -1712,4 +1678,272 @@ msgstr "ожидает"
 
 msgid "Русский"
 msgstr "Русский"
+
+msgid "Added to a personal blocklist"
+msgstr "Добавлено в личный чёрный список"
+
+msgid "Added to a personal welcomelist"
+msgstr "Добавлено в личный белый список"
+
+msgid "Apply the configuration"
+msgstr "Применить конфигурацию"
+
+msgid "Being delivered"
+msgstr "Доставляется"
+
+msgid "Change the AD password"
+msgstr "Сменить пароль AD"
+
+msgid "Console account added"
+msgstr "Учётная запись консоли добавлена"
+
+msgid "Console account changed"
+msgstr "Учётная запись консоли изменена"
+
+msgid "Console account deleted"
+msgstr "Учётная запись консоли удалена"
+
+msgid "Console account locked after failed sign-ins"
+msgstr "Учётная запись консоли заблокирована после неудачных входов"
+
+msgid "Deferred (will retry)"
+msgstr "Отложено (будет повтор)"
+
+msgid "Delete queued messages"
+msgstr "Удалить письма из очереди"
+
+msgid "Download the mailbox list from AD"
+msgstr "Скачать список ящиков из AD"
+
+msgid "Flush the queue"
+msgstr "Повторить доставку очереди"
+
+msgid "Hold queued messages"
+msgstr "Задержать письма в очереди"
+
+msgid ""
+"How the gateway's own resolver (used by blocklists, SPF and the spam check) finds answers. Own recursive "
+"resolver asks the internet directly (recommended, many blocklists refuse public resolvers). "
+"Forward to the system resolvers is for networks that intercept DNS."
+msgstr ""
+"Как собственный резолвер шлюза (для чёрных списков DNS, SPF и проверки на спам) получает ответы. "
+"«Собственный рекурсивный резолвер» спрашивает интернет напрямую (рекомендуется, многие чёрные "
+"списки не отвечают публичным резолверам). «Пересылка на системные резолверы» — для сетей, где DNS "
+"перехватывается."
+
+msgid "Incoming"
+msgstr "Входящая"
+
+msgid "Install a certificate"
+msgstr "Установить сертификат"
+
+msgid "Local submission"
+msgstr "Локальная отправка"
+
+msgid "Message ID"
+msgstr "Идентификатор письма"
+
+msgid "Object group deleted"
+msgstr "Группа объектов удалена"
+
+msgid "Object group saved"
+msgstr "Группа объектов сохранена"
+
+msgid "On hold"
+msgstr "Задержано"
+
+msgid "Page out of date"
+msgstr "Страница устарела"
+
+msgid "Release held messages"
+msgstr "Отпустить задержанные письма"
+
+msgid "Removed from a personal blocklist"
+msgstr "Удалено из личного чёрного списка"
+
+msgid "Removed from a personal welcomelist"
+msgstr "Удалено из личного белого списка"
+
+msgid "Requeue messages"
+msgstr "Поставить письма в очередь заново"
+
+msgid "Restart a service"
+msgstr "Перезапустить службу"
+
+msgid "Rule deleted"
+msgstr "Правило удалено"
+
+msgid "Rule saved"
+msgstr "Правило сохранено"
+
+msgid ""
+"Scan every message with ClamAV. What happens to a message with a virus is decided by the rules (starter "
+"set: virus quarantine). Content above the scanner's size limits is marked as only partly scanned, never as "
+"clean."
+msgstr ""
+"Проверять каждое письмо ClamAV. Что делать с письмом с вирусом, решают правила (стартовый набор: вирусный "
+"карантин). Содержимое сверх лимитов сканера помечается как проверенное частично, но никогда как чистое."
+
+msgid "Server task"
+msgstr "Задача на сервере"
+
+msgid "Setting changed"
+msgstr "Настройка изменена"
+
+msgid "Status"
+msgstr "Состояние"
+
+msgid "Syslog"
+msgstr "Системный журнал"
+
+msgid "Tasks"
+msgstr "Задачи"
+
+msgid "This form is out of date or was opened in another sign-in. Reload the page and try again."
+msgstr "Форма устарела или открыта в другом сеансе входа. Обновите страницу и повторите."
+
+msgid "broken (structure)"
+msgstr "битая (структура)"
+
+msgid "correct"
+msgstr "корректная"
+
+msgid "fail"
+msgstr "не пройдена"
+
+msgid "minor defects"
+msgstr "мелкие дефекты"
+
+msgid "neutral"
+msgstr "нейтрально"
+
+msgid "no record"
+msgstr "нет записи"
+
+msgid "pass"
+msgstr "пройдена"
+
+msgid "permanent error"
+msgstr "постоянная ошибка"
+
+msgid "soft fail"
+msgstr "мягкий отказ"
+
+msgid "temporary error"
+msgstr "временная ошибка"
+
+msgid "A message with a virus is released only by an administrator who ticks the confirmation box"
+msgstr "Письмо с вирусом выпускает только администратор, отметив галочку подтверждения"
+
+#, python-brace-format
+msgid "A user named {name} already exists"
+msgstr "Пользователь {name} уже есть"
+
+msgid "Any"
+msgstr "Любой"
+
+#, python-brace-format
+msgid "At least {min}"
+msgstr "Не меньше {min}"
+
+#, python-brace-format
+msgid "At most {max}"
+msgstr "Не больше {max}"
+
+msgid "Choose a role from the list"
+msgstr "Выберите роль из списка"
+
+msgid "Choose one of the offered values"
+msgstr "Выберите одно из предложенных значений"
+
+msgid "Enter a number"
+msgstr "Введите число"
+
+msgid "Invalid value"
+msgstr "Недопустимое значение"
+
+#, python-brace-format
+msgid "Invalid value: {problem}"
+msgstr "Недопустимое значение: {problem}"
+
+#, python-brace-format
+msgid "Keep the order: {order}"
+msgstr "Соблюдайте порядок: {order}"
+
+msgid "Line breaks are not allowed"
+msgstr "Переводы строк не допускаются"
+
+#, python-brace-format
+msgid "No user named {name}"
+msgstr "Нет пользователя {name}"
+
+msgid "Not saved"
+msgstr "Не сохранено"
+
+msgid "Select"
+msgstr "Выбрать"
+
+msgid "The last enabled administrator cannot be removed, disabled or demoted"
+msgstr "Последнего включённого администратора нельзя удалить, выключить или понизить"
+
+#, python-brace-format
+msgid "The password must be at least {n} characters long"
+msgstr "Пароль должен быть не короче {n} символов"
+
+msgid "User name: letters, digits, dot, dash and underscore; up to 64 characters"
+msgstr "Имя пользователя: буквы, цифры, точка, дефис и подчёркивание; до 64 символов"
+
+msgid "Wrong user name or password, or the account is locked for a while after failed attempts."
+msgstr "Неверное имя пользователя или пароль, либо учётная запись временно заблокирована после неудачных попыток."
+
+msgid "a rule may have only one final action (accept, block or quarantine)"
+msgstr "у правила может быть только одно финальное действие (принять, заблокировать или в карантин)"
+
+msgid "a rule needs at least one action"
+msgstr "правилу нужно хотя бы одно действие"
+
+msgid "choose a result"
+msgstr "выберите результат"
+
+msgid "choose an object type"
+msgstr "выберите тип объекта"
+
+msgid "command line"
+msgstr "командная строка"
+
+msgid "expected a mapping with 'groups' and 'rules'"
+msgstr "ожидается словарь с разделами 'groups' и 'rules'"
+
+msgid "header needs field and value"
+msgstr "для заголовка нужны имя поля и значение"
+
+msgid "header: X-MKMG-* headers belong to the gateway"
+msgstr "заголовок: заголовки X-MKMG-* принадлежат шлюзу"
+
+msgid "no such group"
+msgstr "нет такой группы"
+
+msgid "no such rule"
+msgstr "нет такого правила"
+
+msgid "priority must be a number 0..100"
+msgstr "приоритет — число от 0 до 100"
+
+msgid "quarantine needs a kind"
+msgstr "для карантина нужен его тип"
+
+msgid "quarantine portal"
+msgstr "портал карантина"
+
+msgid "spam score: a number or a threshold setting"
+msgstr "спам-счёт: число или настройка порога"
+
+msgid "the kind of a group (who / what / when) cannot change"
+msgstr "тип группы (кто / что / когда) менять нельзя"
+
+msgid "unknown final action"
+msgstr "неизвестное финальное действие"
+
+msgid "OK"
+msgstr "ОК"
 

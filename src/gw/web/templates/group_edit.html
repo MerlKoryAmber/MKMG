@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf_field, confirm_button %}
+{% from "macros.html" import csrf_field, confirm_button with context %}
 {% block content %}
 <p><a href="/objects/{{ g.kind }}">← {{ kind_label }}</a></p>
 <form method="post" class="card">
@@ -45,11 +45,11 @@
   {% else %}
   <div class="field" data-for-type="spam_score"><label for="i-min">{{ _("Spam score at least") }}</label>
     <input id="i-min" type="number" step="0.1" name="score_min">
-    <select name="score_setting"><option value="">{{ _("the number above") }}</option>{% for s in score_settings %}<option value="{{ s }}">{{ _("setting") }} {{ s }}</option>{% endfor %}</select>
+    <select name="score_setting"><option value="">{{ _("the number above") }}</option>{% for s in score_settings %}<option value="{{ s }}">{{ setting_label(s) }}</option>{% endfor %}</select>
     <div class="field-hint">{{ _("A threshold setting follows its changes; a number stays fixed.") }}</div></div>
   {% for t, values in results.items() %}
   <div class="field" data-for-type="{{ t }}"><label>{{ _("Result") }}</label>
-    <select name="result">{% for v in values %}<option value="{{ v }}">{{ v }}</option>{% endfor %}</select></div>
+    <select name="result">{% for v in values %}<option value="{{ v }}">{{ result_label(v) }}</option>{% endfor %}</select></div>
   {% endfor %}
   <div class="field" data-for-type="header"><label for="i-field">{{ _("Header name") }}</label><input id="i-field" type="text" name="field"></div>
   <div class="field" data-for-type="header content_type filename"><label for="i-re">{{ _("Regular expression") }}</label><input id="i-re" type="text" name="regex">

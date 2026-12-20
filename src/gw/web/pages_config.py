@@ -13,6 +13,7 @@ from fastapi import APIRouter, Request
 from gw import rootreq
 from gw.i18n import tr
 from gw.settings import REGISTRY, SettingsService
+from gw.web import labels
 from gw.web.core import actor, back, form, need, render, web
 
 router = APIRouter()
@@ -184,7 +185,8 @@ def _page(
     with web(request).factory() as session:
         svc = SettingsService(session)
         fields = [
-            field_view(svc, k, p.language, (posted or {}).get(k), (errors or {}).get(k, ""))
+            field_view(svc, k, p.language, (posted or {}).get(k),
+                       labels.setting_error((errors or {}).get(k), p.language))
             for k in tab_keys[tab][1]
         ]
         domains = svc.get("mail.relay_domains")

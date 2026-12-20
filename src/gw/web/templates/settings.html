@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf_field, tabs as tabbar, setting %}
+{% from "macros.html" import csrf_field, tabs as tabbar, setting with context %}
 {% block content %}
 {{ tabbar(tabs, tab) }}
 {% if page == "mailproxy" and tab == "ports" %}

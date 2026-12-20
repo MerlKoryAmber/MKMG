@@ -123,18 +123,87 @@ def recent(data_dir: str, limit: int = 50) -> list[dict[str, Any]]:
 
 
 # --- root side ---------------------------------------------------------------------------------------------
-def _read_safely(path: Path) -> dict[str, Any]:
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-    try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_SIZE:
-            raise RequestError("not a regular file of a sane size")
-        with os.fdopen(fd, "r", encoding="utf-8") as fh:
-            fd = -1
-            return json.load(fh)
-    finally:
-        if fd >= 0:
+# The service user owns the directories root works in, so root never follows a path it could swap: each
+# directory is opened once with O_NOFOLLOW, and files are opened relative to that descriptor (openat).
+# Platforms without dir_fd (the developer's Windows) fall back to plain paths; production is Linux.
+NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_AT = os.open in os.supports_dir_fd and hasattr(os, "O_DIRECTORY")
+
+
+class SafeDir:
+    """A directory held by a descriptor; files inside are opened without following links."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        st = os.lstat(path)
+        if not stat.S_ISDIR(st.st_mode):
+            raise RequestError(f"{path} is not a plain directory")
+        self.fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | NOFOLLOW) if _AT else None
+        self.stat = os.fstat(self.fd) if self.fd is not None else st
+
+    def close(self) -> None:
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+
+    def __enter__(self) -> SafeDir:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    def names(self) -> list[str]:
+        return sorted(os.listdir(self.fd if self.fd is not None else self.path))
+
+    def open(self, name: str, flags: int, mode: int = 0o600) -> int:
+        if "/" in name or "\\" in name or name in ("", ".", ".."):
+            raise RequestError("bad file name")
+        if self.fd is not None:
+            return os.open(name, flags | NOFOLLOW, mode, dir_fd=self.fd)
+        return os.open(self.path / name, flags | NOFOLLOW, mode)
+
+    def read(self, name: str, limit: int) -> bytes:
+        """A regular file of at most ``limit`` bytes, never through a link."""
+        fd = self.open(name, os.O_RDONLY)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
+                raise RequestError("not a regular file of a sane size")
+            with os.fdopen(fd, "rb") as fh:
+                fd = -1
+                return fh.read(limit + 1)[:limit]
+        finally:
+            if fd >= 0:
+                os.close(fd)
+
+    def write(self, name: str, data: bytes, mode: int, owner: os.stat_result | None = None) -> None:
+        """Write ``name`` atomically: a fresh temporary file (O_EXCL, no link), then rename inside the dir."""
+        tmp = f".{name}.{os.getpid()}.new"
+        self.unlink(tmp)
+        fd = self.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+        try:
+            os.write(fd, data)
+            if owner is not None and hasattr(os, "fchown"):
+                os.fchown(fd, owner.st_uid, owner.st_gid)
+        finally:
             os.close(fd)
+        if self.fd is not None:
+            os.replace(tmp, name, src_dir_fd=self.fd, dst_dir_fd=self.fd)
+        else:
+            os.replace(self.path / tmp, self.path / name)
+
+    def unlink(self, name: str) -> None:
+        try:
+            if self.fd is not None:
+                os.unlink(name, dir_fd=self.fd)
+            else:
+                (self.path / name).unlink()
+        except FileNotFoundError:
+            pass
+
+
+def _read_safely(d: SafeDir, name: str) -> dict[str, Any]:
+    return json.loads(d.read(name, MAX_SIZE).decode("utf-8"))
 
 
 def commands(kind: str, args: dict[str, Any], mkmg: str) -> list[list[str]]:
@@ -164,62 +233,45 @@ def run_all(
     audit: Callable[[str, str, str, str], None] | None = None,
 ) -> int:
     """Process every pending request once (root). Returns how many were processed."""
-    todo, done = dirs(data_dir)
-    done.mkdir(mode=0o700, parents=True, exist_ok=True)
-    for d in (todo, done):  # the service user owns these: never follow a link it could plant
-        st = os.lstat(d) if d.exists() else None
-        if st is not None and not stat.S_ISDIR(st.st_mode):
-            raise RequestError(f"{d} is not a plain directory")
-    owner = os.lstat(done)
+    todo_path, done_path = dirs(data_dir)
+    done_path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not todo_path.exists():
+        return 0
     n = 0
-    for path in sorted(todo.glob("*.json")):
-        rid = path.stem
-        try:
-            req = _read_safely(path)
-            if not REQ_ID.match(rid) or req.get("id") != rid:
-                raise RequestError("bad request id")
-            kind = req.get("kind", "")
-            args = check(kind, req.get("args") or {})
-            if special and kind in special:
-                rc, text = special[kind](args)
-            else:
-                rc, text = 0, ""
-                for argv in commands(kind, args, mkmg):
-                    stdin = "\n".join(args["ids"]) + "\n" if argv[-1] == "-" else None
-                    proc = run(argv, input=stdin, capture_output=True, text=True, timeout=600, check=False)
-                    text += (proc.stdout or "") + (proc.stderr or "")
-                    rc = proc.returncode
-                    if rc != 0:
-                        break
-            outcome = {
-                "id": rid,
-                "kind": kind,
-                "actor": req.get("actor", ""),
-                "rc": rc,
-                "output": text[-4000:],
-                "done_at": datetime.now(UTC).isoformat(),
-                "state": "done",
-            }
-        except (RequestError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
-            outcome = {
-                "id": rid,
-                "kind": "?",
-                "actor": "",
-                "rc": 2,
-                "output": str(exc)[:2000],
-                "done_at": datetime.now(UTC).isoformat(),
-                "state": "rejected",
-            }
-        out_path = done / f"{rid}.json"
-        fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o640)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(outcome, fh)
-        if hasattr(os, "chown"):
-            os.chown(out_path, owner.st_uid, owner.st_gid)  # the web service reads results
-        path.unlink(missing_ok=True)
-        if audit is not None:
-            audit(outcome["actor"] or "root", f"root.{outcome['kind']}", rid, f"rc={outcome['rc']}")
-        n += 1
-    for old in sorted(done.glob("*.json"))[:-500]:  # keep the last 500 results
-        old.unlink(missing_ok=True)
+    with SafeDir(todo_path) as todo, SafeDir(done_path) as done:
+        for name in todo.names():
+            if not name.endswith(".json"):
+                continue
+            rid = name[:-5]
+            try:
+                req = _read_safely(todo, name)
+                if not REQ_ID.match(rid) or req.get("id") != rid:
+                    raise RequestError("bad request id")
+                kind = req.get("kind", "")
+                args = check(kind, req.get("args") or {})
+                if special and kind in special:
+                    rc, text = special[kind](args)
+                else:
+                    rc, text = 0, ""
+                    for argv in commands(kind, args, mkmg):
+                        stdin = "\n".join(args["ids"]) + "\n" if argv[-1] == "-" else None
+                        proc = run(argv, input=stdin, capture_output=True, text=True, timeout=600,
+                                   check=False)
+                        text += (proc.stdout or "") + (proc.stderr or "")
+                        rc = proc.returncode
+                        if rc != 0:
+                            break
+                outcome = {"id": rid, "kind": kind, "actor": req.get("actor", ""), "rc": rc,
+                           "output": text[-4000:], "done_at": datetime.now(UTC).isoformat(), "state": "done"}
+            except (RequestError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                outcome = {"id": rid, "kind": "?", "actor": "", "rc": 2, "output": str(exc)[:2000],
+                           "done_at": datetime.now(UTC).isoformat(), "state": "rejected"}
+            if REQ_ID.match(rid):  # the result file name comes from a checked id only
+                done.write(f"{rid}.json", json.dumps(outcome).encode("utf-8"), 0o640, owner=done.stat)
+            todo.unlink(name)
+            if audit is not None:
+                audit(outcome["actor"] or "root", f"root.{outcome['kind']}", rid, f"rc={outcome['rc']}")
+            n += 1
+        for old in [x for x in done.names() if x.endswith(".json")][:-500]:  # keep the last 500 results
+            done.unlink(old)
     return n

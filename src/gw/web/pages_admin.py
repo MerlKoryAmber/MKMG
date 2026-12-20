@@ -66,15 +66,13 @@ def dashboard(request: Request):
 
 # --- server administration ---------------------------------------------------------------------------------
 def _admin_tabs(lang: str):
-    return [
-        (t, tr(label, lang), f"/admin?tab={t}")
-        for t, label in (
-            ("status", "Status"),
-            ("services", "Services"),
-            ("syslog", "Syslog"),
-            ("tasks", "Tasks"),
-        )
-    ]
+    labels = {
+        "status": tr("Status", lang),
+        "services": tr("Services", lang),
+        "syslog": tr("Syslog", lang),
+        "tasks": tr("Tasks", lang),
+    }
+    return [(t, label, f"/admin?tab={t}") for t, label in labels.items()]
 
 
 @router.get("/admin")

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf_field, confirm_button, status, qkind %}
+{% from "macros.html" import csrf_field, confirm_button, status, qkind with context %}
 {% block content %}
 <p><a href="{{ base }}">← {{ _("Back") }}</a></p>
 <div class="card">
@@ -11,7 +11,7 @@
     {% if item.score is not none %}<tr><td>{{ _("Spam score") }}</td><td>{{ "%.1f"|format(item.score) }}</td></tr>{% endif %}
     <tr><td>{{ _("State") }}</td><td>{{ status(item.state) }}</td></tr>
     <tr><td>{{ _("Kept until") }}</td><td>{{ when(item.expires_at) }}</td></tr>
-    {% if not portal %}<tr><td>gw_id</td><td class="mono">{% if p.can("view_tracking") %}<a href="/tracking/{{ item.gw_id }}">{{ item.gw_id }}</a>{% else %}{{ item.gw_id }}{% endif %}</td></tr>{% endif %}
+    {% if not portal %}<tr><td>{{ _("Message ID") }}</td><td class="mono">{% if p.can("view_tracking") %}<a href="/tracking/{{ item.gw_id }}">{{ item.gw_id }}</a>{% else %}{{ item.gw_id }}{% endif %}</td></tr>{% endif %}
   </table>
   {% if can_act and item.state == "held" %}
   <form method="post" class="actions">

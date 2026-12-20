@@ -13,7 +13,13 @@ from typing import Any
 
 
 class SettingError(ValueError):
-    """Unknown key or a value outside what the definition allows."""
+    """Invalid setting value. ``str()`` is for the CLI and logs; ``ui``/``params`` — the console text
+    (msgid)."""
+
+    def __init__(self, message: str, ui: str = "Invalid value", **params: object) -> None:
+        super().__init__(message)
+        self.ui = ui
+        self.params = params
 
 
 @dataclass(frozen=True)
@@ -42,21 +48,27 @@ class SettingDef:
             else:
                 value = str(raw)
         except (TypeError, ValueError) as exc:
-            raise SettingError(f"{self.key}: expected {self.type.__name__}, got {raw!r}") from exc
+            message = f"{self.key}: expected {self.type.__name__}, got {raw!r}"
+            if self.type in (int, float):
+                raise SettingError(message, "Enter a number") from exc
+            raise SettingError(message, "Invalid value") from exc
         if isinstance(value, str) and any(c in value for c in "\r\n\x00"):
-            raise SettingError(f"{self.key}: line breaks are not allowed")
+            raise SettingError(f"{self.key}: line breaks are not allowed", "Line breaks are not allowed")
         if self.choices and value not in self.choices:
-            raise SettingError(f"{self.key}: {value!r} is not one of {', '.join(self.choices)}")
+            raise SettingError(f"{self.key}: {value!r} is not one of {', '.join(self.choices)}",
+                               "Choose one of the offered values")
         if self.min is not None and value < self.min:
-            raise SettingError(f"{self.key}: {value} is below the minimum {self.min:g}")
+            raise SettingError(f"{self.key}: {value} is below the minimum {self.min:g}", "At least {min}",
+                               min=f"{self.min:g}")
         if self.max is not None and value > self.max:
-            raise SettingError(f"{self.key}: {value} is above the maximum {self.max:g}")
+            raise SettingError(f"{self.key}: {value} is above the maximum {self.max:g}", "At most {max}",
+                               max=f"{self.max:g}")
         if self.validate is not None:
             if isinstance(value, str):
                 value = value.strip()
             problem = self.validate(value)
             if problem:
-                raise SettingError(f"{self.key}: {problem}")
+                raise SettingError(f"{self.key}: {problem}", "Invalid value: {problem}", problem=problem)
         return value
 
 

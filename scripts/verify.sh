@@ -291,7 +291,7 @@ for role in admin audit; do
   echo "$CPW" | $MKMG users add "claude-verify-$role" --role "$role" --password-stdin --actor claude-verify >/dev/null
 done
 c_login() { curl -sk -c "$1" -b "$1" -o /dev/null -w '%{http_code}' --data-urlencode "name=$2" --data-urlencode "password=$3" -d lang=en "$CB/login"; }
-csrf_of() { curl -sk -b "$1" "$CB$2" | grep -o 'name="csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//'; }
+csrf_of() { curl -sk -b "$1" "$CB$2" | grep -o 'name="csrf" value="[^"]*"' | tail -1 | sed 's/.*value="//;s/"$//'; }
 [[ $(curl -sk -o /dev/null -w '%{http_code}' "$CB/health") == 200 ]] && ok "console /health over HTTPS" || bad "console /health"
 [[ $(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$CONSOLE_PORT/health" 2>/dev/null) != 200 ]] && ok "no plain HTTP on the console port" || bad "console answers plain HTTP"
 [[ $(c_login "$CJ" claude-verify-admin wrong-password-x) == 401 ]] && ok "wrong password refused (401)" || bad "wrong password not refused"
@@ -329,6 +329,15 @@ res=""; for _ in $(seq 1 120); do
   res=$(grep -l '"actor": "web:claude-verify-admin"' /var/lib/mkmg/requests-done/*.json 2>/dev/null | tail -1); [[ -n "$res" ]] && break; sleep 1
 done
 [[ -n "$res" ]] && grep -q '"rc": 0' "$res" && ok "root task (apply configuration) done, rc 0" || bad "root task: ${res:-none} $(cat "$res" 2>/dev/null | head -c 300)"
+# a link planted by the service user in the request queue is never followed by root
+KEYSUM=$(sha256sum /etc/mkmg/mail.key | cut -d' ' -f1)
+LRID="$(date -u +%Y%m%d%H%M%S)-c1a0de00"
+runuser -u mkmg -- ln -s /etc/mkmg/mail.key "/var/lib/mkmg/requests/$LRID.json"
+for _ in $(seq 1 60); do [[ -e "/var/lib/mkmg/requests-done/$LRID.json" ]] && break; sleep 1; done
+grep -q '"state": "rejected"' "/var/lib/mkmg/requests-done/$LRID.json" 2>/dev/null && [[ ! -e "/var/lib/mkmg/requests/$LRID.json" ]] \
+  && [[ "$(sha256sum /etc/mkmg/mail.key | cut -d' ' -f1)" == "$KEYSUM" ]] && ok "root task: planted link rejected, key untouched" \
+  || bad "root task: planted link not rejected ($(cat "/var/lib/mkmg/requests-done/$LRID.json" 2>/dev/null | head -c 200))"
+rm -f "/var/lib/mkmg/requests/$LRID.json" "/var/lib/mkmg/requests-done/$LRID.json"
 rm -f "$CJ" "$CJA"
 
 echo "== count: sink 11 (1b: 4, .exe, 2 released spam, report, DKIM, 2 after recovery); blocked 1 (+1 web rule); held 3; queue 0"

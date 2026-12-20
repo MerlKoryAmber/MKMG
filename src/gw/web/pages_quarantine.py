@@ -17,8 +17,10 @@ from gw.i18n import tr
 from gw.quarantine import store as qstore
 from gw.quarantine.view import view
 from gw.rules import userlists
+from gw.web import labels
 from gw.web.core import actor, back, form, need, render, web
 
+PORTAL_KINDS = ("spam", "attachment")
 router = APIRouter()
 TITLES = {"spam": "Spam Quarantine", "virus": "Virus Quarantine", "attachment": "Attachment Quarantine"}
 LIST_TITLES = {"welcome": "User Welcomelist", "block": "User Blocklist"}
@@ -70,6 +72,8 @@ async def _act(
             item = session.get(QuarantineItem, item_id)
             if item is None or (recipients is not None and item.recipient not in recipients):
                 continue
+            if recipients is not None and item.kind not in PORTAL_KINDS:  # the portal never touches a virus
+                continue
             try:
                 if action == "release":
                     allow = virus_ok and p.can("release_virus")
@@ -83,7 +87,7 @@ async def _act(
                 done += 1
             except qstore.QuarantineError as exc:
                 session.rollback()
-                error = error or str(exc)
+                error = error or labels.error(exc, p.language)
     return done, error
 
 
@@ -135,7 +139,7 @@ def quarantine_item(request: Request, kind: str, item_id: int):
             try:
                 mv = view(qstore.original(session, w.vault(), item_id))
             except (qstore.QuarantineError, OSError, ValueError) as exc:
-                problem = str(exc)
+                problem = labels.error(exc, p.language)
     return render(
         request,
         "quarantine_item.html",
@@ -224,6 +228,6 @@ async def userlists_action(request: Request, kind: str):
                 editable=True,
                 base=f"/userlists/{kind}",
                 portal=False,
-                error=str(exc),
+                error=labels.error(exc, p.language),
             )
     return back(f"/userlists/{kind}", "added")

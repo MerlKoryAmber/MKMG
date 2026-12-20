@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf_field, tabs as tabbar, confirm_button %}
+{% from "macros.html" import csrf_field, tabs as tabbar, confirm_button with context %}
 {% block content %}
 {{ tabbar(tabs, tab) }}
 {% if tab == "status" %}
@@ -52,7 +52,7 @@
   <thead><tr><th>{{ _("Task") }}</th><th>{{ _("Kind") }}</th><th>{{ _("Who") }}</th><th>{{ _("Result") }}</th><th>{{ _("Output") }}</th></tr></thead>
   <tbody>
   {% for t in tasks %}
-  <tr><td class="mono">{{ t.id }}</td><td>{{ t.kind or "" }}</td><td>{{ t.actor or "" }}</td>
+  <tr><td class="mono">{{ t.id }}</td><td>{{ task_label(t.kind or "") }}</td><td>{{ t.actor or "" }}</td>
     <td>{% if t.state == "pending" %}<span class="badge">{{ _("waiting") }}</span>{% elif t.rc == 0 %}<span class="badge ok">{{ _("done") }}</span>{% else %}<span class="badge err">{{ _("failed") }} ({{ t.rc }})</span>{% endif %}</td>
     <td><pre class="mono">{{ t.output or "" }}</pre></td></tr>
   {% else %}<tr><td colspan="5" class="muted">{{ _("No tasks yet.") }}</td></tr>{% endfor %}

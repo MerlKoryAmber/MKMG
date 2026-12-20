@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf_field, confirm_button, status %}
+{% from "macros.html" import csrf_field, confirm_button, status with context %}
 {% block content %}
 <form method="get" class="toolbar">
   <div class="field"><label for="q-st">{{ _("State") }}</label>
     <select id="q-st" name="state">
-      <option value=""{% if not q.state %} selected{% endif %}>{{ _("any") }}</option>
+      <option value=""{% if not q.state %} selected{% endif %}>{{ _("Any") }}</option>
       {% for s in ("held", "released", "deleted", "expired") %}<option value="{{ s }}"{% if q.state == s %} selected{% endif %}>{{ status(s)|striptags }}</option>{% endfor %}
     </select></div>
   {% if not portal %}<div class="field"><label for="q-r">{{ _("Recipient") }}</label><input id="q-r" type="search" name="rcpt" value="{{ q.rcpt }}"></div>{% endif %}
@@ -31,7 +31,7 @@
       {% if kind == "spam" %}<th>{{ _("Score") }}</th>{% endif %}<th>{{ _("State") }}</th><th>{{ _("Kept until") }}</th></tr></thead>
     <tbody>
     {% for i in items %}
-    <tr>{% if can_act %}<td>{% if i.state == "held" %}<input type="checkbox" name="ids[]" value="{{ i.id }}" aria-label="{{ i.id }}">{% endif %}</td>{% endif %}
+    <tr>{% if can_act %}<td>{% if i.state == "held" %}<input type="checkbox" name="ids[]" value="{{ i.id }}" aria-label="{{ _("Select") }} {{ i.subject or i.id }}">{% endif %}</td>{% endif %}
       <td>{{ when(i.created_at) }}</td>{% if not portal %}<td>{{ i.recipient }}</td>{% endif %}<td>{{ i.sender or "<>" }}</td>
       <td><a href="{{ base }}/{{ i.id }}">{{ i.subject or _("(no subject)") }}</a></td>
       {% if kind == "spam" %}<td>{{ "%.1f"|format(i.score) if i.score is not none else "" }}</td>{% endif %}

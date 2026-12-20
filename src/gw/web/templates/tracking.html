@@ -1,21 +1,21 @@
 {% extends "base.html" %}
-{% from "macros.html" import status, direction %}
+{% from "macros.html" import status, direction with context %}
 {% block content %}
 <form method="get" class="toolbar">
   <div class="field"><label for="t-start">{{ _("From (time)") }}</label><input id="t-start" type="datetime-local" name="start" value="{{ q.start }}"></div>
   <div class="field"><label for="t-end">{{ _("To (time)") }}</label><input id="t-end" type="datetime-local" name="end" value="{{ q.end }}"></div>
   <div class="field"><label for="t-s">{{ _("Sender") }}</label><input id="t-s" type="search" name="sender" value="{{ q.sender }}"></div>
   <div class="field"><label for="t-r">{{ _("Recipient") }}</label><input id="t-r" type="search" name="rcpt" value="{{ q.rcpt }}"></div>
-  <div class="field"><label for="t-id">{{ _("Message ID (gw_id)") }}</label><input id="t-id" type="search" name="gw_id" value="{{ q.gw_id }}"></div>
+  <div class="field"><label for="t-id">{{ _("Message ID") }}</label><input id="t-id" type="search" name="gw_id" value="{{ q.gw_id }}"></div>
   <div class="field"><label for="t-st">{{ _("Result") }}</label>
-    <select id="t-st" name="status"><option value="">{{ _("any") }}</option>{% for s in statuses %}<option value="{{ s }}"{% if s == q.status %} selected{% endif %}>{{ status(s)|striptags }}</option>{% endfor %}</select></div>
+    <select id="t-st" name="status"><option value="">{{ _("Any") }}</option>{% for s in statuses %}<option value="{{ s }}"{% if s == q.status %} selected{% endif %}>{{ status(s)|striptags }}</option>{% endfor %}</select></div>
   <div class="field"><label for="t-l">{{ _("Limit") }}</label><input id="t-l" type="number" name="limit" value="{{ q.limit }}" min="10" max="2000"></div>
   <button type="submit">{{ _("Search") }}</button>
 </form>
 <p class="muted">{{ _("Times are in the console time zone (Configuration → Options).") }}</p>
 <div class="table-wrap">
 <table class="grid">
-  <thead><tr><th>{{ _("Received") }}</th><th>{{ _("Direction") }}</th><th>{{ _("Sender") }}</th><th>{{ _("Recipient") }}</th><th>{{ _("Result") }}</th><th>{{ _("Size") }}</th><th>gw_id</th></tr></thead>
+  <thead><tr><th>{{ _("Received") }}</th><th>{{ _("Direction") }}</th><th>{{ _("Sender") }}</th><th>{{ _("Recipient") }}</th><th>{{ _("Result") }}</th><th>{{ _("Size") }}</th><th>{{ _("Message ID") }}</th></tr></thead>
   <tbody>
   {% for m, r in rows %}
   <tr><td>{{ when(m.received_at, True) }}</td><td>{{ direction(m.direction) }}</td><td>{{ m.env_from or "<>" }}</td><td>{{ r.address }}</td>

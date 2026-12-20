@@ -12,8 +12,9 @@
   <thead><tr><th>{{ _("When") }}</th><th>{{ _("Who") }}</th><th>{{ _("Action") }}</th><th>{{ _("Object") }}</th><th>{{ _("Was") }}</th><th>{{ _("Became") }}</th></tr></thead>
   <tbody>
   {% for a in rows %}
-  <tr><td>{{ when(a.at, True) }}</td><td>{{ a.actor }}</td><td>{{ a.action }}</td><td>{{ a.object }}</td>
-    <td class="mono">{{ (a.old_value or "")|truncate(200) }}</td><td class="mono">{{ (a.new_value or "")|truncate(200) }}</td></tr>
+  <tr><td>{{ when(a.at, True) }}</td><td>{{ who(a.actor) }}</td><td>{{ audit_label(a.action) }}</td><td>{{ a.object }}</td>
+    {% for v in (a.old_value, a.new_value) %}{% set short, full = audit_value(v) %}
+    <td class="small">{% if full and full != short %}<details><summary>{{ short }}</summary><pre class="mono wrap">{{ full }}</pre></details>{% else %}{{ short }}{% endif %}</td>{% endfor %}</tr>
   {% else %}<tr><td colspan="6" class="muted">—</td></tr>{% endfor %}
   </tbody>
 </table>
@@ -21,10 +22,10 @@
 <h2 class="spaced">{{ _("Actions on messages (release, delete)") }}</h2>
 <div class="table-wrap">
 <table class="grid">
-  <thead><tr><th>{{ _("When") }}</th><th>{{ _("Who") }}</th><th>{{ _("Action") }}</th><th>gw_id</th><th>{{ _("Recipient") }}</th><th>{{ _("Detail") }}</th></tr></thead>
+  <thead><tr><th>{{ _("When") }}</th><th>{{ _("Who") }}</th><th>{{ _("Action") }}</th><th>{{ _("Message ID") }}</th><th>{{ _("Recipient") }}</th><th>{{ _("Detail") }}</th></tr></thead>
   <tbody>
   {% for a in acts %}
-  <tr><td>{{ when(a.at, True) }}</td><td>{{ a.actor }}</td><td>{{ a.action }}</td><td class="mono">{% if a.gw_id %}<a href="/tracking/{{ a.gw_id }}">{{ a.gw_id }}</a>{% endif %}</td><td>{{ a.recipient or "" }}</td><td>{{ a.detail or "" }}</td></tr>
+  <tr><td>{{ when(a.at, True) }}</td><td>{{ who(a.actor) }}</td><td>{{ audit_label(a.action) }}</td><td class="mono">{% if a.gw_id %}<a href="/tracking/{{ a.gw_id }}">{{ a.gw_id }}</a>{% endif %}</td><td>{{ a.recipient or "" }}</td><td>{{ a.detail or "" }}</td></tr>
   {% else %}<tr><td colspan="6" class="muted">—</td></tr>{% endfor %}
   </tbody>
 </table>

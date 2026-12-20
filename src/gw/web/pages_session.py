@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import secrets
+import threading
+import time
+
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
 
@@ -11,6 +15,33 @@ from gw.settings import SettingsService
 from gw.web import auth, nav
 from gw.web.core import COOKIE, back, form, need, principal, render, web
 
+
+class _Throttle:
+    """Failed portal sign-ins per name (in memory, one console process): the console's limits apply."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._fails: dict[str, tuple[int, float]] = {}
+
+    def locked(self, name: str) -> bool:
+        with self._lock:
+            _n, until = self._fails.get(name.strip().lower(), (0, 0.0))
+            return until > time.monotonic()
+
+    def record(self, name: str, ok: bool, max_failures: int, minutes: int) -> None:
+        key = name.strip().lower()
+        with self._lock:
+            if ok:
+                self._fails.pop(key, None)
+                return
+            n, _until = self._fails.get(key, (0, 0.0))
+            n += 1
+            self._fails[key] = (0, time.monotonic() + minutes * 60) if n >= max_failures else (n, 0.0)
+            if len(self._fails) > 10000:  # bounded memory under a spray of names
+                self._fails.clear()
+
+
+PORTAL_THROTTLE = _Throttle()
 router = APIRouter()
 
 
@@ -61,8 +92,9 @@ async def login(request: Request):
     with web(request).factory() as session:
         user = auth.login_console(session, name, password)
         if isinstance(user, str):
-            text = (tr("Wrong user name or password.", lang) if user == "bad"
-                    else tr("Too many failed attempts. The account is locked for a while.", lang))
+            # one text for a wrong password and a lock: the answer does not confirm that an account exists
+            text = tr("Wrong user name or password, or the account is locked for a while after "
+                      "failed attempts.", lang)
             request.state.principal = None
             return render(
                 request,
@@ -157,10 +189,15 @@ async def portal_login(request: Request):
         s = SettingsService(session)
         owner = auth.portal_owner(session, name) if s.get("web.portal") == "on" else None
         ok = False
-        if owner is not None and owner.upn:
+        if not PORTAL_THROTTLE.locked(name):
             bind = w.extra.get("ad_bind") or ad.user_bind
             servers = tuple(x.strip() for x in s.get("ad.servers").replace(";", ",").split(",") if x.strip())
-            ok = bind(servers, s.get("ad.security"), s.get("ad.timeout_seconds"), owner.upn, password)
+            # an unknown name costs the same AD round trip (a name that cannot exist): no timing hint
+            upn = (owner.upn if owner is not None and owner.upn
+                   else f"mkmg-no-such-user-{secrets.token_hex(8)}@invalid")
+            ok = bind(servers, s.get("ad.security"), s.get("ad.timeout_seconds"), upn, password)
+            ok = ok and owner is not None and bool(owner.upn)
+            PORTAL_THROTTLE.record(name, ok, s.get("web.login_max_failures"), s.get("web.lockout_minutes"))
         if not ok:
             request.state.principal = None
             return render(
@@ -172,7 +209,8 @@ async def portal_login(request: Request):
                 action="/portal/login",
                 next="",
                 name=name,
-                error=tr("Wrong account or password.", lang),
+                error=tr("Wrong user name or password, or the account is locked for a while after "
+                         "failed attempts.", lang),
                 label_name=tr("Windows (domain) account", lang),
                 other_href="/login",
                 other_label=tr("Console for administrators", lang),

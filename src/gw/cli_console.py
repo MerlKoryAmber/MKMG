@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -21,6 +22,7 @@ from pathlib import Path
 from gw import config, rootreq
 
 TLS_DIR = "tls"
+MAX_PEM = 64 * 1024  # the console refuses bigger uploads too
 UPLOAD_DIR = "tls-upload"
 
 
@@ -139,28 +141,25 @@ def install_certificate(data_dir: str, name: str) -> tuple[int, str]:
     from cryptography import x509
     from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
-    up = Path(data_dir) / UPLOAD_DIR
-    crt, key = (up / f"{name}.crt"), (up / f"{name}.key")
+    if not re.fullmatch(r"[0-9a-f]{16}", name):
+        return 1, "bad upload name"
     try:
-        cert_pem, key_pem = crt.read_bytes(), key.read_bytes()
+        with rootreq.SafeDir(Path(data_dir) / UPLOAD_DIR) as up:
+            try:
+                cert_pem, key_pem = up.read(f"{name}.crt", MAX_PEM), up.read(f"{name}.key", MAX_PEM)
+            finally:
+                up.unlink(f"{name}.crt")
+                up.unlink(f"{name}.key")
         cert = x509.load_pem_x509_certificate(cert_pem)
         private = load_pem_private_key(key_pem, password=None)
         if cert.public_key().public_numbers() != private.public_key().public_numbers():
             return 1, "the key does not belong to the certificate"
-    except (OSError, ValueError, TypeError) as exc:
-        return 1, f"not a PEM certificate and unencrypted key: {exc}"
-    finally:
-        crt.unlink(missing_ok=True)
-        key.unlink(missing_ok=True)
-    tls = Path(data_dir) / TLS_DIR
-    for suffix, data in (("crt", cert_pem), ("key", key_pem)):
-        tmp = tls / f".console.{suffix}.new"
-        tmp.write_bytes(data)
-        os.chmod(tmp, 0o600)
-        if hasattr(os, "chown"):
-            st = os.stat(tls)
-            os.chown(tmp, st.st_uid, st.st_gid)
-        os.replace(tmp, tls / f"console.{suffix}")
+    except (OSError, ValueError, TypeError, rootreq.RequestError):
+        # no exception text: it could quote bytes of a file the service user cannot read
+        return 1, "not a PEM certificate and an unencrypted key of a sane size"
+    with rootreq.SafeDir(Path(data_dir) / TLS_DIR) as tls:
+        for suffix, data in (("crt", cert_pem), ("key", key_pem)):
+            tls.write(f"console.{suffix}", data, 0o600, owner=tls.stat)
     import subprocess
 
     done = subprocess.run(

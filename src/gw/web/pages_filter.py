@@ -15,6 +15,7 @@ from gw.db.models_rules import ObjectGroup, Rule
 from gw.i18n import tr
 from gw.rules import edit, store
 from gw.rules.engine import QUARANTINE_KINDS, RuleError
+from gw.web import labels
 from gw.web.core import actor, back, form, need, render, web
 
 router = APIRouter()
@@ -110,7 +111,7 @@ async def rules_action(request: Request):
                 status=400,
                 rules=rows,
                 editable=True,
-                error=str(exc),
+                error=labels.error(exc, p.language),
             )
     return back("/rules")
 
@@ -171,6 +172,8 @@ def parse_rule(data: dict[str, Any]) -> dict[str, Any]:
         priority = int(str(data.get("priority", "")).strip())
     except ValueError as exc:
         raise RuleError("priority must be a number 0..100") from exc
+    if not 0 <= priority <= 100:
+        raise RuleError("priority must be a number 0..100")
     return {
         "name": str(data.get("name", "")).strip(),
         "direction": data.get("direction"),
@@ -254,7 +257,7 @@ async def rule_save(request: Request):
                 if "parsed" in locals()
                 else _rule_form(current)
             )
-            return _editor(request, p, current, values, error=str(exc), status=400)
+            return _editor(request, p, current, values, error=labels.error(exc, p.language), status=400)
     return back("/rules", "saved")
 
 
@@ -297,7 +300,7 @@ async def rules_import(request: Request):
                 status=400,
                 rules=rows,
                 editable=True,
-                error=str(exc),
+                error=labels.error(exc, p.language),
             )
         if apply:
             return back("/rules", "imported")

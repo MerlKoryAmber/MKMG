@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% from "macros.html" import status, direction, qkind %}
+{% from "macros.html" import status, direction, qkind with context %}
 {% block content %}
 <p><a href="/tracking">← {{ _("Tracking Center") }}</a></p>
 <div class="cols">
   <div class="card"><h2>{{ _("Message") }}</h2>
     <table class="grid kv">
-      <tr><td>gw_id</td><td class="mono">{{ msg.gw_id }}</td></tr>
+      <tr><td>{{ _("Message ID") }}</td><td class="mono">{{ msg.gw_id }}</td></tr>
       <tr><td>{{ _("Received") }}</td><td>{{ when(msg.received_at, True) }}</td></tr>
       <tr><td>{{ _("Direction") }}</td><td>{{ direction(msg.direction) }} ({{ _("port") }} {{ msg.port }})</td></tr>
       <tr><td>{{ _("Client") }}</td><td>{{ msg.client_ip or "—" }}</td></tr>
@@ -33,7 +33,7 @@
   {% endif %}
   {% if acts %}
   <div class="card"><h2>{{ _("Actions") }}</h2>
-    <table class="grid">{% for a in acts %}<tr><td>{{ when(a.at, True) }}</td><td>{{ a.actor }}</td><td>{{ a.action }}</td><td>{{ a.recipient or "" }}</td></tr>{% endfor %}</table>
+    <table class="grid">{% for a in acts %}<tr><td>{{ when(a.at, True) }}</td><td>{{ who(a.actor) }}</td><td>{{ a.action }}</td><td>{{ a.recipient or "" }}</td></tr>{% endfor %}</table>
   </div>
   {% endif %}
 </div>

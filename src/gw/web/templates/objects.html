@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf_field, confirm_button %}
+{% from "macros.html" import csrf_field, confirm_button with context %}
 {% block content %}
 <p class="muted">{{ _("A group is a named set of objects used in rules; inside a group any object matches.") }}</p>
 <div class="table-wrap">

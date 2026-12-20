@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf_field, file_pick %}
+{% from "macros.html" import csrf_field, file_pick with context %}
 {% block content %}
 <div class="card">
   <h2>{{ _("Console certificate (HTTPS)") }}</h2>

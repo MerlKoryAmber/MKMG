@@ -65,16 +65,16 @@ class SettingsService:
         self.session.commit()
         return value
 
-    def set_many(self, raw: dict[str, Any], actor: str) -> dict[str, str]:
+    def set_many(self, raw: dict[str, Any], actor: str) -> dict[str, SettingError]:
         """Change several settings at once (a console form): all are checked first, then all are written in
         one transaction. Returns {key: error}; nothing is written when there is any error."""
-        errors: dict[str, str] = {}
+        errors: dict[str, SettingError] = {}
         values: dict[str, Any] = {}
         for key, value in raw.items():
             try:
                 values[key] = get_def(key).coerce(value)
             except SettingError as exc:
-                errors[key] = str(exc)
+                errors[key] = exc
         if errors:
             return errors
         for group in ORDERED_GROUPS:
@@ -82,7 +82,8 @@ class SettingsService:
             if any(a > b for a, b in zip(merged, merged[1:], strict=False)):
                 for k in group:
                     if k in values:
-                        errors[k] = f"must keep the order {' <= '.join(group)}"
+                        errors[k] = SettingError(f"{k}: must keep the order {' <= '.join(group)}",
+                                                 "Keep the order: {order}", order=group)
         if errors:
             return errors
         for key, value in values.items():

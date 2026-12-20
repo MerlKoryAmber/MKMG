@@ -70,7 +70,8 @@ def test_unknown_user_looks_like_wrong_password(app):
     a = login(client, "nobody-here", PASSWORD)
     b = login(client, "claude-admin", "wrong-password-x")
     assert a.status_code == b.status_code == 401
-    assert "Wrong user name or password." in a.text and "Wrong user name or password." in b.text
+    text = "Wrong user name or password, or the account is locked"
+    assert text in a.text and text in b.text
 
 
 def test_session_cookie_is_safe_and_only_hash_stored(app, session):
@@ -91,6 +92,9 @@ def test_every_page_renders_for_admin(app, lang):
         r = client.get(path)
         assert r.status_code == 200, path
         assert "{{" not in r.text and "{%" not in r.text, path
+        # every form carries the session token (macros must see the page context; UI check 20.12.2026)
+        tokens = re.findall(r'name="csrf" value="([^"]*)"', r.text)
+        assert tokens and all(tokens), f"empty CSRF token in a form on {path}"
         if lang == "ru":  # the menu is translated on every page
             assert "Почтовый фильтр" in r.text and "Администрирование" in r.text, path
 
@@ -110,7 +114,18 @@ def test_csrf_required_for_changes(app):
     r = client.post("/rules", data={"action": "delete", "id": "1"})
     assert r.status_code == 403
     r = client.post("/rules", data={"action": "delete", "id": "1", "csrf": "forged"})
-    assert r.status_code == 403
+    assert r.status_code == 403 and "out of date" in r.text  # not "your role does not allow"
+
+
+def test_main_form_token_saves(app, session):
+    """The token taken from the page's own form (not the header) is accepted: as a browser posts it."""
+    client, _ = app
+    login(client, "claude-admin")
+    page = client.get("/objects/who").text
+    main = page.split("<main", 1)[1]
+    token = re.search(r'name="csrf" value="([^"]+)"', main).group(1)
+    r = client.post("/objects/who", data={"csrf": token, "name": "claude-form-group"}, follow_redirects=False)
+    assert r.status_code == 303
 
 
 @pytest.mark.parametrize(("role", "allowed", "denied"), [
@@ -258,3 +273,45 @@ def test_filter_without_console_unchanged(app):
     import sys
 
     assert not any(m.startswith("gw.web.pages_") for m in sys.modules if m.startswith("gw.mail"))
+
+
+def test_group_rename_is_carried_into_rules_and_used_group_is_kept(session, starter):
+    from gw.db.models_rules import ObjectGroup, RuleVersion
+    from gw.rules import edit, store
+    from gw.rules.engine import RuleError
+
+    g = session.scalars(select(ObjectGroup).where(ObjectGroup.name == "blocklist")).one()
+    data = store._group_dict(g) | {"name": "claude-blocklist"}
+    rule = session.scalars(select(Rule).where(Rule.name == "Blocklist")).one()
+    versions = len(session.scalars(select(RuleVersion).where(RuleVersion.rule_id == rule.id)).all())
+    edit.save_group(session, data, "test", group_id=g.id)
+    session.refresh(rule)
+    assert rule.body["from"] == ["claude-blocklist"]
+    assert len(session.scalars(select(RuleVersion).where(RuleVersion.rule_id == rule.id)).all()) == versions + 1
+    with pytest.raises(RuleError):
+        edit.delete_group(session, g.id, "test")
+    assert session.get(ObjectGroup, g.id) is not None
+
+
+def test_cookie_is_secure_on_https_service(engine, starter, vault, tmp_path):
+    add_users(starter)
+    client, _ = make_client(engine, vault, tmp_path, secure_cookies=True)
+    cookie = login(client, "claude-admin").headers["set-cookie"]
+    assert "Secure" in cookie and "HttpOnly" in cookie
+
+
+def test_russian_admin_tabs_and_errors(app, session):
+    client, _ = app
+    login(client, "claude-admin", lang="ru")
+    page = client.get("/admin").text
+    for word in ("Состояние", "Службы", "Системный журнал", "Задачи"):
+        assert word in page, word
+    token = csrf(client, "/rules")
+    r = client.post("/rules/save", data={"csrf": token, "name": "claude-bad", "direction": "in",
+                                         "priority": "500", "final": "block"})
+    assert r.status_code == 400 and "приоритет" in r.text and "must be a number" not in r.text
+    token = csrf(client, "/config/spam")
+    r = client.post("/config/spam?tab=options", data={"csrf": token, "checks.spam": "on", "spam.max_size_kb": "512",
+                                                      "spam.threshold_low": "6", "spam.threshold_mid": "5",
+                                                      "spam.threshold_high": "10"})
+    assert r.status_code == 400 and "Соблюдайте порядок" in r.text and "must keep the order" not in r.text
