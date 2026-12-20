@@ -3,7 +3,7 @@
 ## 20.12.2026 МСК — этап 8: укрепление (0.8.0, ветка feature/stage8-hardening)
 
 - ADR-0016. MIME-лимиты (`mime.max_parts` 500, `mime.max_depth` 20 → карантин); сторож фильтра
-  `filter.time_limit_seconds` (300 с, выход 75) и `mkmg-in/out_time_limit` Postfix; `filter.processes` — настройка.
+  `filter.time_limit_seconds` (300 с, выход 75; сдача письма sendmail не обрывается) и `mkmg-in/out_time_limit` Postfix (+180 с); `filter.processes` — настройка.
 - SELinux: модуль `mkmg` (тип `mkmg_var_lib_t` на `/var/lib/mkmg`, право только домену фильтра) — в enforcing фильтр
   не смог бы писать карантин; режим хоста не меняется. Гейт: 0 AVC от фильтра за прогон.
 - `mkmg doctor` (права секретов), `mkmg backup run|check` (таймер 03:30, проверка до чистки старых),
@@ -12,7 +12,7 @@
 - `scripts/failtest.sh`: AD, база, диск карантина, ClamAV, DNS — 5/5 PASS, 0 × 5xx, принято = доставлено + карантин.
 - `scripts/loadtest.sh`: приём 20 писем/с без отказов, 1200/1200 доставлены; сквозная обработка на стенде 2 CPU —
   ~2.8 письма/с (потолок CPU: запуск Python на письмо ~0.37 с + SpamAssassin ~0.4 с).
-- Стенд: гейт 119/119 (+7 этапа 8); тесты 283; мутации 7/7.
+- Стенд: гейт 119/119 (+7 этапа 8); тесты 286; мутации 7/7. Cursor r1 0/7/9, r2 0/0/5.
 
 ## 20.12.2026 МСК — этап 7: метки и модель в тени (0.7.0, ветка feature/stage7-model)
 

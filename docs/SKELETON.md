@@ -35,6 +35,7 @@
 | `model/logistic.py` | логистическая регрессия на чистом Python, отчёт на отложенной выборке по времени |
 | `model/shadow.py` | вердикт модели в фильтре: только запись, ошибка → `model: error` |
 | `cli_model.py` | `mkmg labels collect/stats`, `mkmg model train/show` |
+| `mail/watchdog.py` | сторож фильтра: SIGALRM → `FilterTimeout` (75); `critical()` откладывает сигнал до записи сдачи письма, уведомления, NDR |
 | `mail/dkim_sign.py` | DKIM-подпись исходящих (dkimpy), ключ `/etc/mkmg/dkim/<селектор>.key`, `generate`, `dns_record` |
 | `mail/side.py` | действия notify / bcc: один раз на письмо (отметка в `actions_log`) |
 | `settings/outbound_defs.py` | `dkim.*`, `notify.admin_address`, `mail.transports`, `out.rate_limit_per_domain` |

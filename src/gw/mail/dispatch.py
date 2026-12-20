@@ -156,9 +156,10 @@ def dispatch(session: Session, gw_id: str, env, raw: bytes, results: list[Result
     # 3. blocks
     blocked = [a for a, d in decisions.items() if d.final == "block"]
     if blocked:
-        if s.get("rules.ndr_on_block") == "on" and env.sender:
-            _send_ndr(env.sender, blocked, facts.subject, gw_id, lang, sendmail, run or subprocess.run)
-        _mark(session, [by_addr[a] for a in blocked], "blocked", out)
+        with watchdog.critical():  # the report and its record together: a retry never sends a second one
+            if s.get("rules.ndr_on_block") == "on" and env.sender:
+                _send_ndr(env.sender, blocked, facts.subject, gw_id, lang, sendmail, run or subprocess.run)
+            _mark(session, [by_addr[a] for a in blocked], "blocked", out)
     return out
 
 
