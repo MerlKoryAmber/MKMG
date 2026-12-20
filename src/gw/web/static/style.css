@@ -67,7 +67,7 @@ a { color: #2f4a7a; }
 .user-menu-item { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 6px;
   background: transparent; color: var(--fg); font: 500 13px var(--font); cursor: pointer; }
 .user-menu-item:hover { background: #f0f2f5; }
-.content { padding: 20px 24px 40px; max-width: 1400px; }
+.content { padding: 20px 24px 40px; width: 100%; }  /* full width as in 2fa: tables use the whole screen */
 
 /* --- tabs --- */
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 16px; flex-wrap: wrap; }
