@@ -6,7 +6,7 @@
 <title>{{ title }} — MK MG</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
+<body{% if dev_passwordless %} class="dev-on"{% endif %}>
 <div class="login-page">
   {% if dev_passwordless %}<div class="dev-banner" role="alert">{{ _("Development mode: sign-in without a password. Lab only — turn it off with install.sh --dev-passwordless off.") }}</div>{% endif %}
   <div class="login-box">
