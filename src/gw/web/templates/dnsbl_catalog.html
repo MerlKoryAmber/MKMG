@@ -4,7 +4,7 @@
 {% if dns_forward %}<div class="flash err">{{ _("The gateway forwards DNS queries to other resolvers (Mail Proxy → Options → Resolver for checks). Spamhaus and some other lists do not answer through public resolvers: their answer then does not count. Use the own recursive resolver for them.") }}</div>{% endif %}
 <div class="card">
 <div class="table-wrap">
-<table class="grid">
+<table class="grid dnsbl-catalog">
   <thead><tr><th>{{ _("Blocklist zone") }}</th><th>{{ _("Kind") }}</th><th>{{ _("Return codes") }}</th><th>{{ _("Weight") }}</th><th>{{ _("Notes") }}</th><th></th></tr></thead>
   <tbody>
   {% for k in catalog %}

@@ -231,3 +231,7 @@ table.rule-order .order-btn { padding: 0 6px; margin-left: 4px; line-height: 1.4
 table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light); }
 .order-bar { display: flex; gap: 10px; align-items: center; padding: 8px 12px; margin-bottom: 10px;
   border: 1px solid var(--ir-accent); border-radius: 8px; background: var(--ir-accent-light); }
+
+/* Mail Proxy → DNSBL: the catalogue notes get the room, codes stay on one line */
+.dnsbl-catalog td:nth-child(5) { width: 50%; }
+.dnsbl-catalog td:nth-child(3) { white-space: nowrap; }
