@@ -120,7 +120,7 @@
 
 ## ADR
 
-`docs/adr/README.md` — 0001…0016.
+`docs/adr/README.md` — 0001…0017.
 
 ## Чеклист обновления перед push
 
