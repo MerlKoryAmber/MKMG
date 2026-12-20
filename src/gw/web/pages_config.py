@@ -216,7 +216,8 @@ def _page(
         domains = svc.get("mail.relay_domains")
         dkim = _dkim_view(svc) if (page, tab) == ("mailproxy", "dkim") else None
         grids = [
-            setting_forms.grid_view(f["key"], f["label"], f["hint"], svc.get(f["key"]), p.language,
+            setting_forms.grid_view(f["key"], f["label"], f["hint"], svc.get(f["key"]),
+                                    svc.get(setting_forms.comments_key(f["key"])), p.language,
                                     f["error"] or grid_error)
             for f in fields
         ] if (page, tab) in setting_forms.GRIDS else []

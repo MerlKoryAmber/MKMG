@@ -80,4 +80,28 @@ OUTBOUND_DEFS = [
         min=0,
         max=100000,
     ),
+    SettingDef(
+        key="mail.relay_domains.comments",
+        label="Comments of accepted domains",
+        hint="Comment column of the list in the console; edited together with its entries.",
+        type=str, default="", validate=v.comments,
+    ),
+    SettingDef(
+        key="mail.trusted_networks.comments",
+        label="Comments of internal mail servers",
+        hint="Comment column of the list in the console; edited together with its entries.",
+        type=str, default="", validate=v.comments,
+    ),
+    SettingDef(
+        key="dnsbl.skip_networks.comments",
+        label="Comments of networks without blocklist check",
+        hint="Comment column of the list in the console; edited together with its entries.",
+        type=str, default="", validate=v.comments,
+    ),
+    SettingDef(
+        key="mail.transports.comments",
+        label="Comments of routes per domain",
+        hint="Comment column of the list in the console; edited together with its entries.",
+        type=str, default="", validate=v.comments,
+    ),
 ]

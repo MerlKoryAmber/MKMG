@@ -2359,3 +2359,33 @@ msgstr "Steampunk"
 msgid "ITheme"
 msgstr "ITheme"
 
+msgid "Use MX"
+msgstr "Use MX"
+
+msgid "Use MX lookup (host name only; an IP address is used as it is)"
+msgstr "Искать MX (только для имени узла; IP-адрес используется как есть)"
+
+msgid "MX lookup"
+msgstr "поиск MX"
+
+msgid "Yes"
+msgstr "Да"
+
+msgid "No"
+msgstr "Нет"
+
+msgid "Comments of accepted domains"
+msgstr "Комментарии к допустимым доменам"
+
+msgid "Comments of internal mail servers"
+msgstr "Комментарии к внутренним почтовым серверам"
+
+msgid "Comments of networks without blocklist check"
+msgstr "Комментарии к сетям без проверки по чёрным спискам"
+
+msgid "Comments of routes per domain"
+msgstr "Комментарии к маршрутам по доменам"
+
+msgid "Comment column of the list in the console; edited together with its entries."
+msgstr "Столбец «Комментарий» списка в консоли; правится вместе с записями."
+

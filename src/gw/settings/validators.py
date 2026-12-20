@@ -12,7 +12,10 @@ import re
 _LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
 _DOMAIN = re.compile(rf"^(?:{_LABEL}\.)+{_LABEL}$")
 _HOST = re.compile(rf"^(?:{_LABEL}\.)*{_LABEL}$")
-_NEXT_HOP = re.compile(r"^\[(?P<host>[A-Za-z0-9.\-:]+)\](?::(?P<port>\d{1,5}))?$")
+# [host] = no MX lookup (as Postfix); a bare host name = MX lookup. An IP is always bracketed.
+_NEXT_HOP = re.compile(
+    rf"^(?:\[(?P<host>[A-Za-z0-9.\-:]+)\]|(?P<mx>(?:{_LABEL}\.)+{_LABEL}))(?::(?P<port>\d{{1,5}}))?$"
+)
 _DNSBL = re.compile(rf"^(?P<zone>(?:{_LABEL}\.)+{_LABEL})(?:=[0-9.;\[\]]+)?(?:\*-?\d+)?$")
 _DN = re.compile(r"^(?:[A-Za-z]+=[^,=]+)(?:,[A-Za-z]+=[^,=]+)*$")
 
@@ -44,6 +47,12 @@ def next_hop(value: str) -> str | None:
     m = _NEXT_HOP.match(value)
     if not m:
         return "expected [host] or [host]:port, e.g. [10.0.0.5]:25"
+    if m.group("mx"):
+        try:
+            ipaddress.ip_address(m.group("mx"))
+            return "an IP address cannot be looked up in MX: turn MX lookup off"
+        except ValueError:
+            pass
     port = m.group("port")
     if port is not None and not 1 <= int(port) <= 65535:
         return f"port out of range: {port}"
@@ -147,4 +156,22 @@ def transports(value: str) -> str | None:
         seen.add(domain)
         if hop.strip() == "" or next_hop(hop.strip()) is not None:
             return f"{domain}: expected [host] or [host]:port, e.g. [10.0.0.5]:25"
+    return None
+
+
+def comments(value: str) -> str | None:
+    """Comments of list entries: a JSON object, entry → one line of text."""
+    import json
+
+    if value == "":
+        return None
+    try:
+        data = json.loads(value)
+    except ValueError:
+        return "not a JSON object"
+    if not isinstance(data, dict):
+        return "not a JSON object"
+    for k, c in data.items():
+        if not isinstance(c, str) or len(c) > 200 or any(ch in c for ch in "\r\n\x00"):
+            return f"{k}: a comment is one line of at most 200 characters"
     return None

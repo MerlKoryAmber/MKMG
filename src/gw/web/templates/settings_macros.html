@@ -27,6 +27,7 @@
     <input id="h-{{ f.key }}" type="text" name="{{ f.key }}.host" value="{{ f.host }}" placeholder="10.0.0.5">
     <label for="p-{{ f.key }}">{{ _("Port") }}</label>
     <input id="p-{{ f.key }}" type="number" name="{{ f.key }}.port" value="{{ f.port }}" min="1" max="65535" placeholder="25">
+    <label class="check-row"><input type="checkbox" name="{{ f.key }}.mx" value="1"{% if f.mx %} checked{% endif %}> {{ _("Use MX lookup (host name only; an IP address is used as it is)") }}</label>
     <div class="field-hint">{{ f.hint }}</div>
     {% if f.error %}<div class="err">{{ f.error }}</div>{% endif %}
   </div>
@@ -85,10 +86,14 @@
   {% endif %}
   <div class="table-wrap">
   <table class="grid" data-entries>
-    <thead><tr>{% for c in g.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+    <thead><tr>{% for c in g.columns %}<th>{{ c.label }}</th>{% endfor %}</tr></thead>
     <tbody>
     {% for r in g.rows %}
-    <tr data-idx="{{ loop.index0 }}" tabindex="0">{% for v in r %}<td{% if loop.index0 == 2 %} data-default="25"{% endif %}>{{ v if v else ("25" if loop.index0 == 2 else "—") }}</td>{% endfor %}</tr>
+    <tr data-idx="{{ loop.index0 }}" tabindex="0" data-values='{{ r|tojson }}'>{% for c in g.columns %}{% set v = r[loop.index0] %}<td>
+      {%- if c.kind == "mx" %}{{ _("Yes") if v else _("No") }}
+      {%- elif c.kind == "port" %}{{ v or "25" }}
+      {%- elif c.kind == "comment" %}<span class="muted">{{ v }}</span>
+      {%- else %}{{ v or "—" }}{% endif %}</td>{% endfor %}</tr>
     {% else %}
     <tr class="empty"><td colspan="{{ g.columns|length }}" class="muted">{{ _("No entries.") }}</td></tr>
     {% endfor %}
@@ -103,8 +108,12 @@
       <input type="hidden" name="__op" value="add"><input type="hidden" name="__idx" value="">
       <div class="modal-title" data-title-add="{{ _('Create') }}: {{ g.label }}" data-title-edit="{{ _('Edit') }}: {{ g.label }}">{{ _("Create") }}: {{ g.label }}</div>
       {% for c in g.columns %}
-      <div class="field"><label for="c{{ loop.index0 }}-{{ g.key }}">{{ c }}</label>
-        <input id="c{{ loop.index0 }}-{{ g.key }}" type="{{ 'number' if loop.index0 == 2 else 'text' }}" name="c{{ loop.index0 }}"{% if loop.index0 == 2 %} min="1" max="65535" placeholder="25"{% endif %}></div>
+      {% if c.kind == "mx" %}
+      <label class="check-row"><input type="checkbox" name="c{{ loop.index0 }}" value="1"> {{ _("Use MX lookup (host name only; an IP address is used as it is)") }}</label>
+      {% else %}
+      <div class="field"><label for="c{{ loop.index0 }}-{{ g.key }}">{{ c.label }}</label>
+        <input id="c{{ loop.index0 }}-{{ g.key }}" type="{{ 'number' if c.kind == 'port' else 'text' }}" name="c{{ loop.index0 }}"{% if c.kind == "port" %} min="1" max="65535" placeholder="25"{% elif c.kind == "comment" %} maxlength="200"{% endif %}></div>
+      {% endif %}
       {% endfor %}
       <div class="modal-actions">
         <button type="button" class="ghost" data-dialog-cancel>{{ _("Cancel") }}</button>

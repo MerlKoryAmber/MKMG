@@ -1,13 +1,16 @@
 """How settings are shown and edited in the console (owner 20.12.2026).
 
 Option tabs are a property grid (name | value): select a row, "Edit" opens a window with that one field.
-Lists (relay domains, networks, routes) are grids with Create / Edit / Remove; a list inside an option
-(blocklists, domain controllers, domains to sign, extensions) is edited one entry per row. Storage is
-unchanged: a list is still one setting string, a next hop is still ``[host]:port``.
+Lists (relay domains, networks, routes) are grids with Create / Edit / Remove and a Comment column; a list
+inside an option (blocklists, domain controllers, domains to sign, extensions) is edited one entry per row.
+A next hop is host + port + "Use MX" (stored as Postfix writes it: ``[host]:port`` without MX lookup,
+``host:port`` with it). Comments live in ``<list>.comments`` (JSON: entry → text); Postfix never sees them.
 """
 
 from __future__ import annotations
 
+import ipaddress
+import json
 import re
 from collections.abc import Callable
 from typing import Any
@@ -15,7 +18,6 @@ from typing import Any
 from gw.i18n import tr
 from gw.settings.validators import items
 
-# lists inside a property grid: one entry per row in the edit window
 LIST_KEYS = {
     "mail.relay_domains",
     "mail.trusted_networks",
@@ -28,50 +30,100 @@ LIST_KEYS = {
 ROUTES = "mail.transports"
 HOP_KEYS = {"mail.inbound_next_hop", "mail.outbound_next_hop"}
 COMMA_JOINED = {"rules.dangerous_extensions"}  # stored with commas (its default), the others with spaces
-# tabs shown as grids of entries: setting → column labels
 GRIDS: dict[tuple[str, str], list[str]] = {
     ("mailproxy", "domains"): ["mail.relay_domains"],
     ("mailproxy", "networks"): ["mail.trusted_networks", "dnsbl.skip_networks"],
     ("mailproxy", "transports"): [ROUTES],
 }
-COLUMNS = {
-    "mail.relay_domains": ["Relay Domain"],
-    "mail.trusted_networks": ["Trusted Network"],
-    "dnsbl.skip_networks": ["Network"],
-    ROUTES: ["Domain", "Host", "Port"],
+# grid columns: (label msgid, kind); kinds: text, port, mx (checkbox), comment
+COLUMNS: dict[str, list[tuple[str, str]]] = {
+    "mail.relay_domains": [("Relay Domain", "text"), ("Comment", "comment")],
+    "mail.trusted_networks": [("Trusted Network", "text"), ("Comment", "comment")],
+    "dnsbl.skip_networks": [("Network", "text"), ("Comment", "comment")],
+    ROUTES: [("Domain", "text"), ("Host", "text"), ("Port", "port"), ("Use MX", "mx"),
+             ("Comment", "comment")],
 }
-_HOP = re.compile(r"^\[(?P<host>[^\]]*)\](?::(?P<port>\d{1,5}))?$")
+_HOP = re.compile(r"^(?:\[(?P<b>[^\]]*)\]|(?P<h>[^\[\]:]+))(?::(?P<port>\d{1,5}))?$")
 
 
-def split_hop(value: str) -> tuple[str, str]:
+def comments_key(key: str) -> str:
+    return f"{key}.comments"
+
+
+def _is_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+def split_hop(value: str) -> tuple[str, str, bool]:
+    """(host, port, MX lookup) of ``[host]:port`` / ``host:port``."""
     m = _HOP.match(value.strip())
-    return (m.group("host"), m.group("port") or "") if m else (value.strip(), "")
+    if not m:
+        return value.strip(), "", False
+    return (m.group("b") or m.group("h") or ""), (m.group("port") or ""), m.group("h") is not None
 
 
-def join_hop(host: Any, port: Any) -> str:
+def join_hop(host: Any, port: Any, mx: Any = False) -> str:
     host = str(host or "").strip().strip("[]").strip()
     port = str(port or "").strip()
     if not host:
         return ""
-    return f"[{host}]" + (f":{port}" if port else "")
+    head = host if mx and not _is_ip(host) else f"[{host}]"
+    return head + (f":{port}" if port else "")
 
 
-def rows(key: str, value: str) -> list[list[str]]:
-    if key == ROUTES:
-        out = []
-        for entry in items(value):
+def _comments(raw: str) -> dict[str, str]:
+    try:
+        data = json.loads(raw) if raw else {}
+    except ValueError:
+        return {}
+    return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+
+
+def rows(key: str, value: str, comments: str = "") -> list[list[str]]:
+    """Grid rows: the cells in column order ("1" / "" for a checkbox)."""
+    notes = _comments(comments)
+    out = []
+    for entry in items(value):
+        if key == ROUTES:
             domain, _eq, hop = entry.partition("=")
-            out.append([domain, *split_hop(hop)])
-        return out
-    return [[x] for x in items(value)]
+            host, port, mx = split_hop(hop)
+            cells = [domain, host, port, "1" if mx else ""]
+            ident = domain.lower()
+        else:
+            cells, ident = [entry], entry.lower()
+        if any(kind == "comment" for _l, kind in COLUMNS.get(key, [])):
+            cells.append(notes.get(ident, ""))
+        out.append(cells)
+    return out
 
 
-def join_rows(key: str, entries: list[list[str]]) -> str:
-    if key == ROUTES:
-        return " ".join(f"{d.strip().lower()}={join_hop(h, p)}"
-                        for d, h, p in entries if d.strip() or h.strip())
+def join_rows(key: str, entries: list[list[str]]) -> tuple[str, str]:
+    """(setting value, comments JSON) from grid rows."""
+    notes: dict[str, str] = {}
+    parts = []
+    for e in entries:
+        if key == ROUTES:
+            domain, host, port, mx = (e + ["", "", "", ""])[:4]
+            if not (domain.strip() or host.strip()):
+                continue
+            ident = domain.strip().lower()
+            parts.append(f"{ident}={join_hop(host, port, mx == '1')}")
+            note = e[4] if len(e) > 4 else ""
+        else:
+            ident = (e[0] if e else "").strip()
+            if not ident:
+                continue
+            parts.append(ident)
+            ident = ident.lower()
+            note = e[1] if len(e) > 1 else ""
+        if note.strip():
+            notes[ident] = " ".join(note.split())[:200]
     sep = "," if key in COMMA_JOINED else " "
-    return sep.join(e[0].strip() for e in entries if e and e[0].strip())
+    return sep.join(parts), (json.dumps(notes, ensure_ascii=False, sort_keys=True) if notes else "")
 
 
 def _aslist(value: Any) -> list[str]:
@@ -80,18 +132,21 @@ def _aslist(value: Any) -> list[str]:
     return [str(v) for v in value] if isinstance(value, list) else [str(value)]
 
 
-def apply_op(key: str, current: str, data: dict[str, Any]) -> str | None:
-    """Create / Edit / Remove one entry of a grid; None for a request that names no valid entry."""
-    entries = rows(key, current)
-    width = len(COLUMNS.get(key, [""]))
-    entry = [str(data.get(f"c{i}", "")).strip() for i in range(width)]
+def apply_op(key: str, current: str, data: dict[str, Any], comments: str = "") -> tuple[str, str] | None:
+    """Create / Edit / Remove one grid entry; None for a request that names no valid entry."""
+    entries = rows(key, current, comments)
+    cols = COLUMNS.get(key, [("", "text")])
+    entry = []
+    for i, (_label, kind) in enumerate(cols):
+        raw = str(data.get(f"c{i}", "")).strip()
+        entry.append(("1" if raw in ("1", "on") else "") if kind == "mx" else raw)
     op = data.get("__op")
     try:
         idx = int(str(data.get("__idx", "")))
     except ValueError:
         idx = -1
     if op == "add":
-        if not any(entry):
+        if not any(v for (_l, kind), v in zip(cols, entry, strict=True) if kind in ("text", "port")):
             return None
         entries.append(entry)
     elif op in ("edit", "remove"):
@@ -112,15 +167,18 @@ def collect(data: dict[str, Any], keys: list[str], current: Callable[[str], str]
     out: dict[str, str] = {}
     for k in keys:
         if k in HOP_KEYS and f"{k}.host" in data:
-            out[k] = join_hop(data.get(f"{k}.host"), data.get(f"{k}.port"))
+            out[k] = join_hop(data.get(f"{k}.host"), data.get(f"{k}.port"), data.get(f"{k}.mx") == "1")
         elif k in data:
             out[k] = str(data[k])
         elif k == target and "__op" in data:
-            value = apply_op(k, current(k), data)
-            if value is not None:
-                out[k] = value
+            has_notes = any(kind == "comment" for _l, kind in COLUMNS.get(k, []))
+            done = apply_op(k, current(k), data, current(comments_key(k)) if has_notes else "")
+            if done is not None:
+                out[k] = done[0]
+                if has_notes:
+                    out[comments_key(k)] = done[1]
         elif k == target:
-            out[k] = join_rows(k, [[x] for x in _aslist(data.get(f"{k}[]"))])
+            out[k] = join_rows(k, [[x] for x in _aslist(data.get(f"{k}[]"))])[0]
     return out
 
 
@@ -132,8 +190,9 @@ def decorate(view: dict[str, Any], key: str, value: Any, lang: str) -> dict[str,
         view["display"] = view["items"]
     elif key in HOP_KEYS:
         view["kind"] = "hop"
-        view["host"], view["port"] = split_hop(text)
-        view["display"] = [f"{view['host']}:{view['port'] or 25}"] if view["host"] else []
+        view["host"], view["port"], view["mx"] = split_hop(text)
+        shown = f"{view['host']}:{view['port'] or 25}" + (f" ({tr('MX lookup', lang)})" if view["mx"] else "")
+        view["display"] = [shown] if view["host"] else []
     else:
         view["kind"] = "field"
         if view["choices"]:
@@ -142,17 +201,17 @@ def decorate(view: dict[str, Any], key: str, value: Any, lang: str) -> dict[str,
             shown = f"{text} {view['unit']}".strip() if text != "" else ""
         view["display"] = [shown] if shown else []
     if not view["display"]:
-        view["display"] = []
         view["empty"] = tr("not set", lang)
     return view
 
 
-def grid_view(key: str, label: str, hint: str, value: str, lang: str, error: str = "") -> dict[str, Any]:
+def grid_view(key: str, label: str, hint: str, value: str, comments: str, lang: str,
+              error: str = "") -> dict[str, Any]:
     return {
         "key": key,
         "label": label,
         "hint": hint,
-        "columns": [tr(c, lang) for c in COLUMNS[key]],
-        "rows": rows(key, value),
+        "columns": [{"label": tr(c, lang), "kind": kind} for c, kind in COLUMNS[key]],
+        "rows": rows(key, value, comments),
         "error": error,
     }

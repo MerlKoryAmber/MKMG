@@ -54,7 +54,7 @@ def table_msgids():
     from gw.web import setting_forms
 
     for cols in setting_forms.COLUMNS.values():
-        yield from cols
+        yield from (label for label, _kind in cols)
 
 
 def extracted_msgids():

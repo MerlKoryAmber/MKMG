@@ -199,9 +199,11 @@
       f.elements.__idx.value = tr ? tr.dataset.idx : "";
       var title = d.querySelector(".modal-title");
       title.textContent = op === "add" ? title.dataset.titleAdd : title.dataset.titleEdit;
+      var values = tr ? JSON.parse(tr.dataset.values || "[]") : [];
       for (var i = 0; f.elements["c" + i]; i++) {
-        var v = tr ? tr.cells[i].textContent.trim() : "";
-        f.elements["c" + i].value = v === "—" ? "" : v;
+        var el = f.elements["c" + i];
+        var v = values[i] || "";
+        if (el.type === "checkbox") { el.checked = v === "1"; } else { el.value = v; }
       }
       openDialog(d);
     }
