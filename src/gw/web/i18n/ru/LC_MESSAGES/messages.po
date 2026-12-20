@@ -2150,3 +2150,77 @@ msgstr "Модель спама в теневом режиме"
 msgid "Where mkmg model train writes the model and the filter reads it."
 msgstr "Куда mkmg model train пишет модель и откуда её читает фильтр."
 
+msgid ""
+"A check that runs longer is stopped; the message stays in the Postfix queue and is tried again later (never"
+" lost). Postfix itself stops the filter one minute after this limit."
+msgstr ""
+"Проверка дольше этого останавливается; письмо остаётся в очереди Postfix и будет проверено позже (не "
+"теряется). Сам Postfix останавливает фильтр через минуту после этого предела."
+
+msgid "A message nested deeper is treated as broken MIME and held in quarantine."
+msgstr "Письмо с более глубокой вложенностью считается битым MIME и задерживается в карантине."
+
+msgid ""
+"A message with more parts is treated as broken MIME and held in quarantine: such a message is"
+" built to overload the scanners."
+msgstr ""
+"Письмо с большим числом частей считается битым MIME и задерживается в карантине (): такое письмо "
+"собрано, чтобы перегрузить проверки."
+
+msgid "Backup folder"
+msgstr "Папка бэкапов"
+
+msgid "Deepest MIME nesting"
+msgstr "Наибольшая вложенность MIME"
+
+msgid "Keep backups for"
+msgstr "Хранить бэкапы"
+
+msgid "Messages checked at the same time"
+msgstr "Писем на проверке одновременно"
+
+msgid "Most MIME parts in a message"
+msgstr "Наибольшее число частей MIME в письме"
+
+msgid "Older backups are deleted after a new one is written and checked."
+msgstr "Более старые бэкапы удаляются после того, как новый записан и проверен."
+
+msgid ""
+"Parallel filter processes per direction. More means higher throughput and more memory (SpamAssassin and "
+"ClamAV take the most). Applied to Postfix with the next apply."
+msgstr ""
+"Параллельных процессов фильтра на направление. Больше — выше пропускная способность и больше памяти (больше"
+" всего берут SpamAssassin и ClamAV). Применяется к Postfix при следующем применении настроек."
+
+msgid ""
+"The dashboard and the metrics show a warning when the Postfix queue holds more deferred messages than this."
+" 0: no warning."
+msgstr ""
+"Панель и метрики показывают предупреждение, когда отложенных писем в очереди Postfix больше этого. 0 — без "
+"предупреждения."
+
+msgid "Time limit for checking one message"
+msgstr "Предел времени на проверку одного письма"
+
+msgid "Warn when deferred messages exceed"
+msgstr "Предупреждать, когда отложенных писем больше"
+
+msgid ""
+"Where the daily backup (database, quarantine, keys) is written. Readable by root only. Better on another "
+"disk or a mounted share."
+msgstr ""
+"Куда пишется ежедневный бэкап (база, карантин, ключи). Читает только root. Лучше на другом диске или "
+"подключённой шаре."
+
+msgid "levels"
+msgstr "уровней"
+
+msgid "messages"
+msgstr "писем"
+
+msgid "parts"
+msgstr "частей"
+
+msgid "processes"
+msgstr "процессов"
+

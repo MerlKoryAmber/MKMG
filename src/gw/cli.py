@@ -18,7 +18,7 @@ import sys
 import urllib.error
 import urllib.request
 
-from gw import __version__, cli_console, cli_mail, cli_model, cli_rules, config
+from gw import __version__, cli_console, cli_mail, cli_model, cli_ops, cli_rules, config
 from gw.db import make_engine, make_session_factory, upgrade_to_head
 from gw.i18n import LANGUAGES, tr
 from gw.quarantine.store import QuarantineError
@@ -120,11 +120,12 @@ def build_parser() -> argparse.ArgumentParser:
     cli_rules.add_parsers(sub)
     cli_console.add_parsers(sub)
     cli_model.add_parsers(sub)
+    cli_ops.add_parsers(sub)
     return p
 
 
 # Commands that only touch the database: as root they are re-run as the service user (peer auth).
-DB_COMMANDS = ("settings", "db", "ad", "rules", "quarantine", "users", "labels", "model")
+DB_COMMANDS = ("settings", "db", "ad", "rules", "quarantine", "users", "labels", "model", "metrics")
 
 
 def _reexec_as_service_user(argv: list[str], args: argparse.Namespace) -> int:

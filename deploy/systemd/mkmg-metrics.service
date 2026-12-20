@@ -1,0 +1,15 @@
+[Unit]
+Description=MK MG queue metrics for node_exporter (ADR-0016)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=mkmg
+Group=mkmg
+EnvironmentFile=/etc/mkmg/mkmg.env
+ExecStart=/opt/mkmg/current/venv/bin/mkmg metrics --write
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/mkmg/metrics

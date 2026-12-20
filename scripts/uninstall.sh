@@ -14,10 +14,10 @@ log() { echo "[mkmg-uninstall] $*"; }
 # Postfix first: with our filter gone it must not keep accepting mail it cannot hand on.
 # The postfix package and its queue stay (queued mail is never deleted here).
 if systemctl is-active --quiet postfix; then systemctl disable --now postfix >/dev/null 2>&1 || true; log "postfix stopped"; fi
-systemctl disable --now mkmg-freshclam.timer mkmg-quarantine.timer mkmg-root.path >/dev/null 2>&1 || true
-rm -f /etc/systemd/system/mkmg-freshclam.timer /etc/systemd/system/mkmg-quarantine.timer /etc/systemd/system/mkmg-root.path /etc/mail/spamassassin/mkmg.cf
+systemctl disable --now mkmg-freshclam.timer mkmg-quarantine.timer mkmg-backup.timer mkmg-metrics.timer mkmg-root.path >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/mkmg-freshclam.timer /etc/systemd/system/mkmg-quarantine.timer /etc/systemd/system/mkmg-backup.timer /etc/systemd/system/mkmg-metrics.timer /etc/systemd/system/mkmg-root.path /etc/mail/spamassassin/mkmg.cf
 systemctl disable --now spamassassin >/dev/null 2>&1 || true  # installed for MK MG; the package stays
-for u in mkmg-console mkmg-root mkmg-web mkmg-policy mkmg-test-sink mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine; do
+for u in mkmg-console mkmg-root mkmg-web mkmg-policy mkmg-test-sink mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-backup mkmg-metrics; do
   systemctl disable --now "$u" >/dev/null 2>&1 || true
   rm -f "/etc/systemd/system/$u.service"
 done

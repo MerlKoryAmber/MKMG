@@ -1,0 +1,261 @@
+"""Stage 8 (ADR-0016): MIME limits, the filter watchdog, Postfix limits, backup, metrics, secret files."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+
+from gw import backup, metrics
+from gw.db.models import Message
+from gw.mail import checks, postfix, scanners
+from gw.mail import filter as mfilter
+from gw.settings import SettingsService
+from rules_support import env
+
+
+def _nested(depth: int) -> bytes:
+    head = b"Subject: claude nested\nMIME-Version: 1.0\n"
+    body = b"hello\n"
+    msg = b"Content-Type: text/plain\n\n" + body
+    for i in range(depth):
+        b = f"b{i}".encode()
+        msg = (
+            b"Content-Type: multipart/mixed; boundary="
+            + b
+            + b"\n\n--"
+            + b
+            + b"\n"
+            + msg
+            + b"\n--"
+            + b
+            + b"--\n"
+        )
+    return head + msg
+
+
+def _parts(n: int) -> bytes:
+    parts = b"".join(b"--B\nContent-Type: text/plain\n\npart\n" for _ in range(n))
+    return (
+        b"Subject: s\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=B\n\n" + parts + b"--B--\n"
+    )
+
+
+def test_mime_limits_mark_scanner_bombs_broken():
+    assert scanners.mime(_nested(5), max_depth=20).result == "ok"
+    deep = scanners.mime(_nested(25), max_depth=20)
+    assert deep.result == "broken" and deep.detail.startswith("TooDeep")
+    assert scanners.mime(_parts(40), max_parts=50).result == "ok"
+    many = scanners.mime(_parts(60), max_parts=50)
+    assert many.result == "broken" and many.detail.startswith("TooManyParts")
+
+
+def test_mime_limits_come_from_settings(session):
+    s = SettingsService(session)
+    s.set("mime.max_parts", 20, "test")
+    s.set("mime.max_depth", 4, "test")
+    cfg = checks.CheckConfig.load(session)
+    assert (cfg.mime_max_parts, cfg.mime_max_depth) == (20, 4)
+    assert (
+        checks.run_checks(
+            _parts(30),
+            "in",
+            None,
+            cfg,
+            checks.Services(
+                clamav=lambda r, t: scanners.Result("antivirus", "clean"),
+                spamassassin=lambda r, t, m: scanners.Result("spam", "scored", 0.0),
+            ),
+        )[0].result
+        == "broken"
+    )
+
+
+def test_hung_run_defers_and_never_loses_the_message(starter, factory, monkeypatch, vault):
+    def hang(raw, timeout):
+        raise mfilter.FilterTimeout("filter time limit reached")  # what SIGALRM raises in the real run
+
+    sm_calls = []
+    monkeypatch.setattr(mfilter.subprocess, "run", lambda *a, **k: sm_calls.append(a))
+    lines = []
+    rc = mfilter.run(
+        factory,
+        env("u@example.local"),
+        b"Subject: claude hung\n\nhi\n",
+        emit=lines.append,
+        services=checks.Services(clamav=hang, spamassassin=lambda r, t, m: None),
+        vault=lambda: vault,
+    )
+    assert rc == mfilter.EX_TEMPFAIL and not sm_calls
+    assert "FilterTimeout" in lines[-1]
+    with factory() as s:
+        assert s.scalars(select(Message.outcome)).one() == "deferred"
+
+
+@pytest.mark.skipif(not hasattr(__import__("signal"), "SIGALRM"), reason="SIGALRM is POSIX only")
+def test_watchdog_alarm_interrupts_a_hung_scanner(starter, factory, monkeypatch, vault):
+    import time
+
+    def slow(raw, timeout):
+        time.sleep(5)
+
+    monkeypatch.setattr(mfilter.subprocess, "run", lambda *a, **k: None)
+    rc = mfilter.run(
+        factory,
+        env("u@example.local"),
+        b"Subject: s\n\nhi\n",
+        emit=lambda _: None,
+        services=checks.Services(clamav=slow, spamassassin=lambda r, t, m: None),
+        vault=lambda: vault,
+        limit=1,
+    )
+    assert rc == mfilter.EX_TEMPFAIL
+
+
+def test_postfix_gets_the_time_limit_and_process_count(session):
+    s = SettingsService(session)
+    s.set("mail.relay_domains", "example.local", "test")
+    s.set("filter.time_limit_seconds", 200, "test")
+    s.set("filter.processes", 7, "test")
+    files = postfix.render(postfix.MailSettings.from_service(s), "gw.example.local")
+    assert (
+        "mkmg-in_time_limit = 260s" in files["main.cf"] and "mkmg-out_time_limit = 260s" in files["main.cf"]
+    )
+    filters = [
+        line for line in files["master.cf"].splitlines() if line.startswith("mkmg-") and "pipe" in line
+    ]
+    assert len(filters) == 2 and all(line.split()[6] == "7" for line in filters)
+
+
+# --- backup ---------------------------------------------------------------------------------------------------
+class FakePg:
+    def __init__(self, fail_dump=False, list_out=b"; TABLE DATA public messages\n"):
+        self.fail_dump, self.list_out, self.calls = fail_dump, list_out, []
+
+    def __call__(self, cmd, **kw):
+        self.calls.append(cmd)
+        if "pg_dump" in cmd:
+            if self.fail_dump:
+                return subprocess.CompletedProcess(cmd, 1, stderr=b"connection refused")
+            kw["stdout"].write(b"PGDMP-claude")
+            return subprocess.CompletedProcess(cmd, 0, stderr=b"")
+        return subprocess.CompletedProcess(cmd, 0, stdout=self.list_out)
+
+
+@pytest.fixture()
+def data(tmp_path):
+    d = tmp_path / "data"
+    (d / "quarantine").mkdir(parents=True)
+    (d / "quarantine" / "a.enc").write_bytes(b"x" * 10)
+    (d / "metrics").mkdir()
+    (d / "metrics" / "mkmg.prom").write_text("skip me")
+    e = tmp_path / "etc"
+    e.mkdir()
+    (e / "mail.key").write_bytes(b"k")
+    return {"data.tar.gz": str(d), "etc.tar.gz": str(e)}
+
+
+def test_backup_writes_checks_and_prunes(tmp_path, data):
+    root = tmp_path / "bk"
+    now = datetime(2026, 12, 20, 3, 30, tzinfo=UTC)
+    old = root / "mkmg-20261201-033000"
+    old.mkdir(parents=True)
+    keep = root / "mkmg-20261215-033000"
+    keep.mkdir()
+    (root / "notes").mkdir()  # not ours: never touched
+    res = backup.run_backup(root, 14, FakePg(), now=now, sources=data)
+    assert res.path.name == "mkmg-20261220-033000" and res.removed == ["mkmg-20261201-033000"]
+    assert keep.exists() and (root / "notes").exists() and not old.exists()
+    manifest = json.loads((res.path / "MANIFEST.json").read_text())
+    assert manifest["files"]["data.tar.gz"]["entries"] == 1  # metrics skipped
+    assert manifest["files"]["etc.tar.gz"]["entries"] == 1
+    backup.check(res.path, FakePg())
+    (res.path / "etc.tar.gz").write_bytes(b"tampered")
+    with pytest.raises(RuntimeError, match="sha256"):
+        backup.check(res.path, FakePg())
+
+
+def test_failed_backup_keeps_the_old_ones_and_leaves_no_partial(tmp_path, data):
+    root = tmp_path / "bk"
+    old = root / "mkmg-20261101-033000"
+    old.mkdir(parents=True)
+    now = datetime(2026, 12, 20, tzinfo=UTC)
+    with pytest.raises(RuntimeError, match="pg_dump"):
+        backup.run_backup(root, 1, FakePg(fail_dump=True), now=now, sources=data)
+    assert old.exists() and [p.name for p in root.iterdir()] == [old.name]
+    with pytest.raises(RuntimeError, match="table data"):
+        backup.run_backup(root, 1, FakePg(list_out=b""), now=now, sources=data)
+    assert old.exists() and [p.name for p in root.iterdir()] == [old.name]
+
+
+# --- metrics --------------------------------------------------------------------------------------------------
+def _postqueue(items):
+    out = b"".join(json.dumps(i).encode() + b"\n" for i in items)
+    return lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout=out)
+
+
+def test_metrics_counts_queue_and_alerts(session):
+    now = datetime.now(UTC).timestamp()
+    items = [{"queue_name": "deferred", "arrival_time": now - 600}] * 3 + [
+        {"queue_name": "active", "arrival_time": now}
+    ]
+    session.add(Message(gw_id="gw-claude-m1", port=25, direction="in", size=1, outcome="delivered"))
+    session.commit()
+    text = metrics.collect(session, alert_deferred=2, run=_postqueue(items))
+    assert 'mkmg_postfix_queue_messages{queue="deferred"} 3' in text
+    assert 'mkmg_postfix_queue_messages{queue="active"} 1' in text
+    assert "mkmg_queue_alert 1" in text and "mkmg_postfix_queue_up 1" in text
+    assert 'mkmg_messages_last_hour{direction="in",outcome="delivered"} 1' in text
+    age = int(
+        next(line for line in text.splitlines() if line.startswith("mkmg_postfix_deferred_oldest")).split()[1]
+    )
+    assert 590 <= age <= 700
+    assert "mkmg_queue_alert 0" in metrics.collect(session, alert_deferred=0, run=_postqueue(items))
+
+
+def test_metrics_survive_postqueue_failure(session, tmp_path):
+    text = metrics.collect(
+        session, 100, run=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout=b"")
+    )
+    assert "mkmg_postfix_queue_up 0" in text
+    path = tmp_path / "m" / "mkmg.prom"
+    metrics.write(text, path)
+    assert path.read_text() == text and not path.with_suffix(".prom.new").exists()
+
+
+# --- secrets --------------------------------------------------------------------------------------------------
+@pytest.mark.skipif(sys.platform == "win32", reason="owners and modes are POSIX")
+def test_doctor_reports_loose_modes(tmp_path):
+    import grp
+    import pwd
+
+    from gw import doctor
+
+    me, group = pwd.getpwuid(os.getuid()).pw_name, grp.getgrgid(os.getgid()).gr_name
+    key = tmp_path / "x.key"
+    key.write_text("k")
+    os.chmod(key, 0o640)
+    rule = doctor.Rule(str(key), me, group, 0o640)
+    assert doctor.check((rule,), ()) == []
+    os.chmod(key, 0o644)
+    assert doctor.check((rule,), ()) == [f"{key}: mode 644, at most 640"]
+    assert (
+        doctor.check((doctor.Rule(str(tmp_path / "*.key"), "root", group, 0o640),), ())[0].endswith(
+            f"expected root:{group}"
+        )
+        or me == "root"
+    )
+
+
+def test_old_backup_names_only(tmp_path):
+    root = tmp_path
+    (root / "mkmg-2026").mkdir()
+    (root / "mkmg-20200101-000000").mkdir()
+    removed = backup.prune(root, 1, datetime(2026, 12, 20, tzinfo=UTC) + timedelta(0), Path("/none"))
+    assert removed == ["mkmg-20200101-000000"] and (root / "mkmg-2026").exists()
