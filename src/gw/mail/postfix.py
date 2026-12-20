@@ -45,6 +45,11 @@ class MailSettings:
     dnsbl_threshold: int
     dnsbl_skip_networks: tuple[str, ...] = ()
     banner: str = "ESMTP"
+    banner_out: str = "ESMTP"
+    greeting_name_in: str = ""
+    greeting_name_out: str = ""
+    helo_name_in: str = ""
+    helo_name_out: str = ""
     helo_checks: bool = False
     reject_unknown_client: bool = False
     reject_unknown_sender_domain: bool = False
@@ -56,6 +61,7 @@ class MailSettings:
     delay_warning_hours: int = 4
     queue_lifetime_days: int = 5
     transports: tuple[tuple[str, str], ...] = ()  # (domain, [host]:port)
+    delivery_hosts: tuple[tuple[str, str], ...] = ()  # (name, [host]:port) for the rule action "route"
     filter_processes: int = 4
     filter_time_limit: int = 300
 
@@ -75,6 +81,11 @@ class MailSettings:
             dnsbl_threshold=s.get("dnsbl.threshold"),
             dnsbl_skip_networks=tuple(items(s.get("dnsbl.skip_networks"))),
             banner=s.get("smtp.banner"),
+            banner_out=s.get("smtp.banner_out"),
+            greeting_name_in=s.get("smtp.greeting_name_in"),
+            greeting_name_out=s.get("smtp.greeting_name_out"),
+            helo_name_in=s.get("smtp.helo_name_in"),
+            helo_name_out=s.get("smtp.helo_name_out"),
             helo_checks=s.get("smtp.helo_checks") == "on",
             reject_unknown_client=s.get("smtp.reject_unknown_client") == "on",
             reject_unknown_sender_domain=s.get("smtp.reject_unknown_sender_domain") == "on",
@@ -87,6 +98,8 @@ class MailSettings:
             queue_lifetime_days=s.get("queue.lifetime_days"),
             transports=tuple((d.strip().lower(), h.strip()) for d, _, h in
                              (e.partition("=") for e in items(s.get("mail.transports")))),
+        delivery_hosts=tuple((n.strip().lower(), h.strip()) for n, _, h in
+                             (e.partition("=") for e in items(s.get("mail.delivery_hosts")))),
             filter_processes=s.get("filter.processes"),
             filter_time_limit=s.get("filter.time_limit_seconds"),
         )
@@ -137,7 +150,10 @@ def render_main(ms: MailSettings, hostname: str) -> str:
         ("defer_transports", " ".join(defer)),
         ("message_size_limit", str(ms.message_size_limit_mb * 1024 * 1024)),
         # SMTP session
-        ("smtpd_banner", f"$myhostname {ms.banner}"),
+        # greeting on port 25 (postscreen greets with it too); port 26 overrides it in master.cf
+        ("smtpd_banner", f"{ms.greeting_name_in or '$myhostname'} {ms.banner}"),
+        # HELO/EHLO when delivering: the smtp transport sends to the Internet, relay overrides it in master.cf
+        ("smtp_helo_name", ms.helo_name_out or "$myhostname"),
         ("smtpd_helo_required", "yes" if ms.helo_checks else "no"),
         ("smtpd_helo_restrictions",
          "permit_mynetworks, reject_invalid_helo_hostname, reject_non_fqdn_helo_hostname"
@@ -209,6 +225,7 @@ tlsproxy  unix  -       -       n       -       0       tlsproxy
   -o smtpd_client_restrictions=permit_mynetworks,reject
   -o smtpd_relay_restrictions=permit_mynetworks,reject
   -o smtpd_recipient_restrictions=$mkmg_out_recipient_restrictions
+  -o {{ smtpd_banner = {banner_out} }}
 pickup    unix  n       -       n       60      1       pickup
   -o cleanup_service_name=mkmg-reinject
 cleanup   unix  n       -       n       -       0       cleanup
@@ -227,6 +244,7 @@ proxywrite unix -       -       n       -       1       proxymap
 smtp      unix  -       -       n       -       -       smtp
 relay     unix  -       -       n       -       -       smtp
   -o syslog_name=postfix/relay
+  -o smtp_helo_name={helo_in}
 showq     unix  n       -       n       -       -       showq
 error     unix  -       -       n       -       -       error
 retry     unix  -       -       n       -       -       error
@@ -250,14 +268,26 @@ HEADER_CHECKS_TEXT = (
 )
 
 
+def header_checks(hosts: tuple[tuple[str, str], ...]) -> str:
+    """Rule action "route": X-MKMG-Route: <name> → FILTER relay:<next hop> (mail.delivery_hosts). A name that
+    is not in the list holds the message (it waits in the hold queue, never goes the usual way unasked)."""
+    lines = [f"/^X-MKMG-Route: {name}$/ FILTER relay:{hop}\n" for name, hop in hosts]
+    return HEADER_CHECKS_TEXT + "".join(lines) + "/^X-MKMG-Route:/ HOLD\n"
+
+
 def render(ms: MailSettings, hostname: str) -> dict[str, str]:
-    master = MASTER_TEMPLATE.replace("{max_in}", str(ms.max_processes_in)).replace(
-        "{max_out}", str(ms.max_processes_out)) + master_filters(ms.filter_processes)
+    master = (MASTER_TEMPLATE.replace("{max_in}", str(ms.max_processes_in))
+              .replace("{max_out}", str(ms.max_processes_out))
+              .replace("{{ smtpd_banner = {banner_out} }}",
+                       "{ smtpd_banner = " + f"{ms.greeting_name_out or '$myhostname'} {ms.banner_out}"
+                       + " }")
+              .replace("{helo_in}", ms.helo_name_in or "$myhostname")) + master_filters(ms.filter_processes)
     skip = "# Generated by `mkmg postfix apply`: networks never checked against DNSBL.\n" + "".join(
         f"{n} permit\n" for n in ms.dnsbl_skip_networks)
     routes = "# Generated by `mkmg postfix apply`: inbound routes per domain (mail.transports).\n" + "".join(
         f"{d} relay:{h}\n" for d, h in ms.transports)
-    return {"main.cf": render_main(ms, hostname), "master.cf": master, HEADER_CHECKS: HEADER_CHECKS_TEXT,
+    return {"main.cf": render_main(ms, hostname), "master.cf": master,
+            HEADER_CHECKS: header_checks(ms.delivery_hosts),
             DNSBL_SKIP: skip, TRANSPORT: routes}
 
 

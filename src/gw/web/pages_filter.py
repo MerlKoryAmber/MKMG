@@ -19,7 +19,7 @@ from gw.web import labels
 from gw.web.core import actor, back, form, need, render, web
 
 router = APIRouter()
-FINALS = ("none", "accept", "block", "quarantine")
+FINALS = ("none", "accept", "block", "bounce", "drop", "quarantine")
 QKIND_LABELS = {"spam": "Spam", "virus": "Virus", "attachment": "Attachment"}
 
 
@@ -38,6 +38,20 @@ def describe_actions(actions: list[dict[str, Any]], lang: str) -> list[str]:
             out.append(tr("Accept (deliver)", lang))
         elif t == "block":
             out.append(tr("Block", lang))
+        elif t == "bounce":
+            out.append(tr("Bounce (report to the sender)", lang))
+        elif t == "drop":
+            out.append(tr("Drop (no report)", lang))
+        elif t == "header_remove":
+            out.append(tr("Remove header", lang) + f": {a.get('field')}")
+        elif t == "subject_tag":
+            out.append(tr("Tag the subject", lang) + f": {a.get('tag')}")
+        elif t == "redirect":
+            out.append(tr("Change recipient", lang) + f": {a.get('to')}")
+        elif t == "route":
+            out.append(tr("Deliver via", lang) + f": {a.get('host')}")
+        elif t == "tag":
+            out.append(tr("Tag", lang) + f": {a.get('tag')}")
         elif t == "quarantine":
             out.append(
                 tr("Quarantine", lang)
@@ -63,7 +77,8 @@ def describe_actions(actions: list[dict[str, Any]], lang: str) -> list[str]:
 
 
 def _target(to: str, lang: str) -> str:
-    return {"__SENDER__": tr("The sender", lang), "__ADMIN__": tr("The administrator", lang)}.get(to, to)
+    return {"__SENDER__": tr("The sender", lang), "__ADMIN__": tr("The administrator", lang),
+            "__RCPT__": tr("Each recipient", lang)}.get(to, to)
 
 
 def rule_view(r: Rule, lang: str) -> dict[str, Any]:
@@ -129,7 +144,11 @@ async def rules_action(request: Request):
 def _rule_form(r: Rule | None) -> dict[str, Any]:
     body = (r.body if r is not None else None) or {}
     actions = body.get("actions") or []
-    final = next((a for a in actions if a.get("type") in ("accept", "block", "quarantine")), None)
+    final = next((a for a in actions if a.get("type") in FINALS), None)
+
+    def one(kind: str) -> dict[str, Any]:
+        return next((a for a in actions if a.get("type") == kind), None) or {}
+
     header = next((a for a in actions if a.get("type") == "header"), None)
     ra = next((a for a in actions if a.get("type") == "remove_attachments"), None)
     disc = next((a for a in actions if a.get("type") == "disclaimer"), None)
@@ -155,51 +174,43 @@ def _rule_form(r: Rule | None) -> dict[str, Any]:
         "disclaimer_separator": bool((disc or {}).get("separator", True)),
         "notify_sender": "__SENDER__" in notify,
         "notify_admin": "__ADMIN__" in notify,
-        "notify_address": next((n for n in notify if n not in ("__SENDER__", "__ADMIN__")), ""),
+        "notify_rcpt": "__RCPT__" in notify,
+        "notify_address": next((n for n in notify if n not in ("__SENDER__", "__ADMIN__", "__RCPT__")), ""),
+        "subject_tag": one("subject_tag").get("tag", ""),
+        "subject_position": one("subject_tag").get("position", "prefix"),
+        "header_remove": one("header_remove").get("field", ""),
+        "redirect_to": one("redirect").get("to", ""),
+        "route_host": one("route").get("host", ""),
+        "tag": one("tag").get("tag", ""),
         "bcc_address": (bcc or {}).get("to", ""),
         "bcc_original": bool((bcc or {}).get("original", True)),
         "version": r.version if r else 0,
     }
 
 
+def _names(data: dict[str, Any], key: str) -> list[str]:
+    v = data.get(key + "[]", [])
+    return [v] if isinstance(v, str) else list(v)
+
+
+class _Typed:
+    """What was posted, shaped as a rule, so a refused form shows it again (nothing typed is lost)."""
+
+    def __init__(self, data: dict[str, Any], rule_id: int | None, version: int) -> None:
+        self.id, self.version = rule_id, version
+        self.name = str(data.get("name", "")).strip()
+        self.direction = data.get("direction") or "in"
+        self.priority = str(data.get("priority", ""))
+        self.enabled = data.get("enabled") == "1"
+        self.body = {f: _names(data, f) for f in ("from", "to", "what", "when")}
+        self.body["actions"] = _actions(data, strict=False)
+
+
 def parse_rule(data: dict[str, Any]) -> dict[str, Any]:
     def names(key: str) -> list[str]:
-        v = data.get(key + "[]", [])
-        return [v] if isinstance(v, str) else list(v)
+        return _names(data, key)
 
-    actions: list[dict[str, Any]] = []
-    if str(data.get("header_field", "")).strip():
-        actions.append(
-            {
-                "type": "header",
-                "field": str(data["header_field"]).strip(),
-                "value": str(data.get("header_value", "")),
-            }
-        )
-    if data.get("remove") == "1":
-        actions.append({"type": "remove_attachments", "quarantine": data.get("remove_quarantine") == "1"})
-    text = str(data.get("disclaimer_text", "")).strip()
-    if text:
-        actions.append({"type": "disclaimer", "text": text,
-                        "separator": data.get("disclaimer_separator") == "1"})
-    for flag, to in (("notify_sender", "__SENDER__"), ("notify_admin", "__ADMIN__")):
-        if data.get(flag) == "1":
-            actions.append({"type": "notify", "to": to})
-    if str(data.get("notify_address", "")).strip():
-        actions.append({"type": "notify", "to": str(data["notify_address"]).strip()})
-    if str(data.get("bcc_address", "")).strip():
-        actions.append({"type": "bcc", "to": str(data["bcc_address"]).strip(),
-                        "original": data.get("bcc_original") == "1"})
-    final = data.get("final", "none")
-    if final not in FINALS:
-        raise RuleError("unknown final action")
-    if final == "quarantine":
-        kind = data.get("qkind")
-        if kind not in QUARANTINE_KINDS:
-            raise RuleError("quarantine needs a kind")
-        actions.append({"type": "quarantine", "kind": kind})
-    elif final != "none":
-        actions.append({"type": final})
+    actions = _actions(data)
     try:
         priority = int(str(data.get("priority", "")).strip())
     except ValueError as exc:
@@ -219,6 +230,59 @@ def parse_rule(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _actions(data: dict[str, Any], strict: bool = True) -> list[dict[str, Any]]:
+    actions: list[dict[str, Any]] = []
+    if str(data.get("header_field", "")).strip():
+        actions.append(
+            {
+                "type": "header",
+                "field": str(data["header_field"]).strip(),
+                "value": str(data.get("header_value", "")),
+            }
+        )
+    if str(data.get("header_remove", "")).strip():
+        actions.append({"type": "header_remove", "field": str(data["header_remove"]).strip()})
+    if str(data.get("subject_tag", "")).strip():
+        actions.append({"type": "subject_tag", "tag": str(data["subject_tag"]).strip(),
+                        "position": "suffix" if data.get("subject_position") == "suffix" else "prefix"})
+    if data.get("remove") == "1":
+        actions.append({"type": "remove_attachments", "quarantine": data.get("remove_quarantine") == "1"})
+    text = str(data.get("disclaimer_text", "")).strip()
+    if text:
+        actions.append({"type": "disclaimer", "text": text,
+                        "separator": data.get("disclaimer_separator") == "1"})
+    if str(data.get("redirect_to", "")).strip():
+        actions.append({"type": "redirect", "to": str(data["redirect_to"]).strip()})
+    if str(data.get("route_host", "")).strip():
+        actions.append({"type": "route", "host": str(data["route_host"]).strip()})
+    targets = (("notify_sender", "__SENDER__"), ("notify_admin", "__ADMIN__"), ("notify_rcpt", "__RCPT__"))
+    for flag, to in targets:
+        if data.get(flag) == "1":
+            actions.append({"type": "notify", "to": to})
+    if str(data.get("notify_address", "")).strip():
+        actions.append({"type": "notify", "to": str(data["notify_address"]).strip()})
+    if str(data.get("bcc_address", "")).strip():
+        actions.append({"type": "bcc", "to": str(data["bcc_address"]).strip(),
+                        "original": data.get("bcc_original") == "1"})
+    if str(data.get("tag", "")).strip():
+        actions.append({"type": "tag", "tag": str(data["tag"]).strip()})
+    final = data.get("final", "none")
+    if final not in FINALS:
+        if strict:
+            raise RuleError("unknown final action")
+        final = "none"
+    if final == "quarantine":
+        kind = data.get("qkind")
+        if kind not in QUARANTINE_KINDS:
+            if strict:
+                raise RuleError("quarantine needs a kind")
+            kind = "spam"
+        actions.append({"type": "quarantine", "kind": kind})
+    elif final != "none":
+        actions.append({"type": final})
+    return actions
+
+
 def _editor(
     request: Request,
     p,
@@ -229,6 +293,10 @@ def _editor(
 ):
     with web(request).factory() as session:
         groups = groups_by_kind(session)
+        from gw.mail.dispatch import delivery_hosts
+        from gw.settings import SettingsService
+
+        hosts = sorted(delivery_hosts(SettingsService(session).get("mail.delivery_hosts")))
         versions = []
         if r is not None:
             from gw.db.models_rules import RuleVersion
@@ -254,6 +322,7 @@ def _editor(
         versions=versions,
         error=error,
         kinds=QUARANTINE_KINDS,
+        hosts=hosts,
     )
 
 
@@ -284,11 +353,7 @@ async def rule_save(request: Request):
             parsed = parse_rule(data)
             edit.save_rule(session, parsed, actor(p), rule_id)
         except RuleError as exc:
-            values = (
-                {**_rule_form(current), **{k: v for k, v in parsed.items() if k != "actions"}}
-                if "parsed" in locals()
-                else _rule_form(current)
-            )
+            values = _rule_form(_Typed(data, rule_id, current.version if current else 0))
             return _editor(request, p, current, values, error=labels.error(exc, p.language), status=400)
     return back("/rules", "saved")
 

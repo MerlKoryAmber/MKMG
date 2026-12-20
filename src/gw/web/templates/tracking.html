@@ -9,6 +9,7 @@
   <div class="field"><label for="t-id">{{ _("Message ID") }}</label><input id="t-id" type="search" name="gw_id" value="{{ q.gw_id }}"></div>
   <div class="field"><label for="t-st">{{ _("Result") }}</label>
     <select id="t-st" name="status"><option value="">{{ _("Any") }}</option>{% for s in statuses %}<option value="{{ s }}"{% if s == q.status %} selected{% endif %}>{{ status(s)|striptags }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="t-tag">{{ _("Tag") }}</label><input id="t-tag" type="text" name="tag" value="{{ q.tag }}" placeholder="{{ _('set by a rule') }}"></div>
   <div class="field"><label for="t-l">{{ _("Limit") }}</label><input id="t-l" type="number" name="limit" value="{{ q.limit }}" min="10" max="2000"></div>
   <button type="submit">{{ _("Search") }}</button>
 </form>
@@ -18,10 +19,19 @@
   <thead><tr><th>{{ _("Received") }}</th><th>{{ _("Direction") }}</th><th>{{ _("Sender") }}</th><th>{{ _("Recipient") }}</th><th>{{ _("Result") }}</th><th>{{ _("Size") }}</th><th>{{ _("Message ID") }}</th></tr></thead>
   <tbody>
   {% for m, r in rows %}
-  <tr><td>{{ when(m.received_at, True) }}</td><td>{{ direction(m.direction) }}</td><td>{{ m.env_from or "<>" }}</td><td>{{ r.address }}</td>
+  <tr class="row-link{% if opened and opened.gw_id == m.gw_id %} selected{% endif %}" data-href="/tracking?{{ base_query }}{% if base_query %}&amp;{% endif %}open={{ m.gw_id }}#log"><td>{{ when(m.received_at, True) }}</td><td>{{ direction(m.direction) }}</td><td>{{ m.env_from or "<>" }}</td><td>{{ r.address }}</td>
     <td>{{ status(r.status) }}</td><td>{{ m.size or "" }}</td><td><a class="mono" href="/tracking/{{ m.gw_id }}">{{ m.gw_id }}</a></td></tr>
   {% else %}<tr><td colspan="7" class="muted">{{ _("Nothing found.") }}</td></tr>{% endfor %}
   </tbody>
 </table>
 </div>
+<p class="muted">{{ _("Click a row to see the log of that message below; the message ID opens its card.") }}</p>
+{% if opened %}
+<div class="card" id="log">
+  <h2>{{ _("Log") }}: <span class="mono">{{ opened.gw_id }}</span> · <a href="/tracking/{{ opened.gw_id }}">{{ _("Open the message card") }}</a></h2>
+  {% if not can_log %}<p class="muted">{{ _("Your role cannot read the server log.") }}</p>
+  {% elif log %}<pre class="log">{{ log|join("\n") }}</pre>
+  {% else %}<p class="muted">{{ _("No log lines for this message (the journal may have been rotated).") }}</p>{% endif %}
+</div>
+{% endif %}
 {% endblock %}

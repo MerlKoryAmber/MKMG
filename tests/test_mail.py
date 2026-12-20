@@ -369,7 +369,7 @@ def test_render_session_options():
              queue_lifetime_days=3, dnsbl_skip_networks=("192.0.2.0/24",), banner="ESMTP MK")
     files = postfix.render(ms, "mx.example.local")
     p = _params(files["main.cf"])
-    assert p["smtpd_banner"] == "$myhostname ESMTP MK"
+    assert p["smtpd_banner"] == "$myhostname ESMTP MK" and p["smtp_helo_name"] == "$myhostname"
     assert "reject_non_fqdn_helo_hostname" in p["smtpd_helo_restrictions"]
     assert "reject_unknown_client_hostname" in p["smtpd_client_restrictions"]
     assert p["smtpd_sender_restrictions"] == "permit_mynetworks, reject_unknown_sender_domain"
@@ -425,3 +425,28 @@ def test_policy_passes_check_timeout_to_spf(factory, tmp_path):
     p.sync_once()
     p.decide({**rcpt("in@example.local"), "instance": "t9", "client_address": "192.0.2.9", "sender": "x@example.com"})
     assert seen["t"] == 13.0
+
+
+def test_greeting_and_helo_names_per_port_and_direction():
+    from dataclasses import replace
+
+    from gw.mail import postfix
+
+    base = postfix.MailSettings(
+        hostname="", relay_domains=("example.local",), trusted_networks=("10.0.0.0/8",),
+        inbound_next_hop="[10.0.0.5]:25", outbound_next_hop="", message_size_limit_mb=10,
+        conn_count_limit=50, conn_rate_limit=100, message_rate_limit=100, dnsbl_sites=(), dnsbl_threshold=1)
+    files = postfix.render(base, "gw.example.local")
+    assert "smtpd_banner = $myhostname ESMTP\n" in files["main.cf"]
+    assert "smtp_helo_name = $myhostname\n" in files["main.cf"]
+    assert "-o { smtpd_banner = $myhostname ESMTP }" in files["master.cf"]
+    assert "-o smtp_helo_name=$myhostname" in files["master.cf"]
+    ms = replace(base, greeting_name_in="mx.example.local", banner="ESMTP ready",
+                 greeting_name_out="gw.example.local", banner_out="ESMTP inside",
+                 helo_name_in="gw-in.example.local", helo_name_out="mx.example.local")
+    files = postfix.render(ms, "gw.example.local")
+    assert "smtpd_banner = mx.example.local ESMTP ready\n" in files["main.cf"]
+    assert "smtp_helo_name = mx.example.local\n" in files["main.cf"]
+    assert "-o { smtpd_banner = gw.example.local ESMTP inside }" in files["master.cf"]
+    relay = files["master.cf"].split("relay     unix")[1].split("showq")[0]
+    assert "-o smtp_helo_name=gw-in.example.local" in relay

@@ -4,7 +4,8 @@
 * inside a field (from / to / what / when) groups and their items are OR-linked; fields are AND-linked;
   an empty field matches everything in that direction;
 * actions of a matching rule run in a fixed order: changes to the message first, then the final action
-  (accept / block / quarantine), which stops the evaluation for this recipient;
+  (accept / block / bounce / drop / quarantine), which stops the evaluation for this recipient;
+* a tag only marks the message in the Tracking Center (stored with the rule hit);
 * no final action matched → accept.
 """
 
@@ -20,11 +21,22 @@ from gw.rules import objects
 from gw.rules.facts import Facts
 from gw.rules.objects import Directory, Item, ObjectError
 
-FINAL = ("accept", "block", "quarantine")
-MODIFY = ("header", "remove_attachments", "disclaimer")
+# block: report to the sender as the setting rules.ndr_on_block says; bounce: always; drop: never (other gateway)
+FINAL = ("accept", "block", "bounce", "drop", "quarantine")
+BLOCKING = ("block", "bounce", "drop")
+# redirect (another recipient) and route (another delivery host) change where the message goes
+MODIFY = ("header", "header_remove", "subject_tag", "remove_attachments", "disclaimer", "redirect", "route")
 SIDE = ("notify", "bcc")  # separate messages; never change the decision
-NOTIFY_TARGETS = ("__SENDER__", "__ADMIN__")
+LOG = ("tag",)  # only a mark in the Tracking Center
+NOTIFY_TARGETS = ("__SENDER__", "__ADMIN__", "__RCPT__")
 _EMAIL = re.compile(r"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$")
+_HEADER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,75}$")
+# a message without these is broken or unreadable: never removed by a rule
+PROTECTED_HEADERS = ("from", "to", "cc", "date", "message-id", "mime-version", "content-type",
+                     "content-transfer-encoding", "content-disposition")
+ROUTE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,23}$")
+TAG = re.compile(r"^[\w][\w .:-]{0,23}$")
+ALL = FINAL + MODIFY + SIDE + LOG
 QUARANTINE_KINDS = ("spam", "virus", "attachment")
 DIRECTIONS = ("in", "out", "both")
 FIELDS = ("from", "to", "what", "when")
@@ -73,7 +85,15 @@ class Hit:
     rule_id: int | None
     rule_name: str
     rule_version: int
-    action: str
+    action: str  # the action type; "tag:<text>" and "route:<name>" carry their argument (32 characters)
+
+
+def hit_label(a: Action) -> str:
+    if a.type == "tag":
+        return f"tag:{a.params.get('tag')}"
+    if a.type == "route":
+        return f"route:{a.params.get('host')}"
+    return a.type
 
 
 @dataclass(frozen=True)
@@ -88,7 +108,7 @@ class Change:
 
 @dataclass(frozen=True)
 class Decision:
-    final: str  # accept | block | quarantine
+    final: str  # accept | block | bounce | drop | quarantine
     kind: str | None  # quarantine kind
     changes: tuple[Change, ...]
     hits: tuple[Hit, ...]
@@ -110,9 +130,10 @@ def check_actions(raw: list[dict[str, Any]]) -> tuple[Action, ...]:
         raise RuleError("a rule needs at least one action")
     out, finals = [], 0
     for a in raw:
-        if not isinstance(a, dict) or a.get("type") not in FINAL + MODIFY + SIDE:
-            raise RuleError(f"unknown action {a!r} (expected one of: {', '.join(FINAL + MODIFY + SIDE)})")
+        if not isinstance(a, dict) or a.get("type") not in ALL:
+            raise RuleError(f"unknown action {a!r} (expected one of: {', '.join(ALL)})")
         params = {k: v for k, v in a.items() if k != "type"}
+        _check_new(a["type"], params)
         if a["type"] == "quarantine" and params.get("kind") not in QUARANTINE_KINDS:
             raise RuleError(f"quarantine needs kind: one of {', '.join(QUARANTINE_KINDS)}")
         if a["type"] == "header" and not (str(params.get("field", "")).strip() and "value" in params):
@@ -124,13 +145,37 @@ def check_actions(raw: list[dict[str, Any]]) -> tuple[Action, ...]:
         if a["type"] in SIDE:
             to = str(params.get("to", "")).strip()
             if not (to in NOTIFY_TARGETS and a["type"] == "notify") and not _EMAIL.match(to):
-                raise RuleError("notify and bcc need an address (notify also __SENDER__ or __ADMIN__)")
+                raise RuleError("notify and bcc need an address (notify also __SENDER__/__ADMIN__/__RCPT__)")
         finals += a["type"] in FINAL
         out.append(Action(a["type"], params))
     if finals > 1:
-        raise RuleError("a rule may have only one final action (accept, block or quarantine)")
-    # changes first, then copies and notices, the final action last
-    return tuple(sorted(out, key=lambda x: 2 if x.type in FINAL else 1 if x.type in SIDE else 0))
+        raise RuleError("a rule may have only one final action")
+    # changes first, then copies, notices and tags, the final action last
+    return tuple(sorted(out, key=lambda x: 2 if x.type in FINAL else 1 if x.type in SIDE + LOG else 0))
+
+
+def _check_new(kind: str, params: dict[str, Any]) -> None:
+    """Checks of the actions added after stage 6 (owner 20.12.2026:)."""
+    if kind == "header_remove":
+        name = str(params.get("field", "")).strip()
+        if not _HEADER_NAME.match(name):
+            raise RuleError("header_remove needs a header name (letters, digits, hyphens)")
+        if name.lower() in PROTECTED_HEADERS or name.lower().startswith(("x-mkmg-", "content-")):
+            raise RuleError(
+                "header_remove: From, To, Cc, Date, Message-ID, MIME, Content-* and X-MKMG-* stay"
+            )
+    elif kind == "subject_tag":
+        tag = str(params.get("tag", ""))
+        if not tag.strip() or len(tag) > 64 or any(c in tag for c in "\r\n"):
+            raise RuleError("subject_tag needs a tag of one line, at most 64 characters")
+        if params.get("position", "prefix") not in ("prefix", "suffix"):
+            raise RuleError("subject_tag: position is prefix or suffix")
+    elif kind == "redirect" and not _EMAIL.match(str(params.get("to", "")).strip()):
+        raise RuleError("redirect needs an address")
+    elif kind == "route" and not ROUTE_NAME.match(str(params.get("host", ""))):
+        raise RuleError("route needs a delivery host from the list")
+    elif kind == "tag" and not TAG.match(str(params.get("tag", ""))):
+        raise RuleError("tag: letters, digits, spaces and . : - only, at most 24 characters")
 
 
 def prepare_rule(rid: int | None, name: str, version: int, direction: str, priority: int, body: dict,
@@ -155,7 +200,7 @@ def prepare_rule(rid: int | None, name: str, version: int, direction: str, prior
     try:
         actions = check_actions(body.get("actions"))
     except RuleError as exc:
-        raise RuleError(f"{name}: {exc}") from exc
+        raise RuleError(f"{name}: {exc}", exc.ui or str(exc), **exc.params) from exc
     return PreparedRule(rid, name, version, direction, priority, fields, actions)
 
 
@@ -188,9 +233,11 @@ def evaluate(rs: RuleSet, facts: Facts, recipient: str, directory: Directory | N
                 and _field(f["when"], lambda i: objects.match_when(i, facts.received_at, rs.tz))):
             continue
         for a in r.actions:
-            hits.append(Hit(r.id, r.name, r.version, a.type))
+            hits.append(Hit(r.id, r.name, r.version, hit_label(a)))
             if a.type in FINAL:
                 return Decision(a.type, a.params.get("kind"), tuple(changes), tuple(hits), tuple(side))
+            if a.type in LOG:
+                continue
             if a.type in SIDE:
                 side.append(Change(a.type, tuple(sorted(a.params.items())), (), r.name))
                 continue

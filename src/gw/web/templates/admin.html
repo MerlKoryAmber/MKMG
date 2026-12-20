@@ -12,7 +12,7 @@
     </table>
   </div>
   <div class="card"><h2>{{ _("Services") }}</h2>
-    <table class="grid kv">{% for name, state in services %}<tr><td>{{ name }}</td><td><span class="badge {{ 'ok' if state == 'active' else 'err' }}">{{ state }}</span></td></tr>{% endfor %}</table>
+    <table class="grid kv">{% for name, state in services %}<tr><td>{{ name }}</td><td><span class="badge {{ 'ok' if state == 'active' else 'err' }}">{{ service_label(state) }}</span></td></tr>{% endfor %}</table>
   </div>
 </div>
 {% elif tab == "services" %}
@@ -21,7 +21,7 @@
   <thead><tr><th>{{ _("Service") }}</th><th>{{ _("State") }}</th><th></th></tr></thead>
   <tbody>
   {% for name, state in services %}
-  <tr><td>{{ name }}</td><td><span class="badge {{ 'ok' if state == 'active' else 'err' }}">{{ state }}</span></td>
+  <tr><td>{{ name }}</td><td><span class="badge {{ 'ok' if state == 'active' else 'err' }}">{{ service_label(state) }}</span></td>
     <td>{% if can_act and name in restartable %}
       <form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="restart"><input type="hidden" name="service" value="{{ name }}">
         {{ confirm_button(_("Restart"), _("Restart this service? Mail waits in the queue meanwhile."), danger=False, cls="ghost small") }}</form>

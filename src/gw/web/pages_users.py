@@ -14,7 +14,7 @@ from gw.db.models_console import ConsoleUser
 from gw.i18n import tr
 from gw.mail import ad
 from gw.settings import SettingsService
-from gw.web import auth, labels
+from gw.web import auth, labels, setting_forms
 from gw.web.core import actor, back, form, need, render, web
 from gw.web.pages_config import AD_KEYS, field_view
 
@@ -77,8 +77,9 @@ async def users_action(request: Request, tab: str = ""):
         need(request, "edit_config")
         with w.factory() as session:
             if action == "ad_save":
-                posted = {k: data.get(k, "") for k in AD_KEYS}
-                errors = SettingsService(session).set_many(posted, actor(p))
+                svc = SettingsService(session)
+                posted = setting_forms.collect(data, AD_KEYS, svc.get)
+                errors = svc.set_many(posted, actor(p))
                 if errors:
                     return _users_page(
                         request,

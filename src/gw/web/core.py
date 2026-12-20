@@ -47,6 +47,10 @@ class Forbidden(Exception):
     pass
 
 
+# mk-themes (static/mk-themes): id → name shown in the menu (names of the themes, not translated)
+THEMES = (("standard", "Standard"), ("forest", "Forest"), ("steampunk", "Steampunk"), ("itheme", "ITheme"))
+
+
 @dataclass
 class Web:
     factory: sessionmaker[Session]
@@ -78,7 +82,11 @@ def _env(lang: str) -> Environment:
         audit_label=lambda code: labels.audit_action(code, lang),
         task_label=lambda kind: labels.task(kind, lang),
         queue_label=lambda name: labels.queue(name, lang),
-        audit_value=labels.value,
+        audit_value=lambda raw, action="": labels.audit_value(action, raw, lang),
+        audit_object=lambda action, obj: labels.audit_object(action, obj, lang),
+        check_label=lambda source: labels.check(source, lang),
+        rule_action_label=lambda code: labels.rule_action(code, lang),
+        service_label=lambda state: labels.service(state, lang),
         setting_label=lambda key: labels.setting(key, lang),
         who=lambda raw: labels.actor(raw, lang),
         result_label=lambda code: labels.result(code, lang),
@@ -103,7 +111,9 @@ def render(
     w = web(request)
     lang = p.language if p is not None else _lang_of(request, w)
     with w.factory() as session:
-        tz = ZoneInfo(SettingsService(session).get("rules.timezone"))
+        svc = SettingsService(session)
+        tz = ZoneInfo(svc.get("rules.timezone"))
+        theme = svc.get("ui.default_theme")
     path = request.url.path
     top, child = nav.find(path)
     data = {
@@ -113,6 +123,8 @@ def render(
         "title": title,
         "path": path,
         "version": __version__,
+        "theme": theme,
+        "themes": THEMES,
         # lab sign-in without a password: the console only, the mailbox owner's portal stays as it was
         "dev_passwordless": bool(w.extra.get("dev_passwordless")) and not path.startswith("/portal")
         and (p is None or p.kind == "console"),

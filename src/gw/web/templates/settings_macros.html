@@ -1,0 +1,129 @@
+{# Settings in the the other gateway manner: a property grid with an edit window per value, grids of entries with
+   Create / Edit / Remove. Field views come from pages_config.field_view (+ setting_forms.decorate). #}
+{% from "macros.html" import csrf_field, setting with context %}
+
+{% macro hidden_fields(hidden) %}{% for k, v in hidden.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endmacro %}
+
+{% macro editor(f) %}
+{% if f.kind == "list" %}
+  <input type="hidden" name="__key" value="{{ f.key }}">
+  <div class="field{% if f.error %} error{% endif %}">
+    <label>{{ f.label }}</label>
+    <table class="grid list-edit" data-list-edit><tbody>
+      {% for x in f["items"] %}
+      <tr><td><input type="text" name="{{ f.key }}[]" value="{{ x }}" aria-label="{{ f.label }}"></td>
+        <td class="row-actions"><button type="button" class="ghost small danger" data-row-remove>{{ _("Remove") }}</button></td></tr>
+      {% endfor %}
+      <tr class="hidden" data-row-template><td><input type="text" name="{{ f.key }}[]" aria-label="{{ f.label }}" disabled></td>
+        <td class="row-actions"><button type="button" class="ghost small danger" data-row-remove>{{ _("Remove") }}</button></td></tr>
+    </tbody></table>
+    <button type="button" class="ghost small" data-row-add>{{ _("Add") }}</button>
+    <div class="field-hint">{{ f.hint }}</div>
+    {% if f.error %}<div class="err">{{ f.error }}</div>{% endif %}
+  </div>
+{% elif f.kind == "hop" %}
+  <div class="field{% if f.error %} error{% endif %}">
+    <label for="h-{{ f.key }}">{{ _("Host") }}</label>
+    <input id="h-{{ f.key }}" type="text" name="{{ f.key }}.host" value="{{ f.host }}" placeholder="10.0.0.5">
+    <label for="p-{{ f.key }}">{{ _("Port") }}</label>
+    <input id="p-{{ f.key }}" type="number" name="{{ f.key }}.port" value="{{ f.port }}" min="1" max="65535" placeholder="25">
+    <label class="check-row"><input type="checkbox" name="{{ f.key }}.mx" value="1"{% if f.mx %} checked{% endif %}> {{ _("Use MX lookup (host name only; an IP address is used as it is)") }}</label>
+    <div class="field-hint">{{ f.hint }}</div>
+    {% if f.error %}<div class="err">{{ f.error }}</div>{% endif %}
+  </div>
+{% else %}
+  {{ setting(f, True) }}
+{% endif %}
+{% endmacro %}
+
+{% macro props(fields, editable, action, hidden={}) %}
+{% if editable %}<div class="grid-toolbar"><button type="button" class="ghost small" data-prop-edit disabled>{{ _("Edit") }}</button></div>{% endif %}
+<div class="table-wrap">
+<table class="grid props" data-props>
+  <thead><tr><th>{{ _("Name") }}</th><th>{{ _("Value") }}</th></tr></thead>
+  <tbody>
+  {% for f in fields %}
+  <tr data-key="{{ f.key }}" tabindex="0" title="{{ f.hint }}"{% if f.error %} class="selected"{% endif %}>
+    <td>{{ f.label }}{% if f.invalid %} <span class="badge err">{{ _("stored value is invalid, the default is used") }}</span>{% endif %}</td>
+    <td>{% for line in f.display %}<div>{{ line }}</div>{% else %}<span class="muted">{{ f.empty }}</span>{% endfor %}{% if f.changed %} <span class="badge">{{ _("changed from default") }}</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if editable %}
+{% for f in fields %}
+<div class="modal-overlay{% if not f.error %} hidden{% endif %}" data-dialog="{{ f.key }}" role="dialog" aria-modal="true">
+  <form method="post" action="{{ action }}" class="modal-card wide">
+    {{ csrf_field() }}{{ hidden_fields(hidden) }}
+    <div class="modal-title">{{ _("Edit") }}: {{ f.label }}</div>
+    {{ editor(f) }}
+    <div class="modal-actions">
+      <button type="button" class="ghost" data-dialog-cancel>{{ _("Cancel") }}</button>
+      <button type="submit">{{ _("OK") }}</button>
+    </div>
+  </form>
+</div>
+{% endfor %}
+{% endif %}
+{% endmacro %}
+
+{% macro list_grid(g, editable, action) %}
+<div class="card" data-list-grid="{{ g.key }}">
+  <h2>{{ g.label }}</h2>
+  <p class="field-hint">{{ g.hint }}</p>
+  {% if g.error %}<div class="flash err">{{ g.error }}</div>{% endif %}
+  {% if editable %}
+  <div class="grid-toolbar">
+    <button type="button" class="small" data-grid-create>{{ _("Create") }}</button>
+    <button type="button" class="ghost small" data-grid-edit disabled>{{ _("Edit") }}</button>
+    <button type="submit" class="ghost small danger" form="rm-{{ g.key }}" data-grid-remove disabled
+      data-confirm="{{ _('Remove the selected entry?') }}" data-confirm-label="{{ _('Remove') }}" data-danger="1">{{ _("Remove") }}</button>
+  </div>
+  <form method="post" action="{{ action }}" id="rm-{{ g.key }}" class="hidden">{{ csrf_field() }}
+    <input type="hidden" name="__key" value="{{ g.key }}"><input type="hidden" name="__op" value="remove">
+    <input type="hidden" name="__idx" value=""></form>
+  {% endif %}
+  <div class="table-wrap">
+  <table class="grid" data-entries>
+    <thead><tr>{% for c in g.columns %}<th>{{ c.label }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for r in g.rows %}
+    <tr data-idx="{{ loop.index0 }}" tabindex="0" data-values='{{ r|tojson }}'>{% for c in g.columns %}{% set v = r[loop.index0] %}<td>
+      {%- if c.kind == "mx" %}{{ _("Yes") if v else _("No") }}
+      {%- elif c.kind == "port" %}{{ v or "25" }}
+      {%- elif c.kind == "comment" %}<span class="muted">{{ v }}</span>
+      {%- else %}{{ v or "—" }}{% endif %}</td>{% endfor %}</tr>
+    {% else %}
+    <tr class="empty"><td colspan="{{ g.columns|length }}" class="muted">{{ _("No entries.") }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if editable %}
+  {% set ro = g.reopen %}
+  <div class="modal-overlay{% if not ro %} hidden{% endif %}" data-dialog="grid-{{ g.key }}" role="dialog" aria-modal="true">
+    <form method="post" action="{{ action }}" class="modal-card wide">
+      {{ csrf_field() }}
+      <input type="hidden" name="__key" value="{{ g.key }}">
+      <input type="hidden" name="__op" value="{{ ro.op if ro else 'add' }}"><input type="hidden" name="__idx" value="{{ ro.idx if ro else '' }}">
+      <div class="modal-title" data-title-add="{{ _('Create') }}: {{ g.label }}" data-title-edit="{{ _('Edit') }}: {{ g.label }}">{{ _("Edit") if ro and ro.op == "edit" else _("Create") }}: {{ g.label }}</div>
+      {% if ro and g.error %}<div class="flash err">{{ g.error }}</div>{% endif %}
+      {% for c in g.columns %}
+      {% set v = ro.cells[loop.index0] if ro else "" %}
+      {% if c.kind == "mx" %}
+      <label class="check-row"><input type="checkbox" name="c{{ loop.index0 }}" value="1"{% if v in ("1", "on") %} checked{% endif %}> {{ _("Use MX lookup (host name only; an IP address is used as it is)") }}</label>
+      {% else %}
+      <div class="field{% if ro and loop.first %} error{% endif %}"><label for="c{{ loop.index0 }}-{{ g.key }}">{{ c.label }}</label>
+        <input id="c{{ loop.index0 }}-{{ g.key }}" type="{{ 'number' if c.kind == 'port' else 'text' }}" name="c{{ loop.index0 }}" value="{{ v }}"{% if c.kind == "port" %} min="1" max="65535" placeholder="25"{% elif c.kind == "comment" %} maxlength="200"{% endif %}></div>
+      {% endif %}
+      {% endfor %}
+      <div class="modal-actions">
+        <button type="button" class="ghost" data-dialog-cancel>{{ _("Cancel") }}</button>
+        <button type="submit">{{ _("OK") }}</button>
+      </div>
+    </form>
+  </div>
+  {% endif %}
+</div>
+{% endmacro %}

@@ -60,6 +60,171 @@
     }
   });
 
+  // top-right user menu (2fa design): open on click, close on a click outside or Escape
+  var menuBtn = document.querySelector("[data-user-menu]");
+  if (menuBtn) {
+    var drop = menuBtn.parentNode.querySelector(".user-menu-dropdown");
+    var setOpen = function (open) {
+      drop.classList.toggle("hidden", !open);
+      menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    };
+    menuBtn.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      setOpen(drop.classList.contains("hidden"));
+    });
+    document.addEventListener("click", function (ev) {
+      if (!drop.contains(ev.target)) { setOpen(false); }
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") { setOpen(false); }
+    });
+  }
+
+  // theme for yourself (mk-themes): kept in the browser per user, the console default comes from the server
+  document.querySelectorAll("select[data-theme-select]").forEach(function (sel) {
+    if (window.mkTheme) { sel.value = window.mkTheme.get(); }
+    sel.addEventListener("change", function () { if (window.mkTheme) { window.mkTheme.set(sel.value); } });
+  });
+
+  // sortable tables: click a column header (numbers, dates dd.mm.yyyy / yyyy-mm-dd and text)
+  function sortKey(text) {
+    var s = text.replace(/[\u00a0\u2011]/g, function (c) { return c === "\u2011" ? "-" : " "; }).trim();
+    var m = s.match(/^(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?/);
+    if (m) { return [0, m[3] + m[2] + m[1] + (m[4] || "00") + (m[5] || "00") + (m[6] || "00")]; }
+    m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?/);
+    if (m) { return [0, m[1] + m[2] + m[3] + (m[4] || "00") + (m[5] || "00") + (m[6] || "00")]; }
+    var n = s.replace(/\s/g, "").replace(",", ".");
+    if (/^-?\d+(\.\d+)?$/.test(n)) { return [1, parseFloat(n)]; }
+    return [2, s.toLowerCase()];
+  }
+  function compare(a, b) {
+    if (a[0] !== b[0]) { return a[0] - b[0]; }
+    if (a[1] < b[1]) { return -1; }
+    return a[1] > b[1] ? 1 : 0;
+  }
+  document.querySelectorAll("table.grid:not(.kv):not(.props):not(.list-edit)").forEach(function (table) {
+    var head = table.tHead ? table.tHead.rows[0] : table.rows[0];
+    var body = table.tBodies[0];
+    if (!head || !body || body.rows.length < 2) { return; }
+    Array.prototype.forEach.call(head.cells, function (th, col) {
+      if (!th.textContent.trim() || th.querySelector("input") || th.colSpan > 1) { return; }
+      th.classList.add("sortable");
+      th.addEventListener("click", function () {
+        var asc = !th.classList.contains("sort-asc");
+        Array.prototype.forEach.call(head.cells, function (c) { c.classList.remove("sort-asc", "sort-desc"); });
+        th.classList.add(asc ? "sort-asc" : "sort-desc");
+        var rows = Array.prototype.slice.call(body.rows).filter(function (r) { return r.cells.length > col; });
+        rows.sort(function (x, y) {
+          var d = compare(sortKey(x.cells[col].textContent), sortKey(y.cells[col].textContent));
+          return asc ? d : -d;
+        });
+        rows.forEach(function (r) { body.appendChild(r); });
+      });
+    });
+  });
+
+  // rows that open something (Tracking Center: the message log under the list);
+  // a link or a control inside the row keeps its own action
+  document.querySelectorAll("tr[data-href]").forEach(function (tr) {
+    tr.addEventListener("click", function (ev) {
+      if (ev.target.closest("a, button, input, select, label")) { return; }
+      window.location.href = tr.dataset.href;
+    });
+  });
+
+  // --- settings in the the other gateway manner ------------------------------------------------------------------------
+  function dialog(name) { return document.querySelector("[data-dialog='" + name + "']"); }
+  function openDialog(d) {
+    d.classList.remove("hidden");
+    var first = d.querySelector("input:not([type=hidden]):not([disabled]), select");
+    if (first) { first.focus(); }
+  }
+  document.addEventListener("click", function (ev) {
+    var c = ev.target.closest("[data-dialog-cancel]");
+    if (c) { c.closest(".modal-overlay").classList.add("hidden"); }
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") {
+      document.querySelectorAll(".modal-overlay[data-dialog]").forEach(function (d) { d.classList.add("hidden"); });
+    }
+  });
+  function selectRow(table, tr) {
+    table.querySelectorAll("tbody tr.selected").forEach(function (r) { r.classList.remove("selected"); });
+    tr.classList.add("selected");
+  }
+  // property grid: select a row, Edit (or double click / Enter) opens the window of that value
+  document.querySelectorAll("table[data-props]").forEach(function (table) {
+    var bar = table.closest(".table-wrap").previousElementSibling;
+    var edit = bar && bar.querySelector("[data-prop-edit]");
+    function open(tr) { var d = dialog(tr.dataset.key); if (d) { openDialog(d); } }
+    table.querySelectorAll("tbody tr").forEach(function (tr) {
+      tr.addEventListener("click", function () { selectRow(table, tr); if (edit) { edit.disabled = false; } });
+      tr.addEventListener("dblclick", function () { open(tr); });
+      tr.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { open(tr); } });
+    });
+    if (edit) {
+      edit.addEventListener("click", function () {
+        var tr = table.querySelector("tbody tr.selected");
+        if (tr) { open(tr); }
+      });
+    }
+  });
+  // list inside a value: one entry per row
+  document.addEventListener("click", function (ev) {
+    var add = ev.target.closest("[data-row-add]");
+    if (add) {
+      var body = add.parentNode.querySelector("[data-list-edit] tbody");
+      var tpl = body.querySelector("[data-row-template]");
+      var row = tpl.cloneNode(true);
+      row.classList.remove("hidden"); row.removeAttribute("data-row-template");
+      row.querySelector("input").disabled = false;
+      body.insertBefore(row, tpl);
+      row.querySelector("input").focus();
+      return;
+    }
+    var rm = ev.target.closest("[data-row-remove]");
+    if (rm) { rm.closest("tr").remove(); }
+  });
+  // grid of entries: Create / Edit / Remove
+  document.querySelectorAll("[data-list-grid]").forEach(function (box) {
+    var key = box.dataset.listGrid;
+    var table = box.querySelector("table[data-entries]");
+    var d = dialog("grid-" + key);
+    var editBtn = box.querySelector("[data-grid-edit]");
+    var rmBtn = box.querySelector("[data-grid-remove]");
+    var rmForm = document.getElementById("rm-" + key);
+    function fill(op, tr) {
+      var f = d.querySelector("form");
+      f.elements.__op.value = op;
+      f.elements.__idx.value = tr ? tr.dataset.idx : "";
+      var title = d.querySelector(".modal-title");
+      title.textContent = op === "add" ? title.dataset.titleAdd : title.dataset.titleEdit;
+      var values = tr ? JSON.parse(tr.dataset.values || "[]") : [];
+      for (var i = 0; f.elements["c" + i]; i++) {
+        var el = f.elements["c" + i];
+        var v = values[i] || "";
+        if (el.type === "checkbox") { el.checked = v === "1"; } else { el.value = v; }
+      }
+      openDialog(d);
+    }
+    table.querySelectorAll("tbody tr[data-idx]").forEach(function (tr) {
+      tr.addEventListener("click", function () {
+        selectRow(table, tr);
+        if (editBtn) { editBtn.disabled = false; }
+        if (rmBtn) { rmBtn.disabled = false; rmForm.elements.__idx.value = tr.dataset.idx; }
+      });
+      tr.addEventListener("dblclick", function () { if (d) { fill("edit", tr); } });
+    });
+    var create = box.querySelector("[data-grid-create]");
+    if (create) { create.addEventListener("click", function () { fill("add", null); }); }
+    if (editBtn) {
+      editBtn.addEventListener("click", function () {
+        var tr = table.querySelector("tbody tr.selected");
+        if (tr) { fill("edit", tr); }
+      });
+    }
+  });
+
   // item editors: show only the value fields of the chosen object type
   function syncType(sel) {
     var box = sel.closest("form");

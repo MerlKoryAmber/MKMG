@@ -37,8 +37,7 @@ OUTBOUND_DEFS = [
     SettingDef(
         key="dkim.domains",
         label="Domains to sign",
-        hint="Used when signing all our domains is off: sender domains to sign, separated by spaces or "
-        "commas.",
+        hint="Used when signing all our domains is off: sender domains to sign, one per row.",
         type=str,
         default="",
         validate=v.domain_list,
@@ -64,11 +63,21 @@ OUTBOUND_DEFS = [
     SettingDef(
         key="mail.transports",
         label="Routes per domain",
-        hint="Inbound next hop for single domains, as domain=[host]:port, separated by "
-        "spaces or commas. Domains without a route use the inbound next hop.",
+        hint="Inbound next hop for single domains: domain, host and port (25 if empty). "
+        "Domains without a route use the inbound next hop.",
         type=str,
         default="",
         validate=v.transports,
+    ),
+    SettingDef(
+        key="mail.delivery_hosts",
+        label="Delivery hosts",
+        hint="Hosts a rule can send a message to instead of the usual next hop (action \"Deliver via\"; "
+        "other gateway: alternate destination): name, host and port (25 if empty). A host that is unreachable "
+        "keeps the message in the queue.",
+        type=str,
+        default="",
+        validate=v.delivery_hosts,
     ),
     SettingDef(
         key="out.rate_limit_per_domain",
@@ -80,5 +89,35 @@ OUTBOUND_DEFS = [
         unit="per minute",
         min=0,
         max=100000,
+    ),
+    SettingDef(
+        key="mail.relay_domains.comments",
+        label="Comments of accepted domains",
+        hint="Comment column of the list in the console; edited together with its entries.",
+        type=str, default="", validate=v.comments,
+    ),
+    SettingDef(
+        key="mail.trusted_networks.comments",
+        label="Comments of internal mail servers",
+        hint="Comment column of the list in the console; edited together with its entries.",
+        type=str, default="", validate=v.comments,
+    ),
+    SettingDef(
+        key="dnsbl.skip_networks.comments",
+        label="Comments of networks without blocklist check",
+        hint="Comment column of the list in the console; edited together with its entries.",
+        type=str, default="", validate=v.comments,
+    ),
+    SettingDef(
+        key="mail.transports.comments",
+        label="Comments of routes per domain",
+        hint="Comment column of the list in the console; edited together with its entries.",
+        type=str, default="", validate=v.comments,
+    ),
+    SettingDef(
+        key="mail.delivery_hosts.comments",
+        label="Comments of delivery hosts",
+        hint="Comment column of the list in the console; edited together with its entries.",
+        type=str, default="", validate=v.comments,
     ),
 ]

@@ -1,26 +1,32 @@
 <!DOCTYPE html>
-<html lang="{{ lang }}">
+<html lang="{{ lang }}" data-theme="{{ theme }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }} — MK MG</title>
+<script src="/static/mk-themes/theme.js"></script>
+<link rel="stylesheet" href="/static/mk-themes/themes.css">
 <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
+<body{% if dev_passwordless %} class="dev-on"{% endif %}>
 <div class="login-page">
   {% if dev_passwordless %}<div class="dev-banner" role="alert">{{ _("Development mode: sign-in without a password. Lab only — turn it off with install.sh --dev-passwordless off.") }}</div>{% endif %}
+  <div class="login-box">
   {% if dev_users %}
-  <form class="login-box dev-box" method="post" action="/login/dev">
+  <form class="dev-box" method="post" action="/login/dev">
+    <div class="brand-title">MK <span>MG</span></div>
     <p class="muted">{{ _("Sign in without a password") }}</p>
     <input type="hidden" name="lang" value="{{ lang }}">
     {% for u in dev_users %}
     <button type="submit" name="name" value="{{ u.name }}">{{ _("Sign in as") }} {{ u.name }} ({{ role_label(u.role) }})</button>
     {% endfor %}
   </form>
+  <details class="dev-password"{% if error %} open{% endif %}>
+    <summary>{{ _("Sign in with a password") }}</summary>
   {% endif %}
-  <form class="login-box" method="post" action="{{ action }}">
-    <div class="brand-title">MK <span>MG</span></div>
-    <p class="muted">{{ title }}</p>
+  <form method="post" action="{{ action }}">
+    {% if not dev_users %}<div class="brand-title">MK <span>MG</span></div>
+    <p class="muted">{{ title }}</p>{% endif %}
     {% if error %}<div class="flash err">{{ error }}</div>{% endif %}
     <input type="hidden" name="next" value="{{ next }}">
     <div class="field">
@@ -39,8 +45,12 @@
       </select>
     </div>
     <button type="submit">{{ _("Sign in") }}</button>
-    {% if other_href %}<p class="muted"><a href="{{ other_href }}">{{ other_label }}</a></p>{% endif %}
+    {% if other_href and not dev_users %}<p class="muted"><a href="{{ other_href }}">{{ other_label }}</a></p>{% endif %}
   </form>
+  {% if dev_users %}</details>
+  {% if other_href %}<p class="muted"><a href="{{ other_href }}">{{ other_label }}</a></p>{% endif %}
+  {% endif %}
+  </div>
 </div>
 </body>
 </html>

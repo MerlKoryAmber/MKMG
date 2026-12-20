@@ -81,34 +81,14 @@ msgstr "Полное имя, которым шлюз представляетс�
 msgid "Accepted domains"
 msgstr "Принимаемые домены"
 
-msgid ""
-"Domains the gateway accepts inbound mail for on port 25, separated by spaces or commas. Mail for any other "
-"domain is refused."
-msgstr ""
-"Домены, для которых шлюз принимает входящую почту на порту 25, через пробел или запятую. Почта для других "
-"доменов отклоняется."
-
 msgid "Internal mail servers"
 msgstr "Внутренние почтовые серверы"
-
-msgid "Networks allowed to send outbound mail through port 26, separated by spaces or commas."
-msgstr "Сети, которым разрешено отправлять исходящую почту через порт 26, через пробел или запятую."
 
 msgid "Inbound next hop"
 msgstr "Следующий узел для входящих"
 
-msgid "Where checked inbound mail goes, as [host] or [host]:port. Empty: mail waits in the queue."
-msgstr "Куда уходит проверенная входящая почта: [хост] или [хост]:порт. Пусто — почта ждёт в очереди."
-
 msgid "Outbound next hop"
 msgstr "Следующий узел для исходящих"
-
-msgid ""
-"Where checked outbound mail goes, as [host] or [host]:port. Empty: mail waits in the queue (the gateway "
-"does not deliver to the internet by itself)."
-msgstr ""
-"Куда уходит проверенная исходящая почта: [хост] или [хост]:порт. Пусто — почта ждёт в очереди (сам в "
-"интернет шлюз не доставляет)."
 
 msgid "Maximum message size"
 msgstr "Максимальный размер письма"
@@ -137,13 +117,6 @@ msgstr "Сколько писем один IP может отправить за
 msgid "DNS blocklists"
 msgstr "Чёрные списки DNS (DNSBL)"
 
-msgid ""
-"Blocklist zones checked when a client connects, separated by spaces or commas; zone*2 gives a list double "
-"weight. Empty: no blocklist check."
-msgstr ""
-"Зоны чёрных списков, проверяемые при подключении, через пробел или запятую; zone*2 — двойной вес. Пусто — "
-"проверки нет."
-
 msgid "Blocklist score to refuse"
 msgstr "Порог отказа по чёрным спискам"
 
@@ -155,11 +128,6 @@ msgstr "Проверять получателей в Active Directory"
 
 msgid "Domain controllers"
 msgstr "Контроллеры домена"
-
-msgid ""
-"Host names of domain controllers, optionally with :port, separated by spaces or commas. They are tried in "
-"order."
-msgstr "Имена контроллеров домена, можно с :порт, через пробел или запятую. Опрашиваются по порядку."
 
 msgid "Connection security"
 msgstr "Защита подключения"
@@ -259,12 +227,6 @@ msgstr "часы"
 msgid "%"
 msgstr "%"
 
-msgid "SMTP greeting text"
-msgstr "Текст приветствия SMTP"
-
-msgid "Text after the host name in the SMTP greeting."
-msgstr "Текст после имени хоста в приветствии SMTP."
-
 msgid "HELO checks"
 msgstr "Проверки HELO"
 
@@ -334,11 +296,6 @@ msgstr "Сколько повторять доставку письма, пре�
 msgid "Networks without blocklist check"
 msgstr "Сети без проверки по чёрным спискам"
 
-msgid ""
-"Client networks that are never checked against the blocklists, separated by spaces or commas."
-msgstr ""
-"Сети клиентов, которые никогда не проверяются по чёрным спискам, через пробел или запятую."
-
 msgid "Antivirus check"
 msgstr "Антивирусная проверка"
 
@@ -401,11 +358,6 @@ msgstr ""
 
 msgid "Dangerous file extensions"
 msgstr "Опасные расширения файлов"
-
-msgid ""
-"Attachments with these extensions match the \"dangerous attachment\" condition of rules (comma-separated, "
-"without the dot)."
-msgstr "Вложения с такими расширениями подходят под условие правил «опасное вложение» (через запятую, без точки)."
 
 msgid "Time zone for rules"
 msgstr "Часовой пояс правил"
@@ -882,7 +834,7 @@ msgid "Hold selected"
 msgstr "Задержать выбранные"
 
 msgid "Host"
-msgstr "Хост"
+msgstr "Узел"
 
 msgid "Hourly Distribution"
 msgstr "Распределение по часам"
@@ -1309,14 +1261,6 @@ msgstr "Правила импортированы."
 msgid "Rules removed"
 msgstr "Удалено правил"
 
-msgid ""
-"Rules run by priority, the higher number first. A final action (accept, block, quarantine) stops the rules "
-"for that recipient. The decision is made for every recipient separately; an empty field means any."
-msgstr ""
-"Правила выполняются по приоритету, большее число — раньше. Финальное действие (принять, заблокировать, в "
-"карантин) останавливает правила для этого получателя. Решение принимается для каждого получателя отдельно; "
-"пустое поле означает «любой»."
-
 msgid "Rules that matched"
 msgstr "Сработавшие правила"
 
@@ -1334,9 +1278,6 @@ msgstr "Сохранить пароль"
 
 msgid "Saved."
 msgstr "Сохранено."
-
-msgid "Saving also applies the mail service configuration (a root task)."
-msgstr "Сохранение также применяет конфигурацию почтовых служб (задача root)."
 
 msgid "Score"
 msgstr "Счёт"
@@ -1892,9 +1833,6 @@ msgstr "Имя пользователя: буквы, цифры, точка, д�
 msgid "Wrong user name or password, or the account is locked for a while after failed attempts."
 msgstr "Неверное имя пользователя или пароль, либо учётная запись временно заблокирована после неудачных попыток."
 
-msgid "a rule may have only one final action (accept, block or quarantine)"
-msgstr "у правила может быть только одно финальное действие (принять, заблокировать или в карантин)"
-
 msgid "a rule needs at least one action"
 msgstr "правилу нужно хотя бы одно действие"
 
@@ -2012,13 +1950,6 @@ msgstr "Создать ключ"
 msgid "In our domains"
 msgstr "В наших доменах"
 
-msgid ""
-"Inbound next hop for single domains, as domain=[host]:port, separated by spaces or "
-"commas. Domains without a route use the inbound next hop."
-msgstr ""
-"Следующий узел для входящих отдельных доменов в виде домен=[хост]:порт, через пробел или "
-"запятую. Домены без маршрута идут на следующий узел для входящих."
-
 msgid "Message larger than"
 msgstr "Письмо больше"
 
@@ -2104,11 +2035,6 @@ msgstr "Для этого селектора ключа ещё нет."
 msgid "Transports"
 msgstr "Маршруты"
 
-msgid "Used when signing all our domains is off: sender domains to sign, separated by spaces or commas."
-msgstr ""
-"Используется, когда подпись всех наших доменов выключена: домены отправителей для подписи, через пробел или"
-" запятую."
-
 msgid ""
 "Where rule notices addressed to the administrator go (for example the outbound virus rule). Empty: such "
 "notices are not sent."
@@ -2121,9 +2047,6 @@ msgstr "бит"
 
 msgid "disclaimer needs a text"
 msgstr "для дисклеймера нужен текст"
-
-msgid "notify and bcc need an address (notify also __SENDER__ or __ADMIN__)"
-msgstr "для уведомления и копии нужен адрес (для уведомления также __SENDER__ или __ADMIN__)"
 
 msgid "size: a number of megabytes"
 msgstr "размер: число мегабайт"
@@ -2246,4 +2169,441 @@ msgstr "Вход без пароля (режим разработки)"
 
 msgid "sign-in"
 msgstr "вход"
+
+msgid "Sign in with a password"
+msgstr "Войти с паролем"
+
+msgid "Greeting and HELO"
+msgstr "Приветствие и HELO"
+
+msgid "Greeting host name, port 25"
+msgstr "Имя хоста в приветствии, порт 25"
+
+msgid "Greeting host name, port 26"
+msgstr "Имя хоста в приветствии, порт 26"
+
+msgid "Greeting text, port 25"
+msgstr "Текст приветствия, порт 25"
+
+msgid "Greeting text, port 26"
+msgstr "Текст приветствия, порт 26"
+
+msgid "HELO/EHLO name, delivery inward"
+msgstr "Имя HELO/EHLO при доставке внутрь"
+
+msgid "HELO/EHLO name, delivery to the Internet"
+msgstr "Имя HELO/EHLO при доставке в интернет"
+
+msgid ""
+"Host name at the start of the SMTP greeting (220) that mail servers from the Internet see. Empty: the "
+"gateway host name."
+msgstr "Имя хоста в начале приветствия SMTP (220), которое видят почтовые серверы из интернета. Пусто — имя шлюза."
+
+msgid ""
+"Host name at the start of the SMTP greeting that your own mail servers see on port 26. Empty: the gateway "
+"host name."
+msgstr "Имя хоста в начале приветствия SMTP, которое видят ваши почтовые серверы на порту 26. Пусто — имя шлюза."
+
+msgid ""
+"Name the gateway gives in HELO/EHLO when it passes inbound mail to your next mail server. Empty: the "
+"gateway host name."
+msgstr ""
+"Имя, которым шлюз представляется в HELO/EHLO, передавая входящую почту следующему вашему серверу. Пусто — "
+"имя шлюза."
+
+msgid ""
+"Name the gateway gives in HELO/EHLO when it sends outbound mail. Receivers compare it with the reverse DNS "
+"(PTR) of the gateway's public address. Empty: the gateway host name."
+msgstr ""
+"Имя, которым шлюз представляется в HELO/EHLO при отправке исходящей почты. Получатели сверяют его с "
+"обратной зоной DNS (PTR) внешнего адреса шлюза. Пусто — имя шлюза."
+
+msgid "Text after the host name in the SMTP greeting on port 25."
+msgstr "Текст после имени хоста в приветствии SMTP на порту 25."
+
+msgid "Text after the host name in the SMTP greeting on port 26."
+msgstr "Текст после имени хоста в приветствии SMTP на порту 26."
+
+msgid "Click a row to see the log of that message below; the message ID opens its card."
+msgstr "Щёлкните по строке — ниже появится журнал этого письма; идентификатор письма открывает его карточку."
+
+msgid "Log"
+msgstr "Журнал"
+
+msgid "Open the message card"
+msgstr "Открыть карточку письма"
+
+msgid "Your role cannot read the server log."
+msgstr "Вашей роли журнал сервера недоступен."
+
+msgid "No log lines for this message (the journal may have been rotated)."
+msgstr "Для этого письма строк в журнале нет (журнал мог быть уже очищен по сроку)."
+
+msgid "Passed without checks"
+msgstr "Пропущено без проверок"
+
+msgid "Domains the gateway accepts inbound mail for on port 25, one per row. Mail for any other domain is refused."
+msgstr ""
+"Домены, для которых шлюз принимает входящую почту на порту 25, по одному в строке. Почта для других доменов"
+" отклоняется."
+
+msgid "Networks allowed to send outbound mail through port 26, one per row (e.g. 10.0.0.0/8)."
+msgstr "Сети, которым разрешено отправлять исходящую почту через порт 26, по одной в строке (например, 10.0.0.0/8)."
+
+msgid ""
+"Where checked inbound mail goes: host name or IP address and port (25 if empty). Empty host: mail waits in "
+"the queue."
+msgstr ""
+"Куда уходит проверенная входящая почта: имя или IP-адрес узла и порт (пусто — 25). Пустой узел — почта ждёт"
+" в очереди."
+
+msgid ""
+"Where checked outbound mail goes: host name or IP address and port (25 if empty). Empty host: mail waits in"
+" the queue (the gateway does not deliver to the internet by itself)."
+msgstr ""
+"Куда уходит проверенная исходящая почта: имя или IP-адрес узла и порт (пусто — 25). Пустой узел — почта "
+"ждёт в очереди (сам шлюз в интернет не доставляет)."
+
+msgid ""
+"Blocklist zones checked when a client connects, one per row; zone*2 gives a list double weight. No rows: no"
+" blocklist check."
+msgstr ""
+"Зоны чёрных списков, проверяемые при подключении клиента, по одной в строке; зона*2 даёт списку двойной "
+"вес. Нет строк — проверки нет."
+
+msgid "Client networks that are never checked against the blocklists, one per row."
+msgstr ""
+"Сети клиентов, которые никогда не проверяются по чёрным спискам, по одной в строке."
+
+msgid "Host names of domain controllers, optionally with :port, one per row. They are tried in order."
+msgstr "Имена контроллеров домена, при необходимости с :порт, по одному в строке. Опрашиваются по порядку."
+
+msgid "Used when signing all our domains is off: sender domains to sign, one per row."
+msgstr ""
+"Используется, когда подпись всех наших доменов выключена: домены отправителей для подписи, по одному в "
+"строке."
+
+msgid ""
+"Inbound next hop for single domains: domain, host and port (25 if empty). Domains without"
+" a route use the inbound next hop."
+msgstr ""
+"Свой следующий узел для отдельных доменов: домен, узел и порт (пусто — 25). Домены без "
+"маршрута идут на общий следующий узел для входящих."
+
+msgid ""
+"Attachments with these extensions match the \"dangerous attachment\" condition of rules (one per row, "
+"without the dot)."
+msgstr ""
+"Вложения с этими расширениями подпадают под условие правил «опасное вложение» (по одному в строке, без "
+"точки)."
+
+msgid "Create"
+msgstr "Создать"
+
+msgid "Edit"
+msgstr "Изменить"
+
+msgid "Every change also applies the mail service configuration (a root task)."
+msgstr "Каждое изменение сразу применяется к почтовой службе (задача root)."
+
+msgid "No entries."
+msgstr "Записей нет."
+
+msgid "Port"
+msgstr "Порт"
+
+msgid "Remove the selected entry?"
+msgstr "Удалить выбранную запись?"
+
+msgid "Relay Domain"
+msgstr "Домен пересылки"
+
+msgid "Trusted Network"
+msgstr "Доверенная сеть"
+
+msgid "Network"
+msgstr "Сеть"
+
+msgid "Theme"
+msgstr "Тема"
+
+msgid "Default theme"
+msgstr "Тема по умолчанию"
+
+msgid "Colour theme of the console for users who have not chosen one in their menu (as in MK 2FA)."
+msgstr "Цветовая тема консоли для пользователей, которые не выбрали свою в меню (как в MK 2FA)."
+
+msgid "Standard"
+msgstr "Standard"
+
+msgid "Forest"
+msgstr "Forest"
+
+msgid "Steampunk"
+msgstr "Steampunk"
+
+msgid "ITheme"
+msgstr "ITheme"
+
+msgid "Use MX"
+msgstr "Use MX"
+
+msgid "Use MX lookup (host name only; an IP address is used as it is)"
+msgstr "Искать MX (только для имени узла; IP-адрес используется как есть)"
+
+msgid "MX lookup"
+msgstr "поиск MX"
+
+msgid "Yes"
+msgstr "Да"
+
+msgid "No"
+msgstr "Нет"
+
+msgid "Comments of accepted domains"
+msgstr "Комментарии к допустимым доменам"
+
+msgid "Comments of internal mail servers"
+msgstr "Комментарии к внутренним почтовым серверам"
+
+msgid "Comments of networks without blocklist check"
+msgstr "Комментарии к сетям без проверки по чёрным спискам"
+
+msgid "Comments of routes per domain"
+msgstr "Комментарии к маршрутам по доменам"
+
+msgid "Comment column of the list in the console; edited together with its entries."
+msgstr "Столбец «Комментарий» списка в консоли; правится вместе с записями."
+
+msgid "Antivirus"
+msgstr "Антивирус"
+
+msgid "Blind copy"
+msgstr "Скрытая копия"
+
+msgid "Learning model (shadow mode)"
+msgstr "Обучаемая модель (теневой режим)"
+
+msgid "Message structure (MIME)"
+msgstr "Структура письма (MIME)"
+
+msgid "Notification"
+msgstr "Уведомление"
+
+msgid "Spam filter"
+msgstr "Антиспам"
+
+msgid "clean"
+msgstr "чисто"
+
+msgid "disabled"
+msgstr "выключена"
+
+msgid "enabled"
+msgstr "включена"
+
+msgid "error"
+msgstr "ошибка"
+
+msgid "not checked"
+msgstr "не проверялось"
+
+msgid "not fully scanned"
+msgstr "проверено не полностью"
+
+msgid "password changed"
+msgstr "пароль сменён"
+
+msgid "reloading"
+msgstr "перечитывает настройки"
+
+msgid "running"
+msgstr "работает"
+
+msgid "scored"
+msgstr "оценено"
+
+msgid "skipped"
+msgstr "пропущено"
+
+msgid "starting"
+msgstr "запускается"
+
+msgid "stopped"
+msgstr "остановлена"
+
+msgid "stopping"
+msgstr "останавливается"
+
+msgid "unknown"
+msgstr "неизвестно"
+
+msgid "virus found"
+msgstr "найден вирус"
+
+msgid "After the subject"
+msgstr "После темы"
+
+msgid "Before the subject"
+msgstr "Перед темой"
+
+msgid "Block (report as set in Options)"
+msgstr "Заблокировать (отчёт — по «Параметрам»)"
+
+msgid "Bounce (report to the sender)"
+msgstr "Вернуть (с отчётом отправителю)"
+
+msgid "Change recipient"
+msgstr "Сменить получателя"
+
+msgid "Change. Delivers the message to another address instead."
+msgstr "Изменение. Доставляет письмо на другой адрес вместо получателя."
+
+msgid "Change. Delivers through a host from Mail Proxy → Routes → Delivery hosts instead of the usual next hop."
+msgstr ""
+"Изменение. Доставляет через узел из «Почтовый прокси → Маршруты → Узлы доставки» вместо обычного следующего"
+" узла."
+
+msgid "Change. Puts a tag such as [SPAM] before or after the subject."
+msgstr "Изменение. Ставит метку вроде [SPAM] перед темой или после неё."
+
+msgid "Comments of delivery hosts"
+msgstr "Комментарии к узлам доставки"
+
+msgid "Copy sent"
+msgstr "Копия отправлена"
+
+msgid "Deliver via"
+msgstr "Доставить через"
+
+msgid "Delivery hosts"
+msgstr "Узлы доставки"
+
+msgid "Drop (no report)"
+msgstr "Удалить (без отчёта)"
+
+msgid "Each recipient"
+msgstr "Каждый получатель"
+
+msgid "Each recipient of the message"
+msgstr "Каждый получатель письма"
+
+msgid "Final. The message is deleted for this recipient; nobody is told."
+msgstr "Финальное. Письмо для этого получателя удаляется; никто не уведомляется."
+
+msgid "Final. The recipient does not get the message; the sender always gets a non-delivery report."
+msgstr "Финальное. Получатель письмо не получает; отправителю всегда уходит отчёт о недоставке."
+
+msgid ""
+"Hosts a rule can send a message to instead of the usual next hop (action \"Deliver via\"): name, host and port (25 if empty). A host that is unreachable keeps the message in "
+"the queue."
+msgstr ""
+"Узлы, на которые правило может отправить письмо вместо обычного следующего узла (действие «Доставить "
+"через»): имя, узел и порт (пусто — 25). Если узел недоступен, письмо "
+"ждёт в очереди."
+
+msgid "Marks the message; the Tracking Center can search by the tag."
+msgstr "Помечает письмо; в Центре отслеживания можно искать по метке."
+
+msgid "Notification sent"
+msgstr "Уведомление отправлено"
+
+msgid ""
+"Optional. A mark shown in the message card; the Tracking Center can search by it. Letters, digits, spaces "
+"and . : - only, at most 24 characters."
+msgstr ""
+"Необязательно. Метка видна в карточке письма, по ней ищет Центр отслеживания. Только буквы, цифры, пробелы "
+"и . : -, не длиннее 24 символов."
+
+msgid ""
+"Optional. Added once: a subject that already has the tag is not changed. __SCORE__ is replaced by the spam "
+"score."
+msgstr "Необязательно. Ставится один раз: тема, где метка уже есть, не меняется. __SCORE__ заменяется спам-счётом."
+
+msgid ""
+"Optional. Every header with this name is removed. From, To, Cc, Date, Message-ID, MIME and Content headers "
+"cannot be removed."
+msgstr ""
+"Необязательно. Удаляются все заголовки с этим именем. From, To, Cc, Date, Message-ID, MIME и Content-* "
+"удалить нельзя."
+
+msgid ""
+"Optional. Hosts are listed in Mail Proxy → Routes → Delivery hosts. If the host is unreachable or removed "
+"from the list, the message waits in the queue."
+msgstr ""
+"Необязательно. Узлы задаются в «Почтовый прокси → Маршруты → Узлы доставки». Если узел недоступен или убран"
+" из списка, письмо ждёт в очереди."
+
+msgid ""
+"Optional. The message goes to this address instead of the recipient (written in the message card). To keep "
+"the recipient and add a copy, use Send a copy to."
+msgstr ""
+"Необязательно. Письмо уходит на этот адрес вместо получателя (видно в карточке письма). Чтобы оставить "
+"получателя и добавить копию — «Отправить копию»."
+
+msgid "Remove header"
+msgstr "Удалить заголовок"
+
+msgid "Sends a copy of the message to an address; the decision does not change."
+msgstr "Отправляет копию письма на адрес; решение по письму не меняется."
+
+msgid "Sends a notice to the sender, the administrator, each recipient or an address."
+msgstr "Отправляет уведомление отправителю, администратору, каждому получателю или на адрес."
+
+msgid "Sent to another recipient"
+msgstr "Отправлено другому получателю"
+
+msgid "Tag"
+msgstr "Метка"
+
+msgid "Tag the subject"
+msgstr "Изменить тему"
+
+msgid "The usual next hop"
+msgstr "Обычный следующий узел"
+
+msgid "a rule may have only one final action"
+msgstr "у правила может быть только одно финальное действие"
+
+msgid "header_remove needs a header name (letters, digits, hyphens)"
+msgstr "для удаления заголовка нужно его имя (буквы, цифры, дефисы)"
+
+msgid "not in the list"
+msgstr "нет в списке"
+
+msgid "notify and bcc need an address (notify also __SENDER__/__ADMIN__/__RCPT__)"
+msgstr "уведомлению и копии нужен адрес (уведомлению также отправитель, администратор или получатель)"
+
+msgid "redirect needs an address"
+msgstr "для смены получателя нужен адрес"
+
+msgid "route needs a delivery host from the list"
+msgstr "нужен узел доставки из списка"
+
+msgid "set by a rule"
+msgstr "ставит правило"
+
+msgid "subject_tag needs a tag of one line, at most 64 characters"
+msgstr "метка темы — одна строка, не длиннее 64 символов"
+
+msgid "subject_tag: position is prefix or suffix"
+msgstr "метка темы ставится перед темой или после неё"
+
+msgid "tag: letters, digits, spaces and . : - only, at most 24 characters"
+msgstr "метка: только буквы, цифры, пробелы и . : -, не длиннее 24 символов"
+
+msgid "header_remove: From, To, Cc, Date, Message-ID, MIME, Content-* and X-MKMG-* stay"
+msgstr "удалить заголовок: From, To, Cc, Date, Message-ID, MIME, Content-* и X-MKMG-* удалять нельзя"
+
+msgid "Change. Removes every header with this name (not From, To, Cc, Date, Message-ID, MIME, Content-*)."
+msgstr "Изменение. Удаляет все заголовки с этим именем (кроме From, To, Cc, Date, Message-ID, MIME, Content-*)."
+
+msgid ""
+"Rules run by priority, the higher number first. A final action (accept, block, bounce, drop, quarantine) "
+"stops the rules for that recipient. The decision is made for every recipient separately; an empty field "
+"means any."
+msgstr ""
+"Правила выполняются по приоритету, сначала большее число. Финальное действие (принять, заблокировать, "
+"вернуть, удалить, карантин) останавливает правила для этого получателя. Решение принимается для каждого "
+"получателя отдельно; пустое поле означает «любой»."
 

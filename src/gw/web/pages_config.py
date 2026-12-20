@@ -15,7 +15,7 @@ from gw.i18n import tr
 from gw.mail import dkim_sign
 from gw.settings import REGISTRY, SettingsService
 from gw.settings.validators import items
-from gw.web import labels
+from gw.web import labels, setting_forms
 from gw.web.core import actor, back, form, need, render, web
 
 router = APIRouter()
@@ -30,6 +30,7 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                 "Options",
                 [
                     "ui.default_language",
+                    "ui.default_theme",
                     "rules.timezone",
                     "notify.language",
                     "notify.admin_address",
@@ -51,6 +52,9 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
         "Mail Proxy",
         [
             ("relaying", "Relaying", ["mail.inbound_next_hop", "mail.outbound_next_hop"]),
+            ("greeting", "Greeting and HELO", ["smtp.greeting_name_in", "smtp.banner",
+                                               "smtp.greeting_name_out", "smtp.banner_out",
+                                               "smtp.helo_name_in", "smtp.helo_name_out"]),
             ("domains", "Relay Domains", ["mail.relay_domains"]),
             ("ports", "Ports", []),
             (
@@ -59,7 +63,6 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                 [
                     "mail.hostname",
                     "mail.message_size_limit_mb",
-                    "smtp.banner",
                     "smtp.helo_checks",
                     "smtp.reject_unknown_client",
                     "smtp.reject_unknown_sender_domain",
@@ -86,7 +89,7 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
             ),
             ("networks", "Networks", ["mail.trusted_networks", "dnsbl.skip_networks"]),
             ("tls", "TLS", ["tls.received_header", "tls.log"]),
-            ("transports", "Transports", ["mail.transports"]),
+            ("transports", "Transports", ["mail.transports", "mail.delivery_hosts"]),
             ("dkim", "DKIM",
              ["dkim.sign", "dkim.selector", "dkim.sign_all", "dkim.domains", "dkim.key_bits"]),
         ],
@@ -147,6 +150,10 @@ CHOICE_LABELS = {
     "on": "On",
     "en": "English",
     "ru": "Русский",
+    "standard": "Standard",
+    "forest": "Forest",
+    "steampunk": "Steampunk",
+    "itheme": "ITheme",
     "recursive": "Own recursive resolver",
     "forward": "Forward to the system resolvers",
     "ldaps": "LDAPS (TLS)",
@@ -168,7 +175,7 @@ def field_view(
 ) -> dict[str, Any]:
     d = REGISTRY[key]
     value = svc.get(key) if posted is None else posted
-    return {
+    return setting_forms.decorate({
         "key": key,
         "label": tr(d.label, lang),
         "hint": tr(d.hint, lang),
@@ -182,7 +189,7 @@ def field_view(
         "changed": not svc.is_default(key),
         "invalid": svc.stored_invalid(key),
         "error": error,
-    }
+    }, key, value, lang)
 
 
 def _page(
@@ -194,6 +201,8 @@ def _page(
     errors: dict | None = None,
     status: int = 200,
     note: str = "",
+    grid_error: str = "",
+    grid_post: dict | None = None,
 ):
     title, tabs, _apply = PAGES[page]
     tab_keys = {t: (label, keys) for t, label, keys in tabs}
@@ -207,6 +216,13 @@ def _page(
         ]
         domains = svc.get("mail.relay_domains")
         dkim = _dkim_view(svc) if (page, tab) == ("mailproxy", "dkim") else None
+        grids = [
+            setting_forms.grid_view(f["key"], f["label"], f["hint"], svc.get(f["key"]),
+                                    svc.get(setting_forms.comments_key(f["key"])), p.language,
+                                    f["error"] or (grid_error if mine else ""), grid_post if mine else None)
+            for f in fields
+            for mine in [bool(grid_post) and grid_post.get("__key") == f["key"]]
+        ] if (page, tab) in setting_forms.GRIDS else []
     base = PATHS[page]
     items = [(t, tr(label, p.language), f"{base}?tab={t}") for t, label, _k in tabs]
     return render(
@@ -224,7 +240,8 @@ def _page(
         note=note,
         domains=domains,
         dkim=dkim,
-        error=tr("Nothing was saved: correct the marked fields.", p.language) if errors else "",
+        grids=grids,
+        error=tr("Nothing was saved: correct the marked fields.", p.language) if errors or grid_error else "",
     )
 
 
@@ -264,11 +281,18 @@ def _route(page: str):
         data = await form(request, p)
         _title, tabs, apply = PAGES[page]
         keys = next((k for t, _l, k in tabs if t == tab), tabs[0][2])
-        posted = {k: data.get(k, "") for k in keys}
         w = web(request)
         with w.factory() as session:
-            errors = SettingsService(session).set_many(posted, actor(p))
+            svc = SettingsService(session)
+            posted = setting_forms.collect(data, keys, svc.get)
+            if not posted:  # a grid operation on an entry that no longer exists: nothing to do
+                return back(f"{PATHS[page]}?tab={tab}")
+            errors = svc.set_many(posted, actor(p))
         if errors:
+            if "__op" in data:  # a grid entry: the reason above its grid, its window open again
+                return _page(request, p, page, tab, None, None, status=400,
+                             grid_error=labels.setting_error(next(iter(errors.values())), p.language),
+                             grid_post=data)
             return _page(request, p, page, tab, posted, errors, status=400)
         if apply and keys:
             rootreq.submit(w.data_dir, "apply", {}, actor(p))

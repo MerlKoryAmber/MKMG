@@ -5,6 +5,7 @@ Audit Log."""
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Request
@@ -148,7 +149,9 @@ def tracking(
     rcpt: str = "",
     gw_id: str = "",
     status: str = "",
+    tag: str = "",
     limit: int = 200,
+    open: str = "",  # noqa: A002 — the message whose log is shown under the list
 ):
     p = need(request, "view_tracking")
     now = datetime.now(UTC)
@@ -167,7 +170,15 @@ def tracking(
             q = q.where(func.lower(Recipient.address).contains(rcpt.strip().lower()))
         if status:
             q = q.where(Recipient.status == status)
+        if tag.strip():  # rule action "tag", kept with the rule hit
+            q = q.where(Message.gw_id.in_(select(RuleHit.gw_id).where(
+                func.lower(RuleHit.action) == f"tag:{tag.strip().lower()}")))
         rows = session.execute(q.order_by(Message.received_at.desc()).limit(limit)).all()
+        opened = session.get(Message, open.strip()) if open.strip() else None
+    w = web(request)
+    log = _message_log(w, p, opened.gw_id, opened.queue_id) if opened is not None else []
+    query = {"start": start, "end": end, "sender": sender, "rcpt": rcpt, "gw_id": gw_id, "status": status,
+             "tag": tag, "limit": limit}
     return render(
         request,
         "tracking.html",
@@ -181,10 +192,25 @@ def tracking(
             "rcpt": rcpt,
             "gw_id": gw_id,
             "status": status,
+            "tag": tag,
             "limit": limit,
         },
-        statuses=("delivered", "blocked", "quarantined", "held", "pending"),
+        statuses=("delivered", "passed", "blocked", "quarantined", "held", "pending", "split"),
+        opened=opened,
+        log=log,
+        can_log=p.can("view_server"),
+        base_query=urlencode({k: v for k, v in query.items() if v not in ("", None)}),
     )
+
+
+def _message_log(w, p, gw_id: str, queue_id: str | None) -> list[str]:
+    """Postfix journal lines of one message (gw_id and its queue id), for roles that read the server log."""
+    if not p.can("view_server"):
+        return []
+    log = system.journal(w.run, "postfix", 2000, gw_id)
+    if queue_id:
+        log += [ln for ln in system.journal(w.run, "postfix", 2000, queue_id) if ln not in log]
+    return sorted(log)
 
 
 @router.get("/tracking/{gw_id}")
@@ -200,9 +226,7 @@ def tracking_detail(request: Request, gw_id: str):
         hits = list(session.scalars(select(RuleHit).where(RuleHit.gw_id == gw_id).order_by(RuleHit.id)))
         items = list(session.scalars(select(QuarantineItem).where(QuarantineItem.gw_id == gw_id)))
         acts = list(session.scalars(select(ActionLog).where(ActionLog.gw_id == gw_id).order_by(ActionLog.id)))
-    log = system.journal(w.run, "postfix", 2000, gw_id) if p.can("view_server") else []
-    if msg.queue_id and p.can("view_server"):
-        log += [ln for ln in system.journal(w.run, "postfix", 2000, msg.queue_id) if ln not in log]
+    log = _message_log(w, p, gw_id, msg.queue_id)
     return render(
         request,
         "tracking_detail.html",
@@ -214,7 +238,7 @@ def tracking_detail(request: Request, gw_id: str):
         hits=hits,
         items=items,
         acts=acts,
-        log=sorted(log),
+        log=log,
     )
 
 

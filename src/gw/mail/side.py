@@ -67,6 +67,8 @@ def run(
                 to = env.sender
             elif to == "__ADMIN__":
                 to = settings.get("notify.admin_address")
+            elif to == "__RCPT__":  # each recipient the rule matched gets its own notice
+                to = addr
             if not to:  # no sender (bounce) or no administrator address: nothing to send
                 continue
             key = (c.rule_name, c.type, to.lower(), bool(params.get("original", True)))

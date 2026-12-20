@@ -121,6 +121,12 @@ _DEFS = [
         hint="Language of the console for users who have not chosen one.",
         type=str, default="en", choices=("en", "ru"),
     ),
+    SettingDef(
+        key="ui.default_theme",
+        label="Default theme",
+        hint="Colour theme of the console for users who have not chosen one in their menu (as in MK 2FA).",
+        type=str, default="standard", choices=("standard", "forest", "steampunk", "itheme"),
+    ),
 ] + MAIL_DEFS + CHECK_DEFS + RULE_DEFS + CONSOLE_DEFS + OUTBOUND_DEFS + MODEL_DEFS + HARDENING_DEFS
 
 REGISTRY: dict[str, SettingDef] = {d.key: d for d in _DEFS}

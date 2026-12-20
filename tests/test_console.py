@@ -18,7 +18,7 @@ from gw.web import auth, nav
 
 PAGES = ["/dashboard", "/rules", "/rules/new", "/objects/action", "/objects/who", "/objects/what", "/objects/when",
          "/config", "/config/mailproxy",
-    "/config/mailproxy?tab=dkim",
+    "/config/mailproxy?tab=dkim", "/config/mailproxy?tab=greeting", "/config/mailproxy?tab=domains",
     "/config/mailproxy?tab=transports", "/config/mailproxy?tab=relaying", "/config/mailproxy?tab=ports",
          "/config/mailproxy?tab=options", "/config/mailproxy?tab=networks", "/config/mailproxy?tab=tls",
          "/config/spam", "/config/spam?tab=quarantine", "/config/virus", "/config/virus?tab=quarantine",
@@ -226,6 +226,12 @@ def test_saving_mail_settings_requests_apply(app, tmp_path):
     client.post("/config/mailproxy?tab=tls", data={"csrf": token, "tls.received_header": "on", "tls.log": "on"})
     reqs = list((tmp_path / "data" / "requests").glob("*.json"))
     assert len(reqs) == 1 and json.loads(reqs[0].read_text())["kind"] == "apply"
+    # the greeting tab (banners, HELO names) goes to Postfix too
+    r = client.post("/config/mailproxy?tab=greeting", data={"csrf": token, "smtp.helo_name_out": "claude-out.example.lan"},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    reqs = list((tmp_path / "data" / "requests").glob("*.json"))
+    assert len(reqs) == 2 and all(json.loads(x.read_text())["kind"] == "apply" for x in reqs)
 
 
 def test_queue_page_and_actions_are_requests(app, tmp_path):
@@ -321,3 +327,29 @@ def test_russian_admin_tabs_and_errors(app, session):
                                                       "spam.threshold_high": "10", "model.shadow": "off",
                                                       "model.path": "/var/lib/mkmg/model/model.json"})
     assert r.status_code == 400 and "Соблюдайте порядок" in r.text and "must keep the order" not in r.text
+
+
+def test_tracking_row_opens_the_log_below(engine, starter, vault, tmp_path, monkeypatch):
+    from console_support import add_users, login, make_client
+    from gw.db.models import Message, Recipient
+    from gw.web import auth
+
+    add_users(starter)
+    starter.add(Message(gw_id="gw-claude-track1", direction="in", port=25, env_from="claude-a@example.org",
+                        queue_id="9ABCDEF012"))
+    starter.add(Recipient(gw_id="gw-claude-track1", address="claude-u@example.local", status="delivered"))
+    starter.commit()
+    client, host = make_client(engine, vault, tmp_path)
+    login(client, "claude-admin")
+    page = client.get("/tracking").text
+    assert 'data-href="/tracking?limit=200&amp;open=gw-claude-track1#log"' in page and 'id="log"' not in page
+    page = client.get("/tracking?limit=200&open=gw-claude-track1").text
+    assert 'id="log"' in page and "claude-test line" in page and 'href="/tracking/gw-claude-track1"' in page
+    assert any("track1" in " ".join(c) for c in host.calls if c[0].endswith("journalctl"))
+    # a role that sees tracking but not the server log: list yes, log no, journalctl never asked
+    monkeypatch.setitem(auth.PERMS, "audit", auth.PERMS["audit"] - {"view_server"})
+    host.calls.clear()
+    login(client, "claude-audit")
+    r = client.get("/tracking?open=gw-claude-track1")
+    assert r.status_code == 200 and "gw-claude-track1" in r.text and "claude-test line" not in r.text
+    assert not any(c[0].endswith("journalctl") for c in host.calls)

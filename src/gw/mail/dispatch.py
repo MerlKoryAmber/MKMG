@@ -7,7 +7,10 @@ Nobody loses a message. Delivery is at-least-once: only a crash in the moment be
 ``sendmail`` and the database commit can repeat that one group on the retry (never a loss).
 
 Order inside one attempt: quarantine first (the encrypted original is on disk before anything else),
-then deliveries group by group, then blocks (with a non-delivery report if ``rules.ndr_on_block``).
+then deliveries group by group, then blocks: ``block`` reports to the sender if ``rules.ndr_on_block``,
+``bounce`` always, ``drop`` never. A group may go to another recipient (``redirect``, written to actions_log)
+or through another delivery host (``route``: X-MKMG-Route, a FILTER in the re-inject header checks); a host
+that is not in ``mail.delivery_hosts`` defers the message (it waits in the queue, never lost).
 Before all of them: notify / bcc of the matched rules (stage 6), each sent once per message.
 Outgoing mail is DKIM-signed right before it is handed on (``dkim.sign``); no key → defer (ADR-0014).
 """
@@ -23,7 +26,7 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from gw.db.models import Message, Recipient
-from gw.db.models_rules import RuleHit
+from gw.db.models_rules import ActionLog, RuleHit
 from gw.mail import checks, dkim_sign, side, watchdog
 from gw.mail.scanners import Result
 from gw.quarantine import store as qstore
@@ -146,21 +149,56 @@ def dispatch(session: Session, gw_id: str, env, raw: bytes, results: list[Result
     for a, d in decisions.items():
         if d.final == "accept":
             groups.setdefault(d.changes, []).append(a)
+    hosts = delivery_hosts(s.get("mail.delivery_hosts"))
     for changes, addrs in groups.items():
         body, removed = modify.apply(raw, changes, facts, gw_id, lang)
+        targets, route = destination(changes, addrs, hosts)
+        extra = [("X-MKMG-Route", route)] if route else []
         with watchdog.critical():  # never stop between "sendmail accepted" and "recorded"
-            reinject(add_headers(body, ours), addrs)
+            reinject(add_headers(body, ours + extra), targets)
             out.removed += removed
+            if targets != addrs:
+                session.add_all(ActionLog(actor="rules", action="redirect", gw_id=gw_id, recipient=a,
+                                          detail=targets[0][:500]) for a in addrs)
             _mark(session, [by_addr[a] for a in addrs], "delivered", out)
 
-    # 3. blocks
-    blocked = [a for a, d in decisions.items() if d.final == "block"]
+    # 3. blocks: block (report as the setting says), bounce (always a report), drop (never)
+    blocked = [a for a, d in decisions.items() if d.final in engine.BLOCKING]
     if blocked:
+        ndr_on = s.get("rules.ndr_on_block") == "on"
+        report = [a for a in blocked if decisions[a].final == "bounce"
+                  or (decisions[a].final == "block" and ndr_on)]
         with watchdog.critical():  # the report and its record together: a retry never sends a second one
-            if s.get("rules.ndr_on_block") == "on" and env.sender:
-                _send_ndr(env.sender, blocked, facts.subject, gw_id, lang, sendmail, run or subprocess.run)
+            if report and env.sender:
+                _send_ndr(env.sender, report, facts.subject, gw_id, lang, sendmail, run or subprocess.run)
             _mark(session, [by_addr[a] for a in blocked], "blocked", out)
     return out
+
+
+def delivery_hosts(value: str) -> dict[str, str]:
+    """``name=[host]:port`` entries of mail.delivery_hosts → {name: next hop}."""
+    out = {}
+    for item in str(value or "").split():
+        name, _eq, hop = item.partition("=")
+        if name and hop:
+            out[name.lower()] = hop
+    return out
+
+
+def destination(changes: tuple[engine.Change, ...], addrs: list[str],
+                hosts: dict[str, str]) -> tuple[list[str], str | None]:
+    """Recipients and delivery host of one group; the last redirect / route of the rules wins."""
+    targets, route = addrs, None
+    for c in changes:
+        p = dict(c.params)
+        if c.type == "redirect":
+            targets = [str(p["to"]).strip()]
+        elif c.type == "route":
+            route = str(p["host"])
+    if route is not None and route not in hosts:
+        # the rule names a host that was removed from the list: wait in the queue until it is fixed
+        raise RuntimeError(f"delivery host {route!r} is not in mail.delivery_hosts")
+    return targets, route
 
 
 def load_rules(session: Session) -> engine.RuleSet:
