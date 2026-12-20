@@ -80,14 +80,24 @@ MAIL_DEFS = [
     SettingDef(
         key="dnsbl.sites",
         label="DNS blocklists",
-        hint="Blocklist zones checked when a client connects, one per row; zone*2 gives a list double "
-             "weight. No rows: no blocklist check.",
+        hint="Lists asked when a client connects (postscreen). Each list that knows the client adds its "
+             "weight; a negative weight (allowlist) subtracts. Return codes: only these answers count "
+             "(empty: any), four parts, e.g. 127.0.0.2, a range 127.0.0.[2..11] or choices "
+             "127.0.0.[2;4]. Weight from -20 to 20; each zone with the same codes once. No rows: no "
+             "blocklist check. Add from the known lists below or your own.",
         type=str, default="", validate=v.dnsbl_sites,
+    ),
+    SettingDef(
+        key="dnsbl.sites.comments",
+        label="Comments of DNS blocklists",
+        hint="Comment column of the list in the console; edited together with its entries.",
+        type=str, default="", validate=v.comments,
     ),
     SettingDef(
         key="dnsbl.threshold",
         label="Blocklist score to refuse",
-        hint="A client whose combined blocklist score reaches this value is refused.",
+        hint="A client whose combined weight reaches this value is refused before it may send. With the "
+             "weights of the known lists, 3 is usual: Spamhaus alone, or two smaller lists together.",
         type=int, default=1, min=1, max=100,
     ),
     # --- SMTP session options Mail Proxy → Options (pmg.conf, section mail) ---------------

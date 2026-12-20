@@ -92,6 +92,8 @@
     <tr data-idx="{{ loop.index0 }}" tabindex="0" data-values='{{ r|tojson }}'>{% for c in g.columns %}{% set v = r[loop.index0] %}<td>
       {%- if c.kind == "mx" %}{{ _("Yes") if v else _("No") }}
       {%- elif c.kind == "port" %}{{ v or "25" }}
+      {%- elif c.kind == "weight" %}{{ v or "1" }}
+      {%- elif c.kind == "codes" %}{{ v or _("any") }}
       {%- elif c.kind == "comment" %}<span class="muted">{{ v }}</span>
       {%- else %}{{ v or "—" }}{% endif %}</td>{% endfor %}</tr>
     {% else %}
@@ -115,7 +117,7 @@
       <label class="check-row"><input type="checkbox" name="c{{ loop.index0 }}" value="1"{% if v in ("1", "on") %} checked{% endif %}> {{ _("Use MX lookup (host name only; an IP address is used as it is)") }}</label>
       {% else %}
       <div class="field{% if ro and loop.first %} error{% endif %}"><label for="c{{ loop.index0 }}-{{ g.key }}">{{ c.label }}</label>
-        <input id="c{{ loop.index0 }}-{{ g.key }}" type="{{ 'number' if c.kind in ('port', 'score') else 'text' }}" name="c{{ loop.index0 }}" value="{{ v }}"{% if c.kind == "port" %} min="1" max="65535" placeholder="25"{% elif c.kind == "score" %} min="-100" max="100" step="0.001" placeholder="5.0"{% elif c.kind == "comment" %} maxlength="200"{% endif %}></div>
+        <input id="c{{ loop.index0 }}-{{ g.key }}" type="{{ 'number' if c.kind in ('port', 'score', 'weight') else 'text' }}" name="c{{ loop.index0 }}" value="{{ v }}"{% if c.kind == "port" %} min="1" max="65535" placeholder="25"{% elif c.kind == "score" %} min="-100" max="100" step="0.001" placeholder="5.0"{% elif c.kind == "weight" %} min="-20" max="20" step="1" placeholder="1"{% elif c.kind == "codes" %} placeholder="127.0.0.2"{% elif c.kind == "comment" %} maxlength="200"{% endif %}></div>
       {% endif %}
       {% endfor %}
       <div class="modal-actions">

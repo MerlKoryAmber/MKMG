@@ -20,7 +20,7 @@ PAGES = ["/dashboard", "/rules", "/rules?id=1", "/objects/action", "/objects/who
          "/config", "/config/mailproxy",
     "/config/mailproxy?tab=dkim", "/config/mailproxy?tab=greeting", "/config/mailproxy?tab=domains",
     "/config/mailproxy?tab=transports", "/config/mailproxy?tab=relaying", "/config/mailproxy?tab=ports",
-         "/config/mailproxy?tab=options", "/config/mailproxy?tab=networks", "/config/mailproxy?tab=tls",
+         "/config/mailproxy?tab=options", "/config/mailproxy?tab=networks", "/config/mailproxy?tab=dnsbl", "/config/mailproxy?tab=tls",
          "/config/spam", "/config/spam?tab=quarantine", "/config/spam?tab=model", "/config/spam?tab=learn",
          "/config/spam?tab=scores", "/config/virus", "/config/virus?tab=quarantine",
          "/config/users", "/config/users?tab=ldap", "/config/certificates", "/admin", "/admin?tab=services",
