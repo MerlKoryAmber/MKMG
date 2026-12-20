@@ -32,7 +32,7 @@ ORIG_LOW=$(setting spam.threshold_low); ORIG_MID=$(setting spam.threshold_mid)
 ORIG_PUBLIC_URL=$(setting quarantine.public_url)
 ORIG_DKIM_SIGN=$(setting dkim.sign); ORIG_DKIM_SEL=$(setting dkim.selector)
 ORIG_TRANSPORTS=$(setting mail.transports); ORIG_RATE=$(setting out.rate_limit_per_domain)
-ORIG_HOSTS=$(setting mail.delivery_hosts)
+ORIG_HOSTS=$(setting mail.delivery_hosts); ORIG_SCORES=$(setting spam.custom_scores)
 ORIG_MODEL_SHADOW=$(setting model.shadow); ORIG_MODEL_PATH=$(setting model.path)
 RULES_BAK=$(mktemp /root/claude-verify-rules.XXXXXX)
 PORT=$(sed -n 's/^MKMG_WEB_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null); PORT=${PORT:-8600}
@@ -68,6 +68,11 @@ cleanup() {
       $MKMG postfix apply >/dev/null 2>&1
     fi
     [[ "$(setting mail.delivery_hosts)" == "$ORIG_HOSTS" ]] || problems+=("mail.delivery_hosts is not '$ORIG_HOSTS'")
+    if [[ "$(setting spam.custom_scores)" != "$ORIG_SCORES" ]]; then
+      $MKMG settings set spam.custom_scores "$ORIG_SCORES" --actor claude-verify >/dev/null 2>&1
+      $MKMG checks apply >/dev/null 2>&1
+    fi
+    [[ "$(setting spam.custom_scores)" == "$ORIG_SCORES" ]] || problems+=("spam.custom_scores is not '$ORIG_SCORES'")
     if [[ -s "$RULES_BAK" ]] && ! diff -q <($MKMG rules export 2>/dev/null) "$RULES_BAK" >/dev/null; then
       $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null 2>&1 \
         || problems+=("rules not restored: mkmg rules import $RULES_BAK --apply")
@@ -492,6 +497,15 @@ st=$(runuser -u mkmg -- psql -qtA -d mkmg -v s="$RA-drop@example.org" <<<"select
   && ok "drop: not delivered, recorded as blocked, no report ($r)" || bad "drop: status '$st' ($r)"
 $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null && ok "rules restored after rule actions" || bad "rules restore"
 $MKMG settings set mail.delivery_hosts "$ORIG_HOSTS" --actor claude-verify >/dev/null && $MKMG postfix apply >/dev/null
+
+# custom SpamAssassin scores (20.12.2026): written to mkmg.cf, lint passes, spamd answers; a bad file is put back
+SA_FILE=/etc/mail/spamassassin/mkmg.cf
+$MKMG settings set spam.custom_scores "CLAUDE_VERIFY_NONE=2.5" --actor claude-verify >/dev/null
+out=$($MKMG checks apply 2>&1); grep -qx 'score CLAUDE_VERIFY_NONE 2.5' "$SA_FILE" \
+  && ok "custom score written and lint passed ($out)" || bad "custom score: $out"
+systemctl is-active --quiet spamassassin && ok "spamassassin running after the custom score" || bad "spamassassin not active"
+$MKMG settings set spam.custom_scores "$ORIG_SCORES" --actor claude-verify >/dev/null && $MKMG checks apply >/dev/null
+! grep -q CLAUDE_VERIFY_NONE "$SA_FILE" && ok "custom score removed again" || bad "custom score left in $SA_FILE"
 
 echo "== stage 7: labels and the model in shadow (never changes a decision)"
 S7="$NONCE-s7"; MODEL=/var/lib/mkmg/model/claude-verify.json
