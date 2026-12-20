@@ -2634,3 +2634,22 @@ msgstr "упорядочить можно не больше 101 правила"
 msgid "the rule list changed meanwhile: open it again"
 msgstr "список правил успели изменить: откройте его заново"
 
+msgid "Comments of custom scores"
+msgstr "Комментарии к своим баллам"
+
+msgid "Custom Scores"
+msgstr "Свои баллы"
+
+msgid "Custom scores"
+msgstr "Свои баллы"
+
+msgid "SpamAssassin rule"
+msgstr "Правило SpamAssassin"
+
+msgid ""
+"Your own score for a SpamAssassin rule (e.g. BAYES_99, URIBL_BLACK): it replaces the score of that rule. Checked with spamassassin --lint before it is used; a file "
+"that does not pass is put back."
+msgstr ""
+"Свой балл для правила SpamAssassin (например, BAYES_99, URIBL_BLACK): заменяет балл этого правила. Перед применением проверяется spamassassin --lint; файл, который не"
+" прошёл проверку, возвращается прежний."
+

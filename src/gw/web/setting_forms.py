@@ -29,14 +29,16 @@ LIST_KEYS = {
 }
 ROUTES = "mail.transports"
 HOSTS = "mail.delivery_hosts"  # same columns as ROUTES: name instead of domain
+SCORES = "spam.custom_scores"  # SpamAssassin rule=score
 HOP_KEYS = {"mail.inbound_next_hop", "mail.outbound_next_hop"}
 COMMA_JOINED = {"rules.dangerous_extensions"}  # stored with commas (its default), the others with spaces
 GRIDS: dict[tuple[str, str], list[str]] = {
     ("mailproxy", "domains"): ["mail.relay_domains"],
     ("mailproxy", "networks"): ["mail.trusted_networks", "dnsbl.skip_networks"],
     ("mailproxy", "transports"): [ROUTES, HOSTS],
+    ("spam", "scores"): [SCORES],
 }
-# grid columns: (label msgid, kind); kinds: text, port, mx (checkbox), comment
+# grid columns: (label msgid, kind); kinds: text, port, score, mx (checkbox), comment
 COLUMNS: dict[str, list[tuple[str, str]]] = {
     "mail.relay_domains": [("Relay Domain", "text"), ("Comment", "comment")],
     "mail.trusted_networks": [("Trusted Network", "text"), ("Comment", "comment")],
@@ -44,6 +46,7 @@ COLUMNS: dict[str, list[tuple[str, str]]] = {
     ROUTES: [("Domain", "text"), ("Host", "text"), ("Port", "port"), ("Use MX", "mx"),
              ("Comment", "comment")],
     HOSTS: [("Name", "text"), ("Host", "text"), ("Port", "port"), ("Use MX", "mx"), ("Comment", "comment")],
+    SCORES: [("SpamAssassin rule", "text"), ("Score", "score"), ("Comment", "comment")],
 }
 PAIRED = (ROUTES, HOSTS)  # name=next hop entries
 _HOP = re.compile(r"^(?:\[(?P<b>[^\]]*)\]|(?P<h>[^\[\]:]+))(?::(?P<port>\d{1,5}))?$")
@@ -96,6 +99,9 @@ def rows(key: str, value: str, comments: str = "") -> list[list[str]]:
             host, port, mx = split_hop(hop)
             cells = [domain, host, port, "1" if mx else ""]
             ident = domain.lower()
+        elif key == SCORES:
+            name, _eq, score = entry.partition("=")
+            cells, ident = [name, score], name.lower()
         else:
             cells, ident = [entry], entry.lower()
         if any(kind == "comment" for _l, kind in COLUMNS.get(key, [])):
@@ -116,6 +122,13 @@ def join_rows(key: str, entries: list[list[str]]) -> tuple[str, str]:
             ident = domain.strip().lower()
             parts.append(f"{ident}={join_hop(host, port, mx == '1')}")
             note = e[4] if len(e) > 4 else ""
+        elif key == SCORES:
+            name, score = (e + ["", ""])[:2]
+            if not name.strip():
+                continue
+            parts.append(f"{name.strip()}={score.strip().replace(',', '.')}")
+            ident = name.strip().lower()
+            note = e[2] if len(e) > 2 else ""
         else:
             ident = (e[0] if e else "").strip()
             if not ident:
@@ -149,7 +162,7 @@ def apply_op(key: str, current: str, data: dict[str, Any], comments: str = "") -
     except ValueError:
         idx = -1
     if op == "add":
-        if not any(v for (_l, kind), v in zip(cols, entry, strict=True) if kind in ("text", "port")):
+        if not any(v for (_l, kind), v in zip(cols, entry, strict=True) if kind in ("text", "port", "score")):
             return None
         entries.append(entry)
     elif op in ("edit", "remove"):
