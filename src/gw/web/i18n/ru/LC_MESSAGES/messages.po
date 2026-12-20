@@ -834,7 +834,7 @@ msgid "Hold selected"
 msgstr "Задержать выбранные"
 
 msgid "Host"
-msgstr "Хост"
+msgstr "Узел"
 
 msgid "Hourly Distribution"
 msgstr "Распределение по часам"
@@ -2328,4 +2328,13 @@ msgstr "Порт"
 
 msgid "Remove the selected entry?"
 msgstr "Удалить выбранную запись?"
+
+msgid "Relay Domain"
+msgstr "Домен пересылки"
+
+msgid "Trusted Network"
+msgstr "Доверенная сеть"
+
+msgid "Network"
+msgstr "Сеть"
 

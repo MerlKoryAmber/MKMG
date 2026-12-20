@@ -51,6 +51,10 @@ def table_msgids():
     yield from pages_quarantine.TITLES.values()
     yield from pages_quarantine.LIST_TITLES.values()
     yield from pages_stats.TITLES.values()
+    from gw.web import setting_forms
+
+    for cols in setting_forms.COLUMNS.values():
+        yield from cols
 
 
 def extracted_msgids():
