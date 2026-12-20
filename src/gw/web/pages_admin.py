@@ -43,6 +43,7 @@ def dashboard(request: Request):
         ad_state = ad.state(session)
         ad_count = ad.count(session)
         hours = stats.hourly(session, now - timedelta(hours=24), now)
+        alert_at = SettingsService(session).get("queue.alert_deferred")
     queued, qerr = system.queue(w.run) if p.can("view_queue") else ([], "")
     services = system.service_states(w.run) if p.can("view_server") else []
     return render(
@@ -57,6 +58,8 @@ def dashboard(request: Request):
         ad_state=ad_state,
         ad_count=ad_count,
         queued=len(queued),
+        deferred=(deferred := sum(1 for m in queued if m.queue == "deferred")),
+        queue_alert=bool(alert_at) and deferred > alert_at,
         qerr=qerr,
         services=services,
         hours=hours,

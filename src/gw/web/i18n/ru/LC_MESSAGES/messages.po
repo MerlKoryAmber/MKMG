@@ -2224,3 +2224,9 @@ msgstr "частей"
 msgid "processes"
 msgstr "процессов"
 
+msgid "deferred"
+msgstr "отложено"
+
+msgid "Too many deferred messages"
+msgstr "Слишком много отложенных писем"
+

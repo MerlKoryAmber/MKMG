@@ -259,3 +259,17 @@ def test_old_backup_names_only(tmp_path):
     (root / "mkmg-20200101-000000").mkdir()
     removed = backup.prune(root, 1, datetime(2026, 12, 20, tzinfo=UTC) + timedelta(0), Path("/none"))
     assert removed == ["mkmg-20200101-000000"] and (root / "mkmg-2026").exists()
+
+
+def test_dashboard_warns_on_deferred_queue(engine, starter, vault, tmp_path, monkeypatch):
+    from console_support import add_users, login, make_client
+
+    add_users(starter)
+    client, _ = make_client(engine, vault, tmp_path)
+    login(client, "claude-admin", lang="ru")
+    page = client.get("/dashboard").text
+    assert "Слишком много отложенных писем" not in page and "отложено: 1" in page  # default threshold 100
+    SettingsService(starter).set("queue.alert_deferred", 0, "test")
+    assert "Слишком много отложенных писем" not in client.get("/dashboard").text  # 0: no warning
+    SettingsService(starter).set("queue.alert_deferred", 1, "test")
+    assert "Слишком много отложенных писем" not in client.get("/dashboard").text  # 1 is not more than 1

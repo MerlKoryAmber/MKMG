@@ -29,7 +29,7 @@
       <tr><td>{{ _("Spam quarantine") }}</td><td>{{ held.get("spam", 0) }}</td></tr>
       <tr><td>{{ _("Virus quarantine") }}</td><td>{{ held.get("virus", 0) }}</td></tr>
       <tr><td>{{ _("Attachment quarantine") }}</td><td>{{ held.get("attachment", 0) }}</td></tr>
-      {% if p.can("view_queue") %}<tr><td>{{ _("Postfix queue") }}</td><td>{{ queued }}{% if qerr %} <span class="badge err">{{ qerr }}</span>{% endif %}</td></tr>{% endif %}
+      {% if p.can("view_queue") %}<tr><td>{{ _("Postfix queue") }}</td><td>{{ queued }}{% if deferred %} ({{ _("deferred") }}: {{ deferred }}){% endif %}{% if queue_alert %} <span class="badge warn">{{ _("Too many deferred messages") }}</span>{% endif %}{% if qerr %} <span class="badge err">{{ qerr }}</span>{% endif %}</td></tr>{% endif %}
       <tr><td>{{ _("Mailboxes from AD") }}</td><td>{{ ad_count }} <span class="muted">({{ _("downloaded") }} {{ when(ad_state.last_ok_at) }})</span>{% if ad_state.last_error %} <span class="badge err">{{ ad_state.last_error }}</span>{% endif %}</td></tr>
     </table>
     {% if services %}
