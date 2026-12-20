@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -202,7 +203,10 @@ def test_console_model_tab(engine, starter, vault, tmp_path, monkeypatch):
     assert page.status_code == 200 and "Model and SpamAssassin compared" in page.text
     assert "model.path" not in client.get("/config/spam").text
     assert client.get("/config/spam?tab=learn").status_code == 200
-    token = csrf(client, "/config/spam?tab=model")
+    page = client.get("/config/spam?tab=model").text
+    # the token of the button's own form (the header one would hide an empty field: Cursor 20.12.2026)
+    token = re.search(r'action="/config/model/train">\s*<input[^>]*name="csrf" value="([^"]*)"', page).group(1)
+    assert token
     r = client.post("/config/model/train", data={"csrf": token}, follow_redirects=False)
     assert r.status_code == 303
     todo, _done = rootreq.dirs(str(tmp_path / "data"))
@@ -212,7 +216,83 @@ def test_console_model_tab(engine, starter, vault, tmp_path, monkeypatch):
     starter.expire_all()
     assert not starter.scalars(select(Label)).all()
     assert starter.scalars(select(Audit).where(Audit.action == "model.forget")).one().object == "port"
+    audit = client.get("/audit").text
+    assert "Model labels deleted" in audit and "Learning port" in audit and "model.forget" not in audit
     login(client, "claude-audit")  # may look, may not ask
     token = csrf(client, "/config/spam?tab=model")
     assert client.post("/config/model/train", data={"csrf": token}).status_code == 403
     assert kinds == ["model-train"]
+
+
+def test_broken_candidate_never_replaces_the_model(session, tmp_path, monkeypatch):
+    import pytest
+
+    d = _model_dir(monkeypatch, tmp_path)
+    svc = SettingsService(session)
+    manage._write(d / "model.json", ALWAYS_SPAM)
+    (d / "candidate.json").write_text('{"kind": "broken"', encoding="utf-8")
+    with pytest.raises(ValueError):
+        manage.apply_candidate(svc)
+    assert json.loads((d / "model.json").read_text(encoding="utf-8"))["weights"] == {"bias": 50.0}
+
+
+def test_learn_pipe_exit_codes(monkeypatch):
+    import io
+    import sys
+    import types
+
+    from gw import cli_model
+    from gw.mail.scanners import CheckUnavailable
+
+    monkeypatch.setitem(sys.modules, "syslog", types.SimpleNamespace(syslog=lambda *_a: None))
+    monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(buffer=io.BytesIO(b"Subject: x\r\n\r\ny\r\n")))
+
+    class S:
+        def __init__(self, enabled):
+            self.enabled = enabled
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    args = types.SimpleNamespace(queue_id="Q1", client="127.0.0.1")
+    monkeypatch.setattr("gw.settings.SettingsService",
+                        lambda s: types.SimpleNamespace(get=lambda _k: "on" if s.enabled else "off"))
+    monkeypatch.setattr(cli_model, "_session", lambda _cfg: S(False))
+    assert cli_model.cmd_learn(None, args) == 0  # port off: the sample is dropped, nothing learnt
+    monkeypatch.setattr(cli_model, "_session", lambda _cfg: S(True))
+
+    def down(*_a, **_k):
+        raise CheckUnavailable("clamd")
+
+    monkeypatch.setattr(learn, "learn", down)
+    assert cli_model.cmd_learn(None, args) == 75  # Postfix keeps it and retries
+
+
+def test_empty_learning_networks_admit_nobody_and_eml_attachment(session):
+    svc = SettingsService(session)
+    svc.set("learn.enabled", "on", "test")
+    files = postfix.render(postfix.MailSettings.from_service(svc), "gw.example.local")
+    assert [ln for ln in files[postfix.LEARN_CLIENTS].splitlines() if not ln.startswith("#")] == []
+    inner = b"From: spammer@example.org\r\nSubject: claude pills\r\n\r\nbuy\r\n"
+    import base64
+
+    outer = (b"Subject: Fwd\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b1\r\n\r\n"
+             b"--b1\r\nContent-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\n"
+             b"Content-Disposition: attachment; filename=\"spam.eml\"\r\n\r\n" + base64.b64encode(inner)
+             + b"\r\n--b1--\r\n")
+    assert learn.sample_of(outer) == inner
+
+
+def test_firewall_failed_close_is_kept(tmp_path):
+    managed, state = tmp_path / "firewall-ports", tmp_path / "learn-port"
+    managed.write_text("25/tcp\n")
+    state.write_text("2525/tcp\n")
+
+    def run_(cmd, **_):
+        return type("R", (), {"returncode": 1 if "--remove-port=2525/tcp" in " ".join(cmd) else 0})()
+
+    note = firewall.sync_learn_port(0, run_, managed, state)
+    assert "could not close" in note and state.exists()

@@ -25,6 +25,9 @@ from gw.i18n import N_
 from gw.model import labels, logistic
 from gw.settings import SettingsService
 
+SOURCE_NAMES = {"console": N_("Console (quarantine)"), "portal": N_("Quarantine portal"),
+                "link": N_("Link in the report"), "cli": N_("Command line"), "port": N_("Learning port")}
+
 
 @dataclass(frozen=True)
 class Paths:

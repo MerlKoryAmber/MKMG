@@ -2692,13 +2692,6 @@ msgstr "Ложные срабатывания рабочей модели"
 msgid "Fewer labels: no model, only the numbers. Both spam and not-spam labels are needed."
 msgstr "Меньше меток — модели нет, только числа. Нужны метки и «спам», и «не спам»."
 
-msgid ""
-"From 0 to 1. Matches only while \"The model may influence mail\" is on (Spam Detector → Model); otherwise "
-"never."
-msgstr ""
-"От 0 до 1. Срабатывает, только пока включено «Модель может влиять на почту» (Детектор спама → Модель); "
-"иначе никогда."
-
 msgid "Go back to the previous model"
 msgstr "Вернуть прежнюю модель"
 
@@ -2930,4 +2923,14 @@ msgstr "Ссылка в отчёте"
 
 msgid "Command line"
 msgstr "Командная строка"
+
+msgid "Model labels deleted"
+msgstr "Метки модели удалены"
+
+msgid ""
+"From 0 to 1. Matches only while both \"Spam model\" and \"The model may influence mail\" are on (Spam "
+"Detector → Model); otherwise never."
+msgstr ""
+"От 0 до 1. Срабатывает, только пока включены и «Модель спама», и «Модель может влиять на почту» (Детектор "
+"спама → Модель); иначе никогда."
 

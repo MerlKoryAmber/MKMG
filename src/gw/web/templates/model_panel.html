@@ -1,4 +1,4 @@
-{% from "macros.html" import csrf_field %}
+{% from "macros.html" import csrf_field with context %}
 {% macro report(r) %}{% if r and r.holdout is defined %}
 <table class="grid kv">
   <tr><td>{{ _("Labels") }}</td><td>{{ r.labels }} ({{ _("training") }} {{ r.train }}, {{ _("check on the latest") }} {{ r.holdout }})</td></tr>

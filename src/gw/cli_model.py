@@ -46,7 +46,9 @@ def cmd_model_train(cfg: config.BootstrapConfig, args: argparse.Namespace) -> in
     with _session(cfg) as s:
         labels.collect(s)
         rows = labels.rows_by_time(s)
-        path = Path(args.out or SettingsService(s).get("model.path"))
+        from gw.model import manage
+
+        path = Path(args.out) if args.out else manage.paths(SettingsService(s)).candidate
     if args.out and (problem := _abs_path(args.out)):
         print(f"--out: {problem}")
         return 2
@@ -63,7 +65,8 @@ def cmd_model_train(cfg: config.BootstrapConfig, args: argparse.Namespace) -> in
     path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
     logistic.save(model, path)
     os.chmod(path, 0o644)  # weights only, nothing secret
-    print(f"model written: {path}")
+    where = "" if args.out else " (candidate: Spam Detector → Model → Use the candidate)"
+    print(f"model written: {path}{where}")
     return 0
 
 
@@ -153,7 +156,7 @@ def add_parsers(sub) -> None:
     ms = md.add_subparsers(dest="m_cmd", required=True)
     tr = ms.add_parser("train", help="train on the labels; report false positives on the latest 20 %%")
     tr.add_argument("--threshold", type=float, default=0.5)
-    tr.add_argument("--out", help="model file (default: setting model.path)")
+    tr.add_argument("--out", help="model file (default: the candidate; Apply in the web uses it)")
     tr.add_argument("--dry-run", action="store_true", help="only the report")
     tr.set_defaults(func=cmd_model_train)
     sh = ms.add_parser("show", help="the model in use and its holdout numbers")

@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session
 
 from gw import rootreq
 from gw.db.models import Verdict
-from gw.i18n import N_
 from gw.model import manage
 from gw.rules.store import _audit
 from gw.settings import SettingsService
@@ -24,8 +23,7 @@ router = APIRouter()
 PERIODS = (1, 7, 30)
 TASKS = {"train": "model-train", "apply": "model-apply", "revert": "model-revert"}
 SOURCES = ("console", "portal", "link", "cli", "port")
-SOURCE_NAMES = {"console": N_("Console (quarantine)"), "portal": N_("Quarantine portal"),
-                "link": N_("Link in the report"), "cli": N_("Command line"), "port": N_("Learning port")}
+SOURCE_NAMES = manage.SOURCE_NAMES
 
 
 def compare(session: Session, days: int, limit: int = 20) -> dict[str, Any]:

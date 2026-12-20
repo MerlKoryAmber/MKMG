@@ -104,6 +104,16 @@ def cmd_postfix_apply(cfg: config.BootstrapConfig, _args: argparse.Namespace) ->
     from gw.mail import postfix
 
     files = _render(cfg)
+    want = postfix.learn_port_of(files["master.cf"])
+    if want and _is_root():
+        from gw.mail import firewall
+
+        now = Path("/etc/postfix/master.cf")
+        had = postfix.learn_port_of(now.read_text(encoding="utf-8")) if now.exists() else 0
+        if want != had and firewall.port_busy(want):
+            print(f"learning port {want} is already in use by another service: choose another port "
+                  "(nothing applied)", file=sys.stderr)
+            return 1
     ok, text = postfix.apply(files, Path("/etc/postfix"), Path(cfg.data_dir) / "postfix-backup")
     print(text, file=sys.stdout if ok else sys.stderr)
     if ok and _is_root():

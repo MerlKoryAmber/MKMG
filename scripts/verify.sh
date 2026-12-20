@@ -38,6 +38,8 @@ ORIG_LEARN=$(setting learn.enabled); ORIG_LEARN_NETS=$(setting learn.networks); 
 LEARN_MAXID=$(runuser -u mkmg -- psql -qtA -d mkmg -c "select coalesce(max(id), 0) from labels" 2>/dev/null)
 LEARN_MAXID=${LEARN_MAXID:-0}
 LAST_TRAIN_EXISTED=0; [[ -e /var/lib/mkmg/model/last_train.json ]] && LAST_TRAIN_EXISTED=1
+CANDIDATE_EXISTED=0; [[ -e /var/lib/mkmg/model/candidate.json ]] && CANDIDATE_EXISTED=1
+FW_BEFORE=$(firewall-cmd --list-ports 2>/dev/null)
 RULES_BAK=$(mktemp /root/claude-verify-rules.XXXXXX)
 PORT=$(sed -n 's/^MKMG_WEB_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null); PORT=${PORT:-8600}
 CONSOLE_PORT=$(sed -n 's/^MKMG_CONSOLE_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null); CONSOLE_PORT=${CONSOLE_PORT:-8006}
@@ -85,6 +87,8 @@ cleanup() {
     [[ "$(setting learn.enabled)" == "$ORIG_LEARN" ]] || problems+=("learn.enabled is not $ORIG_LEARN")
     runuser -u mkmg -- psql -qtA -d mkmg -c "delete from labels where source = 'port' and id > $LEARN_MAXID" >/dev/null 2>&1
     ((LAST_TRAIN_EXISTED)) || rm -f /var/lib/mkmg/model/last_train.json
+    ((CANDIDATE_EXISTED)) || rm -f /var/lib/mkmg/model/candidate.json
+    [[ "$(firewall-cmd --list-ports 2>/dev/null)" == "$FW_BEFORE" ]] || problems+=("firewalld ports differ from before the run")
     if [[ -s "$RULES_BAK" ]] && ! diff -q <($MKMG rules export 2>/dev/null) "$RULES_BAK" >/dev/null; then
       $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null 2>&1 \
         || problems+=("rules not restored: mkmg rules import $RULES_BAK --apply")
@@ -550,8 +554,11 @@ $MKMG settings set model.path "$ORIG_MODEL_PATH" --actor claude-verify >/dev/nul
 rm -f "$MODEL"
 
 echo "== ADR-0018: learning port (spam samples, never delivered), model tasks of the console"
-out=$(runuser -u mkmg -- $MKMG model candidate 2>&1); [[ -s /var/lib/mkmg/model/last_train.json ]] \
-  && ok "console task 'train' as the filter user: $(tail -1 <<<"$out")" || bad "model candidate: $out"
+out=$(runuser -u mkmg -- $MKMG model candidate 2>&1); rc=$?
+# rc 0: candidate written; rc 1: too few labels (the lab has none) — both are an answer, anything else is not
+[[ "$rc" =~ ^[01]$ ]] && grep -q '^labels [0-9]* (spam [0-9]*), candidate ' <<<"$out" \
+  && [[ -s /var/lib/mkmg/model/last_train.json ]] \
+  && ok "training task as the root helper runs it (rc $rc): $(tail -1 <<<"$out")" || bad "model candidate rc $rc: $out"
 $MKMG settings set learn.networks "127.0.0.1" --actor claude-verify >/dev/null
 $MKMG settings set learn.enabled on --actor claude-verify >/dev/null
 out=$($MKMG postfix apply 2>&1)

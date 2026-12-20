@@ -97,11 +97,19 @@ def cmd_rules_test(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int
     with _session(cfg) as session:
         cc = checks.CheckConfig.load(session)
         results = checks.run_checks(raw, args.direction, args.client or None, cc)
+        from gw.model import shadow
+        from gw.settings import SettingsService
+
+        model = shadow.verdict(session, results, len(raw), args.direction)
+        if model is not None:
+            results.append(model)
+        svc = SettingsService(session)
+        allowed = svc.get("model.influence") == "on" and svc.get("model.shadow") == "on"
         ruleset = store.load(session)
         at = datetime.fromisoformat(args.at) if args.at else None
         if at is not None and at.tzinfo is None:
             raise ValueError("--at needs a time zone, e.g. 2026-12-21T01:30+03:00")
-        facts = F.build(raw, args.direction, args.sender, args.client or None, _verdicts(results),
+        facts = F.build(raw, args.direction, args.sender, args.client or None, _verdicts(results, allowed),
                         received_at=at)
         shown = (f"{r.source}={r.result}" + (f"/{r.score:.1f}" if r.score is not None else "")
                  for r in results)

@@ -6,11 +6,24 @@ Managed only where install.sh opened the firewall (``/etc/mkmg/firewall-ports``)
 
 from __future__ import annotations
 
+import socket
 import subprocess
 from pathlib import Path
 
 MANAGED = Path("/etc/mkmg/firewall-ports")
 STATE = Path("/etc/mkmg/firewall-learn-port")
+
+
+def port_busy(port: int) -> bool:
+    """Something already listens on the port (any address)."""
+    for family, addr in ((socket.AF_INET, "0.0.0.0"), (socket.AF_INET6, "::")):  # noqa: S104 — a bind probe
+        try:
+            with socket.socket(family, socket.SOCK_STREAM) as s:
+                s.bind((addr, port))
+        except OSError as exc:
+            if exc.errno in (98, 48, 10048):  # EADDRINUSE on Linux / BSD / Windows
+                return True
+    return False
 
 
 def _both(run, verb: str, port: str) -> bool:
@@ -34,7 +47,8 @@ def sync_learn_port(port: int, run=subprocess.run, managed: Path = MANAGED, stat
         return "firewall: firewalld is not running, nothing changed"
     notes = []
     if prev:
-        _both(run, "remove", prev)
+        if not _both(run, "remove", prev):  # keep the state: the next apply (or uninstall) tries again
+            return f"firewall: could not close {prev}; it stays recorded in {state}"
         state.unlink(missing_ok=True)
         notes.append(f"closed {prev}")
     if want:

@@ -12,6 +12,7 @@ def audit_action(code: str, lang: str) -> str:
         "rule.set": tr("Rule saved", lang),
         "rule.delete": tr("Rule deleted", lang),
         "rule.order": tr("Order of rules changed", lang),
+        "model.forget": tr("Model labels deleted", lang),
         "group.set": tr("Object group saved", lang),
         "group.delete": tr("Object group deleted", lang),
         "setting.set": tr("Setting changed", lang),
@@ -157,6 +158,10 @@ def audit_object(action: str, obj: str | None, lang: str) -> str:
         return setting(obj, lang)
     if action == "rule.order":
         return tr(obj, lang)
+    if action == "model.forget":
+        from gw.model.manage import SOURCE_NAMES
+
+        return tr(SOURCE_NAMES.get(obj, obj), lang)
     return obj
 
 

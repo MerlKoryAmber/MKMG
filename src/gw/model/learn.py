@@ -34,6 +34,12 @@ def sample_of(raw: bytes) -> bytes:
             inner = part.get_payload()
             if isinstance(inner, list) and inner:
                 return inner[0].as_bytes()
+    for part in msg.walk():  # Outlook and others often attach a forwarded .eml as octet-stream
+        name = (part.get_filename() or "").lower()
+        if name.endswith(".eml") and not part.is_multipart():
+            data = part.get_payload(decode=True)
+            if isinstance(data, bytes) and b":" in data.split(b"\n", 1)[0]:
+                return data
     return raw
 
 
