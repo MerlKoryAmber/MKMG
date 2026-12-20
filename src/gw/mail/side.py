@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from gw.db.models_rules import ActionLog
+from gw.mail import watchdog
 from gw.rules import engine, modify
 from gw.rules import facts as F
 
@@ -101,11 +102,13 @@ def run(
             msg.set_content(
                 _macros(str(params.get("body") or body_t), rule, env.sender, rcpts, facts.subject, gw_id)
             )
-            send_notice(msg.as_bytes(), to)
+            payload, send, targets = msg.as_bytes(), send_notice, to
         else:  # bcc: the original, or the message as the rules changed it for the first such recipient
             body = raw if original else modify.apply(raw, d.changes, facts, gw_id, lang)[0]
-            send_copy(add_ours(body), [to])
-        session.add(ActionLog(actor="rules", action=kind, gw_id=gw_id, recipient=to, detail=tag))
-        session.commit()
+            payload, send, targets = add_ours(body), send_copy, [to]
+        with watchdog.critical():  # sent and recorded together: a retry never sends it twice
+            send(payload, targets)
+            session.add(ActionLog(actor="rules", action=kind, gw_id=gw_id, recipient=to, detail=tag))
+            session.commit()
         sent.append(f"{kind}->{to}")
     return sent

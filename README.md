@@ -2,7 +2,7 @@
 
 Пограничный почтовый шлюз на месте первого шлюза: приём SMTP, проверка получателя в AD, SpamAssassin/ClamAV/DNSBL/SPF/DKIM/DMARC, правила с явной областью применения, три карантина, исходящие, веб-консоль (английский по умолчанию, русский переключением).
 
-Статус: **этап 1a** — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО (в `main`); **этап 1b** (приём на 25/26, список ящиков из AD, фильтр с `gw_id`, доставка на следующий узел) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО (в `main`); **этап 2** (ClamAV, SpamAssassin, SPF/DKIM, вердикты, hold вируса и битого MIME) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО (в `main`). Порты: 25 вход, 26 выход, `127.0.0.1:10040` policy, `127.0.0.1:8600` `/health`, `127.0.0.1:5353` резолвер проверок, `127.0.0.1:3310` clamd, `127.0.0.1:783` spamd. **Этапы 3–4** (правила с решением по получателю, стартовый набор, карантин в зашифрованных файлах, выпуск, сводка) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО (в `main`). **Этап 7** (метки из выпуска/удаления спама, модель в тени — решение не меняет; `mkmg model train`) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО. **Этап 6** (исходящие: DKIM, дисклеймер, уведомления и копии, маршруты, лимит по домену) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО; ключ DKIM: `mkmg dkim keygen --selector mkmg` (root) или консоль → Mail Proxy → DKIM. **Этап 5** (консоль HTTPS на 8006, меню, роли прежнего шлюза, портал владельца ящика) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО. Первая учётная запись консоли: `mkmg users add admin --role admin`. Настройки — `mkmg settings`, правила — `mkmg rules export > r.yaml` / `mkmg rules import r.yaml --apply` / `mkmg rules test письмо.eml --to …`, карантин — `mkmg quarantine list/release/delete`, конфиг Postfix — `mkmg postfix apply`, проверок — `mkmg checks apply`, поиск письма с вердиктами — `mkmg trace gw-…`; задержанные письма — карантин: `mkmg quarantine list`, выпуск `mkmg quarantine release ID` (вирус — только с `--virus-confirmed`), удаление `mkmg quarantine delete ID`; hold Postfix (`postqueue -p`, `postsuper -H`) — только пока в БД нет правил.
+Статус: **этап 1a** — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО (в `main`); **этап 1b** (приём на 25/26, список ящиков из AD, фильтр с `gw_id`, доставка на следующий узел) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО (в `main`); **этап 2** (ClamAV, SpamAssassin, SPF/DKIM, вердикты, hold вируса и битого MIME) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО (в `main`). Порты: 25 вход, 26 выход, `127.0.0.1:10040` policy, `127.0.0.1:8600` `/health`, `127.0.0.1:5353` резолвер проверок, `127.0.0.1:3310` clamd, `127.0.0.1:783` spamd. **Этапы 3–4** (правила с решением по получателю, стартовый набор, карантин в зашифрованных файлах, выпуск, сводка) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО (в `main`). **Этап 8** (укрепление: MIME-лимиты, сторож фильтра, модуль SELinux, бэкап, метрики, прогоны отказов и нагрузки) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО. **Этап 7** (метки из выпуска/удаления спама, модель в тени — решение не меняет; `mkmg model train`) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО. **Этап 6** (исходящие: DKIM, дисклеймер, уведомления и копии, маршруты, лимит по домену) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО; ключ DKIM: `mkmg dkim keygen --selector mkmg` (root) или консоль → Mail Proxy → DKIM. **Этап 5** (консоль HTTPS на 8006, меню, роли прежнего шлюза, портал владельца ящика) — РЕАЛИЗОВАНО НО НЕ ПРИНЯТО. Первая учётная запись консоли: `mkmg users add admin --role admin`. Настройки — `mkmg settings`, правила — `mkmg rules export > r.yaml` / `mkmg rules import r.yaml --apply` / `mkmg rules test письмо.eml --to …`, карантин — `mkmg quarantine list/release/delete`, конфиг Postfix — `mkmg postfix apply`, проверок — `mkmg checks apply`, поиск письма с вердиктами — `mkmg trace gw-…`; задержанные письма — карантин: `mkmg quarantine list`, выпуск `mkmg quarantine release ID` (вирус — только с `--virus-confirmed`), удаление `mkmg quarantine delete ID`; hold Postfix (`postqueue -p`, `postsuper -H`) — только пока в БД нет правил.
 
 ## Разработка
 
@@ -24,6 +24,30 @@ mkmg postfix apply && systemctl enable --now postfix
 echo -n '<пароль служебной учётки AD>' > /etc/mkmg/ad.secret; mkmg ad sync
 mkmg users add admin --role admin               # затем https://<хост>:8006/ — дальше всё в консоли
 ```
+
+## Эксплуатация (этап 8, ADR-0016)
+
+```bash
+mkmg doctor                      # права и владельцы ключей и секретов
+mkmg metrics                     # очередь и исходы в формате Prometheus (таймер пишет /var/lib/mkmg/metrics/mkmg.prom)
+mkmg backup run                  # root: база + /var/lib/mkmg + /etc/mkmg в backup.dir, проверка, чистка старых (таймер 03:30)
+mkmg backup check /var/backups/mkmg/mkmg-<дата>-<время>
+```
+
+Бэкап содержит ключи (ключ шифрования карантина, DKIM, TLS) — держать на другом диске или шаре с доступом только root.
+
+**Восстановление** (вручную, необратимо для текущих данных — сначала свежий `mkmg backup run`):
+
+1. `mkmg backup check <папка>`; остановить приём и таймеры: `systemctl stop postfix mkmg-policy mkmg-web mkmg-console
+   mkmg-metrics.timer mkmg-backup.timer mkmg-quarantine.timer`.
+2. База: `runuser -u postgres -- dropdb mkmg && runuser -u postgres -- createdb -O mkmg mkmg`,
+   затем `runuser -u mkmg -- pg_restore -d mkmg <папка>/db.dump`.
+3. Файлы: `tar -xzf <папка>/etc.tar.gz -C /etc` и `tar -xzf <папка>/data.tar.gz -C /var/lib`,
+   затем `restorecon -R /var/lib/mkmg`.
+4. `mkmg db upgrade && mkmg postfix apply && mkmg checks apply`, запустить службы; `verify.sh` — только в лаборатории.
+
+Проверки устойчивости (только лаборатория с `--test-sink`): `failtest.sh --rcpt <ящик>` — отказы AD, базы, диска
+карантина, ClamAV, DNS со сверкой числами; `loadtest.sh --rcpt <ящик> --rate 20 --seconds 60` — нагрузка.
 
 Шрифт Inter (`src/gw/web/static/fonts`) — SIL Open Font License 1.1, копия из MK 2FA.
 Карта кода: [docs/SKELETON.md](docs/SKELETON.md).

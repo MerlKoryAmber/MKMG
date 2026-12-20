@@ -17,6 +17,7 @@ systemctl is-active --quiet mkmg-test-sink || { echo "test sink not running: lab
 DOMAIN="${RCPT#*@}"
 MKMG=/opt/mkmg/current/venv/bin/mkmg
 SINK=/var/lib/mkmg-sink
+START_EPOCH=$(date +%s)
 NONCE="claude-verify-$(date +%s)-$RANDOM"
 FROM="$NONCE@example.org"
 PASS=0; FAIL=0
@@ -474,6 +475,36 @@ r=$(smtp 25 "$S7-b@example.org" "$RCPT" "$S7-broken"); f=$(sink_file "$S7-broken
 $MKMG settings set model.shadow "$ORIG_MODEL_SHADOW" --actor claude-verify >/dev/null
 $MKMG settings set model.path "$ORIG_MODEL_PATH" --actor claude-verify >/dev/null
 rm -f "$MODEL"
+
+echo "== stage 8: MIME limits, secrets, metrics, backup, SELinux"
+S8="$NONCE-s8"
+before=$(q_items attachment held)
+python3 -I - "$S8@example.org" "$RCPT" "$S8-bomb" <<'PY'
+import smtplib, sys
+sender, rcpt, subj = sys.argv[1:4]
+parts = "".join("--B\r\nContent-Type: text/plain\r\n\r\npart\r\n" for _ in range(600))
+msg = (f"From: <{sender}>\r\nSubject: {subj}\r\nMIME-Version: 1.0\r\n"
+       f"Content-Type: multipart/mixed; boundary=B\r\n\r\n{parts}--B--\r\n")
+s = smtplib.SMTP("127.0.0.1", 25, timeout=60); s.ehlo("verify.example.org"); s.sendmail(sender, [rcpt], msg.encode()); s.quit()
+PY
+for _ in $(seq 1 60); do [[ $(q_items attachment held) -gt $before ]] && break; sleep 1; done
+[[ $(( $(q_items attachment held) - before )) -eq 1 ]] && ! grep -rlq -- "$S8-bomb" "$SINK" \
+  && ok "MIME bomb (600 parts) held in quarantine, not delivered" || bad "MIME bomb: held $(( $(q_items attachment held) - before ))"
+out=$($MKMG doctor 2>&1) && ok "secrets: $(tail -1 <<<"$out")" || bad "doctor: $out"
+systemctl start mkmg-metrics.service && grep -q '^mkmg_postfix_queue_up 1$' /var/lib/mkmg/metrics/mkmg.prom \
+  && ok "metrics written ($(grep -c '^mkmg_' /var/lib/mkmg/metrics/mkmg.prom) series, queue_up 1)" || bad "metrics file"
+systemctl is-enabled --quiet mkmg-backup.timer && systemctl is-enabled --quiet mkmg-metrics.timer \
+  && ok "backup and metrics timers enabled" || bad "timers not enabled"
+BK=$(mktemp -d /root/claude-verify-backup.XXXXXX)
+out=$($MKMG backup run --dir "$BK" --keep-days 1 2>&1) && b=$(ls -d "$BK"/mkmg-* | head -1) \
+  && $MKMG backup check "$b" >/dev/null && [[ "$(stat -c %a "$BK")" == "700" && "$(stat -c %a "$b/db.dump")" == "600" ]] \
+  && ok "backup written and checked (700/600): $(cut -c1-90 <<<"$out")" || bad "backup: $out"
+rm -rf "$BK"
+labels=$(for d in quarantine metrics model tls requests; do stat -c %C "/var/lib/mkmg/$d" | cut -d: -f3; done | sort -u)
+[[ "$labels" == "mkmg_var_lib_t" ]] && semodule -l | grep -qw mkmg \
+  && ok "SELinux: module mkmg, quarantine/metrics/model/tls/requests labelled mkmg_var_lib_t" || bad "SELinux label or module: $labels"
+avc=$(awk -v t="$START_EPOCH" -F'[(:.]' '/type=AVC/ && (/scontext=[^ ]*postfix_pipe_t/ || /mkmg_var_lib_t/) { if ($2 + 0 >= t) n++ } END { print n + 0 }' /var/log/audit/audit.log)
+[[ "$avc" == "0" ]] && ok "SELinux: 0 AVC from the filter domain or on gateway data during this run" || bad "SELinux: $avc AVC (postfix_pipe_t / mkmg_var_lib_t)"
 
 echo "== cleanup"
 cleanup && ok "stand restored" || bad "stand NOT restored (see above)"

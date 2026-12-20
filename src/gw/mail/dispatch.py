@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from gw.db.models import Message, Recipient
 from gw.db.models_rules import RuleHit
-from gw.mail import checks, dkim_sign, side
+from gw.mail import checks, dkim_sign, side, watchdog
 from gw.mail.scanners import Result
 from gw.quarantine import store as qstore
 from gw.rules import engine, modify, userlists
@@ -148,16 +148,18 @@ def dispatch(session: Session, gw_id: str, env, raw: bytes, results: list[Result
             groups.setdefault(d.changes, []).append(a)
     for changes, addrs in groups.items():
         body, removed = modify.apply(raw, changes, facts, gw_id, lang)
-        reinject(add_headers(body, ours), addrs)
-        out.removed += removed
-        _mark(session, [by_addr[a] for a in addrs], "delivered", out)
+        with watchdog.critical():  # never stop between "sendmail accepted" and "recorded"
+            reinject(add_headers(body, ours), addrs)
+            out.removed += removed
+            _mark(session, [by_addr[a] for a in addrs], "delivered", out)
 
     # 3. blocks
     blocked = [a for a, d in decisions.items() if d.final == "block"]
     if blocked:
-        if s.get("rules.ndr_on_block") == "on" and env.sender:
-            _send_ndr(env.sender, blocked, facts.subject, gw_id, lang, sendmail, run or subprocess.run)
-        _mark(session, [by_addr[a] for a in blocked], "blocked", out)
+        with watchdog.critical():  # the report and its record together: a retry never sends a second one
+            if s.get("rules.ndr_on_block") == "on" and env.sender:
+                _send_ndr(env.sender, blocked, facts.subject, gw_id, lang, sendmail, run or subprocess.run)
+            _mark(session, [by_addr[a] for a in blocked], "blocked", out)
     return out
 
 
@@ -184,8 +186,9 @@ def _legacy_hold(session, gw_id, raw, results, pending, reinject, add_headers, o
     """No rules in the database (fresh install before the starter set): stage 2 behaviour, never less safe."""
     hold = checks.hold_reason(results)
     ours = [("X-MKMG-ID", gw_id), *checks.headers(results, hold)]
-    reinject(add_headers(raw, ours), [r.address for r in pending])
-    _mark(session, pending, "held" if hold else "delivered", out)
+    with watchdog.critical():
+        reinject(add_headers(raw, ours), [r.address for r in pending])
+        _mark(session, pending, "held" if hold else "delivered", out)
     return out
 
 

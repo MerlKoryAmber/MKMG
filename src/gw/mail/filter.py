@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import re
+import signal
 import subprocess
 from dataclasses import dataclass
 from datetime import timedelta
@@ -26,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from gw.db.models import Message, Recipient, utcnow
 from gw.gwid import new_gw_id
-from gw.mail import checks, dispatch
+from gw.mail import checks, dispatch, watchdog
 from gw.model import shadow
 from gw.quarantine.store import Vault
 
@@ -40,6 +41,7 @@ PORT_BY_DIRECTION = {"in": 25, "out": 26}
 # A queue id is unique only while its queue file exists: reuse a gw_id only for an unfinished recent attempt.
 REUSE_WINDOW = timedelta(days=7)
 SENDMAIL_TIMEOUT = 120  # seconds; on timeout the filter exits 75 and Postfix retries
+DEFAULT_TIME_LIMIT = 300  # seconds, setting filter.time_limit_seconds
 
 log = logging.getLogger("gw.filter")
 
@@ -129,9 +131,27 @@ def _no_vault() -> Vault:
     raise RuntimeError("quarantine is not available in this process (no key file given)")
 
 
+FilterTimeout = watchdog.FilterTimeout  # re-exported: callers and tests use filter.FilterTimeout
+
+
 def run(session_factory, env: Envelope, raw: bytes, sendmail: str = SENDMAIL, emit=_syslog,
-        services: checks.Services | None = None, vault=_no_vault) -> int:
-    """Filter one message; returns the exit code for Postfix pipe(8)."""
+        services: checks.Services | None = None, vault=_no_vault, limit: int | None = None) -> int:
+    """Filter one message; returns the exit code for Postfix pipe(8).
+
+    A watchdog (SIGALRM, POSIX) turns a hung run into exit 75: Postfix keeps the message and retries."""
+    alarm = hasattr(signal, "SIGALRM") and limit
+    if alarm:
+        watchdog.reset()
+        signal.signal(signal.SIGALRM, watchdog.on_alarm)
+        signal.alarm(int(limit))
+    try:
+        return _run(session_factory, env, raw, sendmail, emit, services, vault)
+    finally:
+        if alarm:
+            signal.alarm(0)
+
+
+def _run(session_factory, env: Envelope, raw: bytes, sendmail, emit, services, vault) -> int:
     if env.direction not in PORT_BY_DIRECTION or not env.recipients:
         emit(f"queue_id={env.queue_id} result=defer reason=bad invocation")
         return EX_TEMPFAIL

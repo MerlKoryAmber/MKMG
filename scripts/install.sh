@@ -50,7 +50,7 @@ UNITS=(mkmg-web mkmg-policy mkmg-console)
 UNIT_DIR=""
 for c in "$HERE" "$HERE/../deploy/systemd"; do [[ -f "$c/mkmg-web.service" ]] && { UNIT_DIR="$c"; break; }; done
 [[ -n "$UNIT_DIR" ]] || { echo "unit files not found next to install.sh or in ../deploy/systemd" >&2; exit 2; }
-for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-root; do
+for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-root mkmg-backup mkmg-metrics; do
   [[ -f "$UNIT_DIR/$u.service" ]] || { echo "$u.service missing in $UNIT_DIR" >&2; exit 2; }
 done
 CONF_DIR=""
@@ -88,7 +88,8 @@ fi
 
 # --- packages: install only what is missing, never upgrade others ---------------------------------
 need=()
-for p in postgresql-server python3 python3-pip postfix openssl spamassassin clamd clamav-data clamav-update unbound; do rpm -q "$p" >/dev/null 2>&1 || need+=("$p"); done
+for p in postgresql-server python3 python3-pip postfix openssl spamassassin clamd clamav-data clamav-update unbound \
+         checkpolicy policycoreutils-python-utils; do rpm -q "$p" >/dev/null 2>&1 || need+=("$p"); done
 if ((${#need[@]})); then log "dnf install ${need[*]}"; dnf -y -q install "${need[@]}"; fi
 
 # --- PostgreSQL ----------------------------------------------------------------------------------
@@ -101,6 +102,20 @@ id mkmg >/dev/null 2>&1 || { log "user mkmg"; useradd --system --home-dir /var/l
 install -d -o mkmg -g mkmg -m 700 /var/lib/mkmg
 install -d -o root -g mkmg -m 750 /etc/mkmg
 install -d -m 755 "$PREFIX" "$PREFIX/releases"
+
+# --- SELinux (stage 8, ADR-0016): own type for /var/lib/mkmg; the host mode is never changed ---------
+TE=""; for c in "$HERE/mkmg.te" "$HERE/../deploy/selinux/mkmg.te"; do [[ -f "$c" ]] && { TE="$c"; break; }; done
+if command -v selinuxenabled >/dev/null && selinuxenabled; then
+  [[ -n "$TE" ]] || { echo "mkmg.te missing next to install.sh" >&2; exit 2; }
+  SEL_TMP=$(mktemp -d)
+  checkmodule -M -m -o "$SEL_TMP/mkmg.mod" "$TE" >/dev/null && semodule_package -o "$SEL_TMP/mkmg.pp" -m "$SEL_TMP/mkmg.mod" \
+    && semodule -i "$SEL_TMP/mkmg.pp" || { rm -rf "$SEL_TMP"; echo "SELinux module mkmg not installed" >&2; exit 1; }
+  rm -rf "$SEL_TMP"
+  semanage fcontext -a -t mkmg_var_lib_t '/var/lib/mkmg(/.*)?' 2>/dev/null \
+    || semanage fcontext -m -t mkmg_var_lib_t '/var/lib/mkmg(/.*)?'
+  restorecon -R /var/lib/mkmg
+  log "SELinux: module mkmg, /var/lib/mkmg = $(stat -c %C /var/lib/mkmg | cut -d: -f3) (mode $(getenforce), unchanged)"
+fi
 
 # --- database role and db (peer auth over the local socket: no password) --------------------------
 if [[ "$(runuser -u postgres -- psql -qtAc "select 1 from pg_roles where rolname='mkmg'")" != "1" ]]; then
@@ -194,6 +209,14 @@ for u in mkmg-unbound mkmg-clamd mkmg-freshclam; do install -m 644 "$UNIT_DIR/$u
 install -m 644 "$UNIT_DIR/mkmg-freshclam.timer" /etc/systemd/system/mkmg-freshclam.timer
 install -m 644 "$UNIT_DIR/mkmg-quarantine.service" /etc/systemd/system/mkmg-quarantine.service
 install -m 644 "$UNIT_DIR/mkmg-quarantine.timer" /etc/systemd/system/mkmg-quarantine.timer
+# stage 8 (ADR-0016): daily backup (root), queue metrics every minute (mkmg)
+for u in mkmg-backup mkmg-metrics; do
+  install -m 644 "$UNIT_DIR/$u.service" "/etc/systemd/system/$u.service"
+  install -m 644 "$UNIT_DIR/$u.timer" "/etc/systemd/system/$u.timer"
+done
+install -d -o mkmg -g mkmg -m 755 /var/lib/mkmg/metrics
+# every folder of /var/lib/mkmg exists now: label them all (a new folder does not inherit the type)
+if command -v selinuxenabled >/dev/null && selinuxenabled; then restorecon -R /var/lib/mkmg; fi
 install -m 644 "$UNIT_DIR/mkmg-root.service" /etc/systemd/system/mkmg-root.service
 install -m 644 "$UNIT_DIR/mkmg-root.path" /etc/systemd/system/mkmg-root.path
 systemctl daemon-reload
@@ -201,6 +224,7 @@ for u in mkmg-unbound mkmg-clamd spamassassin; do systemctl enable --now "$u" >/
 for u in "${CHANGED_SVC[@]}"; do systemctl restart "$u"; done
 systemctl enable --now mkmg-freshclam.timer >/dev/null 2>&1
 systemctl enable --now mkmg-quarantine.timer >/dev/null 2>&1
+systemctl enable --now mkmg-backup.timer mkmg-metrics.timer >/dev/null 2>&1
 systemctl enable --now mkmg-root.path >/dev/null 2>&1
 
 # --- health; roll the symlink back if the new release does not come up --------------------------

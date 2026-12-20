@@ -30,6 +30,8 @@ class CheckConfig:
     timeout: float
     spf: bool
     spf_skip: tuple[str, ...]
+    mime_max_parts: int = 500
+    mime_max_depth: int = 20
 
     @classmethod
     def load(cls, session: Session) -> CheckConfig:
@@ -41,6 +43,7 @@ class CheckConfig:
             spf=s.get("spf.check") == "on",
             spf_skip=tuple(items(s.get("mail.trusted_networks")))
             + tuple(items(s.get("dnsbl.skip_networks"))),
+            mime_max_parts=s.get("mime.max_parts"), mime_max_depth=s.get("mime.max_depth"),
         )
 
 
@@ -58,7 +61,7 @@ def run_checks(raw: bytes, direction: str, client_ip: str | None, cfg: CheckConf
     sv = services or Services()
     clamav = sv.clamav or scanners.clamav
     spamassassin = sv.spamassassin or scanners.spamassassin
-    out = [scanners.mime(raw)]
+    out = [scanners.mime(raw, cfg.mime_max_parts, cfg.mime_max_depth)]
     out.append(clamav(raw, cfg.timeout) if cfg.antivirus
                else Result("antivirus", "not_checked", detail="switched off"))
     # spam is scored both ways (outbound spam rule, PLAN.md §5.4)
