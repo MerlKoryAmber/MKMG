@@ -34,6 +34,7 @@
     </nav>
   </aside>
   <div class="main">
+    {% if dev_passwordless %}<div class="dev-banner" role="alert">{{ _("Development mode: sign-in without a password. Lab only — turn it off with install.sh --dev-passwordless off.") }}</div>{% endif %}
     <header class="topbar">
       <h1>{% if nav_top and nav_child %}<span class="crumb">{{ t(nav_top.label) }} / </span>{% endif %}{{ title }}</h1>
       <div class="user-menu">

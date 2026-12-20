@@ -263,6 +263,18 @@ def login_console(
     return user
 
 
+def login_dev(session: Session, name: str, now: datetime | None = None) -> ConsoleUser | None:
+    """Lab mode without a password: an enabled account by name; every such sign-in is audited."""
+    user = session.scalars(select(ConsoleUser).where(ConsoleUser.name == name.strip().lower())).first()
+    if user is None or not user.enabled:
+        return None
+    user.last_login_at = now or utcnow()
+    session.add(Audit(actor=f"login:{user.name}", action="login.dev", object=user.name, old_value=None,
+                      new_value=None))
+    session.commit()
+    return user
+
+
 def portal_owner(session: Session, login: str) -> AdOwner | None:
     """The downloaded AD object a portal login names (sAMAccountName or UPN); only known owners sign in."""
     ident = login.strip().lower()

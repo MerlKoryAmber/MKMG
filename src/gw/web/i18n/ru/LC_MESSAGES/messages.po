@@ -2230,3 +2230,20 @@ msgstr ""
 "Проверка дольше этого останавливается; письмо остаётся в очереди Postfix и будет проверено позже (не "
 "теряется). Сам Postfix останавливает фильтр через три минуты после этого предела."
 
+msgid "Development mode: sign-in without a password. Lab only — turn it off with install.sh --dev-passwordless off."
+msgstr ""
+"Режим разработки: вход без пароля. Только для лаборатории — выключается командой install.sh --dev-"
+"passwordless off."
+
+msgid "Sign in without a password"
+msgstr "Вход без пароля"
+
+msgid "Sign in as"
+msgstr "Войти как"
+
+msgid "Sign-in without a password (development mode)"
+msgstr "Вход без пароля (режим разработки)"
+
+msgid "sign-in"
+msgstr "вход"
+

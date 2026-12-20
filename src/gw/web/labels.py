@@ -18,6 +18,7 @@ def audit_action(code: str, lang: str) -> str:
         "user.set": tr("Console account changed", lang),
         "user.delete": tr("Console account deleted", lang),
         "user.locked": tr("Console account locked after failed sign-ins", lang),
+        "login.dev": tr("Sign-in without a password (development mode)", lang),
         "userlist.welcome.add": tr("Added to a personal welcomelist", lang),
         "userlist.welcome.delete": tr("Removed from a personal welcomelist", lang),
         "userlist.block.add": tr("Added to a personal blocklist", lang),
@@ -117,6 +118,8 @@ def actor(raw: str | None, lang: str) -> str:
         return f"{raw[7:]} ({tr('quarantine portal', lang)})"
     if raw.startswith("cli:"):
         return f"{raw[4:]} ({tr('command line', lang)})"
+    if raw.startswith("login:"):
+        return f"{raw[6:]} ({tr('sign-in', lang)})"
     return raw
 
 

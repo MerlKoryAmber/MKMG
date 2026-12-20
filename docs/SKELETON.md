@@ -92,14 +92,14 @@
 | `127.0.0.1:5353` | `mkmg-unbound` — резолвер проверок |
 | `127.0.0.1:3310` / `:783` | `mkmg-clamd` / `spamassassin` |
 | `127.0.0.1:8600` `GET/POST /quarantine/{token}` | страница письма из сводки (публикация наружу — через обратный прокси, этап 5) |
-| `:8006` HTTPS | `mkmg-console`: консоль (`/login`, `/dashboard`, …) и портал владельца ящика (`/portal`) |
+| `:8006` HTTPS | `mkmg-console`: консоль (`/login`, `/dashboard`, …; `POST /login/dev` — вход без пароля, только лаба, выкл. → 404) и портал владельца ящика (`/portal`) |
 | `127.0.0.1:2526` | только стенд: `mkmg-test-sink` (smtp-sink → `/var/lib/mkmg-sink`) |
 
 ## Развёртывание
 
 | Путь | Что |
 | --- | --- |
-| `scripts/install.sh --wheel …` | пакеты (только недостающие), PostgreSQL, пользователь `mkmg`, роль/БД, env, релиз на каждый wheel `releases/<версия>-<sha12>` (venv на месте, маркер sha256 последним), `db upgrade`, юнит (рядом или `../deploy/systemd`), health, откат симлинка на прошлую версию с проверкой health |
+| `scripts/install.sh --wheel …` | `--dev-passwordless on|off` — вход в консоль без пароля (только лаба, флаг в env); пакеты (только недостающие), PostgreSQL, пользователь `mkmg`, роль/БД, env, релиз на каждый wheel `releases/<версия>-<sha12>` (venv на месте, маркер sha256 последним), `db upgrade`, юнит (рядом или `../deploy/systemd`), health, откат симлинка на прошлую версию с проверкой health |
 | `scripts/uninstall.sh [--purge]` | снять своё; `--purge` — БД, данные, конфиг, пользователь; `--purge` снимает и модуль SELinux `mkmg` |
 | `deploy/systemd/mkmg-web.service`, `mkmg-policy.service`, `mkmg-test-sink.service` | юниты: веб, policy+выкачка AD, тестовый приёмник (только `--test-sink`) |
 | `mkmg-console.service`, `mkmg-root.path` + `mkmg-root.service` | консоль HTTPS (mkmg, группа systemd-journal); root-задачи по файлам запросов |

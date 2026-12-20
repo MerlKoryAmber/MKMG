@@ -108,6 +108,7 @@ def cmd_console(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
         console=True,
         data_dir=cfg.data_dir,
         secure_cookies=True,
+        dev_passwordless=cfg.dev_passwordless,
     )
     uvicorn.run(
         app,
