@@ -88,7 +88,8 @@ fi
 
 # --- packages: install only what is missing, never upgrade others ---------------------------------
 need=()
-for p in postgresql-server python3 python3-pip postfix openssl spamassassin clamd clamav-data clamav-update unbound; do rpm -q "$p" >/dev/null 2>&1 || need+=("$p"); done
+for p in postgresql-server python3 python3-pip postfix openssl spamassassin clamd clamav-data clamav-update unbound \
+         checkpolicy policycoreutils-python-utils; do rpm -q "$p" >/dev/null 2>&1 || need+=("$p"); done
 if ((${#need[@]})); then log "dnf install ${need[*]}"; dnf -y -q install "${need[@]}"; fi
 
 # --- PostgreSQL ----------------------------------------------------------------------------------
@@ -101,6 +102,20 @@ id mkmg >/dev/null 2>&1 || { log "user mkmg"; useradd --system --home-dir /var/l
 install -d -o mkmg -g mkmg -m 700 /var/lib/mkmg
 install -d -o root -g mkmg -m 750 /etc/mkmg
 install -d -m 755 "$PREFIX" "$PREFIX/releases"
+
+# --- SELinux (stage 8, ADR-0016): own type for /var/lib/mkmg; the host mode is never changed ---------
+TE=""; for c in "$HERE/mkmg.te" "$HERE/../deploy/selinux/mkmg.te"; do [[ -f "$c" ]] && { TE="$c"; break; }; done
+if command -v selinuxenabled >/dev/null && selinuxenabled; then
+  [[ -n "$TE" ]] || { echo "mkmg.te missing next to install.sh" >&2; exit 2; }
+  SEL_TMP=$(mktemp -d)
+  checkmodule -M -m -o "$SEL_TMP/mkmg.mod" "$TE" >/dev/null && semodule_package -o "$SEL_TMP/mkmg.pp" -m "$SEL_TMP/mkmg.mod" \
+    && semodule -i "$SEL_TMP/mkmg.pp" || { rm -rf "$SEL_TMP"; echo "SELinux module mkmg not installed" >&2; exit 1; }
+  rm -rf "$SEL_TMP"
+  semanage fcontext -a -t mkmg_var_lib_t '/var/lib/mkmg(/.*)?' 2>/dev/null \
+    || semanage fcontext -m -t mkmg_var_lib_t '/var/lib/mkmg(/.*)?'
+  restorecon -R /var/lib/mkmg
+  log "SELinux: module mkmg, /var/lib/mkmg = $(stat -c %C /var/lib/mkmg | cut -d: -f3) (mode $(getenforce), unchanged)"
+fi
 
 # --- database role and db (peer auth over the local socket: no password) --------------------------
 if [[ "$(runuser -u postgres -- psql -qtAc "select 1 from pg_roles where rolname='mkmg'")" != "1" ]]; then

@@ -51,6 +51,9 @@ if ((PURGE)); then
     exit 1
   fi
   rm -rf /var/lib/mkmg /etc/mkmg /var/lib/mkmg-sink
+  if command -v semodule >/dev/null; then  # SELinux module and file context (stage 8)
+    semanage fcontext -d '/var/lib/mkmg(/.*)?' 2>/dev/null; semodule -r mkmg >/dev/null 2>&1
+  fi
   id mkmg >/dev/null 2>&1 && userdel mkmg
   log "data, config and user removed"
 fi

@@ -130,8 +130,26 @@ def dkim_from_tests(spam: Result) -> Result:
     return Result("dkim", "none")
 
 
-def mime(raw: bytes) -> Result:
+def _shape(msg) -> tuple[int, int]:
+    """(number of parts, deepest nesting) without recursion."""
+    parts, deepest, stack = 0, 0, [(msg, 1)]
+    while stack:
+        part, depth = stack.pop()
+        parts += 1
+        deepest = max(deepest, depth)
+        if part.is_multipart():
+            stack.extend((p, depth + 1) for p in part.get_payload())
+    return parts, deepest
+
+
+def mime(raw: bytes, max_parts: int = 500, max_depth: int = 20) -> Result:
+    """``broken`` (held in quarantine) also when a message has more parts or deeper nesting than
+    the limits: such a message is a scanner bomb, not mail (stage 8, ADR-0016)."""
     msg = email.message_from_bytes(raw, policy=email.policy.default)
+    parts, depth = _shape(msg)
+    if parts > max_parts or depth > max_depth:
+        what = "TooManyParts" if parts > max_parts else "TooDeep"
+        return Result("mime", "broken", detail=f"{what} (parts {parts}, depth {depth})")
     broken: set[str] = set()
     tolerated: set[str] = set()
     for part in msg.walk():

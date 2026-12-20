@@ -42,8 +42,15 @@ def cmd_filter(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
     except Exception:  # noqa: BLE001 — a broken URL must defer, not bounce
         return mfilter.EX_TEMPFAIL
     from gw.quarantine.store import Vault
+    from gw.settings import SettingsService
 
-    return mfilter.run(factory, env, raw, vault=lambda: Vault.from_files(cfg.data_dir, cfg.mail_key_file))
+    try:  # the watchdog limit; a database that is down is the run's own problem (it defers)
+        with factory() as s:
+            limit = int(SettingsService(s).get("filter.time_limit_seconds"))
+    except Exception:  # noqa: BLE001
+        limit = mfilter.DEFAULT_TIME_LIMIT
+    return mfilter.run(factory, env, raw, vault=lambda: Vault.from_files(cfg.data_dir, cfg.mail_key_file),
+                       limit=limit)
 
 
 def cmd_policy(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:

@@ -1,0 +1,24 @@
+## MK MG SELinux module (stage 8, ADR-0016).
+## The filter runs as postfix_pipe_t (Postfix pipe(8)). It writes the quarantine, the model file and the
+## request queue under /var/lib/mkmg. With the stock label var_lib_t an enforcing host denies that and every
+## message would wait in the Postfix queue. The module gives the data folder its own type and lets the
+## filter use that type only, not every var_lib_t folder of the host.
+## The console and the root helper run as unconfined services and are not restricted here.
+## Built by install.sh with checkmodule + semodule_package; file context set with semanage fcontext.
+
+module mkmg 1.0;
+
+require {
+    type postfix_pipe_t;
+    attribute file_type;
+    attribute non_security_file_type;
+    attribute non_auth_file_type;
+    class dir { getattr search open read write add_name remove_name rename create rmdir setattr lock ioctl };
+    class file { getattr open read write create append rename unlink setattr lock ioctl map };
+}
+
+type mkmg_var_lib_t;
+typeattribute mkmg_var_lib_t file_type, non_security_file_type, non_auth_file_type;
+
+allow postfix_pipe_t mkmg_var_lib_t:dir { getattr search open read write add_name remove_name rename create rmdir setattr lock ioctl };
+allow postfix_pipe_t mkmg_var_lib_t:file { getattr open read write create append rename unlink setattr lock ioctl map };
