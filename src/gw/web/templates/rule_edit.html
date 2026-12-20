@@ -31,11 +31,6 @@
       </select>
       <div class="field-hint">{{ _("Inbound: messages received on port 25 (from the internet). Outbound: port 26 (from our mail server). An inbound rule never sees outbound mail and vice versa.") }}</div>
     </div>
-    <div class="field">
-      <label for="r-prio">{{ _("Priority") }}</label>
-      <input id="r-prio" type="number" name="priority" min="0" max="100" value="{{ f.priority }}"{% if not editable %} disabled{% endif %}>
-      <div class="field-hint">{{ _("0 to 100; a higher number runs first.") }}</div>
-    </div>
     <label class="check-row"><input type="checkbox" name="enabled" value="1"{% if f.enabled %} checked{% endif %}{% if not editable %} disabled{% endif %}> {{ _("Rule is on") }}</label>
   </fieldset>
 

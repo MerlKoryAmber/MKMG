@@ -72,6 +72,33 @@ def save_rule(session: Session, data: dict[str, Any], actor: str, rule_id: int |
     return row
 
 
+MAX_ORDERED = 101  # priorities 0..100, one per rule
+
+
+def ordered(session: Session) -> list[Rule]:
+    """Rules in the order the filter runs them (higher priority first, then by name)."""
+    return sorted(session.scalars(select(Rule)), key=lambda r: (-r.priority, r.name))
+
+
+def reorder(session: Session, ids: list[int], actor: str, audit: bool = True) -> None:
+    """The console's order (drag and drop) becomes the priorities: 100, 90, 80… (closer with many rules).
+    The rule bodies and versions do not change; one audit line keeps the order before and after."""
+    rows = ordered(session)
+    if sorted(ids) != sorted(r.id for r in rows) or len(set(ids)) != len(ids):
+        raise RuleError("the rule list changed meanwhile: open it again")
+    if len(rows) > MAX_ORDERED:
+        raise RuleError("at most 101 rules can be ordered")
+    by_id = {r.id: r for r in rows}
+    before = [r.name for r in rows]
+    step = 10 if len(ids) <= 11 else max(1, 100 // (len(ids) - 1))
+    for i, rid in enumerate(ids):
+        by_id[rid].priority = 100 - i * step
+    after = [by_id[i].name for i in ids]
+    if audit and after != before:
+        _audit(session, actor, "rule.order", N_("Order of rules"), {"order": before}, {"order": after})
+    session.commit()
+
+
 def set_enabled(session: Session, rule_id: int, enabled: bool, actor: str) -> Rule:
     row = session.get(Rule, rule_id)
     if row is None:

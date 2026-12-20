@@ -102,10 +102,7 @@ def rule_view(r: Rule, lang: str) -> dict[str, Any]:
 def rules_page(request: Request):
     p = need(request, "view_rules")
     with web(request).factory() as session:
-        rows = [
-            rule_view(r, p.language)
-            for r in session.scalars(select(Rule).order_by(Rule.priority.desc(), Rule.name))
-        ]
+        rows = [rule_view(r, p.language) for r in edit.ordered(session)]
     return render(
         request, "rules.html", p, tr("Mail Filter", p.language), rules=rows, editable=p.can("edit_rules")
     )
@@ -117,6 +114,11 @@ async def rules_action(request: Request):
     data = await form(request, p)
     with web(request).factory() as session:
         try:
+            if data.get("action") == "order":
+                ids = data.get("order[]", [])
+                ids = [ids] if isinstance(ids, str) else list(ids)
+                edit.reorder(session, [int(x) for x in ids], actor(p))
+                return back("/rules", "saved")
             if data.get("action") == "toggle":
                 edit.set_enabled(session, int(data["id"]), data.get("enabled") == "1", actor(p))
                 return back("/rules", "saved")
@@ -211,8 +213,9 @@ def parse_rule(data: dict[str, Any]) -> dict[str, Any]:
         return _names(data, key)
 
     actions = _actions(data)
+    raw = str(data.get("priority", "")).strip()  # not in the form any more: the place comes from the list
     try:
-        priority = int(str(data.get("priority", "")).strip())
+        priority = int(raw) if raw else 0
     except ValueError as exc:
         raise RuleError("priority must be a number 0..100") from exc
     if not 0 <= priority <= 100:
@@ -351,7 +354,12 @@ async def rule_save(request: Request):
         current = session.get(Rule, rule_id) if rule_id else None
         try:
             parsed = parse_rule(data)
-            edit.save_rule(session, parsed, actor(p), rule_id)
+            if "priority" not in data or not str(data.get("priority", "")).strip():
+                parsed["priority"] = current.priority if current is not None else 0
+            row = edit.save_rule(session, parsed, actor(p), rule_id)
+            if current is None:  # a new rule runs last until it is dragged up
+                edit.reorder(session, [r.id for r in edit.ordered(session) if r.id != row.id] + [row.id],
+                             actor(p), audit=False)
         except RuleError as exc:
             values = _rule_form(_Typed(data, rule_id, current.version if current else 0))
             return _editor(request, p, current, values, error=labels.error(exc, p.language), status=400)
