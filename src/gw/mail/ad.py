@@ -106,6 +106,33 @@ def ldap3_fetch(cfg: AdConfig) -> list[dict[str, list[str]]]:
         raise AdError(f"{type(exc).__name__}: {exc}") from exc
 
 
+def user_bind(servers: tuple[str, ...], security: str, timeout: int, user: str, password: str) -> bool:
+    """Check a mailbox owner's own password by a simple bind (quarantine portal sign-in, ADR-0013 п. 6).
+    Only at sign-in, never on the path of a message. An empty password is refused before AD sees it
+    (an unauthenticated bind would "succeed")."""
+    from ldap3 import NONE, Connection, Server, ServerPool, Tls
+    from ldap3.core.exceptions import LDAPException
+
+    if not password or not user or not servers:
+        return False
+    tls = Tls(validate=ssl.CERT_REQUIRED) if security in ("ldaps", "starttls") else None
+    default_port = 636 if security == "ldaps" else 389
+    pool = ServerPool([Server(h.partition(":")[0], port=int(h.partition(":")[2] or default_port),
+                              use_ssl=security == "ldaps", tls=tls, get_info=NONE, connect_timeout=timeout)
+                       for h in servers], pool_strategy="FIRST", active=1, exhaust=True)
+    try:
+        conn = Connection(pool, user=user, password=password, receive_timeout=timeout, auto_bind=False,
+                          read_only=True, raise_exceptions=False)
+        conn.open()
+        if security == "starttls":
+            conn.start_tls()
+        ok = bool(conn.bind())
+        conn.unbind()
+        return ok
+    except (LDAPException, OSError, ValueError):
+        return False
+
+
 def state(session: Session) -> AdSyncState:
     row = session.get(AdSyncState, 1)
     if row is None:

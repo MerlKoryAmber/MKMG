@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} — MK MG</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <div class="brand-title">MK <span>MG</span></div>
+      <div class="brand-sub">{{ _("Mail gateway") }} {{ version }}</div>
+    </div>
+    <nav class="sidebar-nav">
+      {% block nav %}
+      {% if p and p.kind == "portal" %}
+        {% for href, label in (("/portal/q/spam", _("Spam Quarantine")), ("/portal/q/attachment", _("Attachment Quarantine")), ("/portal/lists/welcome", _("My welcomelist")), ("/portal/lists/block", _("My blocklist"))) %}
+        <a class="nav-item top{% if path.startswith(href) or (path == "/portal" and loop.first) %} active{% endif %}" href="{{ href }}">{{ label }}</a>
+        {% endfor %}
+      {% endif %}
+      {% for node, kids, own in tree %}
+        {% if own %}
+        <a class="nav-item top{% if nav_top == node and not nav_child %} active{% endif %}" href="{{ node.path }}">{{ t(node.label) }}</a>
+        {% else %}
+        <span class="nav-item top heading">{{ t(node.label) }}</span>
+        {% endif %}
+        {% for c in kids %}
+        <a class="nav-item child{% if nav_child == c %} active{% endif %}" href="{{ c.path }}">{{ t(c.label) }}</a>
+        {% endfor %}
+      {% endfor %}
+      {% endblock %}
+    </nav>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <h1>{% if nav_top and nav_child %}<span class="crumb">{{ t(nav_top.label) }} / </span>{% endif %}{{ title }}</h1>
+      <div class="user-menu">
+        {% if p %}
+        <form method="post" action="/lang">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <select name="lang" data-autosubmit="1" aria-label="{{ _('Language') }}">
+            <option value="en"{% if lang == 'en' %} selected{% endif %}>English</option>
+            <option value="ru"{% if lang == 'ru' %} selected{% endif %}>Русский</option>
+          </select>
+        </form>
+        <span>{{ p.name }} <span class="muted">({{ role_label(p.role) }})</span></span>
+        <form method="post" action="{% if p.kind == 'portal' %}/portal/logout{% else %}/logout{% endif %}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit" class="ghost small">{{ _("Sign out") }}</button>
+        </form>
+        {% endif %}
+      </div>
+    </header>
+    <main class="content">
+      {% if flash_ok %}<div class="flash ok">{{ flash_ok }}</div>{% endif %}
+      {% if error %}<div class="flash err">{{ error }}</div>{% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+<div id="confirm-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <div class="modal-title"></div>
+    <div class="modal-message"></div>
+    <div class="modal-actions">
+      <button type="button" class="ghost" data-cancel>{{ _("Cancel") }}</button>
+      <button type="button" data-ok>OK</button>
+    </div>
+  </div>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

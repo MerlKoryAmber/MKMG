@@ -65,6 +65,41 @@ class SettingsService:
         self.session.commit()
         return value
 
+    def set_many(self, raw: dict[str, Any], actor: str) -> dict[str, str]:
+        """Change several settings at once (a console form): all are checked first, then all are written in
+        one transaction. Returns {key: error}; nothing is written when there is any error."""
+        errors: dict[str, str] = {}
+        values: dict[str, Any] = {}
+        for key, value in raw.items():
+            try:
+                values[key] = get_def(key).coerce(value)
+            except SettingError as exc:
+                errors[key] = str(exc)
+        if errors:
+            return errors
+        for group in ORDERED_GROUPS:
+            merged = [values.get(k, self.get(k)) for k in group]
+            if any(a > b for a, b in zip(merged, merged[1:], strict=False)):
+                for k in group:
+                    if k in values:
+                        errors[k] = f"must keep the order {' <= '.join(group)}"
+        if errors:
+            return errors
+        for key, value in values.items():
+            if value == self.get(key) and not self.stored_invalid(key):
+                continue
+            row = self.session.get(Setting, key)
+            old = row.value if row is not None else None
+            new = json.dumps(value)
+            if row is None:
+                self.session.add(Setting(key=key, value=new, updated_by=actor, updated_at=utcnow()))
+            else:
+                row.value, row.updated_by, row.updated_at = new, actor, utcnow()
+            self.session.add(Audit(actor=actor, action="setting.set", object=key, old_value=old,
+                                   new_value=new))
+        self.session.commit()
+        return {}
+
     def _check_order(self, key: str, value: Any) -> None:
         for group in ORDERED_GROUPS:
             if key not in group:

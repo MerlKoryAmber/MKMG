@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field, confirm_button, direction, file_pick %}
+{% block content %}
+<p class="muted">{{ _("Rules run by priority, the higher number first. A final action (accept, block, quarantine) stops the rules for that recipient. The decision is made for every recipient separately; an empty field means any.") }}</p>
+{% if editable %}
+<div class="actions">
+  <a class="btn" href="/rules/new">{{ _("Add rule") }}</a>
+  <a class="btn ghost" href="/rules-export.yaml">{{ _("Export (YAML)") }}</a>
+</div>
+{% else %}
+<div class="actions"><a class="btn ghost" href="/rules-export.yaml">{{ _("Export (YAML)") }}</a></div>
+{% endif %}
+
+{% if preview %}
+<div class="card">
+  <h2>{{ _("Import preview: nothing has been changed yet") }}</h2>
+  <table class="grid kv">
+    <tr><td>{{ _("Groups added") }}</td><td>{{ preview.groups_added|join(", ") or "—" }}</td></tr>
+    <tr><td>{{ _("Groups changed") }}</td><td>{{ preview.groups_changed|join(", ") or "—" }}</td></tr>
+    <tr><td>{{ _("Groups removed") }}</td><td>{{ preview.groups_removed|join(", ") or "—" }}</td></tr>
+    <tr><td>{{ _("Rules added") }}</td><td>{{ preview.rules_added|join(", ") or "—" }}</td></tr>
+    <tr><td>{{ _("Rules changed") }}</td><td>{{ preview.rules_changed|join(", ") or "—" }}</td></tr>
+    <tr><td>{{ _("Rules removed") }}</td><td>{{ preview.rules_removed|join(", ") or "—" }}</td></tr>
+  </table>
+  {% if preview.changed %}
+  <form method="post" action="/rules-import" class="actions">
+    {{ csrf_field() }}
+    <input type="hidden" name="apply" value="1">
+    <textarea name="text" class="hidden">{{ preview_text }}</textarea>
+    {{ confirm_button(_("Apply import"), _("The rule set will be replaced by the file: rules and groups not in the file are removed. Continue?")) }}
+  </form>
+  {% else %}<p>{{ _("The file matches the current rules.") }}</p>{% endif %}
+</div>
+{% endif %}
+
+<div class="table-wrap">
+<table class="grid">
+  <thead><tr>
+    <th>{{ _("Priority") }}</th><th>{{ _("Name") }}</th><th>{{ _("Direction") }}</th><th>{{ _("From") }}</th>
+    <th>{{ _("To") }}</th><th>{{ _("What") }}</th><th>{{ _("When") }}</th><th>{{ _("Actions") }}</th>
+    <th>{{ _("State") }}</th><th></th>
+  </tr></thead>
+  <tbody>
+  {% for r in rules %}
+  <tr>
+    <td>{{ r.priority }}</td>
+    <td><a href="/rules/{{ r.id }}">{{ r.name }}</a> <span class="muted">v{{ r.version }}</span></td>
+    <td>{{ direction(r.direction) }}</td>
+    <td>{% if r.from %}{{ r.from|join(", ") }}{% else %}<span class="any">{{ _("any sender") }}</span>{% endif %}</td>
+    <td>{% if r.to %}{{ r.to|join(", ") }}{% else %}<span class="any">{{ _("any recipient") }}</span>{% endif %}</td>
+    <td>{% if r.what %}{{ r.what|join(", ") }}{% else %}<span class="any">{{ _("any content") }}</span>{% endif %}</td>
+    <td>{% if r.when %}{{ r.when|join(", ") }}{% else %}<span class="any">{{ _("any time") }}</span>{% endif %}</td>
+    <td>{{ r.actions|join("; ") }}</td>
+    <td>{% if r.enabled %}<span class="badge ok">{{ _("On") }}</span>{% else %}<span class="badge">{{ _("Off") }}</span>{% endif %}</td>
+    <td>
+      {% if editable %}
+      <form method="post" action="/rules" class="inline">
+        {{ csrf_field() }}<input type="hidden" name="id" value="{{ r.id }}"><input type="hidden" name="action" value="toggle">
+        <input type="hidden" name="enabled" value="{{ '0' if r.enabled else '1' }}">
+        <button type="submit" class="ghost small">{{ _("Turn off") if r.enabled else _("Turn on") }}</button>
+      </form>
+      <form method="post" action="/rules" class="inline">
+        {{ csrf_field() }}<input type="hidden" name="id" value="{{ r.id }}"><input type="hidden" name="action" value="delete">
+        {{ confirm_button(_("Delete"), _("Delete this rule? Its history stays in the audit log."), cls="small") }}
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="10" class="muted">{{ _("No rules. Without rules a message with a virus or broken MIME is held in the Postfix queue (stage 2 behaviour).") }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+{% if editable %}
+<form method="post" action="/rules-import" enctype="multipart/form-data" class="card spaced">
+  {{ csrf_field() }}
+  <h2>{{ _("Import rules (YAML)") }}</h2>
+  <p class="muted">{{ _("The file replaces the whole rule set. First you see what would change; nothing is saved until you apply.") }}</p>
+  <div class="field">{{ file_pick("file", ".yaml,.yml,text/yaml") }}</div>
+  <button type="submit" class="ghost">{{ _("Check the file") }}</button>
+</form>
+{% endif %}
+{% endblock %}

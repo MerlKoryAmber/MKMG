@@ -34,11 +34,15 @@ class Facts:
     headers: tuple[tuple[str, str], ...]  # (lower-case name, decoded value), in order
     attachments: tuple[Attachment, ...]
     received_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    # personal welcome/block list of the recipient being evaluated (ADR-0013 п. 7): −100 / +100
+    score_adjust: float = 0.0
 
     @property
     def spam_score(self) -> float | None:
         v = self.verdicts.get("spam")
-        return v.score if v is not None and v.result == "scored" else None
+        if v is None or v.result != "scored" or v.score is None:
+            return None
+        return v.score + self.score_adjust
 
     def result(self, source: str) -> str | None:
         v = self.verdicts.get(source)

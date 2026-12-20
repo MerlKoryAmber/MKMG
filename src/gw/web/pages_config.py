@@ -1,0 +1,237 @@
+"""Configuration: System options, Mail Proxy, Spam Detector, Virus Detector — tabs (ADR-0013 п. 2).
+
+Every value is a registry setting (label, hint, unit, range, default). Saving a page that feeds Postfix or
+SpamAssassin / ClamAV / Unbound also asks the root service to apply the files (``rootreq`` "apply").
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Request
+
+from gw import rootreq
+from gw.i18n import tr
+from gw.settings import REGISTRY, SettingsService
+from gw.web.core import actor, back, form, need, render, web
+
+router = APIRouter()
+
+PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
+    # page: (title, [(tab, tab label, keys)], apply files after saving)
+    "system": (
+        "Configuration",
+        [
+            (
+                "options",
+                "Options",
+                [
+                    "ui.default_language",
+                    "rules.timezone",
+                    "notify.language",
+                    "check.timeout_seconds",
+                    "web.session_idle_minutes",
+                    "web.login_max_failures",
+                    "web.lockout_minutes",
+                    "web.password_min_length",
+                    "web.portal",
+                ],
+            )
+        ],
+        False,
+    ),
+    "mailproxy": (
+        "Mail Proxy",
+        [
+            ("relaying", "Relaying", ["mail.inbound_next_hop", "mail.outbound_next_hop"]),
+            ("domains", "Relay Domains", ["mail.relay_domains"]),
+            ("ports", "Ports", []),
+            (
+                "options",
+                "Options",
+                [
+                    "mail.hostname",
+                    "mail.message_size_limit_mb",
+                    "smtp.banner",
+                    "smtp.helo_checks",
+                    "smtp.reject_unknown_client",
+                    "smtp.reject_unknown_sender_domain",
+                    "smtp.smtputf8",
+                    "smtp.max_processes_in",
+                    "smtp.max_processes_out",
+                    "smtp.conn_count_limit",
+                    "smtp.conn_rate_limit",
+                    "smtp.message_rate_limit",
+                    "queue.delay_warning_hours",
+                    "queue.lifetime_days",
+                    "rules.ndr_on_block",
+                    "spf.check",
+                    "spf.fail_action",
+                    "dnsbl.sites",
+                    "dnsbl.threshold",
+                    "dns.mode",
+                ],
+            ),
+            ("networks", "Networks", ["mail.trusted_networks", "dnsbl.skip_networks"]),
+            ("tls", "TLS", ["tls.received_header", "tls.log"]),
+        ],
+        True,
+    ),
+    "spam": (
+        "Spam Detector",
+        [
+            (
+                "options",
+                "Options",
+                [
+                    "checks.spam",
+                    "spam.max_size_kb",
+                    "spam.threshold_low",
+                    "spam.threshold_mid",
+                    "spam.threshold_high",
+                ],
+            ),
+            (
+                "quarantine",
+                "Quarantine",
+                [
+                    "quarantine.retention_days",
+                    "quarantine.daily_report",
+                    "quarantine.public_url",
+                    "quarantine.report_from",
+                ],
+            ),
+        ],
+        True,
+    ),
+    "virus": (
+        "Virus Detector",
+        [
+            ("options", "Options", ["checks.antivirus", "av.update_mirror", "rules.dangerous_extensions"]),
+            ("quarantine", "Quarantine", ["quarantine.virus_retention_days"]),
+        ],
+        True,
+    ),
+}
+AD_KEYS = [
+    "ad.recipient_check",
+    "ad.servers",
+    "ad.security",
+    "ad.base_dn",
+    "ad.bind_user",
+    "ad.sync_filter",
+    "ad.timeout_seconds",
+    "ad.sync_interval_minutes",
+    "ad.max_list_age_hours",
+    "ad.sync_max_drop_percent",
+]
+CHOICE_LABELS = {
+    "off": "Off",
+    "on": "On",
+    "en": "English",
+    "ru": "Русский",
+    "recursive": "Own recursive resolver",
+    "forward": "Forward to the system resolvers",
+    "ldaps": "LDAPS (TLS)",
+    "starttls": "StartTLS",
+    "none": "None (plain LDAP)",
+    "reject": "Reject",
+    "tag": "Only mark (header)",
+}
+PATHS = {
+    "system": "/config",
+    "mailproxy": "/config/mailproxy",
+    "spam": "/config/spam",
+    "virus": "/config/virus",
+}
+
+
+def field_view(
+    svc: SettingsService, key: str, lang: str, posted: Any = None, error: str = ""
+) -> dict[str, Any]:
+    d = REGISTRY[key]
+    value = svc.get(key) if posted is None else posted
+    return {
+        "key": key,
+        "label": tr(d.label, lang),
+        "hint": tr(d.hint, lang),
+        "value": value,
+        "choices": [(c, tr(CHOICE_LABELS.get(c, c), lang)) for c in d.choices],
+        "number": d.type in (int, float),
+        "step": "1" if d.type is int else "0.1",
+        "min": d.min,
+        "max": d.max,
+        "unit": tr(d.unit, lang) if d.unit else "",
+        "changed": not svc.is_default(key),
+        "invalid": svc.stored_invalid(key),
+        "error": error,
+    }
+
+
+def _page(
+    request: Request,
+    p,
+    page: str,
+    tab: str | None,
+    posted: dict | None = None,
+    errors: dict | None = None,
+    status: int = 200,
+    note: str = "",
+):
+    title, tabs, _apply = PAGES[page]
+    tab_keys = {t: (label, keys) for t, label, keys in tabs}
+    tab = tab if tab in tab_keys else tabs[0][0]
+    with web(request).factory() as session:
+        svc = SettingsService(session)
+        fields = [
+            field_view(svc, k, p.language, (posted or {}).get(k), (errors or {}).get(k, ""))
+            for k in tab_keys[tab][1]
+        ]
+        domains = svc.get("mail.relay_domains")
+    base = PATHS[page]
+    items = [(t, tr(label, p.language), f"{base}?tab={t}") for t, label, _k in tabs]
+    return render(
+        request,
+        "settings.html",
+        p,
+        tr(title, p.language),
+        status=status,
+        tabs=items,
+        tab=tab,
+        fields=fields,
+        editable=p.can("edit_config"),
+        action=f"{base}?tab={tab}",
+        page=page,
+        note=note,
+        domains=domains,
+        error=tr("Nothing was saved: correct the marked fields.", p.language) if errors else "",
+    )
+
+
+def _route(page: str):
+    async def get(request: Request, tab: str = ""):
+        p = need(request, "view_config")
+        return _page(request, p, page, tab)
+
+    async def post(request: Request, tab: str = ""):
+        p = need(request, "edit_config")
+        data = await form(request, p)
+        _title, tabs, apply = PAGES[page]
+        keys = next((k for t, _l, k in tabs if t == tab), tabs[0][2])
+        posted = {k: data.get(k, "") for k in keys}
+        w = web(request)
+        with w.factory() as session:
+            errors = SettingsService(session).set_many(posted, actor(p))
+        if errors:
+            return _page(request, p, page, tab, posted, errors, status=400)
+        if apply and keys:
+            rootreq.submit(w.data_dir, "apply", {}, actor(p))
+            return back(f"{PATHS[page]}?tab={tab}&ok=requested")
+        return back(f"{PATHS[page]}?tab={tab}&ok=saved")
+
+    router.add_api_route(PATHS[page], get, methods=["GET"])
+    router.add_api_route(PATHS[page], post, methods=["POST"])
+
+
+for _page_name in PAGES:
+    _route(_page_name)

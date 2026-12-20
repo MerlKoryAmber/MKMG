@@ -14,10 +14,10 @@ log() { echo "[mkmg-uninstall] $*"; }
 # Postfix first: with our filter gone it must not keep accepting mail it cannot hand on.
 # The postfix package and its queue stay (queued mail is never deleted here).
 if systemctl is-active --quiet postfix; then systemctl disable --now postfix >/dev/null 2>&1 || true; log "postfix stopped"; fi
-systemctl disable --now mkmg-freshclam.timer mkmg-quarantine.timer >/dev/null 2>&1 || true
-rm -f /etc/systemd/system/mkmg-freshclam.timer /etc/systemd/system/mkmg-quarantine.timer /etc/mail/spamassassin/mkmg.cf
+systemctl disable --now mkmg-freshclam.timer mkmg-quarantine.timer mkmg-root.path >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/mkmg-freshclam.timer /etc/systemd/system/mkmg-quarantine.timer /etc/systemd/system/mkmg-root.path /etc/mail/spamassassin/mkmg.cf
 systemctl disable --now spamassassin >/dev/null 2>&1 || true  # installed for MK MG; the package stays
-for u in mkmg-web mkmg-policy mkmg-test-sink mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine; do
+for u in mkmg-console mkmg-root mkmg-web mkmg-policy mkmg-test-sink mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine; do
   systemctl disable --now "$u" >/dev/null 2>&1 || true
   rm -f "/etc/systemd/system/$u.service"
 done
@@ -28,7 +28,7 @@ if [[ -f /etc/mkmg/firewall-ports ]]; then  # only ports that install.sh --open-
       firewall-cmd -q --remove-port="$p" 2>/dev/null || true
       firewall-cmd -q --permanent --remove-port="$p" 2>/dev/null || true
     done
-    rm -f /etc/mkmg/firewall-ports; log "firewalld: removed $(echo 25/tcp 26/tcp)"
+    rm -f /etc/mkmg/firewall-ports; log "firewalld: removed the ports install.sh opened"
   else
     echo "WARNING: firewalld is not running; permanent ports $(cat /etc/mkmg/firewall-ports) stay open." >&2
   fi

@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block content %}
+<form method="get" class="toolbar">
+  <div class="field"><label for="s-days">{{ _("Period") }}</label>
+    <select id="s-days" name="days" data-autosubmit="1">{% for d in periods %}<option value="{{ d }}"{% if d == days %} selected{% endif %}>{{ ngettext("%(num)d day", "%(num)d days", d) }}</option>{% endfor %}</select></div>
+  {% if page in ("domain", "sender", "receiver") %}
+  <div class="field"><label for="s-dir">{{ _("Direction") }}</label>
+    <select id="s-dir" name="direction" data-autosubmit="1">
+      <option value="in"{% if direction == "in" %} selected{% endif %}>{{ _("Inbound") }}</option>
+      <option value="out"{% if direction == "out" %} selected{% endif %}>{{ _("Outbound") }}</option>
+    </select></div>
+  {% endif %}
+  <noscript><button type="submit" class="ghost">{{ _("Show") }}</button></noscript>
+</form>
+
+{% if page == "general" %}
+<div class="tiles">
+  <div class="tile"><div class="v">{{ total.messages }}</div><div class="l">{{ _("Messages") }}</div></div>
+  <div class="tile"><div class="v">{{ total.in }}</div><div class="l">{{ _("Inbound") }}</div></div>
+  <div class="tile"><div class="v">{{ total.out }}</div><div class="l">{{ _("Outbound") }}</div></div>
+  <div class="tile"><div class="v">{{ (total.bytes / 1048576)|round(1) }}</div><div class="l">{{ _("Megabytes") }}</div></div>
+  <div class="tile"><div class="v">{{ total.spam }}</div><div class="l">{{ _("Spam") }}</div></div>
+  <div class="tile"><div class="v">{{ total.virus }}</div><div class="l">{{ _("Viruses") }}</div></div>
+  <div class="tile"><div class="v">{{ total.blocked }}</div><div class="l">{{ _("Blocked (recipients)") }}</div></div>
+  <div class="tile"><div class="v">{{ total.quarantined }}</div><div class="l">{{ _("Quarantined (recipients)") }}</div></div>
+</div>
+<div class="card"><h2>{{ _("Messages per day") }}</h2>
+  <div class="legend"><span><i class="leg-in"></i>{{ _("Inbound") }}</span><span><i class="leg-out"></i>{{ _("Outbound") }}</span></div>
+  <div class="bars">
+    {% for d in per_day %}
+    <span class="muted">{{ d.day.strftime("%d.%m" if lang == "ru" else "%m-%d") }}</span>
+    <span title="{{ _('Inbound') }} {{ d.in }}, {{ _('Outbound') }} {{ d.out }}"><span class="bar w{{ (d.in * 100) // peak }}"></span><span class="bar b2 w{{ (d.out * 100) // peak }}"></span></span>
+    <span>{{ d.total }}</span>
+    {% endfor %}
+  </div>
+</div>
+{% elif page == "hourly" %}
+<div class="card">
+  <p class="muted">{{ _("All messages of the period by the hour of the day they arrived (console time zone).") }}</p>
+  <div class="legend"><span><i class="leg-in"></i>{{ _("Inbound") }}</span><span><i class="leg-out"></i>{{ _("Outbound") }}</span></div>
+  <div class="bars">
+    {% for h in hours %}
+    <span class="muted">{{ h.hour }}</span>
+    <span title="{{ h.hour }}:00 — {{ _('Inbound') }} {{ h.in }}, {{ _('Outbound') }} {{ h.out }}"><span class="bar w{{ (h.in * 100) // peak }}"></span><span class="bar b2 w{{ (h.out * 100) // peak }}"></span></span>
+    <span>{{ h.total }}</span>
+    {% endfor %}
+  </div>
+</div>
+{% else %}
+<div class="card">
+  {% if page == "spamscores" %}<p class="muted">{{ _("Messages by SpamAssassin score.") }}</p>
+  {% elif page == "virus" %}<p class="muted">{{ _("Viruses found, by name.") }}</p>
+  {% elif page == "domain" %}<p class="muted">{{ _("Inbound: domains of senders. Outbound: domains of recipients.") }}</p>{% endif %}
+  {% if rows %}
+  <div class="bars">
+    {% for k, n in rows %}
+    <span>{{ k }}</span><span title="{{ k }}: {{ n }}"><span class="bar w{{ (n * 100) // peak }}"></span></span><span>{{ n }}</span>
+    {% endfor %}
+  </div>
+  {% else %}<p class="muted">{{ _("No data for this period.") }}</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

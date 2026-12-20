@@ -12,7 +12,8 @@
 # Stages 3–4: rules (starter set imported when the rule table is empty), quarantine in
 # /var/lib/mkmg/quarantine encrypted with /etc/mkmg/mail.key, mkmg-quarantine.timer (expiry, daily report).
 # --test-sink: lab only — smtp-sink on 127.0.0.1:2526 (mkmg-test-sink.service), mail is stored, not sent.
-# --open-firewall: add 25/tcp and 26/tcp to firewalld (runtime + permanent, --add-port, never --reload).
+# Stage 5: console mkmg-console on HTTPS 8006 (self-signed until replaced), root tasks via mkmg-root.path.
+# --open-firewall: add 25/tcp, 26/tcp and 8006/tcp to firewalld (runtime + permanent, --add-port, never --reload).
 # Without it firewalld is not touched.
 # Shared host rules (PLAN.md §1.2 п. 9): only our own packages, users, dirs and unit; no reloads.
 set -euo pipefail
@@ -44,12 +45,12 @@ REL="$PREFIX/releases/$VERSION-${WHEEL_SHA:0:12}"
 ENVFILE=/etc/mkmg/mkmg.env
 # Unit files sit next to install.sh in dist/, or in deploy/systemd/ of a git checkout.
 # Resolve them before changing anything, so a missing file cannot leave a half-done install.
-UNITS=(mkmg-web mkmg-policy)
+UNITS=(mkmg-web mkmg-policy mkmg-console)
 ((TEST_SINK)) && UNITS+=(mkmg-test-sink)
 UNIT_DIR=""
 for c in "$HERE" "$HERE/../deploy/systemd"; do [[ -f "$c/mkmg-web.service" ]] && { UNIT_DIR="$c"; break; }; done
 [[ -n "$UNIT_DIR" ]] || { echo "unit files not found next to install.sh or in ../deploy/systemd" >&2; exit 2; }
-for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine; do
+for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-root; do
   [[ -f "$UNIT_DIR/$u.service" ]] || { echo "$u.service missing in $UNIT_DIR" >&2; exit 2; }
 done
 CONF_DIR=""
@@ -62,6 +63,11 @@ PORT=8600
 if [[ -f "$ENVFILE" ]]; then PORT="$(sed -n 's/^MKMG_WEB_PORT=//p' "$ENVFILE" | tail -1)"; PORT="${PORT:-8600}"; fi
 if ss -Hltn "sport = :$PORT" | grep -q . && ! systemctl is-active --quiet mkmg-web; then
   echo "port $PORT is busy and not by mkmg-web — refusing to continue" >&2; exit 1
+fi
+CONSOLE_PORT=8006
+if [[ -f "$ENVFILE" ]]; then c="$(sed -n 's/^MKMG_CONSOLE_PORT=//p' "$ENVFILE" | tail -1)"; CONSOLE_PORT="${c:-8006}"; fi
+if ss -Hltn "sport = :$CONSOLE_PORT" | grep -q . && ! systemctl is-active --quiet mkmg-console; then
+  echo "port $CONSOLE_PORT is busy and not by mkmg-console — refusing to continue" >&2; exit 1
 fi
 if ss -Hltn "sport = :10040" | grep -q . && ! systemctl is-active --quiet mkmg-policy; then
   echo "port 10040 is busy and not by mkmg-policy — refusing to continue" >&2; exit 1
@@ -143,6 +149,15 @@ if [[ ! -f /etc/mkmg/tls/smtp.key ]]; then
   chmod 600 /etc/mkmg/tls/smtp.key; chmod 644 /etc/mkmg/tls/smtp.crt
 fi
 ((TEST_SINK)) && install -d -o mkmg -g mkmg -m 750 /var/lib/mkmg-sink
+# console (stage 5, ADR-0013): own HTTPS certificate (replace on the Certificates page), root request queue
+install -d -o mkmg -g mkmg -m 700 /var/lib/mkmg/tls /var/lib/mkmg/tls-upload /var/lib/mkmg/requests /var/lib/mkmg/requests-done
+if [[ ! -s /var/lib/mkmg/tls/console.key ]]; then
+  log "self-signed console certificate (replace in the console: Configuration → Certificates)"
+  openssl req -x509 -newkey rsa:3072 -nodes -days 825 -subj "/CN=$(hostname)" -addext "subjectAltName=DNS:$(hostname)" \
+    -keyout /var/lib/mkmg/tls/console.key -out /var/lib/mkmg/tls/console.crt >/dev/null 2>&1
+  chown mkmg:mkmg /var/lib/mkmg/tls/console.key /var/lib/mkmg/tls/console.crt
+  chmod 600 /var/lib/mkmg/tls/console.key /var/lib/mkmg/tls/console.crt
+fi
 
 # --- release: venv + wheel, then switch the symlink ----------------------------------------------
 # A venv cannot be moved (absolute paths in its scripts), so it is built in place. REL is unique per wheel
@@ -175,11 +190,14 @@ for u in mkmg-unbound mkmg-clamd mkmg-freshclam; do install -m 644 "$UNIT_DIR/$u
 install -m 644 "$UNIT_DIR/mkmg-freshclam.timer" /etc/systemd/system/mkmg-freshclam.timer
 install -m 644 "$UNIT_DIR/mkmg-quarantine.service" /etc/systemd/system/mkmg-quarantine.service
 install -m 644 "$UNIT_DIR/mkmg-quarantine.timer" /etc/systemd/system/mkmg-quarantine.timer
+install -m 644 "$UNIT_DIR/mkmg-root.service" /etc/systemd/system/mkmg-root.service
+install -m 644 "$UNIT_DIR/mkmg-root.path" /etc/systemd/system/mkmg-root.path
 systemctl daemon-reload
 for u in mkmg-unbound mkmg-clamd spamassassin; do systemctl enable --now "$u" >/dev/null 2>&1; done
 for u in "${CHANGED_SVC[@]}"; do systemctl restart "$u"; done
 systemctl enable --now mkmg-freshclam.timer >/dev/null 2>&1
 systemctl enable --now mkmg-quarantine.timer >/dev/null 2>&1
+systemctl enable --now mkmg-root.path >/dev/null 2>&1
 
 # --- health; roll the symlink back if the new release does not come up --------------------------
 wait_health() {
@@ -229,11 +247,16 @@ if wait_health && wait_port 10040; then
   systemctl enable --now postfix >/dev/null 2>&1
   if wait_port 25 && wait_port 26; then
     if ((OPEN_FW)) && systemctl is-active --quiet firewalld; then
-      for p in 25 26; do
+      for p in 25 26 "$CONSOLE_PORT"; do
         firewall-cmd -q --add-port="$p/tcp" && firewall-cmd -q --permanent --add-port="$p/tcp"
       done
-      echo "25/tcp 26/tcp" > /etc/mkmg/firewall-ports  # uninstall removes only what is listed here
-      log "firewalld: 25/tcp and 26/tcp open (no reload)"
+      echo "25/tcp 26/tcp $CONSOLE_PORT/tcp" > /etc/mkmg/firewall-ports  # uninstall removes only these
+      log "firewalld: 25/tcp, 26/tcp and $CONSOLE_PORT/tcp open (no reload)"
+    fi
+    wait_port "$CONSOLE_PORT" && log "console: https://$(hostname):$CONSOLE_PORT/" \
+      || echo "WARNING: console not listening on $CONSOLE_PORT (journalctl -u mkmg-console)" >&2
+    if [[ -z "$("$PREFIX/current/venv/bin/mkmg" users list 2>/dev/null)" ]]; then
+      log "no console account yet: mkmg users add NAME --role admin   (asks for a password)"
     fi
     log "OK $(basename "$REL"): postfix listening on 25 and 26"; exit 0
   fi

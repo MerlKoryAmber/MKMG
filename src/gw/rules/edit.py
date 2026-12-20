@@ -1,0 +1,157 @@
+"""Single rule and group changes from the console (stage 5). Same checks as the YAML import: a rule or
+group that the filter could not load is never saved. Every save writes a rule version and ``audit``.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from gw.db.models import utcnow
+from gw.db.models_rules import ObjectGroup, ObjectItem, Rule, RuleVersion
+from gw.rules.engine import RuleError, prepare_group, prepare_rule
+from gw.rules.store import _audit, _group_dict, _norm_group, _norm_rule, _rule_dict
+from gw.settings import SettingsService
+
+
+def _prepared_groups(
+    session: Session, s: SettingsService, replace: dict[str, Any] | None = None, drop: str | None = None
+):
+    out = {}
+    for g in session.scalars(select(ObjectGroup)):
+        if g.name == drop:
+            continue
+        out[g.name] = prepare_group(g.name, g.kind, [(i.type, i.value) for i in g.items], s.get)
+    if replace is not None:
+        out[replace["name"]] = prepare_group(
+            replace["name"], replace["kind"], [(i["type"], i["value"]) for i in replace["items"]], s.get
+        )
+    return out
+
+
+def _write_rule(session: Session, row: Rule, r: dict[str, Any], actor: str, old: Any) -> None:
+    row.direction, row.priority, row.enabled, row.body = (
+        r["direction"],
+        r["priority"],
+        r["enabled"],
+        r["body"],
+    )
+    row.version = (row.version or 0) + 1
+    row.updated_by, row.updated_at = actor, utcnow()
+    session.flush()
+    session.add(RuleVersion(rule_id=row.id, version=row.version, snapshot=r, actor=actor, at=utcnow()))
+    _audit(session, actor, "rule.set", r["name"], old, r)
+
+
+def save_rule(session: Session, data: dict[str, Any], actor: str, rule_id: int | None = None) -> Rule:
+    """Create (``rule_id`` None) or change a rule; renaming is allowed, names stay unique."""
+    r = _norm_rule(data)
+    s = SettingsService(session)
+    prepare_rule(
+        rule_id, r["name"], 1, r["direction"], r["priority"], r["body"], _prepared_groups(session, s)
+    )
+    clash = session.scalars(select(Rule).where(Rule.name == r["name"])).first()
+    if clash is not None and clash.id != rule_id:
+        raise RuleError(f"a rule named {r['name']!r} already exists")
+    if rule_id is None:
+        row, old = Rule(name=r["name"], version=0), None
+        session.add(row)
+    else:
+        row = session.get(Rule, rule_id)
+        if row is None:
+            raise RuleError("no such rule")
+        old = _rule_dict(row)
+        if old == r:
+            return row
+        row.name = r["name"]
+    _write_rule(session, row, r, actor, old)
+    session.commit()
+    return row
+
+
+def set_enabled(session: Session, rule_id: int, enabled: bool, actor: str) -> Rule:
+    row = session.get(Rule, rule_id)
+    if row is None:
+        raise RuleError("no such rule")
+    data = {**_rule_dict(row), **row.body, "enabled": enabled}
+    data.pop("body", None)
+    return save_rule(session, data, actor, rule_id)
+
+
+def delete_rule(session: Session, rule_id: int, actor: str) -> None:
+    row = session.get(Rule, rule_id)
+    if row is None:
+        raise RuleError("no such rule")
+    _audit(session, actor, "rule.delete", row.name, _rule_dict(row), None)
+    session.execute(delete(RuleVersion).where(RuleVersion.rule_id == row.id))
+    session.delete(row)
+    session.commit()
+
+
+def rules_using(session: Session, group: str) -> list[str]:
+    return sorted(
+        r.name
+        for r in session.scalars(select(Rule))
+        if any(group in (r.body or {}).get(f, []) for f in ("from", "to", "what", "when"))
+    )
+
+
+def save_group(
+    session: Session, data: dict[str, Any], actor: str, group_id: int | None = None
+) -> ObjectGroup:
+    """Create or change a group. A rename is carried into every rule that uses the group (new versions)."""
+    g = _norm_group(data)
+    s = SettingsService(session)
+    row = session.get(ObjectGroup, group_id) if group_id is not None else None
+    if group_id is not None and row is None:
+        raise RuleError("no such group")
+    clash = session.scalars(select(ObjectGroup).where(ObjectGroup.name == g["name"])).first()
+    if clash is not None and clash.id != group_id:
+        raise RuleError(f"a group named {g['name']!r} already exists")
+    if row is not None and row.kind != g["kind"]:
+        raise RuleError("the kind of a group (who / what / when) cannot change")
+    old_name = row.name if row is not None else None
+    groups = _prepared_groups(session, s, replace=g, drop=old_name)
+    users = rules_using(session, old_name) if old_name else []
+    renamed = []
+    for rule in session.scalars(select(Rule).where(Rule.name.in_(users))):
+        body = {
+            f: [g["name"] if x == old_name else x for x in v] if isinstance(v, list) and f != "actions" else v
+            for f, v in (rule.body or {}).items()
+        }
+        prepare_rule(rule.id, rule.name, 1, rule.direction, rule.priority, body, groups)
+        renamed.append((rule, body))
+    old = _group_dict(row) if row is not None else None
+    if row is None:
+        row = ObjectGroup(name=g["name"], kind=g["kind"])
+        session.add(row)
+    elif old == g:
+        return row
+    row.name, row.description = g["name"], g["description"]
+    row.updated_by, row.updated_at = actor, utcnow()
+    if row.id is not None:
+        session.execute(delete(ObjectItem).where(ObjectItem.group_id == row.id))
+        session.expire(row, ["items"])
+    row.items = [ObjectItem(type=i["type"], value=i["value"]) for i in g["items"]]
+    _audit(session, actor, "group.set", g["name"], old, g)
+    if old_name and old_name != g["name"]:
+        for rule, body in renamed:
+            before = _rule_dict(rule)
+            new = {**before, "body": body}
+            _write_rule(session, rule, new, actor, before)
+    session.commit()
+    return row
+
+
+def delete_group(session: Session, group_id: int, actor: str) -> None:
+    row = session.get(ObjectGroup, group_id)
+    if row is None:
+        raise RuleError("no such group")
+    users = rules_using(session, row.name)
+    if users:
+        raise RuleError(f"group {row.name!r} is used by rules: {', '.join(users)}")
+    _audit(session, actor, "group.delete", row.name, _group_dict(row), None)
+    session.delete(row)
+    session.commit()

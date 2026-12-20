@@ -1,0 +1,26 @@
+[Unit]
+Description=MK MG console (HTTPS, other gateway-style menu; ADR-0013)
+# network.target only — never network-online.target here (see docs/STAND.md, incident 19.12.2026).
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=mkmg
+Group=mkmg
+# journal for Server Administration → Syslog and the Tracking Center (read only)
+SupplementaryGroups=systemd-journal
+EnvironmentFile=/etc/mkmg/mkmg.env
+ExecStart=/opt/mkmg/current/venv/bin/mkmg console
+Restart=on-failure
+RestartSec=3
+# no NoNewPrivileges: sendmail(1) and postqueue(1) are setgid postdrop (quarantine release, queue view).
+# Changes that need root go through /var/lib/mkmg/requests (mkmg-root.path), never sudo.
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/mkmg /var/spool/postfix/maildrop
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

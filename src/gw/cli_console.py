@@ -1,0 +1,221 @@
+"""Console commands (stage 5, ADR-0013).
+
+mkmg users list
+mkmg users add NAME --role admin|qmanager|audit|helpdesk [--password-stdin] [--comment TEXT]
+mkmg users passwd NAME [--password-stdin]
+mkmg users set NAME [--role R] [--enable | --disable]
+mkmg users delete NAME
+mkmg console                    run the HTTPS console (service mkmg-console)
+mkmg root run-requests          (root, service mkmg-root) carry out the console's root requests
+"""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+from gw import config, rootreq
+
+TLS_DIR = "tls"
+UPLOAD_DIR = "tls-upload"
+
+
+def _session(cfg: config.BootstrapConfig):
+    from gw.db import make_engine, make_session_factory
+
+    return make_session_factory(make_engine(cfg.database_url))()
+
+
+def _password(args: argparse.Namespace) -> str:
+    if args.password_stdin or not sys.stdin.isatty():
+        return sys.stdin.readline().rstrip("\r\n")
+    first = getpass.getpass("Password: ")
+    if first != getpass.getpass("Again: "):
+        raise ValueError("the passwords differ")
+    return first
+
+
+def _actor(args: argparse.Namespace) -> str:
+    return getattr(args, "actor", None) or f"cli:{getpass.getuser()}"
+
+
+def cmd_users_list(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
+    from sqlalchemy import select
+
+    from gw.db.models_console import ConsoleUser
+
+    with _session(cfg) as session:
+        for u in session.scalars(select(ConsoleUser).order_by(ConsoleUser.name)):
+            state = "enabled" if u.enabled else "disabled"
+            print(f"{u.name}\t{u.role}\t{state}\t{u.comment}")
+    return 0
+
+
+def cmd_users_add(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    from gw.web import auth
+
+    with _session(cfg) as session:
+        auth.add_user(session, args.name, args.role, _password(args), _actor(args), args.comment or "")
+    print(f"user {args.name.lower()} added ({args.role})")
+    return 0
+
+
+def cmd_users_passwd(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    from gw.web import auth
+
+    with _session(cfg) as session:
+        auth.update_user(session, args.name, _actor(args), password=_password(args))
+    print(f"password of {args.name.lower()} changed")
+    return 0
+
+
+def cmd_users_set(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    from gw.web import auth
+
+    enabled = True if args.enable else False if args.disable else None
+    with _session(cfg) as session:
+        u = auth.update_user(session, args.name, _actor(args), role=args.role, enabled=enabled)
+        print(f"{u.name}\t{u.role}\t{'enabled' if u.enabled else 'disabled'}")
+    return 0
+
+
+def cmd_users_delete(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    from gw.web import auth
+
+    with _session(cfg) as session:
+        auth.delete_user(session, args.name, _actor(args))
+    print(f"user {args.name.lower()} deleted")
+    return 0
+
+
+def cmd_console(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from gw.db import make_engine
+    from gw.quarantine.store import Vault
+    from gw.web.app import create_app
+
+    tls = Path(cfg.data_dir) / TLS_DIR
+    app = create_app(
+        make_engine(cfg.database_url),
+        vault=lambda: Vault.from_files(cfg.data_dir, cfg.mail_key_file),
+        console=True,
+        data_dir=cfg.data_dir,
+        secure_cookies=True,
+    )
+    uvicorn.run(
+        app,
+        host=cfg.console_host,
+        port=cfg.console_port,
+        log_level="info",
+        access_log=False,
+        ssl_certfile=str(tls / "console.crt"),
+        ssl_keyfile=str(tls / "console.key"),
+        proxy_headers=False,
+        server_header=False,
+    )
+    return 0
+
+
+# --- root side ---------------------------------------------------------------------------------------------
+def _write_secret(path: str, text: str) -> None:
+    import grp
+
+    target = Path(path)
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".ad.secret.")
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text + "\n")
+    os.chown(tmp, 0, grp.getgrnam("mkmg").gr_gid)
+    os.chmod(tmp, 0o640)
+    os.replace(tmp, target)
+
+
+def install_certificate(data_dir: str, name: str) -> tuple[int, str]:
+    """Check an uploaded certificate and key (they must match) and make them the console's."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives.serialization import load_pem_private_key
+
+    up = Path(data_dir) / UPLOAD_DIR
+    crt, key = (up / f"{name}.crt"), (up / f"{name}.key")
+    try:
+        cert_pem, key_pem = crt.read_bytes(), key.read_bytes()
+        cert = x509.load_pem_x509_certificate(cert_pem)
+        private = load_pem_private_key(key_pem, password=None)
+        if cert.public_key().public_numbers() != private.public_key().public_numbers():
+            return 1, "the key does not belong to the certificate"
+    except (OSError, ValueError, TypeError) as exc:
+        return 1, f"not a PEM certificate and unencrypted key: {exc}"
+    finally:
+        crt.unlink(missing_ok=True)
+        key.unlink(missing_ok=True)
+    tls = Path(data_dir) / TLS_DIR
+    for suffix, data in (("crt", cert_pem), ("key", key_pem)):
+        tmp = tls / f".console.{suffix}.new"
+        tmp.write_bytes(data)
+        os.chmod(tmp, 0o600)
+        if hasattr(os, "chown"):
+            st = os.stat(tls)
+            os.chown(tmp, st.st_uid, st.st_gid)
+        os.replace(tmp, tls / f"console.{suffix}")
+    import subprocess
+
+    done = subprocess.run(
+        ["/usr/bin/systemctl", "restart", "mkmg-console"], capture_output=True, text=True, check=False
+    )
+    return done.returncode, f"installed: {cert.subject.rfc4514_string()}\n{done.stderr}"
+
+
+def cmd_root_run(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
+    from gw import cli_mail
+
+    if not cli_mail._is_root():
+        print("error: run as root (service mkmg-root)", file=sys.stderr)
+        return 2
+    mkmg = str(Path(sys.executable).with_name("mkmg"))
+
+    def secret(args):
+        _write_secret(cfg.ad_secret_file, args["password"])
+        return 0, "AD bind password stored"
+
+    special = {"ad-secret": secret, "certificate": lambda a: install_certificate(cfg.data_dir, a["name"])}
+    n = rootreq.run_all(cfg.data_dir, mkmg, special=special)
+    print(f"requests processed: {n}")
+    return 0
+
+
+def add_parsers(sub) -> None:
+    from gw.web.auth import ROLES
+
+    us = sub.add_parser("users", help="console accounts").add_subparsers(dest="u_cmd", required=True)
+    us.add_parser("list", help="all accounts").set_defaults(func=cmd_users_list)
+    a = us.add_parser("add", help="new account (password from the terminal or stdin)")
+    a.add_argument("name")
+    a.add_argument("--role", choices=ROLES, required=True)
+    a.add_argument("--comment")
+    a.add_argument("--password-stdin", action="store_true")
+    a.add_argument("--actor")
+    a.set_defaults(func=cmd_users_add)
+    pw = us.add_parser("passwd", help="change a password (also unlocks)")
+    pw.add_argument("name")
+    pw.add_argument("--password-stdin", action="store_true")
+    pw.add_argument("--actor")
+    pw.set_defaults(func=cmd_users_passwd)
+    s = us.add_parser("set", help="role, enable or disable")
+    s.add_argument("name")
+    s.add_argument("--role", choices=ROLES)
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--enable", action="store_true")
+    g.add_argument("--disable", action="store_true")
+    s.add_argument("--actor")
+    s.set_defaults(func=cmd_users_set)
+    d = us.add_parser("delete", help="remove an account")
+    d.add_argument("name")
+    d.add_argument("--actor")
+    d.set_defaults(func=cmd_users_delete)
+    sub.add_parser("console", help="run the HTTPS console").set_defaults(func=cmd_console)
+    ro = sub.add_parser("root", help="(service mkmg-root) console requests that need root")
+    ro.add_subparsers(dest="r_cmd", required=True).add_parser("run-requests").set_defaults(func=cmd_root_run)

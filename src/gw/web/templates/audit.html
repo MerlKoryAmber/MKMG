@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block content %}
+<form method="get" class="toolbar">
+  <div class="field"><label for="a-who">{{ _("Who") }}</label><input id="a-who" type="search" name="who" value="{{ q.who }}"></div>
+  <div class="field"><label for="a-what">{{ _("Action or object") }}</label><input id="a-what" type="search" name="what" value="{{ q.what }}"></div>
+  <div class="field"><label for="a-l">{{ _("Limit") }}</label><input id="a-l" type="number" name="limit" value="{{ q.limit }}" min="10" max="5000"></div>
+  <button type="submit">{{ _("Search") }}</button>
+</form>
+<h2>{{ _("Changes of settings, rules, accounts") }}</h2>
+<div class="table-wrap">
+<table class="grid">
+  <thead><tr><th>{{ _("When") }}</th><th>{{ _("Who") }}</th><th>{{ _("Action") }}</th><th>{{ _("Object") }}</th><th>{{ _("Was") }}</th><th>{{ _("Became") }}</th></tr></thead>
+  <tbody>
+  {% for a in rows %}
+  <tr><td>{{ when(a.at, True) }}</td><td>{{ a.actor }}</td><td>{{ a.action }}</td><td>{{ a.object }}</td>
+    <td class="mono">{{ (a.old_value or "")|truncate(200) }}</td><td class="mono">{{ (a.new_value or "")|truncate(200) }}</td></tr>
+  {% else %}<tr><td colspan="6" class="muted">—</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+<h2 class="spaced">{{ _("Actions on messages (release, delete)") }}</h2>
+<div class="table-wrap">
+<table class="grid">
+  <thead><tr><th>{{ _("When") }}</th><th>{{ _("Who") }}</th><th>{{ _("Action") }}</th><th>gw_id</th><th>{{ _("Recipient") }}</th><th>{{ _("Detail") }}</th></tr></thead>
+  <tbody>
+  {% for a in acts %}
+  <tr><td>{{ when(a.at, True) }}</td><td>{{ a.actor }}</td><td>{{ a.action }}</td><td class="mono">{% if a.gw_id %}<a href="/tracking/{{ a.gw_id }}">{{ a.gw_id }}</a>{% endif %}</td><td>{{ a.recipient or "" }}</td><td>{{ a.detail or "" }}</td></tr>
+  {% else %}<tr><td colspan="6" class="muted">—</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

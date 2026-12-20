@@ -1,0 +1,341 @@
+"""Console accounts, roles and sessions (ADR-0013 п. 4–6).
+
+Roles: ``admin`` (Administrator), ``qmanager`` (Quarantine Manager), ``audit`` (Auditor —
+"observer": reads everything, changes nothing), ``helpdesk`` (Auditor + Quarantine Manager — "support").
+Portal users (role ``user``) see only the quarantine and lists of their own addresses.
+
+Rights are checked on the server for every request (``web.deps``); the menu only hides what a role
+cannot open.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import re
+import secrets
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from gw.db.models import Audit, utcnow
+from gw.db.models_console import ConsoleUser, WebSession
+from gw.db.models_rules import AdOwner
+from gw.settings import SettingsService
+
+ROLES = ("admin", "qmanager", "audit", "helpdesk")
+ROLE_LABELS = {
+    "admin": "Administrator",
+    "qmanager": "Quarantine Manager",
+    "audit": "Auditor",
+    "helpdesk": "Helpdesk",
+    "user": "Mailbox owner",
+}
+VIEW = (
+    "dashboard",
+    "view_rules",
+    "view_config",
+    "view_server",
+    "view_quarantine",
+    "view_tracking",
+    "view_queue",
+    "view_audit",
+    "view_stats",
+    "view_userlists",
+)
+PERMS: dict[str, frozenset[str]] = {
+    "admin": frozenset(
+        VIEW
+        + (
+            "edit_rules",
+            "edit_config",
+            "users",
+            "act_server",
+            "act_quarantine",
+            "act_queue",
+            "edit_userlists",
+            "release_virus",
+        )
+    ),
+    "audit": frozenset(VIEW),
+    "qmanager": frozenset(
+        ("dashboard", "view_quarantine", "act_quarantine", "view_userlists", "edit_userlists")
+    ),
+    "helpdesk": frozenset(VIEW + ("act_quarantine", "edit_userlists")),
+    "user": frozenset(("portal",)),
+}
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+SCRYPT = (2**14, 8, 1)  # n, r, p
+TOUCH_EVERY = timedelta(seconds=60)
+
+
+class AuthError(ValueError):
+    """Bad input for an account (name, role, password)."""
+
+
+@dataclass(frozen=True)
+class Principal:
+    """Who is making the request."""
+
+    kind: str  # console | portal
+    name: str
+    role: str
+    language: str
+    csrf: str
+    owner_dn: str | None = None
+
+    def can(self, perm: str) -> bool:
+        return perm in PERMS.get(self.role, frozenset())
+
+
+# --- passwords ---------------------------------------------------------------------------------------------
+def hash_password(password: str) -> str:
+    n, r, p = SCRYPT
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=n, r=r, p=p, dklen=32)
+    return f"scrypt${n}${r}${p}${salt.hex()}${digest.hex()}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        algo, n, r, p, salt, digest = stored.split("$")
+        if algo != "scrypt":
+            return False
+        got = hashlib.scrypt(
+            password.encode("utf-8"),
+            salt=bytes.fromhex(salt),
+            n=int(n),
+            r=int(r),
+            p=int(p),
+            dklen=len(digest) // 2,
+        )
+    except (ValueError, TypeError):
+        return False
+    return hmac.compare_digest(got.hex(), digest)
+
+
+def check_password_rules(session: Session, password: str) -> None:
+    minimum = SettingsService(session).get("web.password_min_length")
+    if len(password) < minimum:
+        raise AuthError(f"password must be at least {minimum} characters")
+
+
+# --- accounts ----------------------------------------------------------------------------------------------
+def add_user(
+    session: Session, name: str, role: str, password: str, actor: str, comment: str = ""
+) -> ConsoleUser:
+    name = name.strip().lower()
+    if not NAME_RE.match(name):
+        raise AuthError("name: letters, digits, dot, dash and underscore; up to 64 characters")
+    if role not in ROLES:
+        raise AuthError(f"role must be one of: {', '.join(ROLES)}")
+    if session.scalars(select(ConsoleUser).where(ConsoleUser.name == name)).first() is not None:
+        raise AuthError(f"user {name} already exists")
+    check_password_rules(session, password)
+    user = ConsoleUser(
+        name=name,
+        role=role,
+        pw_hash=hash_password(password),
+        comment=comment[:256],
+        created_at=utcnow(),
+        enabled=True,
+        failed_logins=0,
+    )
+    session.add(user)
+    session.add(Audit(actor=actor, action="user.add", object=name, old_value=None, new_value=role))
+    session.commit()
+    return user
+
+
+def update_user(
+    session: Session,
+    name: str,
+    actor: str,
+    role: str | None = None,
+    enabled: bool | None = None,
+    password: str | None = None,
+    comment: str | None = None,
+) -> ConsoleUser:
+    user = get_user(session, name)
+    was_admin = user.role == "admin" and user.enabled
+    old = f"{user.role} enabled={user.enabled}"
+    if role is not None:
+        if role not in ROLES:
+            raise AuthError(f"role must be one of: {', '.join(ROLES)}")
+        user.role = role
+    if enabled is not None:
+        user.enabled = enabled
+    if comment is not None:
+        user.comment = comment[:256]
+    if password:
+        check_password_rules(session, password)
+        user.pw_hash = hash_password(password)
+        user.failed_logins, user.locked_until = 0, None
+    if was_admin and not (user.role == "admin" and user.enabled):
+        _last_admin_guard(session, user)
+    if role is not None or enabled is False or password:
+        # changed rights or password: sessions of this user end
+        session.execute(
+            delete(WebSession).where(WebSession.kind == "console", WebSession.user_name == user.name)
+        )
+    new = f"{user.role} enabled={user.enabled}" + (" password" if password else "")
+    session.add(Audit(actor=actor, action="user.set", object=user.name, old_value=old, new_value=new))
+    session.commit()
+    return user
+
+
+def delete_user(session: Session, name: str, actor: str) -> None:
+    user = get_user(session, name)
+    if user.role == "admin" and user.enabled:
+        _last_admin_guard(session, user)
+    session.execute(delete(WebSession).where(WebSession.kind == "console", WebSession.user_name == user.name))
+    session.add(
+        Audit(actor=actor, action="user.delete", object=user.name, old_value=user.role, new_value=None)
+    )
+    session.delete(user)
+    session.commit()
+
+
+def _last_admin_guard(session: Session, user: ConsoleUser) -> None:
+    others = session.scalars(
+        select(ConsoleUser).where(
+            ConsoleUser.role == "admin", ConsoleUser.enabled.is_(True), ConsoleUser.id != user.id
+        )
+    ).first()
+    if others is None:
+        session.rollback()
+        raise AuthError("the last enabled administrator cannot be removed, disabled or demoted")
+
+
+def get_user(session: Session, name: str) -> ConsoleUser:
+    user = session.scalars(select(ConsoleUser).where(ConsoleUser.name == name.strip().lower())).first()
+    if user is None:
+        raise AuthError(f"no such user: {name}")
+    return user
+
+
+# --- sign-in -----------------------------------------------------------------------------------------------
+def _aware(t: datetime | None) -> datetime | None:
+    return t.replace(tzinfo=UTC) if t is not None and t.tzinfo is None else t
+
+
+def login_console(
+    session: Session, name: str, password: str, now: datetime | None = None
+) -> ConsoleUser | str:
+    """The user, or a reason: ``bad`` (unknown name or wrong password — not told apart), ``locked``."""
+    now = now or utcnow()
+    s = SettingsService(session)
+    user = session.scalars(select(ConsoleUser).where(ConsoleUser.name == name.strip().lower())).first()
+    if user is None or not user.enabled:
+        verify_password(password, hash_password("x" * 12))  # same work as a real check
+        return "bad"
+    locked = _aware(user.locked_until)
+    if locked is not None and locked > now:
+        return "locked"
+    if not verify_password(password, user.pw_hash):
+        user.failed_logins = (user.failed_logins or 0) + 1
+        if user.failed_logins >= s.get("web.login_max_failures"):
+            user.locked_until = now + timedelta(minutes=s.get("web.lockout_minutes"))
+            user.failed_logins = 0
+            session.add(
+                Audit(
+                    actor=f"login:{user.name}",
+                    action="user.locked",
+                    object=user.name,
+                    old_value=None,
+                    new_value=None,
+                )
+            )
+        session.commit()
+        return "bad"
+    user.failed_logins, user.locked_until, user.last_login_at = 0, None, now
+    session.commit()
+    return user
+
+
+def portal_owner(session: Session, login: str) -> AdOwner | None:
+    """The downloaded AD object a portal login names (sAMAccountName or UPN); only known owners sign in."""
+    ident = login.strip().lower()
+    if not ident:
+        return None
+    return session.scalars(select(AdOwner).where((AdOwner.sam == ident) | (AdOwner.upn == ident))).first()
+
+
+# --- sessions ----------------------------------------------------------------------------------------------
+def _digest(token: str) -> str:
+    return hashlib.sha256(token.encode("ascii", "ignore")).hexdigest()
+
+
+def new_session(
+    session: Session, kind: str, user_name: str, role: str, language: str, owner_dn: str | None = None
+) -> str:
+    token = secrets.token_urlsafe(32)
+    now = utcnow()
+    session.add(
+        WebSession(
+            token_hash=_digest(token),
+            kind=kind,
+            user_name=user_name,
+            role=role,
+            owner_dn=owner_dn,
+            csrf=secrets.token_urlsafe(24),
+            language=language,
+            created_at=now,
+            last_seen_at=now,
+        )
+    )
+    session.commit()
+    return token
+
+
+def find_session(session: Session, token: str | None, now: datetime | None = None) -> Principal | None:
+    if not token:
+        return None
+    now = now or utcnow()
+    row = session.get(WebSession, _digest(token))
+    if row is None:
+        return None
+    idle = timedelta(minutes=SettingsService(session).get("web.session_idle_minutes"))
+    seen = _aware(row.last_seen_at)
+    if seen + idle < now:
+        session.delete(row)
+        session.commit()
+        return None
+    if row.kind == "console":
+        user = session.scalars(select(ConsoleUser).where(ConsoleUser.name == row.user_name)).first()
+        if user is None or not user.enabled or user.role != row.role:
+            session.delete(row)
+            session.commit()
+            return None
+    if now - seen > TOUCH_EVERY:
+        row.last_seen_at = now
+        session.commit()
+    return Principal(row.kind, row.user_name, row.role, row.language, row.csrf, row.owner_dn)
+
+
+def set_language(session: Session, token: str, language: str) -> None:
+    row = session.get(WebSession, _digest(token))
+    if row is None:
+        return
+    row.language = language
+    if row.kind == "console":
+        user = session.scalars(select(ConsoleUser).where(ConsoleUser.name == row.user_name)).first()
+        if user is not None:
+            user.language = language
+    session.commit()
+
+
+def end_session(session: Session, token: str | None) -> None:
+    if token:
+        session.execute(delete(WebSession).where(WebSession.token_hash == _digest(token)))
+        session.commit()
+
+
+def purge_sessions(session: Session, now: datetime | None = None) -> int:
+    now = now or utcnow()
+    idle = timedelta(minutes=SettingsService(session).get("web.session_idle_minutes"))
+    n = session.execute(delete(WebSession).where(WebSession.last_seen_at < now - idle)).rowcount or 0
+    session.commit()
+    return n

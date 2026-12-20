@@ -1,17 +1,34 @@
-"""Web application: ``/health``; quarantine pages from the daily report (stage 4b). Console — stage 5."""
+"""Web application.
+
+* ``mkmg-web`` (127.0.0.1:8600, HTTP): ``/health`` for the CLI and install, quarantine link pages.
+* ``mkmg-console`` (port 8006, HTTPS; ADR-0013): the console with the the other gateway menu, the quarantine portal
+  for mailbox owners, the same quarantine link pages.
+"""
 
 from __future__ import annotations
 
-from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from importlib import resources
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
+from sqlalchemy.orm import sessionmaker
 
 import gw
 from gw.db import ping
 
 
-def create_app(engine: Engine, vault=None) -> FastAPI:
+def create_app(
+    engine: Engine,
+    vault=None,
+    console: bool = False,
+    data_dir: str = "/var/lib/mkmg",
+    secure_cookies: bool = False,
+    **extra,
+) -> FastAPI:
     app = FastAPI(title="MK MG", version=gw.__version__, docs_url=None, redoc_url=None, openapi_url=None)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
 
     @app.get("/health")
     def health() -> JSONResponse:
@@ -19,15 +36,88 @@ def create_app(engine: Engine, vault=None) -> FastAPI:
         body = {
             "status": "ok" if db_ok else "degraded",
             "version": gw.__version__,
-            "component": "web",
+            "component": "console" if console else "web",
             "db": "ok" if db_ok else "error",
         }
         return JSONResponse(body, status_code=200 if db_ok else 503)
 
+    app.mount("/static", StaticFiles(directory=str(resources.files("gw.web") / "static")), name="static")
     if vault is not None:
-        from sqlalchemy.orm import sessionmaker
-
         from gw.web.quarantine import router
 
-        app.include_router(router(sessionmaker(bind=engine, expire_on_commit=False), vault))
+        app.include_router(router(factory, vault))
+    if console:
+        _console(app, factory, vault, data_dir, secure_cookies, extra)
     return app
+
+
+def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, extra: dict) -> None:
+    from gw.i18n import tr
+    from gw.web import (
+        pages_admin,
+        pages_config,
+        pages_filter,
+        pages_objects,
+        pages_portal,
+        pages_quarantine,
+        pages_session,
+        pages_stats,
+        pages_users,
+    )
+    from gw.web.core import Forbidden, LoginRequired, Web, principal, render
+
+    run = extra.pop("run", None)
+    app.state.web = Web(
+        factory=factory,
+        vault=vault,
+        data_dir=data_dir,
+        secure_cookies=secure_cookies,
+        extra=extra,
+        **({"run": run} if run else {}),
+    )
+
+    @app.exception_handler(LoginRequired)
+    def _login(request: Request, exc: LoginRequired):
+        target = "/portal/login" if exc.portal else f"/login?next={request.url.path}"
+        return RedirectResponse(target, status_code=303)
+
+    @app.exception_handler(Forbidden)
+    def _forbidden(request: Request, _exc: Forbidden):
+        p = principal(request)
+        lang = p.language if p else "en"
+        return render(
+            request,
+            "message.html",
+            p,
+            tr("Not allowed", lang),
+            status=403,
+            text=tr("Your role does not allow this page or action.", lang),
+        )
+
+    @app.middleware("http")
+    async def _headers(request: Request, call_next):
+        resp = await call_next(request)
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("Referrer-Policy", "same-origin")
+        resp.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; "
+            "form-action 'self'; frame-ancestors 'none'",
+        )
+        if request.url.path not in ("/health",) and not request.url.path.startswith("/static/"):
+            resp.headers.setdefault("Cache-Control", "no-store")
+        return resp
+
+    for module in (
+        pages_session,
+        pages_portal,
+        pages_filter,
+        pages_objects,
+        pages_config,
+        pages_users,
+        pages_admin,
+        pages_quarantine,
+        pages_stats,
+    ):
+        app.include_router(module.router)

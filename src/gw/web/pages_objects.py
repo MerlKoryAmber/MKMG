@@ -1,0 +1,278 @@
+"""Mail Filter → Action / Who / What / When Objects (the other gateway model; groups of items, OR inside a group)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Request
+from sqlalchemy import select
+
+from gw.db.models_rules import ObjectGroup, Rule
+from gw.i18n import tr
+from gw.rules import edit, objects
+from gw.rules.engine import RuleError
+from gw.web.core import actor, back, form, need, render, web
+
+router = APIRouter()
+KINDS = {"who": "Who Objects", "what": "What Objects", "when": "When Objects"}
+TYPE_LABELS = {
+    "email": "Email address",
+    "domain": "Domain",
+    "regex": "Regular expression (whole address)",
+    "network": "IP network (senders only)",
+    "ad_user": "AD user",
+    "ad_group": "AD group",
+    "spam_score": "Spam score at least",
+    "virus": "Virus found",
+    "av_partial": "Antivirus could not check everything",
+    "mime": "MIME structure",
+    "spf": "SPF result",
+    "dkim": "DKIM result",
+    "header": "Header matches",
+    "content_type": "Attachment content type",
+    "filename": "Attachment file name",
+    "dangerous_attachment": "Dangerous attachment (extension list in settings)",
+    "timeframe": "Time frame",
+}
+RESULTS = {
+    "mime": ("broken", "defects", "ok"),
+    "spf": ("pass", "fail", "softfail", "neutral", "none", "temperror", "permerror"),
+    "dkim": ("pass", "fail", "none"),
+}
+SCORE_SETTINGS = ("spam.threshold_low", "spam.threshold_mid", "spam.threshold_high")
+DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+ACTIONS = (
+    ("accept", "Accept (deliver)", "Final. Delivers the message to this recipient."),
+    (
+        "block",
+        "Block",
+        "Final. The recipient does not get the message; a non-delivery report only if the setting "
+        '"Notify sender on block" is on.',
+    ),
+    (
+        "quarantine",
+        "Quarantine",
+        "Final. Keeps the message, encrypted, in the spam, virus or attachment quarantine.",
+    ),
+    (
+        "remove_attachments",
+        "Remove attachments",
+        "Change. Removes the attachments the rule's What groups select and "
+        "adds a notice; the original can be kept in the attachment quarantine.",
+    ),
+    ("header", "Add header", "Change. Adds or replaces a header (field and value)."),
+)
+
+
+def describe(type_: str, value: Any, lang: str) -> str:
+    label = tr(TYPE_LABELS.get(type_, type_), lang)
+    if type_ in objects.WHO_TYPES:
+        return f"{label}: {value}"
+    if type_ == "spam_score":
+        if isinstance(value, dict) and "setting" in value:
+            return f"{label}: {tr('setting', lang)} {value['setting']}"
+        return f"{label}: {(value or {}).get('min')}"
+    if type_ in RESULTS:
+        return f"{label}: {(value or {}).get('result')}"
+    if type_ == "header":
+        return f"{label}: {(value or {}).get('field')} ~ {(value or {}).get('regex')}"
+    if type_ in ("content_type", "filename"):
+        return f"{label}: {(value or {}).get('regex')}"
+    if type_ == "timeframe":
+        v = value or {}
+        days = ", ".join(tr(DAYS[d - 1], lang) for d in (v.get("days") or range(1, 8)))
+        return f"{days} {v.get('start', '00:00')}–{v.get('end', '24:00')}"
+    return label
+
+
+def _groups(session, kind: str, lang: str) -> list[dict[str, Any]]:
+    out = []
+    for g in session.scalars(select(ObjectGroup).where(ObjectGroup.kind == kind).order_by(ObjectGroup.name)):
+        out.append(
+            {
+                "id": g.id,
+                "name": g.name,
+                "description": g.description,
+                "objects": [describe(i.type, i.value, lang) for i in g.items],
+                "used_by": edit.rules_using(session, g.name),
+            }
+        )
+    return out
+
+
+@router.get("/objects/action")
+def actions_page(request: Request):
+    p = need(request, "view_rules")
+    with web(request).factory() as session:
+        used: dict[str, list[str]] = {}
+        for r in session.scalars(select(Rule).order_by(Rule.name)):
+            for a in (r.body or {}).get("actions") or []:
+                used.setdefault(a.get("type"), []).append(r.name)
+    rows = [
+        {"label": tr(lbl, p.language), "hint": tr(h, p.language), "used": sorted(set(used.get(k, [])))}
+        for k, lbl, h in ACTIONS
+    ]
+    return render(request, "actions.html", p, tr("Action Objects", p.language), rows=rows)
+
+
+@router.get("/objects/{kind}")
+def objects_page(request: Request, kind: str):
+    p = need(request, "view_rules")
+    if kind not in KINDS:
+        return back("/rules")
+    with web(request).factory() as session:
+        rows = _groups(session, kind, p.language)
+    return render(
+        request,
+        "objects.html",
+        p,
+        tr(KINDS[kind], p.language),
+        kind=kind,
+        rows=rows,
+        editable=p.can("edit_rules"),
+    )
+
+
+@router.post("/objects/{kind}")
+async def objects_add(request: Request, kind: str):
+    p = need(request, "edit_rules")
+    data = await form(request, p)
+    if kind not in KINDS:
+        return back("/rules")
+    with web(request).factory() as session:
+        try:
+            if data.get("action") == "delete":
+                edit.delete_group(session, int(data["id"]), actor(p))
+                return back(f"/objects/{kind}", "deleted")
+            g = edit.save_group(
+                session,
+                {
+                    "name": str(data.get("name", "")).strip(),
+                    "kind": kind,
+                    "description": str(data.get("description", "")),
+                    "items": [],
+                },
+                actor(p),
+            )
+            return back(f"/objects/{kind}/{g.id}", "added")
+        except (RuleError, ValueError, KeyError) as exc:
+            rows = _groups(session, kind, p.language)
+            return render(
+                request,
+                "objects.html",
+                p,
+                tr(KINDS[kind], p.language),
+                status=400,
+                kind=kind,
+                rows=rows,
+                editable=True,
+                error=str(exc),
+            )
+
+
+def _group_view(request: Request, p, g: ObjectGroup, error: str = "", status: int = 200):
+    items = [{"type": i.type, "text": describe(i.type, i.value, p.language)} for i in g.items]
+    with web(request).factory() as session:
+        used = edit.rules_using(session, g.name)
+    types = [(t, tr(TYPE_LABELS[t], p.language)) for t in objects.TYPES[g.kind]]
+    return render(
+        request,
+        "group_edit.html",
+        p,
+        g.name,
+        status=status,
+        g=g,
+        items=items,
+        used=used,
+        types=types,
+        results=RESULTS,
+        score_settings=SCORE_SETTINGS,
+        days=DAYS,
+        editable=p.can("edit_rules"),
+        kind_label=tr(KINDS[g.kind], p.language),
+        error=error,
+    )
+
+
+@router.get("/objects/{kind}/{group_id}")
+def group_page(request: Request, kind: str, group_id: int):
+    p = need(request, "view_rules")
+    with web(request).factory() as session:
+        g = session.get(ObjectGroup, group_id)
+        if g is None or g.kind != kind:
+            return back(f"/objects/{kind}" if kind in KINDS else "/rules")
+        g.items  # noqa: B018 — load before the session closes
+    return _group_view(request, p, g)
+
+
+def item_from_form(kind: str, data: dict[str, Any]) -> dict[str, Any]:
+    t = data.get("type", "")
+    if t not in objects.TYPES.get(kind, ()):
+        raise RuleError("choose an object type")
+    if kind == "who":
+        return {"type": t, "value": str(data.get("value", "")).strip()}
+    if kind == "when":
+        days = data.get("days[]", [])
+        days = [int(d) for d in ([days] if isinstance(days, str) else days) if str(d).isdigit()]
+        return {
+            "type": t,
+            "value": {
+                "days": sorted(set(days)) or [1, 2, 3, 4, 5, 6, 7],
+                "start": data.get("start") or "00:00",
+                "end": data.get("end") or "24:00",
+            },
+        }
+    if t in ("virus", "av_partial", "dangerous_attachment"):
+        return {"type": t, "value": None}
+    if t == "spam_score":
+        if data.get("score_setting") in SCORE_SETTINGS:
+            return {"type": t, "value": {"setting": data["score_setting"]}}
+        try:
+            return {"type": t, "value": {"min": float(str(data.get("score_min", "")).replace(",", "."))}}
+        except ValueError as exc:
+            raise RuleError("spam score: a number or a threshold setting") from exc
+    if t in RESULTS:
+        res = data.get("result")
+        if isinstance(res, list):  # without the page script every result list is posted
+            res = next((r for r in res if r in RESULTS[t]), None)
+        if res not in RESULTS[t]:
+            raise RuleError("choose a result")
+        return {"type": t, "value": {"result": res}}
+    if t == "header":
+        return {
+            "type": t,
+            "value": {"field": str(data.get("field", "")).strip(), "regex": str(data.get("regex", ""))},
+        }
+    return {"type": t, "value": {"regex": str(data.get("regex", ""))}}
+
+
+@router.post("/objects/{kind}/{group_id}")
+async def group_save(request: Request, kind: str, group_id: int):
+    p = need(request, "edit_rules")
+    data = await form(request, p)
+    with web(request).factory() as session:
+        g = session.get(ObjectGroup, group_id)
+        if g is None or g.kind != kind:
+            return back("/rules")
+        current = {
+            "name": g.name,
+            "kind": g.kind,
+            "description": g.description,
+            "items": [{"type": i.type, "value": i.value} for i in g.items],
+        }
+        try:
+            action = data.get("action")
+            if action == "add_item":
+                current["items"].append(item_from_form(kind, data))
+            elif action == "del_item":
+                del current["items"][int(data["index"])]
+            else:
+                current["name"] = str(data.get("name", "")).strip()
+                current["description"] = str(data.get("description", ""))
+            edit.save_group(session, current, actor(p), group_id)
+        except (RuleError, ValueError, KeyError, IndexError) as exc:
+            session.rollback()
+            g = session.get(ObjectGroup, group_id)
+            g.items  # noqa: B018
+            return _group_view(request, p, g, error=str(exc), status=400)
+    return back(f"/objects/{kind}/{group_id}", "saved")

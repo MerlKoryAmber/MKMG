@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field, tabs as tabbar, setting %}
+{% block content %}
+{{ tabbar(tabs, tab) }}
+{% if page == "mailproxy" and tab == "ports" %}
+<div class="card">
+  <table class="grid kv">
+    <tr><td>{{ _("Inbound (from the internet)") }}</td><td>25</td></tr>
+    <tr><td>{{ _("Outbound (from our mail server)") }}</td><td>26</td></tr>
+  </table>
+  <p class="field-hint">{{ _("The direction of a message is decided by the port it arrives on, never by its addresses. The ports are fixed.") }}</p>
+</div>
+{% else %}
+<form method="post" action="{{ action }}">
+  {{ csrf_field() }}
+  <fieldset class="settings-section">
+    <legend>{{ tabs | selectattr(0, "equalto", tab) | map(attribute=1) | first }}</legend>
+    {% for f in fields %}{{ setting(f, editable) }}{% endfor %}
+  </fieldset>
+  {% if editable %}
+  <div class="actions"><button type="submit">{{ _("Save") }}</button>
+    {% if page != "system" %}<span class="muted">{{ _("Saving also applies the mail service configuration (a root task).") }}</span>{% endif %}</div>
+  {% else %}<p class="muted">{{ _("Your role can view the configuration but not change it.") }}</p>{% endif %}
+</form>
+{% endif %}
+{% endblock %}

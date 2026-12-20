@@ -30,6 +30,7 @@ ORIG_AD_SERVERS=$(setting ad.servers)
 ORIG_LOW=$(setting spam.threshold_low); ORIG_MID=$(setting spam.threshold_mid)
 ORIG_PUBLIC_URL=$(setting quarantine.public_url)
 PORT=$(sed -n 's/^MKMG_WEB_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null); PORT=${PORT:-8600}
+CONSOLE_PORT=$(sed -n 's/^MKMG_CONSOLE_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null); CONSOLE_PORT=${CONSOLE_PORT:-8006}
 restore_thresholds() {  # mid first: the three thresholds must stay in order low <= mid <= high
   $MKMG settings set spam.threshold_mid "$ORIG_MID" --actor claude-verify >/dev/null 2>&1
   $MKMG settings set spam.threshold_low "$ORIG_LOW" --actor claude-verify >/dev/null 2>&1
@@ -57,6 +58,8 @@ cleanup() {
     problems+=("postgresql does not answer: start it, then: mkmg settings set ad.servers '$ORIG_AD_SERVERS'")
   fi
   grep -rl -- "$NONCE" "$SINK" 2>/dev/null | xargs -r rm -f
+  for u in claude-verify-audit claude-verify-admin; do $MKMG users delete "$u" --actor claude-verify >/dev/null 2>&1; done
+  $MKMG users list 2>/dev/null | grep -q '^claude-verify-' && problems+=("console test accounts left (mkmg users list)")
   postqueue -j 2>/dev/null | python3 -I -c 'import json,sys
 for l in sys.stdin:
     m = json.loads(l)
@@ -68,6 +71,10 @@ delete from actions_log where gw_id in (select gw_id from messages where env_fro
 delete from messages where gw_id in (select gw_id from recipients where address like :'nonce')
                         or env_from like :'nonce';
 delete from ad_unknown where address like :'nonce';
+delete from rule_versions where rule_id in (select id from rules where name like :'nonce');
+delete from rules where name like :'nonce';
+delete from object_groups where name like :'nonce';
+delete from web_sessions where user_name like 'claude-verify-%';
 SQL
   (( $? == 0 )) || problems+=("synthetic rows not deleted from the database")
   if ((${#problems[@]})); then
@@ -142,7 +149,7 @@ hits() { sqlv "select count(*) from rule_hits h join messages m using (gw_id) wh
 actions() { sqlv "select count(*) from actions_log l join messages m using (gw_id) where m.env_from like :'nonce' and l.action = :'a';" "$1"; }
 
 echo "== listeners"
-for p in 25 26 10040 8600 2526 5353 3310 783; do ss -Hltn "sport = :$p" | grep -q . && ok "port $p listening" || bad "port $p not listening"; done
+for p in 25 26 10040 8600 8006 2526 5353 3310 783; do ss -Hltn "sport = :$p" | grep -q . && ok "port $p listening" || bad "port $p not listening"; done
 
 echo "== inbound to an existing mailbox → sink, X-MKMG-ID, DB direction=in"
 r=$(smtp 25 "$FROM" "$RCPT" "$NONCE-in"); [[ "$r" == "250 250" ]] && ok "accepted ($r)" || bad "inbound: $r"
@@ -277,7 +284,54 @@ for svc in mkmg-clamd spamassassin; do
   sink_file "$NONCE-$svc" >/dev/null && ok "delivered after $svc recovery" || bad "not delivered after $svc recovery"
 done
 
-echo "== count: sink 11 (1b: 4, .exe, 2 released spam, report, DKIM, 2 after recovery); blocked 1; held 3; queue 0"
+echo "== stage 5: console (HTTPS): sign-in, the other gateway menu, roles, a rule made in the web changes mail"
+CB="https://127.0.0.1:$CONSOLE_PORT"; CJ=$(mktemp); CJA=$(mktemp)
+CPW=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
+for role in admin audit; do
+  echo "$CPW" | $MKMG users add "claude-verify-$role" --role "$role" --password-stdin --actor claude-verify >/dev/null
+done
+c_login() { curl -sk -c "$1" -b "$1" -o /dev/null -w '%{http_code}' --data-urlencode "name=$2" --data-urlencode "password=$3" -d lang=en "$CB/login"; }
+csrf_of() { curl -sk -b "$1" "$CB$2" | grep -o 'name="csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//'; }
+[[ $(curl -sk -o /dev/null -w '%{http_code}' "$CB/health") == 200 ]] && ok "console /health over HTTPS" || bad "console /health"
+[[ $(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$CONSOLE_PORT/health" 2>/dev/null) != 200 ]] && ok "no plain HTTP on the console port" || bad "console answers plain HTTP"
+[[ $(c_login "$CJ" claude-verify-admin wrong-password-x) == 401 ]] && ok "wrong password refused (401)" || bad "wrong password not refused"
+[[ $(c_login "$CJ" claude-verify-admin "$CPW") == 303 ]] && ok "administrator signs in" || bad "admin sign-in"
+page=$(curl -sk -b "$CJ" "$CB/dashboard")
+grep -q '>Mail Filter<' <<<"$page" && grep -q '>Who Objects<' <<<"$page" && grep -q '>Tracking Center<' <<<"$page" \
+  && grep -q '>Spam Scores<' <<<"$page" && ok "left menu: the other gateway tree" || bad "menu is not the the other gateway tree"
+T=$(csrf_of "$CJ" /objects/who)
+loc=$(curl -sk -b "$CJ" -o /dev/null -w '%{redirect_url}' -d "csrf=$T" --data-urlencode "name=$NONCE-who" "$CB/objects/who")
+gid=$(sed -n 's#.*/objects/who/\([0-9]*\).*#\1#p' <<<"$loc")
+curl -sk -b "$CJ" -o /dev/null -d "csrf=$T" -d action=add_item -d type=email --data-urlencode "value=$NONCE-web@example.org" "$CB/objects/who/$gid"
+code=$(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" --data-urlencode "name=$NONCE-rule" -d direction=in \
+  -d priority=100 -d enabled=1 --data-urlencode "from[]=$NONCE-who" -d final=block "$CB/rules/save")
+[[ "$code" == 303 ]] && ok "rule saved in the web" || bad "rule save: $code"
+grep -q "$NONCE-who" <<<"$(sqlv "select body::text from rules where name = :'a';" "$NONCE-rule")" && ok "rule keeps From" || bad "rule From lost"
+[[ $(c_login "$CJA" claude-verify-audit "$CPW") == 303 ]] && ok "auditor signs in" || bad "auditor sign-in"
+TA=$(csrf_of "$CJA" /rules)
+code=$(curl -sk -b "$CJA" -o /dev/null -w '%{http_code}' -d "csrf=$TA" --data-urlencode "name=$NONCE-audit" -d direction=in -d priority=1 -d final=block "$CB/rules/save")
+[[ "$code" == 403 && $(sqlv "select count(*) from rules where name = :'a';" "$NONCE-audit") == 0 ]] && ok "auditor cannot save a rule (403)" || bad "auditor save: $code"
+[[ $(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d action=delete -d id=1 "$CB/rules") == 403 ]] && ok "change without CSRF token refused" || bad "no CSRF check"
+r=$(smtp 25 "$NONCE-web@example.org" "$RCPT" "$NONCE-webrule"); [[ "$r" == "250 250" ]] && ok "message from the web rule's sender accepted" || bad "webrule send: $r"
+st=""; for _ in $(seq 1 60); do st=$(sqlv "select r.status from recipients r join messages m using (gw_id) where m.env_from = :'a';" "$NONCE-web@example.org"); [[ "$st" == blocked ]] && break; sleep 1; done
+[[ "$st" == blocked ]] && ok "the web rule blocked it" || bad "web rule result: '$st'"
+[[ $(hits "$NONCE-rule") -eq 1 ]] && ok "rule hit recorded" || bad "rule hits: $(hits "$NONCE-rule")"
+rid=$(sqlv "select id from rules where name = :'a';" "$NONCE-rule")
+curl -sk -b "$CJ" -o /dev/null -d "csrf=$T" -d action=delete -d "id=$rid" "$CB/rules"
+curl -sk -b "$CJ" -o /dev/null -d "csrf=$T" -d action=delete -d "id=$gid" "$CB/objects/who"
+[[ $(sqlv "select count(*) from rules where name like :'nonce';") == 0 && $(sqlv "select count(*) from object_groups where name like :'nonce';") == 0 ]] \
+  && ok "web rule and group deleted in the web" || bad "web rule/group left"
+grep -q 'could not be read' <<<"$(curl -sk -b "$CJ" "$CB/queues")" && bad "queue not readable by the console" || ok "Queues page reads the Postfix queue"
+[[ $(curl -sk -b "$CJ" "$CB/admin?tab=syslog&unit=postfix&lines=50" | grep -c 'postfix/') -ge 1 ]] && ok "Syslog page reads the journal" || bad "journal not readable"
+before=$(ls /var/lib/mkmg/requests-done 2>/dev/null | wc -l)
+curl -sk -b "$CJ" -o /dev/null -d "csrf=$T" -d action=apply "$CB/admin"
+res=""; for _ in $(seq 1 120); do
+  res=$(grep -l '"actor": "web:claude-verify-admin"' /var/lib/mkmg/requests-done/*.json 2>/dev/null | tail -1); [[ -n "$res" ]] && break; sleep 1
+done
+[[ -n "$res" ]] && grep -q '"rc": 0' "$res" && ok "root task (apply configuration) done, rc 0" || bad "root task: ${res:-none} $(cat "$res" 2>/dev/null | head -c 300)"
+rm -f "$CJ" "$CJA"
+
+echo "== count: sink 11 (1b: 4, .exe, 2 released spam, report, DKIM, 2 after recovery); blocked 1 (+1 web rule); held 3; queue 0"
 n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 11 ]] && ok "sink has 11 of 11" || bad "sink has $n of 11"
 [[ $(hits "Spam high") -eq 1 ]] && ok "blocked 1" || bad "blocked $(hits "Spam high")"
 held=$(( $(q_items virus held) + $(q_items attachment held) )); [[ "$held" -eq 3 ]] && ok "quarantine held 3" || bad "quarantine held $held"
