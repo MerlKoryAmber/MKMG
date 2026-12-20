@@ -117,6 +117,15 @@
     });
   });
 
+  // rows that open something (Tracking Center: the message log under the list);
+  // a link or a control inside the row keeps its own action
+  document.querySelectorAll("tr[data-href]").forEach(function (tr) {
+    tr.addEventListener("click", function (ev) {
+      if (ev.target.closest("a, button, input, select, label")) { return; }
+      window.location.href = tr.dataset.href;
+    });
+  });
+
   // item editors: show only the value fields of the chosen object type
   function syncType(sel) {
     var box = sel.closest("form");

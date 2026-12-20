@@ -76,7 +76,13 @@ a { color: #2f4a7a; }
 .tab.active { background: var(--surface); border-color: var(--border); margin-bottom: -1px; font-weight: 600; }
 
 /* --- cards, forms --- */
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px 18px; margin-bottom: 16px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px 18px; margin-bottom: 16px;
+  min-width: 0; overflow-x: auto; }
+.content { min-width: 0; }
+td.detail { overflow-wrap: anywhere; min-width: 14em; }
+tr.row-link { cursor: pointer; }
+tr.row-link:hover td { background: #f7f8fa; }
+tr.row-link.selected td { background: #fbf3e2; }
 .card h2 { font-size: 15px; margin: 0 0 12px; }
 fieldset.settings-section { border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
   padding: 14px 18px; margin: 0 0 16px; }

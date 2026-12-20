@@ -321,3 +321,24 @@ def test_russian_admin_tabs_and_errors(app, session):
                                                       "spam.threshold_high": "10", "model.shadow": "off",
                                                       "model.path": "/var/lib/mkmg/model/model.json"})
     assert r.status_code == 400 and "Соблюдайте порядок" in r.text and "must keep the order" not in r.text
+
+
+def test_tracking_row_opens_the_log_below(engine, starter, vault, tmp_path):
+    from console_support import add_users, login, make_client
+    from gw.db.models import Message, Recipient
+
+    add_users(starter)
+    starter.add(Message(gw_id="gw-claude-track1", direction="in", port=25, env_from="claude-a@example.org",
+                        queue_id="9ABCDEF012"))
+    starter.add(Recipient(gw_id="gw-claude-track1", address="claude-u@example.local", status="delivered"))
+    starter.commit()
+    client, host = make_client(engine, vault, tmp_path)
+    login(client, "claude-admin")
+    page = client.get("/tracking").text
+    assert 'data-href="/tracking?limit=200&amp;open=gw-claude-track1#log"' in page and 'id="log"' not in page
+    page = client.get("/tracking?limit=200&open=gw-claude-track1").text
+    assert 'id="log"' in page and "claude-test line" in page and 'href="/tracking/gw-claude-track1"' in page
+    assert any("track1" in " ".join(c) for c in host.calls if c[0].endswith("journalctl"))
+    login(client, "claude-qmanager")
+    page = client.get("/tracking?open=gw-claude-track1").text
+    assert "claude-test line" not in page  # no server log for a role that may not read it

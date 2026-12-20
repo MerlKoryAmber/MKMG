@@ -51,6 +51,9 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
         "Mail Proxy",
         [
             ("relaying", "Relaying", ["mail.inbound_next_hop", "mail.outbound_next_hop"]),
+            ("greeting", "Greeting and HELO", ["smtp.greeting_name_in", "smtp.banner",
+                                               "smtp.greeting_name_out", "smtp.banner_out",
+                                               "smtp.helo_name_in", "smtp.helo_name_out"]),
             ("domains", "Relay Domains", ["mail.relay_domains"]),
             ("ports", "Ports", []),
             (
@@ -59,7 +62,6 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                 [
                     "mail.hostname",
                     "mail.message_size_limit_mb",
-                    "smtp.banner",
                     "smtp.helo_checks",
                     "smtp.reject_unknown_client",
                     "smtp.reject_unknown_sender_domain",

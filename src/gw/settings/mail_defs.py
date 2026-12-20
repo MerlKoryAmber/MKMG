@@ -91,10 +91,44 @@ MAIL_DEFS = [
     ),
     # --- SMTP session options Mail Proxy → Options (pmg.conf, section mail) ---------------
     SettingDef(
+        key="smtp.greeting_name_in",
+        label="Greeting host name, port 25",
+        hint="Host name at the start of the SMTP greeting (220) that mail servers from the Internet see. "
+             "Empty: the gateway host name.",
+        type=str, default="", validate=v.hostname_or_empty,
+    ),
+    SettingDef(
         key="smtp.banner",
-        label="SMTP greeting text",
-        hint="Text after the host name in the SMTP greeting.",
+        label="Greeting text, port 25",
+        hint="Text after the host name in the SMTP greeting on port 25.",
         type=str, default="ESMTP", validate=v.banner,
+    ),
+    SettingDef(
+        key="smtp.greeting_name_out",
+        label="Greeting host name, port 26",
+        hint="Host name at the start of the SMTP greeting that your own mail servers see on port 26. "
+             "Empty: the gateway host name.",
+        type=str, default="", validate=v.hostname_or_empty,
+    ),
+    SettingDef(
+        key="smtp.banner_out",
+        label="Greeting text, port 26",
+        hint="Text after the host name in the SMTP greeting on port 26.",
+        type=str, default="ESMTP", validate=v.banner,
+    ),
+    SettingDef(
+        key="smtp.helo_name_in",
+        label="HELO/EHLO name, delivery inward",
+        hint="Name the gateway gives in HELO/EHLO when it passes inbound mail to your next mail server. "
+             "Empty: the gateway host name.",
+        type=str, default="", validate=v.hostname_or_empty,
+    ),
+    SettingDef(
+        key="smtp.helo_name_out",
+        label="HELO/EHLO name, delivery to the Internet",
+        hint="Name the gateway gives in HELO/EHLO when it sends outbound mail. Receivers compare it with the "
+             "reverse DNS (PTR) of the gateway's public address. Empty: the gateway host name.",
+        type=str, default="", validate=v.hostname_or_empty,
     ),
     SettingDef(
         key="smtp.helo_checks",
