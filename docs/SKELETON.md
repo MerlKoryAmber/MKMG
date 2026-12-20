@@ -60,6 +60,10 @@
 | `mail/scanners.py` | клиенты clamd (INSTREAM) и spamd (SYMBOLS), MIME, DKIM из тестов SA, SPF из `Received-SPF` |
 | `mail/spf.py` | SPF на RCPT (pyspf через свой резолвер), один раз на транзакцию |
 | `mail/services_conf.py` | `mkmg checks apply`: SpamAssassin `mkmg.cf` (+ свои баллы `spam.custom_scores`; не прошёл `--lint` — прежний файл), freshclam, Unbound (`dns.mode`) |
+| `model/manage.py` | модель из веба (ADR-0018): кандидат, применить, вернуть, расписание и автоприменение, состояние |
+| `model/learn.py` | порт обучения: образец (или вложенное `message/rfc822`) → метка `spam` источника `port`, без текста |
+| `mail/firewall.py` | порт обучения в firewalld: только `--add-port/--remove-port`, свой порт в `/etc/mkmg/firewall-learn-port` |
+| `web/pages_model.py` | Детектор спама → Модель: кнопки (задачи root `model-*`), сверка модели и SpamAssassin, удаление меток |
 | `settings/check_defs.py` | настройки проверок: антивирус, спам, SPF, `dns.mode`, `av.update_mirror`, свои баллы SpamAssassin `spam.custom_scores` (+ `.comments`) |
 | `mail/postfix.py` | генерация main.cf/master.cf/header_checks из настроек; apply с бэкапом и `postfix check` |
 | `settings/mail_defs.py`, `settings/validators.py` | настройки пути письма (1b) и проверки строк (домены, сети, next hop, DNSBL, DN, фильтр) |
@@ -107,7 +111,7 @@
 | `/var/lib/mkmg/tls/console.{crt,key}`, `requests/`, `requests-done/`, `tls-upload/` | сертификат консоли (самоподписанный до замены), очередь запросов к root |
 | `scripts/failtest.sh`, `scripts/loadtest.sh` | прогоны отказов и нагрузки (только лаборатория с sink) |
 | `deploy/selinux/mkmg.te` | модуль SELinux (тип данных шлюза) |
-| `scripts/verify.sh --rcpt ящик@домен` | стендовый гейт (только лаборатория с sink): 129 проверок (PASS) на 20.12.2026, при любом выходе — восстановление стенда (trap EXIT), синтетика `claude-verify-` убирается |
+| `scripts/verify.sh --rcpt ящик@домен` | стендовый гейт (только лаборатория с sink): 140 проверок (PASS) на 20.12.2026, при любом выходе — восстановление стенда (trap EXIT), синтетика `claude-verify-` убирается |
 | `/etc/mkmg/ad.secret`, `/etc/mkmg/tls/` | пароль учётки AD (root:mkmg 640); самоподписанный сертификат SMTP |
 | `/etc/mkmg/mail.key`, `/var/lib/mkmg/quarantine/` | ключ карантина (root:mkmg 640, создаётся один раз, бэкапить вместе с данными); зашифрованные письма |
 | `mkmg-quarantine.timer` | 07:00 ежедневно: истечение срока и сводки |
