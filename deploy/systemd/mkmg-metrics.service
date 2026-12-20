@@ -8,8 +8,8 @@ User=mkmg
 Group=mkmg
 EnvironmentFile=/etc/mkmg/mkmg.env
 ExecStart=/opt/mkmg/current/venv/bin/mkmg metrics --write
-NoNewPrivileges=yes
+# no NoNewPrivileges: postqueue(1) is setgid postdrop (talks to showq)
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/var/lib/mkmg/metrics
+ReadWritePaths=/var/lib/mkmg/metrics /var/spool/postfix/public
