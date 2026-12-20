@@ -14,6 +14,7 @@ import re
 import secrets
 import stat
 import subprocess
+import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -164,7 +165,7 @@ class SafeDir:
 
     def read(self, name: str, limit: int) -> bytes:
         """A regular file of at most ``limit`` bytes, never through a link."""
-        fd = self.open(name, os.O_RDONLY)
+        fd = self.open(name, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))  # a FIFO must not hold root
         try:
             st = os.fstat(fd)
             if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
@@ -238,7 +239,12 @@ def run_all(
     if not todo_path.exists():
         return 0
     n = 0
-    with SafeDir(todo_path) as todo, SafeDir(done_path) as done:
+    try:
+        todo, done = SafeDir(todo_path), SafeDir(done_path)
+    except (OSError, RequestError) as exc:  # e.g. a link planted instead of the directory: refuse, say why
+        print(f"request queue not processed: {exc}", file=sys.stderr)
+        return 0
+    with todo, done:
         for name in todo.names():
             if not name.endswith(".json"):
                 continue

@@ -68,7 +68,8 @@ class SettingDef:
                 value = value.strip()
             problem = self.validate(value)
             if problem:
-                raise SettingError(f"{self.key}: {problem}", "Invalid value: {problem}", problem=problem)
+                raise SettingError(f"{self.key}: {problem}",
+                                   "Invalid value: check the format described under the field")
         return value
 
 

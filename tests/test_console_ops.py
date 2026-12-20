@@ -141,7 +141,25 @@ def test_portal_sign_in_is_throttled(app, session):
     n = len(binds)
     r = client.post("/portal/login", data={"name": "claude-user", "password": "claude-ad-pass", "lang": "en"})
     assert r.status_code == 401 and len(binds) == n  # locked: AD is not asked, the right password is refused
+    r = client.post("/portal/login", data={"name": "claude-user@example.local", "password": "claude-ad-pass",
+                                           "lang": "en"})
+    assert r.status_code == 401 and len(binds) == n  # the same account by its UPN: still locked
+    from gw.web.pages_session import LIMIT
+
+    for i in range(LIMIT + 5):  # a spray of other names does not lift the lock
+        pages_session.PORTAL_THROTTLE.record(f"spray-{i}", False, 5, 15)
+    r = client.post("/portal/login", data={"name": "claude-user", "password": "claude-ad-pass", "lang": "en"})
+    assert r.status_code == 401
     pages_session.PORTAL_THROTTLE._fails.clear()
+
+
+def test_russian_list_error(app, session):
+    client, *_ = app
+    _owner(session)
+    client.post("/portal/login", data={"name": "claude-user", "password": "claude-ad-pass", "lang": "ru"})
+    token = csrf(client, "/portal/lists/welcome")
+    r = client.post("/portal/lists/welcome", data={"csrf": token, "action": "add", "pattern": "not an address"})
+    assert "expected an address" not in r.text and "Укажите адрес" in r.text
 
 
 def test_list_patterns_are_checked():

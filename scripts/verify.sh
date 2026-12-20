@@ -338,6 +338,13 @@ grep -q '"state": "rejected"' "/var/lib/mkmg/requests-done/$LRID.json" 2>/dev/nu
   && [[ "$(sha256sum /etc/mkmg/mail.key | cut -d' ' -f1)" == "$KEYSUM" ]] && ok "root task: planted link rejected, key untouched" \
   || bad "root task: planted link not rejected ($(cat "/var/lib/mkmg/requests-done/$LRID.json" 2>/dev/null | head -c 200))"
 rm -f "/var/lib/mkmg/requests/$LRID.json" "/var/lib/mkmg/requests-done/$LRID.json"
+# a FIFO planted in the queue does not hold the root task
+FRID="$(date -u +%Y%m%d%H%M%S)-f1f0f1f0"
+runuser -u mkmg -- mkfifo "/var/lib/mkmg/requests/$FRID.json"
+for _ in $(seq 1 60); do [[ -e "/var/lib/mkmg/requests-done/$FRID.json" ]] && break; sleep 1; done
+grep -q '"state": "rejected"' "/var/lib/mkmg/requests-done/$FRID.json" 2>/dev/null && ok "root task: planted FIFO rejected without waiting" \
+  || bad "root task: FIFO not rejected"
+rm -f "/var/lib/mkmg/requests/$FRID.json" "/var/lib/mkmg/requests-done/$FRID.json"
 rm -f "$CJ" "$CJA"
 
 echo "== count: sink 11 (1b: 4, .exe, 2 released spam, report, DKIM, 2 after recovery); blocked 1 (+1 web rule); held 3; queue 0"

@@ -32,6 +32,11 @@ RU: dict[str, str] = _load_ru()
 CATALOGS: dict[str, dict[str, str]] = {"en": {}, "ru": RU}
 
 
+def N_(msgid: str) -> str:
+    """Marks a console text (msgid) carried by an exception or a constant; translated where it is shown."""
+    return msgid
+
+
 def tr(msgid: str, lang: str = "en") -> str:
     """Translate; English (and any missing translation) returns the msgid itself."""
     return CATALOGS.get(lang, {}).get(msgid, msgid)

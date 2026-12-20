@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from gw.db.models import utcnow
 from gw.db.models_rules import ObjectGroup, ObjectItem, Rule, RuleVersion
+from gw.i18n import N_
 from gw.rules.engine import RuleError, prepare_group, prepare_rule
 from gw.rules.store import _audit, _group_dict, _norm_group, _norm_rule, _rule_dict
 from gw.settings import SettingsService
@@ -109,7 +110,8 @@ def save_group(
         raise RuleError("no such group")
     clash = session.scalars(select(ObjectGroup).where(ObjectGroup.name == g["name"])).first()
     if clash is not None and clash.id != group_id:
-        raise RuleError(f"a group named {g['name']!r} already exists")
+        raise RuleError(f"a group named {g['name']!r} already exists",
+                        N_("A group named {name} already exists"), name=g["name"])
     if row is not None and row.kind != g["kind"]:
         raise RuleError("the kind of a group (who / what / when) cannot change")
     old_name = row.name if row is not None else None

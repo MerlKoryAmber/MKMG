@@ -181,3 +181,137 @@
 ✅ Проверено автоматически: ruff чисто; pytest 228 passed; мутации 2 / 1 / 0 / 2; `bash -n` install/uninstall/verify = 0; локальные прогоны входа, ролей, CSRF-next, портала, правил, настроек 59/59, XSS темы, ru-вкладок admin.
 
 👀 Требует ручной проверки: стенд (Cursor не заходил) — вход HTTPS :8006, меню, правило из веба, 403 наблюдателя, очередь/журнал, root apply; UI глазами; живая гонка symlink каталога requests; утечка содержимого через ошибку PEM. Приёмка — человек.
+
+---
+
+# REVIEW: этап 5 (консоль), раунд 2
+
+Исполнитель: Cursor (проверяющий). Автор кода: Claude.
+ТЗ: `docs/cursor/TASK-cursor-review-stage5-round2.md`.
+Предмет: коммит `93194a5` (diff от `bc63f21`) на `feature/stage5-console`. `HEAD` на момент проверки = `9dd98d0` (коммит ТЗ). Отчёт строителя — `docs/agent_reports/stage5/REPORT.md`.
+Время: 20.12.2026, 05:24 МСК.
+Раунд 1 выше не менялся. Код не правился. Мутации — в рабочем дереве, затем `git checkout -- <файл>`. Коммит не делался, стенд не трогался. Дописан только этот раздел.
+
+## Команды и сырые числа
+
+- `git status` на старте и после отката мутаций: чисто. `git diff bc63f21...93194a5 --stat`: **50** файлов, **1163** insertions, **234** deletions.
+- `tools\verify.ps1`: ruff «All checks passed»; pytest **233 passed, 1 skipped** (symlink — только POSIX), 1 warning (`StarletteDeprecationWarning`), 61.67 с; `VERIFY: OK`. Повтор pytest после отката мутаций: **233 passed, 1 skipped**, 57.79 с. Совпало с CHANGELOG/REPORT (233 + 1 Linux).
+- `"C:\Program Files\Git\bin\bash.exe" -n scripts/install.sh` → **0**; `uninstall.sh` → **0**; `verify.sh` → **0**.
+- Мутации (правка → pytest → `git checkout --`):
+  1. Во всех 14 шаблонах с `{% from "macros.html" import ... with context %}` снято ` with context` → **3 failed**. Упали `test_every_page_renders_for_admin[en]`, `[ru]` (`empty CSRF token in a form on /rules`; в списке токенов шапка непустая, формы страницы пустые) и `test_main_form_token_saves`. Совпало с REPORT (макросы без контекста → 3).
+  2. Снята проверка `item.kind not in PORTAL_KINDS` в `_act` → **1 failed**. Упал `test_portal_never_shows_or_releases_a_virus` (`deleted == held`).
+  3. Личные списки без `env.direction == "in"` → **1 failed**. Упал `test_outbound_mail_ignores_personal_lists`.
+  4. Пустой `msgstr` у `"Enter a number"` → **1 failed**. Упал `test_every_interface_string_has_russian` (`['Enter a number']`).
+  5. Снят `PORTAL_THROTTLE.locked` → **1 failed**. Упал `test_portal_sign_in_is_throttled` (после 5 неудач верный пароль дал не 401).
+- Локально (не стенд), без записи в репозиторий:
+  - троттлинг: после 5 неудач `claude-user` ключи `Claude-User` и `  claude-user  ` заблокированы; `CLAUDE-USER` и имя с пробелами по краям + верный пароль → **401**.
+  - после блокировки SAM `claude-user` вход UPN `claude-user@example.local` с верным паролем → **303** `/portal` (отдельный ключ счётчика).
+  - 5 неудач `claude-user`, затем **10001** уникальных имён: `len(_fails)=1`, `locked("claude-user")=False`.
+  - неизвестный логин портала: bind `mkmg-no-such-user-<hex>@invalid`.
+  - ru формы: приоритет 500 → `приоритет — число от 0 до 100`; `spam.max_size_kb=nope` → `Введите число`; короткий пароль и плохое имя — русские тексты `AuthError.ui`; «choose an object type» → `выберите тип объекта`.
+  - ru, ещё английский: LDAP `ad.servers=not a host!!!` поле `ad.servers: expected host or host:port: host!!!`; список `not an address` → `Не сохранено: expected an address...`; дубль группы `blocklist` → `Не сохранено: a group named 'blocklist' already exists`; реле-домен → `Недопустимое значение: not a domain name: not, a, domain`; next hop → `Недопустимое значение: expected [host] or [host]:port, e.g. [10.0.0.5]:25`; битый YAML → `Не сохранено: not valid YAML: ...`.
+  - ru `/admin`: вкладки `Состояние` / `Службы`; литерал `Python` на месте.
+  - без мутации на `/objects/who` токенов CSRF **3**, пустых **0**.
+- Каталог: в `.po` **590** строк `msgid` (включая пустой заголовок) → **589** строк, как REPORT; CHANGELOG пишет 514.
+- Модули: `auth.py` **349**, `pages_filter.py` **320**, `rootreq.py` **277**.
+- `alert(`/`confirm(`/`prompt(` в `src/gw` — пусто. Нейтральный пример `10.0.0.5` в подсказке next hop и `10.0.0.0/8` в подсказке группы.
+- Стенд Cursor не открывал. 92/92 из CHANGELOG — без SSH. Тест `test_root_side_never_follows_links` на этой машине skipped (нет `O_NOFOLLOW`). WSL нет.
+- В конце ТЗ: `tools\graphify.ps1 update .` → граф 1656 узлов.
+
+## Закрытие находок раунда 1
+
+| № | r1 | Статус | Доказательство |
+| --- | --- | --- | --- |
+| 1 | портал удаляет вирус | **закрыто** | `_act` пропускает `kind not in PORTAL_KINDS` при `recipients is not None` (`pages_quarantine.py:75-76`). Тест шлёт delete пачкой и с карточки, state `held`. Мутация 2 → 1 failed. |
+| 2 | вкладки admin без перевода | **закрыто** | `_admin_tabs` зовёт `tr("Status"…)` литералами (`pages_admin.py:68-75`). Прогон ru `/admin`: `Состояние`, `Службы`. Тест `test_russian_admin_tabs_and_errors` ищет четыре русских подписи. |
+| 3 | мутация списков на исходящих не ловилась | **закрыто** | тест: исходящее на `u@example.local` с blocklist. Мутация 3 → 1 failed. |
+| 4 | ошибки форм по-английски | **частично** | приоритет, число настройки, пароль, имя учётки, тип объекта — русский текст. Остались английские фразы: LDAP, списки, дубль группы, `{problem}` валидатора, YAML. См. находку 2 раунда 2. |
+| 5 | портал без троттлинга и с разным временем | **частично** | `_Throttle`, неизвестное имя ходит в AD с UPN `@invalid`, после 5 неудач AD не спрашивают (тест). Обход: SAM и UPN — разные ключи; сброс словаря после 10000 имён. См. находку 1. Регистр и пробелы по краям закрыты. |
+| 6 | сертификат без `O_NOFOLLOW` и лимита | **закрыто** | `install_certificate` читает через `SafeDir.read(..., MAX_PEM)`, отказ без текста исключения (`cli_console.py:147-159`). Веб по-прежнему режет upload до 64 КиБ. |
+| 7 | каталоги requests после `lstat` снова путь | **закрыто** по сути гонки родителя | `SafeDir`: `lstat` + `open(O_DIRECTORY\|O_NOFOLLOW)`, файлы через `dir_fd`. Остаток путей — находки 4–5 (не следование ссылке на секрет). Живую гонку на Linux Cursor не гонял. |
+| 8 | CSRF отвечает текстом про роль | **закрыто** | `StaleForm` → «This form is out of date…»; тест ждёт `out of date`. |
+| 9 | `OK`, `Python`, `gw_id` | **частично** | `OK` → `_("OK")` / «ОК»; `gw_id` подписан «Message ID». `admin.html:11` по-прежнему литерал `Python`. |
+| 10 | нет тестов rename/delete группы | **закрыто** | `test_group_rename_is_carried_into_rules_and_used_group_is_kept`. |
+| 11 | `QUEUE_ID` шире ADR | **закрыто** | ADR-0013 п. 9 приведён к `^[0-9A-Za-z]{6,20}$` (длинные id Postfix). Код не сужали. |
+| 12 | текст блокировки выдаёт учётку | **закрыто** | один текст на неверный пароль и lock (`pages_session.py:95-97`); тест `test_unknown_user_looks_like_wrong_password`. |
+| 13 | откат install не трогает консоль | **закрыто** | `install.sh:270` `systemctl restart mkmg-console`; при отсутствии прошлого релиза консоль останавливается (`:277`). |
+| 14 | тест cookie без `Secure` | **закрыто** | `test_cookie_is_secure_on_https_service`. |
+| 15 | handoff не про этап 5 | **закрыто** | срез 20.12, этап 5, строка Cursor r2. Число строк `auth.py` в хвостах устарело (находка 6). |
+| 16 | объём модулей | **нет** (хвост handoff) | `auth.py` **349** (было 341), `pages_filter.py` **320** (было 317). ТЗ r2: смотреть хвосты. Делить при следующей правке — как записано; факт объёма хуже, не лучше. |
+
+## Находки раунда 2
+
+### критично
+
+Нет. Письмо на разобранных путях не теряется. Обход CSRF/ролей на мутациях ловится. Удаление вируса с портала закрыто тестом, который умеет краснеть.
+
+### важно
+
+1. **Троттлинг портала обходится сменой написания логина и сбросом словаря**  
+   `src/gw/web/pages_session.py:26-41`, `:192-200`, `src/gw/web/auth.py:266-271`  
+   Суть: ключ счётчика — введённое имя (`strip().lower()`), вход принимает и SAM, и UPN одной учётки. Пять неудач по `claude-user` не мешают входу `claude-user@example.local` с верным паролем. Отдельно: при `len(_fails) > 10000` словарь очищается целиком, блокировка реальной учётки снимается; дальше снова bind в AD. Настройка `web.login_max_failures` = 5 для портала тогда не держит перебор. Память ограничена, ценой сброса блокировок. Неизвестное имя на AD уходит как `mkmg-no-such-user-…@invalid` — чужую учётку AD этот bind не запирает (живой AD Cursor не вызывал; в прогоне fake_bind имя оканчивается на `@invalid`). Регистр и пробелы по краям ключ не обходят.  
+   Доказано: после lock SAM вход UPN → 303 `/portal`; после 10001 чужих имён `locked("claude-user")` ложно; `CLAUDE-USER` после lock → 401.  
+   Предлагаю: ключ троттлинга — канонический `owner.upn` (или `dn`), если имя нашлось в `ad_owners`; иначе нормализованная строка. При переполнении вычищать просроченные записи, не все блокировки. Тест: lock по SAM, верный пароль по UPN → 401; после более чем 10000 чужих имён lock реальной учётки на месте.
+
+2. **На ru в типичных ошибках форм остаются английские фразы; тест каталога их не требует**  
+   `src/gw/web/pages_users.py:37-38`, `src/gw/web/labels.py:96-107`, `src/gw/rules/userlists.py:23-37`, `src/gw/rules/edit.py:112`, `src/gw/settings/registry.py:71`, `src/gw/settings/validators.py`, `tests/test_i18n.py:59-60`  
+   Суть: PLAN §4.1 и ТЗ п. 5. `SettingError.ui` / часть `RuleError` переведены (прогон: приоритет, «Введите число», пароль). Вкладка LDAP кладёт в поле сам объект `SettingError`, шаблон печатает CLI-строку `ad.servers: expected host or host:port: …` (на Mail Proxy тот же отказ идёт через `labels.setting_error`). `ListError` без перевода: `Не сохранено: expected an address…`. Дубль имени группы — f-string, Babel его не извлекает. Валидатор подставляет английский `{problem}` в русскую рамку. Ключевые слова извлечения теперь видят `SettingError`/`AuthError`/`RuleError`/`QuarantineError` (мутация пустого «Enter a number» роняет тест), но `ListError` в keywords нет, f-string пропускается с warning. Хвост handoff про «ошибки движка» это покрывает лишь частично: LDAP и списки — обычные формы, не движок.  
+   Доказано: POST ru, тексты выше.  
+   Предлагаю: LDAP — `labels.setting_error`, как `pages_config`; msgid/`ui` у `ListError` и у литералов/шаблонов `RuleError`; валидаторы — msgid, не английская фраза в `{problem}`; в `keywords` добавить `ListError`; тест ru: в ответе LDAP/списка нет `expected host` / `expected an address`.
+
+### мелочь
+
+3. **На русской Administration → Status подпись `Python` без перевода**  
+   `src/gw/web/templates/admin.html:11`  
+   Прогон ru `/admin`: литерал на месте. Хвост находки 9 раунда 1.  
+   Предлагаю: `{{ _("Python") }}` (имя языка исполнения можно оставить, подпись — через каталог).
+
+4. **`SafeDir.read` открывает файл без `O_NONBLOCK`; FIFO в каталоге `mkmg` может задержать root**  
+   `src/gw/rootreq.py:167-171`  
+   `open(O_RDONLY)` на FIFO ждёт писателя; проверка `S_ISREG` идёт уже после open. `mkmg` может положить FIFO в `requests/` или `tls-upload/`. Живой hang Cursor не воспроизводил (нет Linux). По коду `TimeoutStartSec=15min` у `mkmg-root.service`. Почта этим путём не идёт.  
+   Предлагаю: `O_NONBLOCK` при open, затем отказ нерегулярному файлу.
+
+5. **До `SafeDir` root всё ещё трогает каталог путём: `mkdir` / `exists`**  
+   `src/gw/rootreq.py:237-241`  
+   Ссылку на последнем компоненте `SafeDir` отвергает (`lstat` не каталог). Успешная запись root сквозь такую ссылку по этому коду не следует. Если `requests` — ссылка, `exists()` истинно, дальше `RequestError` не пойман — oneshot падает, заявки ждут. Это отказ службы задач, не чтение секрета.  
+   Предлагаю: ловить ошибку открытия каталога, писать отказ в журнал, не ронять разбор остальных заявок без нужды.
+
+6. **Числа в CHANGELOG и handoff не совпадают с деревом**  
+   `CHANGELOG.md` (каталог «514 строк»), `docs/handoff/CURRENT.md` (`auth.py` 341)  
+   В `.po` 589 msgid; `auth.py` 349 строк. На работу консоли не влияет. REPORT пишет 589 — верно.  
+   Предлагаю: поправить числа в CHANGELOG и handoff.
+
+## Разбор по пунктам ТЗ
+
+### 1. Находки раунда 1
+
+Закрыты: 1–3, 6–8, 10–15. Частично: 4 (ошибки форм), 5 (троттлинг), 9 (`Python`). Не закрыта: 16 (модули ещё длиннее; хвост handoff). Таблица выше.
+
+### 2. Пустой CSRF и мутация макросов
+
+Без мутации на странице с формами токены непустые. Мутация «убрать `with context`» роняет `test_every_page_renders_for_admin` на обеих локалях: шапка даёт токен, формы `<main>` — пустые. Третий красный — сохранение токеном из формы страницы. Тест умеет провалиться на том же дефекте, что нашёл UI-прогон.
+
+### 3. `SafeDir` и `install_certificate`
+
+Каталоги `requests`, `requests-done`, `tls-upload`, `tls` открываются дескриптором; файл — `openat` + `O_NOFOLLOW`; запись — временный файл `O_EXCL`, `fchown` на владельца каталога, `renameat`. Сертификат: лимит `MAX_PEM`, отказ без `str(exc)`. `_write_secret` пишет `/etc/mkmg/ad.secret`: каталог `root:mkmg 750`, `mkmg` туда файл не подменит. Другого пути, где root читает или пишет файл по строке внутри каталога, которым владеет `mkmg`, в `run-requests` / `install_certificate` не видно. Остаток: FIFO без `O_NONBLOCK`; `mkdir`/`exists` до дескриптора; Windows-fallback без `dir_fd` (бой — Linux). Symlink-тест на этой ОС skipped; стендовый сценарий — только из CHANGELOG.
+
+### 4. Троттлинг портала
+
+Регистр и крайние пробелы не обходят lock. Рост памяти ограничен 10000 ключами, сброс снимает чужие блокировки. SAM и UPN одной учётки — два бюджета попыток. Неизвестный логин вызывает bind на `@invalid`, не на UPN существующего владельца.
+
+### 5. Переводы ошибок
+
+Типичные отказы правила/пароля/числа на ru русские. LDAP, личный список, дубль группы, текст валидатора, YAML — английские фразы. Тест каталога видит новые msgid `SettingError` (мутация «Enter a number»). `ListError` и f-string извлечение не берёт.
+
+### 6. Гейт
+
+`verify.ps1` зелёный, 233 passed / 1 skipped. `bash -n` трёх скриптов — 0. `graphify.ps1 update .` выполнен. Стендовый `verify.sh` Cursor не запускал.
+
+---
+
+Итог раунда 2: **0 критично / 2 важно / 4 мелочь**. Раунд 1: 7 важно закрыты не все (4 и 5 — частично).
+
+✅ Проверено автоматически: ruff чисто; pytest 233 passed, 1 skipped; мутации CSRF 3 / вирус портала 1 / исходящие списки 1 / каталог 1 / троттлинг 1; `bash -n` = 0; локальные прогоны троттлинга (SAM/UPN, сброс 10001, `@invalid`) и ru-ошибок форм.
+
+👀 Требует ручной проверки: стенд (Cursor не заходил); UI глазами; hang root на FIFO; symlink-тест на Linux. Приёмка — человек.
+

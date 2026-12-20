@@ -37,10 +37,15 @@ class _Throttle:
             n, _until = self._fails.get(key, (0, 0.0))
             n += 1
             self._fails[key] = (0, time.monotonic() + minutes * 60) if n >= max_failures else (n, 0.0)
-            if len(self._fails) > 10000:  # bounded memory under a spray of names
-                self._fails.clear()
+            if len(self._fails) > LIMIT:  # bounded memory under a spray of names: never drop a running lock
+                now = time.monotonic()
+                for k in [k for k, (_n, until) in self._fails.items() if until <= now]:
+                    if len(self._fails) <= LIMIT // 2:
+                        break
+                    del self._fails[k]
 
 
+LIMIT = 10000
 PORTAL_THROTTLE = _Throttle()
 router = APIRouter()
 
@@ -189,7 +194,9 @@ async def portal_login(request: Request):
         s = SettingsService(session)
         owner = auth.portal_owner(session, name) if s.get("web.portal") == "on" else None
         ok = False
-        if not PORTAL_THROTTLE.locked(name):
+        # one counter per account: SAM, UPN and any of its addresses lead to the same key
+        key = owner.dn if owner is not None else name
+        if not PORTAL_THROTTLE.locked(key):
             bind = w.extra.get("ad_bind") or ad.user_bind
             servers = tuple(x.strip() for x in s.get("ad.servers").replace(";", ",").split(",") if x.strip())
             # an unknown name costs the same AD round trip (a name that cannot exist): no timing hint
@@ -197,7 +204,7 @@ async def portal_login(request: Request):
                    else f"mkmg-no-such-user-{secrets.token_hex(8)}@invalid")
             ok = bind(servers, s.get("ad.security"), s.get("ad.timeout_seconds"), upn, password)
             ok = ok and owner is not None and bool(owner.upn)
-            PORTAL_THROTTLE.record(name, ok, s.get("web.login_max_failures"), s.get("web.lockout_minutes"))
+            PORTAL_THROTTLE.record(key, ok, s.get("web.login_max_failures"), s.get("web.lockout_minutes"))
         if not ok:
             request.state.principal = None
             return render(

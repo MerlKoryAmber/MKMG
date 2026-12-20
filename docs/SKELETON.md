@@ -85,7 +85,7 @@
 | `deploy/systemd/mkmg-web.service`, `mkmg-policy.service`, `mkmg-test-sink.service` | юниты: веб, policy+выкачка AD, тестовый приёмник (только `--test-sink`) |
 | `mkmg-console.service`, `mkmg-root.path` + `mkmg-root.service` | консоль HTTPS (mkmg, группа systemd-journal); root-задачи по файлам запросов |
 | `/var/lib/mkmg/tls/console.{crt,key}`, `requests/`, `requests-done/`, `tls-upload/` | сертификат консоли (самоподписанный до замены), очередь запросов к root |
-| `scripts/verify.sh --rcpt ящик@домен` | стендовый гейт (только лаборатория с sink): 92 проверки (PASS) с этапа 5, при любом выходе — восстановление стенда (trap EXIT), синтетика `claude-verify-` убирается |
+| `scripts/verify.sh --rcpt ящик@домен` | стендовый гейт (только лаборатория с sink): 93 проверки (PASS) с этапа 5, при любом выходе — восстановление стенда (trap EXIT), синтетика `claude-verify-` убирается |
 | `/etc/mkmg/ad.secret`, `/etc/mkmg/tls/` | пароль учётки AD (root:mkmg 640); самоподписанный сертификат SMTP |
 | `/etc/mkmg/mail.key`, `/var/lib/mkmg/quarantine/` | ключ карантина (root:mkmg 640, создаётся один раз, бэкапить вместе с данными); зашифрованные письма |
 | `mkmg-quarantine.timer` | 07:00 ежедневно: истечение срока и сводки |

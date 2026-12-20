@@ -35,7 +35,8 @@ def _users_page(request: Request, p, tab: str, error: str = "", status: int = 20
         users = list(session.scalars(select(ConsoleUser).order_by(ConsoleUser.name)))
         svc = SettingsService(session)
         fields = [
-            field_view(svc, k, p.language, (posted or {}).get(k), (errors or {}).get(k, "")) for k in AD_KEYS
+            field_view(svc, k, p.language, (posted or {}).get(k),
+                   labels.setting_error((errors or {}).get(k), p.language)) for k in AD_KEYS
         ]
         state = ad.state(session)
         count = ad.count(session)

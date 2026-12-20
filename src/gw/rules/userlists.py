@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from gw.db.models import Audit, utcnow
 from gw.db.models_console import UserList
+from gw.i18n import N_
 
 KINDS = ("welcome", "block")
 DELTA = {"welcome": -100.0, "block": 100.0}
@@ -21,6 +22,12 @@ _PATTERN = re.compile(r"^(\*\.)?[a-z0-9._%+\-]+(@[a-z0-9.\-]+)?$")
 
 
 class ListError(ValueError):
+    def __init__(self, message: str, ui: str | None = None) -> None:
+        super().__init__(message)
+        self.ui = ui
+        self.params: dict[str, object] = {}
+
+
     pass
 
 
@@ -34,7 +41,8 @@ def owner_key(directory, address: str) -> list[str]:
 def normalise(pattern: str) -> str:
     p = pattern.strip().lower()
     if not p or not _PATTERN.match(p) or ("@" in p and p.startswith("*.")):
-        raise ListError("expected an address (user@example.org), a domain (example.org) or *.example.org")
+        raise ListError("expected an address (user@example.org), a domain (example.org) or *.example.org",
+                        N_("Enter an address (user@example.org), a domain (example.org) or *.example.org"))
     return p
 
 

@@ -30,6 +30,11 @@ FIELD_KIND = {"from": "who", "to": "who", "what": "what", "when": "when"}
 class RuleError(ValueError):
     """A rule or group that cannot be loaded; the message is deferred, never let through unchecked."""
 
+    def __init__(self, message: str, ui: str | None = None, **params: object) -> None:
+        super().__init__(message)
+        self.ui = ui
+        self.params = params
+
 
 @dataclass(frozen=True)
 class Group:
