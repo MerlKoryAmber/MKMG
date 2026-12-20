@@ -72,10 +72,16 @@ def root(request: Request):
 
 
 @router.get("/login")
-def login_page(request: Request, next: str = ""):
+def login_page(request: Request, next: str = "", out: str = ""):
     from gw.web.core import _lang_of
 
     lang = _lang_of(request, web(request))
+    if web(request).extra.get("dev_passwordless") and not out:
+        # lab mode: no sign-in page at all — straight in as the first enabled administrator
+        users = _dev_users(request)
+        admin = [u for u in users if u["role"] == "admin"]
+        if admin:
+            return _dev_sign_in(request, admin[0]["name"], lang, _safe_next(next, "") if next else "")
     return render(
         request,
         "login.html",
@@ -141,18 +147,22 @@ async def login_dev(request: Request):
     if not web(request).extra.get("dev_passwordless"):
         raise HTTPException(status_code=404)
     if request.method != "POST":
-        return RedirectResponse("/login", status_code=303)
+        return RedirectResponse("/login?out=1", status_code=303)
     data = await request.form()
     lang = str(data.get("lang", "en"))
     lang = lang if lang in LANGUAGES else "en"
+    return _dev_sign_in(request, str(data.get("name", "")), lang, "")
+
+
+def _dev_sign_in(request: Request, name: str, lang: str, target: str):
     with web(request).factory() as session:
-        user = auth.login_dev(session, str(data.get("name", "")))
+        user = auth.login_dev(session, name)
         if user is None:
-            return RedirectResponse("/login", status_code=303)
+            return RedirectResponse("/login?out=1", status_code=303)
         lang = user.language or lang
         token = auth.new_session(session, "console", user.name, user.role, lang)
         can = auth.Principal("console", user.name, user.role, lang, "").can
-    resp = RedirectResponse(nav.first_page(can), status_code=303)
+    resp = RedirectResponse(target or nav.first_page(can), status_code=303)
     _set_cookie(resp, request, token, lang)
     return resp
 
@@ -164,7 +174,8 @@ async def logout(request: Request):
         await form(request, p)
         with web(request).factory() as session:
             auth.end_session(session, request.cookies.get(COOKIE))
-    resp = RedirectResponse("/login", status_code=303)
+    resp = RedirectResponse("/login?out=1" if web(request).extra.get("dev_passwordless") else "/login",
+                            status_code=303)
     resp.delete_cookie(COOKIE, path="/")
     return resp
 

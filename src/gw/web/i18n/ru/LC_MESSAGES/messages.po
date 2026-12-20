@@ -2247,3 +2247,6 @@ msgstr "Вход без пароля (режим разработки)"
 msgid "sign-in"
 msgstr "вход"
 
+msgid "Sign in with a password"
+msgstr "Войти с паролем"
+

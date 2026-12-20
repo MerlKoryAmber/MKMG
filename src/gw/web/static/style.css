@@ -127,10 +127,12 @@ table.kv td:first-child { color: var(--muted); width: 220px; }
 pre.log { background: #0f1b2e; color: #d8dee8; padding: 12px; border-radius: 8px; overflow: auto; max-height: 65vh; font-size: 12px; }
 
 /* --- login --- */
-.login-page { min-height: 100vh; display: flex; flex-wrap: wrap; gap: 18px; align-items: center; justify-content: center; align-content: center; background: var(--ir-primary); }
-.login-page .dev-banner { flex-basis: 100%; text-align: center; }
+.login-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--ir-primary); }
+.login-page .dev-banner { position: fixed; top: 0; left: 0; right: 0; text-align: center; }
 .dev-banner { background: var(--err); color: #fff; font-weight: 600; padding: 8px 14px; }
 .dev-box button { margin-bottom: 8px; }
+.dev-password { margin-top: 10px; }
+.dev-password summary { cursor: pointer; color: var(--muted, #667); margin-bottom: 10px; }
 .login-box { width: min(380px, 92vw); background: var(--surface); border-radius: 10px; padding: 28px 28px 22px; }
 .login-box .brand-title { color: var(--ir-primary); margin-bottom: 4px; }
 .login-box .field { max-width: none; }
