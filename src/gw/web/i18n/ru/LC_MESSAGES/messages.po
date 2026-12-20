@@ -2132,7 +2132,7 @@ msgid "Other action"
 msgstr "Другое действие"
 
 msgid "The administrator"
-msgstr "Администратору"
+msgstr "Администратора"
 
 msgid "Model file"
 msgstr "Файл модели"
