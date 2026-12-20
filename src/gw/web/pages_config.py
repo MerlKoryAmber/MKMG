@@ -30,6 +30,7 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                 "Options",
                 [
                     "ui.default_language",
+                    "ui.default_theme",
                     "rules.timezone",
                     "notify.language",
                     "notify.admin_address",
@@ -149,6 +150,10 @@ CHOICE_LABELS = {
     "on": "On",
     "en": "English",
     "ru": "Русский",
+    "standard": "Standard",
+    "forest": "Forest",
+    "steampunk": "Steampunk",
+    "itheme": "ITheme",
     "recursive": "Own recursive resolver",
     "forward": "Forward to the system resolvers",
     "ldaps": "LDAPS (TLS)",

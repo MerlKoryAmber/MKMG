@@ -2338,3 +2338,24 @@ msgstr "Доверенная сеть"
 msgid "Network"
 msgstr "Сеть"
 
+msgid "Theme"
+msgstr "Тема"
+
+msgid "Default theme"
+msgstr "Тема по умолчанию"
+
+msgid "Colour theme of the console for users who have not chosen one in their menu (as in MK 2FA)."
+msgstr "Цветовая тема консоли для пользователей, которые не выбрали свою в меню (как в MK 2FA)."
+
+msgid "Standard"
+msgstr "Standard"
+
+msgid "Forest"
+msgstr "Forest"
+
+msgid "Steampunk"
+msgstr "Steampunk"
+
+msgid "ITheme"
+msgstr "ITheme"
+

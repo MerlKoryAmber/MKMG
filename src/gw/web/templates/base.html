@@ -1,15 +1,17 @@
 <!DOCTYPE html>
-<html lang="{{ lang }}">
+<html lang="{{ lang }}" data-theme="{{ theme }}"{% if p %} data-user="{{ p.name }}"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }} — MK MG</title>
+<script src="/static/mk-themes/theme.js"></script>
+<link rel="stylesheet" href="/static/mk-themes/themes.css">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body{% if dev_passwordless %} class="dev-on"{% endif %}>
 {% if dev_passwordless %}<div class="dev-banner" role="alert">{{ _("Development mode: sign-in without a password. Lab only — turn it off with install.sh --dev-passwordless off.") }}</div>{% endif %}
 <div class="app-shell">
-  <aside class="sidebar">
+  <aside class="sidebar mk-themed-side">
     <div class="sidebar-brand">
       <div class="brand-title">MK <span>MG</span></div>
       <div class="brand-sub">{{ _("Mail gateway") }} {{ version }}</div>
@@ -34,8 +36,8 @@
       {% endblock %}
     </nav>
   </aside>
-  <div class="main">
-    <header class="topbar">
+  <div class="main mk-themed-body">
+    <header class="topbar mk-themed-header">
       <h1>{% if nav_top and nav_child %}<span class="crumb">{{ t(nav_top.label) }} / </span>{% endif %}{{ title }}</h1>
       <div class="user-menu">
         {% if p %}
@@ -52,6 +54,11 @@
               <option value="ru"{% if lang == 'ru' %} selected{% endif %}>Русский</option>
             </select>
           </form>
+          <label class="user-menu-theme">{{ _("Theme") }}
+            <select data-theme-select>
+              {% for t, label in themes %}<option value="{{ t }}">{{ label }}</option>{% endfor %}
+            </select>
+          </label>
           <form method="post" action="{% if p.kind == 'portal' %}/portal/logout{% else %}/logout{% endif %}">
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <button type="submit" class="user-menu-item" role="menuitem">{{ _("Sign out") }}</button>

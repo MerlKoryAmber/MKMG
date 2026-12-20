@@ -1,9 +1,11 @@
 <!DOCTYPE html>
-<html lang="{{ lang }}">
+<html lang="{{ lang }}" data-theme="{{ theme }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }} — MK MG</title>
+<script src="/static/mk-themes/theme.js"></script>
+<link rel="stylesheet" href="/static/mk-themes/themes.css">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body{% if dev_passwordless %} class="dev-on"{% endif %}>

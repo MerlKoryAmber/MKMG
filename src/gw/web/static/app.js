@@ -80,6 +80,12 @@
     });
   }
 
+  // theme for yourself (mk-themes): kept in the browser per user, the console default comes from the server
+  document.querySelectorAll("select[data-theme-select]").forEach(function (sel) {
+    if (window.mkTheme) { sel.value = window.mkTheme.get(); }
+    sel.addEventListener("change", function () { if (window.mkTheme) { window.mkTheme.set(sel.value); } });
+  });
+
   // sortable tables: click a column header (numbers, dates dd.mm.yyyy / yyyy-mm-dd and text)
   function sortKey(text) {
     var s = text.replace(/[\u00a0\u2011]/g, function (c) { return c === "\u2011" ? "-" : " "; }).trim();

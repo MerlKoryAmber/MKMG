@@ -47,6 +47,10 @@ class Forbidden(Exception):
     pass
 
 
+# mk-themes (static/mk-themes): id → name shown in the menu (names of the themes, not translated)
+THEMES = (("standard", "Standard"), ("forest", "Forest"), ("steampunk", "Steampunk"), ("itheme", "ITheme"))
+
+
 @dataclass
 class Web:
     factory: sessionmaker[Session]
@@ -103,7 +107,9 @@ def render(
     w = web(request)
     lang = p.language if p is not None else _lang_of(request, w)
     with w.factory() as session:
-        tz = ZoneInfo(SettingsService(session).get("rules.timezone"))
+        svc = SettingsService(session)
+        tz = ZoneInfo(svc.get("rules.timezone"))
+        theme = svc.get("ui.default_theme")
     path = request.url.path
     top, child = nav.find(path)
     data = {
@@ -113,6 +119,8 @@ def render(
         "title": title,
         "path": path,
         "version": __version__,
+        "theme": theme,
+        "themes": THEMES,
         # lab sign-in without a password: the console only, the mailbox owner's portal stays as it was
         "dev_passwordless": bool(w.extra.get("dev_passwordless")) and not path.startswith("/portal")
         and (p is None or p.kind == "console"),
