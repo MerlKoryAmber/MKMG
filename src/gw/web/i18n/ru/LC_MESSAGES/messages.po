@@ -2977,15 +2977,6 @@ msgstr "GBUdb Truncate: адреса с очень плохой историей
 msgid "Known open lists"
 msgstr "Известные открытые списки"
 
-msgid ""
-"Lists asked when a client connects (postscreen). Each list that knows the client adds its weight; a "
-"negative weight (allowlist) subtracts. Return codes: only these answers count (empty: any). No rows: no "
-"blocklist check. Add from the known lists below or your own."
-msgstr ""
-"Списки, которые опрашиваются при подключении клиента (postscreen). Каждый список, где есть клиент, "
-"добавляет свой вес; отрицательный вес (белый список) вычитает. Коды ответа: считаются только эти ответы "
-"(пусто — любой). Нет строк — проверки нет. Добавьте из известных списков ниже или свой."
-
 msgid "Mailspike allowlist: servers with a good reputation lower the score."
 msgstr "Белый список Mailspike: серверы с хорошей репутацией снижают сумму."
 
@@ -3025,4 +3016,16 @@ msgstr ""
 "Шлюз пересылает DNS-запросы другим резолверам (Почтовый прокси → Параметры → Резолвер для проверок). "
 "Spamhaus и некоторые другие списки не отвечают через публичные резолверы — тогда их ответ не засчитывается."
 " Для них нужен собственный рекурсивный резолвер."
+
+msgid ""
+"Lists asked when a client connects (postscreen). Each list that knows the client adds its weight; a "
+"negative weight (allowlist) subtracts. Return codes: only these answers count (empty: any), four parts, "
+"e.g. 127.0.0.2, a range 127.0.0.[2..11] or choices 127.0.0.[2;4]. Weight from -20 to 20; each zone with the"
+" same codes once. No rows: no blocklist check. Add from the known lists below or your own."
+msgstr ""
+"Списки, которые опрашиваются при подключении клиента (postscreen). Каждый список, где есть клиент, "
+"добавляет свой вес; отрицательный вес (белый список) вычитает. Коды ответа: считаются только эти ответы "
+"(пусто — любой), четыре части, например 127.0.0.2, диапазон 127.0.0.[2..11] или варианты 127.0.0.[2;4]. Вес"
+" от −20 до 20; каждая зона с теми же кодами — один раз. Нет строк — проверки нет. Добавьте из известных "
+"списков ниже или свой."
 

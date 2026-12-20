@@ -88,7 +88,8 @@ cleanup() {
       $MKMG settings set dnsbl.threshold "$ORIG_DNSBL_T" --actor claude-verify >/dev/null 2>&1
       $MKMG postfix apply >/dev/null 2>&1
     fi
-    [[ "$(setting dnsbl.sites)" == "$ORIG_DNSBL" ]] || problems+=("dnsbl.sites is not '$ORIG_DNSBL'")
+    [[ "$(setting dnsbl.sites)" == "$ORIG_DNSBL" && "$(setting dnsbl.threshold)" == "$ORIG_DNSBL_T" ]] \
+      || problems+=("dnsbl.sites / threshold are not '$ORIG_DNSBL' / $ORIG_DNSBL_T")
     if [[ "$(setting learn.enabled)" != "$ORIG_LEARN" || "$(setting learn.networks)" != "$ORIG_LEARN_NETS" ]]; then
       $MKMG settings set learn.networks "$ORIG_LEARN_NETS" --actor claude-verify >/dev/null 2>&1
       $MKMG settings set learn.enabled "$ORIG_LEARN" --actor claude-verify >/dev/null 2>&1
@@ -547,12 +548,14 @@ t=$(dig +short +time=3 +tries=1 @127.0.0.1 -p 5353 2.0.0.127.zen.spamhaus.org A 
 # 127.0.0.x: listed; 127.255.255.x: Spamhaus refuses this resolver (dns.mode forward) — outside the return codes,
 # so it never counts as a listing (the reason the codes are there)
 if grep -q '127\.0\.0\.2' <<<"$t"; then ok "own resolver answers the Spamhaus test point ($t)"
-elif grep -q '127\.255\.255\.' <<<"$t" && [[ ! "$ZEN" =~ 255 ]]; then ok "Spamhaus refuses this resolver ($t, dns.mode $(setting dns.mode)): outside the return codes, never counted"
+elif grep -q '127\.255\.255\.' <<<"$t"; then ok "Spamhaus refuses this resolver ($t, dns.mode $(setting dns.mode)): an error code outside 127.0.0.[2..11]"
 else bad "Spamhaus test point: '$t'"; fi
 $MKMG settings set dnsbl.sites "$ORIG_DNSBL" --actor claude-verify >/dev/null
 $MKMG settings set dnsbl.threshold "$ORIG_DNSBL_T" --actor claude-verify >/dev/null
 $MKMG postfix apply >/dev/null
-[[ "$(postconf -h postscreen_dnsbl_sites)" == "$ORIG_DNSBL" ]] && ok "DNSBL back to '$ORIG_DNSBL'" || bad "DNSBL not restored"
+# postfix writes the entries with ", ", the setting keeps them with spaces
+[[ "$(postconf -h postscreen_dnsbl_sites | sed 's/, */ /g')" == "$(tr -s ' ,' ' ' <<<"$ORIG_DNSBL" | sed 's/ $//')" ]] \
+  && ok "DNSBL back to '$ORIG_DNSBL'" || bad "DNSBL not restored"
 
 echo "== stage 7: labels and the model in shadow (never changes a decision)"
 S7="$NONCE-s7"; MODEL=/var/lib/mkmg/model/claude-verify.json

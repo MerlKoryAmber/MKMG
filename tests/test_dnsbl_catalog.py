@@ -21,8 +21,14 @@ def test_entries_round_trip_and_validation():
     assert joined == value and "main list" in notes
     assert v.dnsbl_sites(value) is None
     for bad in ("a.example.org*50", "a.example.org a.example.org*2", "not a zone", "x.example.org=abc",
-                "x.example.org;reject"):
+                "x.example.org;reject", "z.org=127.0.0", "z.org=[2..11", "z.org=...", "z.org=127.0.0.2;127.0.0.3",
+                "z.org=999.0.0.2", "z.org=127.0.0.[11..2]", "x.com=[2..3]", "127.0.0.3*2", "z.org=127.0.0.[]"):
         assert v.dnsbl_sites(bad) is not None, bad
+    for good in ("z.org=127.0.0.[2;4]", "z.org=127.0.[0..255].[2..3]*-2", "z.org=127.0.0.2*20"):
+        assert v.dnsbl_sites(good) is None, good
+    # a comma or space in a cell never splits one list into two: the entry fails instead
+    joined, _n = sf.join_rows(sf.DNSBL, [["z.org", "127.0.0.2,127.0.0.3", "2", "note"]])
+    assert v.dnsbl_sites(joined) is not None and len(sf.rows(sf.DNSBL, joined)) == 1
 
 
 def test_catalogue_entries_are_valid_and_nothing_is_on_by_default(session):

@@ -139,6 +139,8 @@ def join_rows(key: str, entries: list[list[str]]) -> tuple[str, str]:
             zone, codes, weight = zone.strip().lower(), codes.strip(), weight.strip() or "1"
             if not zone:
                 continue
+            # a space or comma inside a cell would split one list into two: make it fail the check instead
+            zone, codes, weight = (re.sub(r"[\s,]+", "_", x) for x in (zone, codes, weight))
             parts.append(zone + (f"={codes}" if codes else "") + ("" if weight == "1" else f"*{weight}"))
             ident = f"{zone}={codes}".lower()
             note = e[3] if len(e) > 3 else ""

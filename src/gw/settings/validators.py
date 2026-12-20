@@ -16,7 +16,11 @@ _HOST = re.compile(rf"^(?:{_LABEL}\.)*{_LABEL}$")
 _NEXT_HOP = re.compile(
     rf"^(?:\[(?P<host>[A-Za-z0-9.\-:]+)\]|(?P<mx>(?:{_LABEL}\.)+{_LABEL}))(?::(?P<port>\d{{1,5}}))?$"
 )
-_DNSBL = re.compile(rf"^(?P<zone>(?:{_LABEL}\.)+{_LABEL})(?:=[0-9.;\[\]]+)?(?:\*-?\d+)?$")
+# postscreen_dnsbl_sites: zone[=d.d.d.d][*weight]; an octet is n or [n;n..m;...]
+# (postscreen dies on bad syntax, and postfix check does not see it)
+_DNSBL = re.compile(r"^(?P<zone>[^=*]+)(?:=(?P<codes>[^*]+))?(?:\*(?P<weight>-?\d{1,3}))?$")
+# the last label is not numeric: "127.0.0.3" is a stray code, not a zone
+_ZONE = re.compile(rf"^(?:{_LABEL}\.)+[A-Za-z](?:[A-Za-z0-9-]{{0,61}}[A-Za-z0-9])?$")
 _DN = re.compile(r"^(?:[A-Za-z]+=[^,=]+)(?:,[A-Za-z]+=[^,=]+)*$")
 
 
@@ -65,8 +69,35 @@ def hostname_or_empty(value: str) -> str | None:
     return None if _DOMAIN.match(value) else "expected a fully qualified host name, e.g. mx.example.local"
 
 
+def _octet(text: str) -> bool:
+    def num(s: str) -> int | None:
+        return int(s) if s.isdigit() and len(s) <= 3 and int(s) <= 255 else None
+
+    if num(text) is not None:
+        return True
+    if not (text.startswith("[") and text.endswith("]")) or len(text) < 3:
+        return False
+    for part in text[1:-1].split(";"):
+        low, dots, high = part.partition("..")
+        a, b = num(low), (num(high) if dots else num(low))
+        if a is None or b is None or a > b:
+            return False
+    return True
+
+
+def _dnsbl_entry(entry: str) -> bool:
+    m = _DNSBL.match(entry)
+    if not m or not _ZONE.match(m.group("zone")):
+        return False
+    codes = m.group("codes")
+    if codes is None:
+        return True
+    parts = re.findall(r"\[[^\]]*\]|[^.\[\]]+", codes)  # a range [2..11] holds dots of its own
+    return len(parts) == 4 and ".".join(parts) == codes and all(_octet(o) for o in parts)
+
+
 def dnsbl_sites(value: str) -> str | None:
-    bad = [s for s in items(value) if not _DNSBL.match(s)]
+    bad = [s for s in items(value) if not _dnsbl_entry(s)]
     if bad:
         return f"not a DNSBL entry (zone, zone=ip, zone*weight): {', '.join(bad)}"
     heavy = [s for s in items(value) if "*" in s and abs(int(s.rpartition("*")[2])) > 20]
