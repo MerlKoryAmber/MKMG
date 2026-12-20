@@ -41,6 +41,9 @@ LAST_TRAIN_EXISTED=0; [[ -e /var/lib/mkmg/model/last_train.json ]] && LAST_TRAIN
 CANDIDATE_EXISTED=0; [[ -e /var/lib/mkmg/model/candidate.json ]] && CANDIDATE_EXISTED=1
 FW_BEFORE=$(firewall-cmd --list-ports 2>/dev/null)
 RULES_BAK=$(mktemp /root/claude-verify-rules.XXXXXX)
+for m in candidate last_train; do  # the owner's files come back as they were
+  [[ -e /var/lib/mkmg/model/$m.json ]] && cp -p /var/lib/mkmg/model/$m.json "$RULES_BAK.$m"
+done
 PORT=$(sed -n 's/^MKMG_WEB_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null); PORT=${PORT:-8600}
 CONSOLE_PORT=$(sed -n 's/^MKMG_CONSOLE_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null); CONSOLE_PORT=${CONSOLE_PORT:-8006}
 restore_thresholds() {  # mid first: the three thresholds must stay in order low <= mid <= high
@@ -88,6 +91,9 @@ cleanup() {
     runuser -u mkmg -- psql -qtA -d mkmg -c "delete from labels where source = 'port' and id > $LEARN_MAXID" >/dev/null 2>&1
     ((LAST_TRAIN_EXISTED)) || rm -f /var/lib/mkmg/model/last_train.json
     ((CANDIDATE_EXISTED)) || rm -f /var/lib/mkmg/model/candidate.json
+    for m in candidate last_train; do
+      [[ -e "$RULES_BAK.$m" ]] && cp -p "$RULES_BAK.$m" /var/lib/mkmg/model/$m.json && rm -f "$RULES_BAK.$m"
+    done
     [[ "$(firewall-cmd --list-ports 2>/dev/null)" == "$FW_BEFORE" ]] || problems+=("firewalld ports differ from before the run")
     if [[ -s "$RULES_BAK" ]] && ! diff -q <($MKMG rules export 2>/dev/null) "$RULES_BAK" >/dev/null; then
       $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null 2>&1 \

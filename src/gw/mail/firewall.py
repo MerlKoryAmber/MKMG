@@ -19,6 +19,8 @@ def port_busy(port: int) -> bool:
     for family, addr in ((socket.AF_INET, "0.0.0.0"), (socket.AF_INET6, "::")):  # noqa: S104 — a bind probe
         try:
             with socket.socket(family, socket.SOCK_STREAM) as s:
+                # only a listener counts: TIME_WAIT leftovers of the last samples must not block an apply
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 s.bind((addr, port))
         except OSError as exc:
             if exc.errno in (98, 48, 10048):  # EADDRINUSE on Linux / BSD / Windows
@@ -45,15 +47,19 @@ def sync_learn_port(port: int, run=subprocess.run, managed: Path = MANAGED, stat
             if want else ""
     if run(["systemctl", "is-active", "--quiet", "firewalld"], check=False).returncode != 0:
         return "firewall: firewalld is not running, nothing changed"
-    notes = []
+    notes, failed = [], []
     if prev:
-        if not _both(run, "remove", prev):  # keep the state: the next apply (or uninstall) tries again
-            return f"firewall: could not close {prev}; it stays recorded in {state}"
-        state.unlink(missing_ok=True)
-        notes.append(f"closed {prev}")
+        if _both(run, "remove", prev):
+            state.unlink(missing_ok=True)
+            notes.append(f"closed {prev}")
+        else:  # keep the state: the next apply (or uninstall) tries again
+            failed.append(f"could not close {prev} (still recorded in {state})")
     if want:
-        if not _both(run, "add", want):
-            return "firewall: could not open " + want
-        state.write_text(want + "\n", encoding="utf-8")
-        notes.append(f"opened {want}")
-    return "firewall: " + ", ".join(notes) + " (no reload)"
+        if _both(run, "add", want):
+            if not failed:  # one recorded port: a failed close keeps the old one for the next try
+                state.write_text(want + "\n", encoding="utf-8")
+            notes.append(f"opened {want}")
+        else:
+            failed.append(f"could not open {want}")
+    text = "firewall: " + ", ".join(notes + failed) + " (no reload)"
+    return ("ERROR " + text) if failed else text

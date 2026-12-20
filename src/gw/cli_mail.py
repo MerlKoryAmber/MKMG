@@ -121,7 +121,9 @@ def cmd_postfix_apply(cfg: config.BootstrapConfig, _args: argparse.Namespace) ->
 
         note = firewall.sync_learn_port(postfix.learn_port_of(files["master.cf"]))
         if note:
-            print(note)
+            print(note, file=sys.stderr if note.startswith("ERROR") else sys.stdout)
+        if note.startswith("ERROR"):
+            return 1
     return 0 if ok else 1
 
 

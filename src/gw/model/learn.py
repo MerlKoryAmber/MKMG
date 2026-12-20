@@ -8,6 +8,7 @@ attachment): MIME, antivirus, SpamAssassin. Only the features are kept as a ``sp
 from __future__ import annotations
 
 import json
+import re
 import secrets
 from datetime import UTC, datetime
 from email import policy
@@ -23,12 +24,18 @@ SOURCE = "port"
 SOURCES = ("mime", "antivirus", "spam")
 
 
+_HEADER = re.compile(rb"^[!-9;-~]+:")
+
+
 def sample_of(raw: bytes) -> bytes:
     """The forwarded message when the sample carries one as an attachment, otherwise the message itself."""
     try:
-        msg = BytesParser(policy=policy.compat32).parsebytes(raw)
+        return _inner(BytesParser(policy=policy.compat32).parsebytes(raw)) or raw
     except Exception:  # noqa: BLE001 — a broken sample is learnt as it is
         return raw
+
+
+def _inner(msg) -> bytes | None:
     for part in msg.walk():
         if part.get_content_type() == "message/rfc822":
             inner = part.get_payload()
@@ -38,9 +45,9 @@ def sample_of(raw: bytes) -> bytes:
         name = (part.get_filename() or "").lower()
         if name.endswith(".eml") and not part.is_multipart():
             data = part.get_payload(decode=True)
-            if isinstance(data, bytes) and b":" in data.split(b"\n", 1)[0]:
+            if isinstance(data, bytes) and _HEADER.match(data):
                 return data
-    return raw
+    return None
 
 
 def learn(session: Session, raw: bytes, services: checks.Services | None = None) -> str:

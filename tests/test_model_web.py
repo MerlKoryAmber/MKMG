@@ -295,4 +295,15 @@ def test_firewall_failed_close_is_kept(tmp_path):
         return type("R", (), {"returncode": 1 if "--remove-port=2525/tcp" in " ".join(cmd) else 0})()
 
     note = firewall.sync_learn_port(0, run_, managed, state)
-    assert "could not close" in note and state.exists()
+    assert note.startswith("ERROR") and "could not close" in note and state.exists()
+    note = firewall.sync_learn_port(2600, run_, managed, state)  # the new port is still opened
+    assert "opened 2600/tcp" in note and state.read_text().strip() == "2525/tcp"
+
+
+def test_port_busy_ignores_a_free_port_and_sees_a_listener():
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    assert not firewall.port_busy(port)

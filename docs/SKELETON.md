@@ -61,7 +61,7 @@
 | `mail/spf.py` | SPF на RCPT (pyspf через свой резолвер), один раз на транзакцию |
 | `mail/services_conf.py` | `mkmg checks apply`: SpamAssassin `mkmg.cf` (+ свои баллы `spam.custom_scores`; не прошёл `--lint` — прежний файл), freshclam, Unbound (`dns.mode`) |
 | `model/manage.py` | модель из веба (ADR-0018): кандидат, применить, вернуть, расписание и автоприменение, состояние |
-| `model/learn.py` | порт обучения: образец (или вложенное `message/rfc822`) → метка `spam` источника `port`, без текста |
+| `model/learn.py` | порт обучения: образец (или вложенное `message/rfc822` / вложение `*.eml`) → метка `spam` источника `port`, без текста |
 | `mail/firewall.py` | порт обучения в firewalld: только `--add-port/--remove-port`, свой порт в `/etc/mkmg/firewall-learn-port` |
 | `web/pages_model.py` | Детектор спама → Модель: кнопки (задачи root `model-*`), сверка модели и SpamAssassin, удаление меток |
 | `settings/check_defs.py` | настройки проверок: антивирус, спам, SPF, `dns.mode`, `av.update_mirror`, свои баллы SpamAssassin `spam.custom_scores` (+ `.comments`) |

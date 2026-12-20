@@ -111,7 +111,8 @@ def cmd_rules_test(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int
             raise ValueError("--at needs a time zone, e.g. 2026-12-21T01:30+03:00")
         facts = F.build(raw, args.direction, args.sender, args.client or None, _verdicts(results, allowed),
                         received_at=at)
-        shown = (f"{r.source}={r.result}" + (f"/{r.score:.1f}" if r.score is not None else "")
+        shown = (f"{r.source}={r.result}"
+                 + (f"/{r.score:.{2 if r.source == 'model' else 1}f}" if r.score is not None else "")
                  for r in results)
         print("verdicts: " + " ".join(shown))
         print("attachments: " + (", ".join(f"{a.filename or '(no name)'} [{a.content_type}]"
