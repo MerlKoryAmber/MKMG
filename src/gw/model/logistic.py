@@ -79,7 +79,7 @@ def fit(rows_by_time: list[tuple[dict[str, float], int]], threshold: float = 0.5
 
     No model below MIN_LABELS or without both classes in the training part."""
     n = len(rows_by_time)
-    cut = n - max(1, int(n * holdout_share)) if n else 0
+    cut = n - max(1, round(n * holdout_share)) if n else 0
     train_rows, hold = rows_by_time[:cut], rows_by_time[cut:]
     if n < MIN_LABELS or len({y for _f, y in train_rows}) < 2:
         return None, Report(n, len(train_rows), len(hold), 0, 0, 0, 0, threshold)
@@ -103,6 +103,13 @@ def load(path: Path) -> dict:
     model = json.loads(path.read_text(encoding="utf-8"))
     if model.get("kind") != "logistic" or model.get("features_version") != feat.VERSION:
         raise ValueError("unknown model file or feature version")
-    if not isinstance(model.get("weights"), dict):
-        raise ValueError("model file without weights")
+    weights = model.get("weights")
+    def finite(w) -> bool:
+        return isinstance(w, (int, float)) and not isinstance(w, bool) and math.isfinite(w)
+
+    if not isinstance(weights, dict) or not all(finite(w) for w in weights.values()):
+        raise ValueError("model file without finite weights")
+    t = model.get("threshold", 0.5)
+    if not isinstance(t, (int, float)) or not 0 < t < 1:
+        raise ValueError("model threshold outside (0, 1)")
     return model

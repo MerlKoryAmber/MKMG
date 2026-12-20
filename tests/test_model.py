@@ -136,3 +136,59 @@ def test_shadow_writes_verdict_and_header_but_never_changes_the_decision(starter
 def test_rules_never_see_the_model():
     verdicts = dispatch._verdicts([Result("model", "spam", 0.99, None), Result("spam", "scored", 1.0, None)])
     assert "model" not in verdicts and "spam" in verdicts
+
+
+def test_label_source_is_a_kind_never_an_address(session):
+    a = _msg(session, 11, 6.0, "X", T0)
+    b = _msg(session, 12, 6.0, "X", T0 + timedelta(minutes=1))
+    c = _msg(session, 13, 6.0, "X", T0 + timedelta(minutes=2))
+    _act(session, a, "release", actor="portal:owner@example.local")
+    _act(session, b, "delete", actor="link:victim@example.local")
+    _act(session, c, "delete", actor="admin")
+    session.commit()
+    labels.collect(session)
+    got = {lb.gw_id: lb.source for lb in session.scalars(select(Label))}
+    assert got == {a: "portal", b: "link", c: "console"}
+    assert not any("@" in (lb.source + lb.features) for lb in session.scalars(select(Label)))
+
+
+@pytest.mark.parametrize("weights", [{"bias": float("nan")}, {"bias": float("inf")}, {"bias": "1"}, {"bias": True}])
+def test_non_finite_weights_are_a_broken_file(tmp_path, weights):
+    model, _ = logistic.fit(_synthetic(30))
+    p = tmp_path / "m.json"
+    p.write_text(json.dumps({**model, "weights": weights}).replace("NaN", "NaN"))
+    with pytest.raises(ValueError):
+        logistic.load(p)
+
+
+def test_holdout_share_is_rounded():
+    _model, report = logistic.fit(_synthetic(21))
+    assert (report.train, report.holdout) == (17, 4)  # round(4.2) = 4
+    _model, report = logistic.fit(_synthetic(23))
+    assert (report.train, report.holdout) == (18, 5)  # round(4.6) = 5
+
+
+def test_model_calling_spam_never_stops_a_clean_message(starter, factory, monkeypatch, vault, tmp_path):
+    always_spam = {"kind": "logistic", "features_version": feat.VERSION, "threshold": 0.5,
+                   "trained_at": "test", "weights": {"bias": 50.0}}
+    monkeypatch.setattr(shadow, "_load", lambda _path: always_spam)
+    raw = b"Subject: claude clean\n\nhello\n"
+    rc_off, sm_off = run(factory, monkeypatch, vault, raw, env("u@example.local"), score=0.1)
+    SettingsService(starter).set("model.shadow", "on", "test")
+    rc_on, sm_on = run(factory, monkeypatch, vault, raw, env("u@example.local"), score=0.1)
+    assert rc_off == rc_on == 0 and len(sm_off.calls) == len(sm_on.calls) == 1
+    assert b"X-MKMG-Model: spam 1.000 shadow" in sm_on.calls[0][1]
+
+
+def test_rules_do_not_see_planted_mkmg_headers(session, factory, monkeypatch, vault):
+    from gw.rules import store
+
+    store.import_rules(session, """
+groups:
+  - {name: claude-forged, kind: what, items: [{type: header, value: {field: X-MKMG-Model, pattern: spam}}]}
+rules:
+  - {name: claude-block-forged, direction: in, priority: 90, what: [claude-forged], actions: [{type: block}]}
+""", "test", apply=True)
+    raw = b"X-MKMG-Model: spam 0.999 shadow\nSubject: claude forged\n\nhello\n"
+    rc, sm = run(factory, monkeypatch, vault, raw, env("u@example.local"), score=0.1)
+    assert rc == 0 and len(sm.calls) == 1 and b"0.999" not in sm.calls[0][1]

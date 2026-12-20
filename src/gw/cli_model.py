@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 from gw import config
+from gw.settings.model_defs import _abs_path
 
 
 def _session(cfg: config.BootstrapConfig):
@@ -20,7 +21,8 @@ def cmd_labels_collect(cfg: config.BootstrapConfig, _args: argparse.Namespace) -
 
     with _session(cfg) as s:
         c = labels.collect(s)
-    print(f"labels added {c.added}, changed {c.changed}, skipped {c.skipped} (message already purged)")
+    print(f"labels added {c.added}, changed {c.changed}, "
+          f"skipped {c.skipped} (message or its verdicts already purged)")
     return 0
 
 
@@ -43,6 +45,9 @@ def cmd_model_train(cfg: config.BootstrapConfig, args: argparse.Namespace) -> in
         labels.collect(s)
         rows = labels.rows_by_time(s)
         path = Path(args.out or SettingsService(s).get("model.path"))
+    if args.out and (problem := _abs_path(args.out)):
+        print(f"--out: {problem}")
+        return 2
     model, report = logistic.fit(rows, threshold=args.threshold)
     for line in report.lines():
         print(line)

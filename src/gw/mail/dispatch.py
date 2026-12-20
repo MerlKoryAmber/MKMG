@@ -103,7 +103,9 @@ def dispatch(session: Session, gw_id: str, env, raw: bytes, results: list[Result
     s = SettingsService(session)
     lang = s.get("notify.language")
     received = msg.received_at if msg.received_at.tzinfo else msg.received_at.replace(tzinfo=UTC)
-    facts = F.build(raw, env.direction, env.sender, env.client_ip, _verdicts(results), received_at=received)
+    # facts from the message without any X-MKMG-* planted by the sender (they are removed on delivery too)
+    facts = F.build(add_headers(raw, []), env.direction, env.sender, env.client_ip, _verdicts(results),
+                    received_at=received)
     directory = DbDirectory(session)
     decisions, listed = {}, {}
     for r in pending:

@@ -23,7 +23,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
         sa.Column("gw_id", sa.String(32), nullable=False, unique=True),
         sa.Column("label", sa.String(8), nullable=False),
-        sa.Column("source", sa.String(320), nullable=False),
+        sa.Column("source", sa.String(16), nullable=False),
         sa.Column("at", TZ, nullable=False),
         sa.Column("received_at", TZ, nullable=False),
         sa.Column("features", sa.Text, nullable=False),

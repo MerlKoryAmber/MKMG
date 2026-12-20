@@ -14,6 +14,13 @@ from gw.db.models_rules import ActionLog
 from gw.model import features as feat
 
 LABEL_OF = {"release": "ham", "delete": "spam"}
+SOURCE_KINDS = ("portal", "link", "cli")
+
+
+def source_kind(actor: str) -> str:
+    """The kind of person who acted, never the address (ADR-0015 п. 2): portal, link, cli or console."""
+    kind = actor.partition(":")[0]
+    return kind if ":" in actor and kind in SOURCE_KINDS else "console"
 
 
 @dataclass
@@ -34,7 +41,7 @@ def collect(session: Session) -> Collected:
         .order_by(ActionLog.id)).all()
     latest: dict[str, tuple[str, str, object]] = {}
     for a in acts:
-        latest[a.gw_id] = (LABEL_OF[a.action], a.actor, a.at)
+        latest[a.gw_id] = (LABEL_OF[a.action], source_kind(a.actor), a.at)
     have = {lb.gw_id: lb for lb in session.scalars(select(Label).where(Label.gw_id.in_(list(latest))))}
     for gw_id, (label, actor, at) in latest.items():
         row = have.get(gw_id)
