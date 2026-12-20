@@ -3,7 +3,8 @@
 SIGALRM ends a hung run with ``FilterTimeout`` (the filter exits 75, Postfix keeps the message).
 A hand-over to sendmail and the record that it happened form a critical section: an alarm that arrives
 inside it is held and raised right after, so the run never stops between "sendmail accepted a copy" and
-"the copy is recorded" — a retry would send that copy again. sendmail has its own timeout (filter.SENDMAIL_TIMEOUT), so the section ends.
+"the copy is recorded" — a retry would send that copy again. sendmail has its own timeout
+(filter.SENDMAIL_TIMEOUT), so the section ends.
 """
 
 from __future__ import annotations
