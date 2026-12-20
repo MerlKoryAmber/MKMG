@@ -221,6 +221,7 @@ def _page(
         dkim = _dkim_view(svc) if (page, tab) == ("mailproxy", "dkim") else None
         model = pages_model.view(session, days) if (page, tab) == ("spam", "model") else None
         catalog = _catalog(svc, p.language) if (page, tab) == ("mailproxy", "dnsbl") else None
+        forwarding = svc.get("dns.mode") == "forward"
         grid_keys = setting_forms.GRIDS.get((page, tab), [])
         grids = [
             setting_forms.grid_view(f["key"], f["label"], f["hint"], svc.get(f["key"]),
@@ -243,6 +244,7 @@ def _page(
         plain=[f for f in fields if f["key"] not in grid_keys],
         model=model,
         catalog=catalog,
+        dns_forward=forwarding,
         editable=p.can("edit_config"),
         action=f"{base}?tab={tab}",
         page=page,

@@ -1,6 +1,7 @@
 {% from "macros.html" import csrf_field with context %}
 <h2 class="spaced">{{ _("Known open lists") }}</h2>
 <p class="field-hint">{{ _("Checked from the gateway on 20.12.2026; closed lists (SORBS, manitu) are not offered. Nothing is on until you add it. Read the terms of a list before adding it.") }}</p>
+{% if dns_forward %}<div class="flash err">{{ _("The gateway forwards DNS queries to other resolvers (Mail Proxy → Options → Resolver for checks). Spamhaus and some other lists do not answer through public resolvers: their answer then does not count. Use the own recursive resolver for them.") }}</div>{% endif %}
 <div class="card">
 <div class="table-wrap">
 <table class="grid">

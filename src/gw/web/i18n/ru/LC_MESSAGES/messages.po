@@ -3020,3 +3020,12 @@ msgstr "Вес"
 msgid "any"
 msgstr "любой"
 
+msgid ""
+"The gateway forwards DNS queries to other resolvers (Mail Proxy → Options → Resolver for checks). Spamhaus "
+"and some other lists do not answer through public resolvers: their answer then does not count. Use the own "
+"recursive resolver for them."
+msgstr ""
+"Шлюз пересылает DNS-запросы другим резолверам (Почтовый прокси → Параметры → Резолвер для проверок). "
+"Spamhaus и некоторые другие списки не отвечают через публичные резолверы — тогда их ответ не засчитывается."
+" Для них нужен собственный рекурсивный резолвер."
+

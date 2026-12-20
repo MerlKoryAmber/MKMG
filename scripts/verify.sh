@@ -544,7 +544,11 @@ out=$($MKMG postfix apply 2>&1)
 [[ "$(postconf -h postscreen_dnsbl_sites)" == "$ZEN" && "$(postconf -h postscreen_dnsbl_threshold)" == "3" ]] \
   && ok "DNSBL entry with return codes and weight in postscreen ($(tail -1 <<<"$out"))" || bad "DNSBL: $out"
 t=$(dig +short +time=3 +tries=1 @127.0.0.1 -p 5353 2.0.0.127.zen.spamhaus.org A | tr '\n' ' ')
-grep -q '127\.0\.0\.2' <<<"$t" && ok "own resolver answers the Spamhaus test point ($t)" || bad "Spamhaus test point: '$t'"
+# 127.0.0.x: listed; 127.255.255.x: Spamhaus refuses this resolver (dns.mode forward) — outside the return codes,
+# so it never counts as a listing (the reason the codes are there)
+if grep -q '127\.0\.0\.2' <<<"$t"; then ok "own resolver answers the Spamhaus test point ($t)"
+elif grep -q '127\.255\.255\.' <<<"$t" && [[ ! "$ZEN" =~ 255 ]]; then ok "Spamhaus refuses this resolver ($t, dns.mode $(setting dns.mode)): outside the return codes, never counted"
+else bad "Spamhaus test point: '$t'"; fi
 $MKMG settings set dnsbl.sites "$ORIG_DNSBL" --actor claude-verify >/dev/null
 $MKMG settings set dnsbl.threshold "$ORIG_DNSBL_T" --actor claude-verify >/dev/null
 $MKMG postfix apply >/dev/null
