@@ -2992,9 +2992,6 @@ msgstr "Белый список Mailspike: серверы с хорошей ре
 msgid "Mailspike blocklist."
 msgstr "Блок-лист Mailspike."
 
-msgid "Notes"
-msgstr "Примечания"
-
 msgid "Passive Spam Block List: addresses that hit spam traps."
 msgstr "Passive Spam Block List: адреса, попавшие в спам-ловушки."
 
