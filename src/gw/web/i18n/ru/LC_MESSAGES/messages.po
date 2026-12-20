@@ -2310,3 +2310,6 @@ msgstr "Вашей роли журнал сервера недоступен."
 msgid "No log lines for this message (the journal may have been rotated)."
 msgstr "Для этого письма строк в журнале нет (журнал мог быть уже очищен по сроку)."
 
+msgid "Passed without checks"
+msgstr "Пропущено без проверок"
+
