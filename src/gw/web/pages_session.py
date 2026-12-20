@@ -77,6 +77,9 @@ def login_page(request: Request, next: str = "", out: str = ""):
 
     lang = _lang_of(request, web(request))
     if web(request).extra.get("dev_passwordless") and not out:
+        cur = principal(request)
+        if cur is not None and cur.kind == "console":  # already in: no new session, no new audit line
+            return RedirectResponse(_safe_next(next, "") or nav.first_page(cur.can), status_code=303)
         # lab mode: no sign-in page at all — straight in as the first enabled administrator
         users = _dev_users(request)
         admin = [u for u in users if u["role"] == "admin"]

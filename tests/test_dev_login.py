@@ -84,3 +84,22 @@ def test_lab_mode_opens_the_console_without_any_sign_in_page(engine, starter, va
     assert page.count('class="login-box"') == 1 and "/login/dev" in page  # one box, the buttons inside it
     off, _ = make_client(engine, vault, tmp_path)
     assert off.get("/login", follow_redirects=False).status_code == 200  # mode off: the sign-in page as before
+
+
+def test_autologin_next_audit_and_no_second_session(engine, starter, vault, tmp_path):
+    from sqlalchemy import func
+
+    from console_support import add_users, make_client
+    from gw.db.models_console import WebSession
+
+    add_users(starter)
+    client, _ = make_client(engine, vault, tmp_path, dev_passwordless=True)
+    r = client.get("/rules", follow_redirects=True)
+    assert str(r.url).endswith("/rules")
+    assert starter.scalars(select(Audit).where(Audit.action == "login.dev")).first().object == "claude-admin"
+    before = starter.scalar(select(func.count()).select_from(WebSession))
+    again = client.get("/login", follow_redirects=False)
+    assert again.status_code == 303 and starter.scalar(select(func.count()).select_from(WebSession)) == before
+    fresh, _ = make_client(engine, vault, tmp_path, dev_passwordless=True)
+    out = fresh.get("/login?next=https://evil.example/x", follow_redirects=False)
+    assert out.status_code == 303 and not out.headers["location"].startswith("http")

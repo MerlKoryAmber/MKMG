@@ -15,7 +15,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1 -Setup
 ```bash
 bash install.sh --wheel mkmg-<версия>-py3-none-any.whl [--open-firewall] [--test-sink] [--dev-passwordless on|off]
 #   из dist\mkmg-<версия> (tools\package.ps1) или scripts/ git-дерева; --open-firewall — 25/26/8006 в firewalld (без reload);
-#   --dev-passwordless on — ТОЛЬКО ЛАБА: вход в консоль кнопкой «Войти как …» без пароля, красная плашка, вход в аудите;
+#   --dev-passwordless on — ТОЛЬКО ЛАБА: консоль открывается сразу под первой включённой учёткой admin (после «Выйти» —
+#   кнопки «Войти как …»), красная плашка, вход в аудите;
 #   хранится в /etc/mkmg/mkmg.env между обновлениями, выключение — --dev-passwordless off; блокировка после
 #   неверных паролей кнопок не касается (пароль не спрашивается), портал владельца ящика режимом не затронут;
 #   --test-sink — только лаборатория (приёмник на 127.0.0.1:2526)
