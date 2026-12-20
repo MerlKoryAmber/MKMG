@@ -41,6 +41,7 @@ LAST_TRAIN_EXISTED=0; [[ -e /var/lib/mkmg/model/last_train.json ]] && LAST_TRAIN
 CANDIDATE_EXISTED=0; [[ -e /var/lib/mkmg/model/candidate.json ]] && CANDIDATE_EXISTED=1
 FW_BEFORE=$(firewall-cmd --list-ports 2>/dev/null)
 RULES_BAK=$(mktemp /root/claude-verify-rules.XXXXXX)
+$MKMG rules export > "$RULES_BAK" 2>/dev/null || : > "$RULES_BAK"  # the order of the rules comes back too
 for m in candidate last_train; do  # the owner's files come back as they were
   [[ -e /var/lib/mkmg/model/$m.json ]] && cp -p /var/lib/mkmg/model/$m.json "$RULES_BAK.$m"
 done
@@ -356,24 +357,44 @@ T=$(csrf_of "$CJ" /objects/who)
 loc=$(curl -sk -b "$CJ" -o /dev/null -w '%{redirect_url}' -d "csrf=$T" --data-urlencode "name=$NONCE-who" "$CB/objects/who")
 gid=$(sed -n 's#.*/objects/who/\([0-9]*\).*#\1#p' <<<"$loc")
 curl -sk -b "$CJ" -o /dev/null -d "csrf=$T" -d action=add_item -d type=email --data-urlencode "value=$NONCE-web@example.org" "$CB/objects/who/$gid"
-code=$(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" --data-urlencode "name=$NONCE-rule" -d direction=in \
-  -d priority=100 -d enabled=1 --data-urlencode "from[]=$NONCE-who" -d final=block "$CB/rules/save")
-[[ "$code" == 303 ]] && ok "rule saved in the web" || bad "rule save: $code"
-grep -q "$NONCE-who" <<<"$(sqlv "select body::text from rules where name = :'a';" "$NONCE-rule")" && ok "rule keeps From" || bad "rule From lost"
+# ADR-0019: the rule is created empty and built block by block, each step saved at once
+loc=$(curl -sk -b "$CJ" -o /dev/null -w '%{redirect_url}' -d "csrf=$T" -d action=create --data-urlencode "name=$NONCE-rule" \
+  -d direction=in "$CB/rules")
+rid=$(sed -n 's#.*[?&]id=\([0-9]*\).*#\1#p' <<<"$loc")
+[[ -n "$rid" ]] && ok "rule created in the web (empty)" || bad "rule create: '$loc'"
+c1=$(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d action=add -d "id=$rid" -d field=from \
+  --data-urlencode "name=$NONCE-who" "$CB/rules")
+c2=skip; [[ "$c1" == 303 && -n "$gid" ]] && \
+  c2=$(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d action=add -d "id=$rid" -d field=actions -d name=block "$CB/rules")
+c3=$(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d action=add -d "id=$rid" -d field=actions -d name=drop "$CB/rules")
+[[ "$c1 $c2 $c3" == "303 303 400" ]] && ok "From and the final action added; a second final action refused" || bad "rule blocks: $c1 $c2 $c3"
+order=(-d "order[]=$rid"); for i in $(sqlv "select id from rules where id <> $rid order by priority desc, name;"); do order+=(-d "order[]=$i"); done
+c4=$(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d action=order "${order[@]}" "$CB/rules")
+c5=$(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d action=props -d "id=$rid" --data-urlencode "name=$NONCE-rule" \
+  -d direction=in -d enabled=1 "$CB/rules")
+[[ "$c5" == 303 && $(sqlv "select enabled from rules where id = $rid;") == t ]] && ok "new rule was off, turned on" || bad "rule on: $c5"
+[[ "$c4" == 303 && $(sqlv "select name from rules order by priority desc, name limit 1;") == "$NONCE-rule" ]] && ok "rule dragged to the top" || bad "rule order: $c4"
+body=$(sqlv "select body::text from rules where id = $rid;")
+grep -q "$NONCE-who" <<<"$body" && grep -q '"block"' <<<"$body" && [[ $(sqlv "select version from rules where id = $rid;") == 4 ]] \
+  && ok "rule keeps From and the action by name, version 4" || bad "rule body: $body"
 [[ $(c_login "$CJA" claude-verify-audit "$CPW") == 303 ]] && ok "auditor signs in" || bad "auditor sign-in"
 TA=$(csrf_of "$CJA" /rules)
-code=$(curl -sk -b "$CJA" -o /dev/null -w '%{http_code}' -d "csrf=$TA" --data-urlencode "name=$NONCE-audit" -d direction=in -d priority=1 -d final=block "$CB/rules/save")
+code=$(curl -sk -b "$CJA" -o /dev/null -w '%{http_code}' -d "csrf=$TA" -d action=create --data-urlencode "name=$NONCE-audit" -d direction=in "$CB/rules")
 [[ "$code" == 403 && $(sqlv "select count(*) from rules where name = :'a';" "$NONCE-audit") == 0 ]] && ok "auditor cannot save a rule (403)" || bad "auditor save: $code"
 [[ $(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d action=delete -d id=1 "$CB/rules") == 403 ]] && ok "change without CSRF token refused" || bad "no CSRF check"
 r=$(smtp 25 "$NONCE-web@example.org" "$RCPT" "$NONCE-webrule"); [[ "$r" == "250 250" ]] && ok "message from the web rule's sender accepted" || bad "webrule send: $r"
 st=""; for _ in $(seq 1 60); do st=$(sqlv "select r.status from recipients r join messages m using (gw_id) where m.env_from = :'a';" "$NONCE-web@example.org"); [[ "$st" == blocked ]] && break; sleep 1; done
 [[ "$st" == blocked ]] && ok "the web rule blocked it" || bad "web rule result: '$st'"
 [[ $(hits "$NONCE-rule") -eq 1 ]] && ok "rule hit recorded" || bad "rule hits: $(hits "$NONCE-rule")"
-rid=$(sqlv "select id from rules where name = :'a';" "$NONCE-rule")
 curl -sk -b "$CJ" -o /dev/null -d "csrf=$T" -d action=delete -d "id=$rid" "$CB/rules"
 curl -sk -b "$CJ" -o /dev/null -d "csrf=$T" -d action=delete -d "id=$gid" "$CB/objects/who"
 [[ $(sqlv "select count(*) from rules where name like :'nonce';") == 0 && $(sqlv "select count(*) from object_groups where name like :'nonce';") == 0 ]] \
   && ok "web rule and group deleted in the web" || bad "web rule/group left"
+# the drag above gave every rule a new priority: the order as it was before the run (the owner's numbers)
+if [[ -s "$RULES_BAK" ]] && ! diff -q <($MKMG rules export 2>/dev/null) "$RULES_BAK" >/dev/null; then
+  $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null 2>&1 && ok "rule order restored after the drag" \
+    || bad "rule order not restored: mkmg rules import $RULES_BAK --apply"
+fi
 grep -q 'could not be read' <<<"$(curl -sk -b "$CJ" "$CB/queues")" && bad "queue not readable by the console" || ok "Queues page reads the Postfix queue"
 [[ $(curl -sk -b "$CJ" "$CB/admin?tab=syslog&unit=postfix&lines=50" | grep -c 'postfix/') -ge 1 ]] && ok "Syslog page reads the journal" || bad "journal not readable"
 before=$(ls /var/lib/mkmg/requests-done 2>/dev/null | wc -l)
@@ -438,12 +459,15 @@ for g in data["groups"]:
         g["items"] = [{"type": "email", "value": f"{tag}-disc@{dom}"}]
 data["groups"].append({"name": f"{tag}-g", "kind": "who", "description": "claude-verify",
                        "items": [{"type": "email", "value": f"{tag}-notify@{dom}"}]})
+disc = set()
+for g in data["groups"]:  # ADR-0019: the disclaimer is an action object, the rule names it
+    if g["kind"] == "action" and g["items"][0]["type"] == "disclaimer":
+        g["items"][0]["value"]["text"] = f"{tag} disclaimer text"
+        disc.add(g["name"])
 for r in data["rules"]:
     if r["name"] == "Disclaimer":
         r["enabled"] = True
-        for a in r["actions"]:
-            if a["type"] == "disclaimer":
-                a["text"] = f"{tag} disclaimer text"
+        assert disc & set(r["actions"]), r["actions"]
 data["rules"].append({"name": f"{tag}-notify", "direction": "out", "priority": 50, "enabled": True,
                       "from": [f"{tag}-g"], "actions": [{"type": "notify", "to": "__SENDER__"}]})
 print(yaml.safe_dump(data, allow_unicode=True, sort_keys=False))

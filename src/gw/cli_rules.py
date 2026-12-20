@@ -79,7 +79,8 @@ def cmd_rules_list(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> in
             body = r.body or {}
             fields = " ".join(f"{f}={','.join(body.get(f) or []) or 'any'}"
                               for f in ("from", "to", "what", "when"))
-            acts = ",".join(a.get("type", "?") + (f":{a['kind']}" if "kind" in a else "")
+            acts = ",".join(a if isinstance(a, str)  # a built-in action or an action object (ADR-0019)
+                            else a.get("type", "?") + (f":{a['kind']}" if "kind" in a else "")
                             for a in body.get("actions") or [])
             print(f"{r.priority:>3} {'on ' if r.enabled else 'off'} {r.direction:<4} v{r.version:<3} "
                   f"{r.name} | {fields} | {acts}")

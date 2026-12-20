@@ -1,10 +1,78 @@
 {% extends "base.html" %}
-{% block content %}
-<p class="muted">{{ _("Actions are chosen in each rule. This list shows what each action does and which rules use it.") }}</p>
-<div class="table-wrap">
-<table class="grid">
-  <thead><tr><th>{{ _("Action") }}</th><th>{{ _("What it does") }}</th><th>{{ _("Used by rules") }}</th></tr></thead>
-  <tbody>{% for r in rows %}<tr><td>{{ r.label }}</td><td>{{ r.hint }}</td><td>{{ r.used|join(", ") or "—" }}</td></tr>{% endfor %}</tbody>
-</table>
+{% from "macros.html" import csrf_field, confirm_button with context %}
+{% macro action_form(name, a=None, typed=None) %}
+{% set v = typed or (a.values if a else {}) %}
+{% set t = (typed.type if typed else (a.type if a else types[0][0])) %}
+<div class="modal-overlay{% if not typed %} hidden{% endif %}" data-dialog="{{ name }}" role="dialog" aria-modal="true">
+  <form method="post" action="/objects/action" class="modal-card wide">
+    {{ csrf_field() }}
+    {% if a %}<input type="hidden" name="id" value="{{ a.id }}">{% elif typed and typed.id %}<input type="hidden" name="id" value="{{ typed.id }}">{% endif %}
+    <div class="modal-title">{{ _("Edit") if a or (typed and typed.id) else _("Create") }}: {{ _("Action object") }}</div>
+    {% if typed and dialog_error %}<div class="flash err">{{ dialog_error }}</div>{% endif %}
+    <div class="field"><label>{{ _("Name") }}</label><input type="text" name="name" value="{{ v.name if typed else (a.name if a else '') }}" maxlength="128" required>
+      <div class="field-hint">{{ _("Shown in the rules, e.g. tag-spam-subject.") }}</div></div>
+    <div class="field"><label>{{ _("Type") }}</label>
+      {% if a %}<input type="hidden" name="type" value="{{ a.type }}">{% endif %}
+      <select{% if not a %} name="type"{% endif %} data-type-select{% if a %} disabled{% endif %}>{% for k, lbl, hint in types %}<option value="{{ k }}"{% if k == t %} selected{% endif %}>{{ lbl }}</option>{% endfor %}</select></div>
+    {% for k, lbl, hint in types %}<p class="field-hint" data-for-type="{{ k }}">{{ hint }}</p>{% endfor %}
+    <div class="field" data-for-type="header header_remove"><label>{{ _("Header name") }}</label><input type="text" name="field" value="{{ v.field or '' }}"></div>
+    <div class="field" data-for-type="header"><label>{{ _("Header value") }}</label><input type="text" name="value" value="{{ v.value or '' }}">
+      <div class="field-hint">{{ _("Headers starting with X-MKMG- belong to the gateway.") }}</div></div>
+    <div class="field" data-for-type="subject_tag"><label>{{ _("Tag the subject") }}</label><input type="text" name="tag" value="{{ v.tag or '' }}" placeholder="[SPAM]">
+      <div class="field-hint">{{ _("Added once: a subject that already has the tag is not changed. __SCORE__ is replaced by the spam score.") }}</div></div>
+    <div class="field" data-for-type="subject_tag"><label>{{ _("Position") }}</label><select name="position">
+      <option value="prefix"{% if v.position != 'suffix' %} selected{% endif %}>{{ _("Before the subject") }}</option>
+      <option value="suffix"{% if v.position == 'suffix' %} selected{% endif %}>{{ _("After the subject") }}</option></select></div>
+    <div class="field" data-for-type="remove_attachments"><label class="check-row"><input type="checkbox" name="quarantine" value="1"{% if v.quarantine is not defined or v.quarantine in (True, '1') %} checked{% endif %}> {{ _("Keep the original in the attachment quarantine") }}</label>
+      <div class="field-hint">{{ _("Removes the attachments the rule's What objects select (file type, name, dangerous extension).") }}</div></div>
+    <div class="field" data-for-type="disclaimer"><label>{{ _("Disclaimer") }}</label><textarea name="text" rows="4">{{ v.text or '' }}</textarea>
+      <label class="check-row"><input type="checkbox" name="separator" value="1"{% if v.separator is not defined or v.separator in (True, '1') %} checked{% endif %}> {{ _("Separator line before the text") }}</label></div>
+    <div class="field" data-for-type="redirect bcc"><label>{{ _("Address") }}</label><input type="text" inputmode="email" name="to" value="{{ v.to if v.to not in ('__SENDER__', '__ADMIN__', '__RCPT__') else '' }}"></div>
+    <div class="field" data-for-type="bcc"><label class="check-row"><input type="checkbox" name="original" value="1"{% if v.original is not defined or v.original in (True, '1') %} checked{% endif %}> {{ _("The original message (before the changes of the rules)") }}</label></div>
+    <div class="field" data-for-type="route"><label>{{ _("Deliver via") }}</label><select name="host">{% for h in hosts %}<option value="{{ h }}"{% if v.host == h %} selected{% endif %}>{{ h }}</option>{% else %}<option value="">—</option>{% endfor %}</select>
+      <div class="field-hint">{{ _("Hosts are listed in Mail Proxy → Routes → Delivery hosts. If the host is unreachable or removed from the list, the message waits in the queue.") }}</div></div>
+    <div class="field" data-for-type="notify"><label>{{ _("Notify") }}</label><select name="target">
+      <option value="__SENDER__"{% if v.to == '__SENDER__' or v.target == '__SENDER__' %} selected{% endif %}>{{ _("The sender") }}</option>
+      <option value="__ADMIN__"{% if v.to == '__ADMIN__' or v.target == '__ADMIN__' %} selected{% endif %}>{{ _("The administrator (address in Configuration → Options)") }}</option>
+      <option value="__RCPT__"{% if v.to == '__RCPT__' or v.target == '__RCPT__' %} selected{% endif %}>{{ _("Each recipient of the message") }}</option>
+      <option value="address"{% if v.to and v.to not in ('__SENDER__', '__ADMIN__', '__RCPT__') %} selected{% endif %}>{{ _("Address") }}</option></select>
+      <input type="text" inputmode="email" name="to" value="{{ v.to if v.to and v.to not in ('__SENDER__', '__ADMIN__', '__RCPT__') else '' }}" placeholder="{{ _('Address') }}">
+      <div class="field-hint">{{ _("A short notice about the message (sender, recipients, subject, message id); the message itself is never attached.") }}</div></div>
+    <div class="field" data-for-type="tag"><label>{{ _("Tag") }}</label><input type="text" name="tag" value="{{ v.tag or '' }}" maxlength="24">
+      <div class="field-hint">{{ _("A mark shown in the message card; the Tracking Center can search by it. Letters, digits, spaces and . : - only, at most 24 characters.") }}</div></div>
+    <div class="modal-actions">
+      <button type="button" class="ghost" data-dialog-cancel>{{ _("Cancel") }}</button>
+      <button type="submit">{{ _("OK") }}</button>
+    </div>
+  </form>
 </div>
+{% endmacro %}
+{% block content %}
+<p class="muted">{{ _("Actions are objects: create one here and add it to any rule in the Mail Filter. A rule may have one final action and any number of other actions.") }}</p>
+
+<h2>{{ _("Final actions (built in)") }}</h2>
+<div class="table-wrap"><table class="grid">
+  <thead><tr><th>{{ _("Action") }}</th><th>{{ _("What it does") }}</th><th>{{ _("Used by rules") }}</th></tr></thead>
+  <tbody>{% for r in built %}<tr><td>{{ r.label }}</td><td class="muted">{{ r.hint }}</td><td>{{ r.used|join(", ") or "—" }}</td></tr>{% endfor %}</tbody>
+</table></div>
+
+<h2 class="spaced">{{ _("Own action objects") }}</h2>
+{% if editable %}<div class="actions"><button type="button" data-open="action-new">{{ _("Create") }}</button></div>{% endif %}
+<div class="table-wrap"><table class="grid">
+  <thead><tr><th>{{ _("Name") }}</th><th>{{ _("Type") }}</th><th>{{ _("What it does") }}</th><th>{{ _("Used by rules") }}</th><th></th></tr></thead>
+  <tbody>
+  {% for a in own %}
+  <tr><td class="mono">{{ a.name }}</td><td>{{ a.type_label }}</td><td>{{ a.summary }}</td><td>{{ a.used|join(", ") or "—" }}</td>
+    <td>{% if editable %}<button type="button" class="ghost small" data-open="action-{{ a.id }}">{{ _("Edit") }}</button>
+      <form method="post" action="/objects/action" class="inline">{{ csrf_field() }}<input type="hidden" name="id" value="{{ a.id }}"><input type="hidden" name="op" value="delete">
+        {{ confirm_button(_("Delete"), _("Delete this action object?"), cls="small") }}</form>{% endif %}</td></tr>
+  {% else %}
+  <tr class="empty"><td colspan="5" class="muted">{{ _("No own action objects yet.") }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% if editable %}
+{{ action_form("action-new", None, reopen if reopen and not reopen.id else None) }}
+{% for a in own %}{{ action_form("action-" ~ a.id, a, reopen if reopen and reopen.id == a.id|string else None) }}{% endfor %}
+{% endif %}
 {% endblock %}

@@ -6,7 +6,8 @@
 * actions of a matching rule run in a fixed order: changes to the message first, then the final action
   (accept / block / bounce / drop / quarantine), which stops the evaluation for this recipient;
 * a tag only marks the message in the Tracking Center (stored with the rule hit);
-* no final action matched → accept.
+* no final action matched → accept;
+* actions are named (ADR-0019): built-in final actions and action objects (gw.rules.actions).
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from gw.i18n import N_
 from gw.rules import objects
 from gw.rules.facts import Facts
 from gw.rules.objects import Directory, Item, ObjectError
@@ -126,26 +128,30 @@ class RuleSet:
 
 
 def check_actions(raw: list[dict[str, Any]]) -> tuple[Action, ...]:
-    if not isinstance(raw, list) or not raw:
-        raise RuleError("a rule needs at least one action")
+    if not isinstance(raw, list):
+        raise RuleError("actions must be a list")  # empty: the rule does nothing yet (built step by step)
     out, finals = [], 0
     for a in raw:
         if not isinstance(a, dict) or a.get("type") not in ALL:
-            raise RuleError(f"unknown action {a!r} (expected one of: {', '.join(ALL)})")
+            raise RuleError(f"unknown action {a!r} (expected one of: {', '.join(ALL)})",
+                            N_("Unknown action type"))
         params = {k: v for k, v in a.items() if k != "type"}
         _check_new(a["type"], params)
         if a["type"] == "quarantine" and params.get("kind") not in QUARANTINE_KINDS:
-            raise RuleError(f"quarantine needs kind: one of {', '.join(QUARANTINE_KINDS)}")
+            raise RuleError(f"quarantine needs kind: one of {', '.join(QUARANTINE_KINDS)}",
+                            N_("Quarantine needs a kind: spam, virus or attachment"))
         if a["type"] == "header" and not (str(params.get("field", "")).strip() and "value" in params):
-            raise RuleError("header needs field and value")
+            raise RuleError("header needs field and value", N_("Add header needs a header name and a value"))
         if a["type"] == "header" and str(params["field"]).lower().startswith("x-mkmg-"):
-            raise RuleError("header: X-MKMG-* headers belong to the gateway")
+            raise RuleError("header: X-MKMG-* headers belong to the gateway",
+                            N_("Headers starting with X-MKMG- belong to the gateway."))
         if a["type"] == "disclaimer" and not str(params.get("text", "")).strip():
-            raise RuleError("disclaimer needs a text")
+            raise RuleError("disclaimer needs a text", N_("The disclaimer needs a text"))
         if a["type"] in SIDE:
             to = str(params.get("to", "")).strip()
             if not (to in NOTIFY_TARGETS and a["type"] == "notify") and not _EMAIL.match(to):
-                raise RuleError("notify and bcc need an address (notify also __SENDER__/__ADMIN__/__RCPT__)")
+                raise RuleError("notify and bcc need an address (notify also __SENDER__/__ADMIN__/__RCPT__)",
+                                N_("Enter an e-mail address"))
         finals += a["type"] in FINAL
         out.append(Action(a["type"], params))
     if finals > 1:
@@ -159,23 +165,30 @@ def _check_new(kind: str, params: dict[str, Any]) -> None:
     if kind == "header_remove":
         name = str(params.get("field", "")).strip()
         if not _HEADER_NAME.match(name):
-            raise RuleError("header_remove needs a header name (letters, digits, hyphens)")
+            raise RuleError("header_remove needs a header name (letters, digits, hyphens)",
+                            N_("Header name: letters, digits and hyphens"))
         if name.lower() in PROTECTED_HEADERS or name.lower().startswith(("x-mkmg-", "content-")):
             raise RuleError(
-                "header_remove: From, To, Cc, Date, Message-ID, MIME, Content-* and X-MKMG-* stay"
+                "header_remove: From, To, Cc, Date, Message-ID, MIME, Content-* and X-MKMG-* stay",
+                N_("These headers cannot be removed: From, To, Cc, Date, Message-ID, MIME, Content-* and "
+                   "X-MKMG-*"),
             )
     elif kind == "subject_tag":
         tag = str(params.get("tag", ""))
         if not tag.strip() or len(tag) > 64 or any(c in tag for c in "\r\n"):
-            raise RuleError("subject_tag needs a tag of one line, at most 64 characters")
+            raise RuleError("subject_tag needs a tag of one line, at most 64 characters",
+                            N_("The subject tag is one line of at most 64 characters"))
         if params.get("position", "prefix") not in ("prefix", "suffix"):
-            raise RuleError("subject_tag: position is prefix or suffix")
+            raise RuleError("subject_tag: position is prefix or suffix",
+                            N_("Position: before or after the subject"))
     elif kind == "redirect" and not _EMAIL.match(str(params.get("to", "")).strip()):
-        raise RuleError("redirect needs an address")
+        raise RuleError("redirect needs an address", N_("Enter an e-mail address"))
     elif kind == "route" and not ROUTE_NAME.match(str(params.get("host", ""))):
-        raise RuleError("route needs a delivery host from the list")
+        raise RuleError("route needs a delivery host from the list",
+                        N_("Choose a delivery host from the list"))
     elif kind == "tag" and not TAG.match(str(params.get("tag", ""))):
-        raise RuleError("tag: letters, digits, spaces and . : - only, at most 24 characters")
+        raise RuleError("tag: letters, digits, spaces and . : - only, at most 24 characters",
+                        N_("Tag: letters, digits, spaces and . : - only, at most 24 characters"))
 
 
 def prepare_rule(rid: int | None, name: str, version: int, direction: str, priority: int, body: dict,
@@ -197,8 +210,11 @@ def prepare_rule(rid: int | None, name: str, version: int, direction: str, prior
                 raise RuleError(f"{name}: to: group {g!r} has a network; networks are for \"from\" only")
             resolved.append(groups[g])
         fields[f] = tuple(resolved)
+    from gw.rules import actions as action_objects
+
+    named = {g.name: g.items[0].compiled for g in groups.values() if g.kind == action_objects.KIND}
     try:
-        actions = check_actions(body.get("actions"))
+        actions = check_actions(action_objects.resolve(body.get("actions"), named, name))
     except RuleError as exc:
         raise RuleError(f"{name}: {exc}", exc.ui or str(exc), **exc.params) from exc
     return PreparedRule(rid, name, version, direction, priority, fields, actions)
@@ -206,8 +222,21 @@ def prepare_rule(rid: int | None, name: str, version: int, direction: str, prior
 
 def prepare_group(name: str, kind: str, items: list[tuple[str, Any]],
                   setting: Callable[[str], Any]) -> Group:
+    if kind == "action":  # an action object (ADR-0019): one change, notice or tag; final actions are built in
+        from gw.rules import actions as action_objects
+
+        if len(items) != 1 or items[0][0] not in MODIFY + SIDE + LOG:
+            raise RuleError(f"action object {name}: one action of: {', '.join(MODIFY + SIDE + LOG)}")
+        if name in action_objects.BUILTIN:
+            raise RuleError(f"action object {name}: the name belongs to a built-in action")
+        desc = action_objects.describe(*items[0])
+        try:
+            check_actions([desc])
+        except RuleError as exc:
+            raise RuleError(f"action object {name}: {exc}", exc.ui or str(exc), **exc.params) from exc
+        return Group(name, kind, (Item(items[0][0], items[0][1], desc),))
     if kind not in objects.TYPES:
-        raise RuleError(f"group {name}: kind must be who, what or when")
+        raise RuleError(f"group {name}: kind must be who, what, when or action")
     try:
         return Group(name, kind, tuple(objects.prepare(kind, t, v, setting) for t, v in items))
     except ObjectError as exc:

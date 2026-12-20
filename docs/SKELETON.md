@@ -12,14 +12,14 @@
 | `i18n.py` | английский = msgid, русский — `web/i18n/ru/LC_MESSAGES/messages.po` (Babel, без компиляции); `tr(msgid, lang)`, `Translations` для Jinja; `CODE_MSGIDS` — строки CLI |
 | `db/engine.py` | engine (pool_pre_ping), сессии, `ping()`, `upgrade_to_head()` (Alembic) |
 | `db/models.py` | таблицы: `messages` (+`queue_id`), `recipients`, `settings`, `audit`, `ad_addresses`, `ad_unknown`, `ad_sync_state`, `verdicts`; этапы 3–4 — `db/models_rules.py`: `object_groups`/`object_items`, `rules`, `rule_versions`, `rule_hits`, `quarantine_items`, `actions_log`, `ad_owners`, `ad_group_members`; этап 5 — `db/models_console.py`: `console_users`, `web_sessions`, `user_lists`; `models_model.py` — `labels` (этап 7)` |
-| `migrations/` | Alembic: `0001_initial`, `0002_queue_id`, `0003_ad_list`, `0004_verdicts`, `0005_rules_quarantine`, `0006_console`, `0007_labels` |
+| `migrations/` | Alembic: `0001_initial`, `0002_queue_id`, `0003_ad_list`, `0004_verdicts`, `0005_rules_quarantine`, `0006_console`, `0007_labels`, `0008_action_objects` (данные: действия правил → имена, ADR-0019) |
 | `settings/registry.py` | реестр настроек `SettingDef` (подпись/пояснение msgid, тип, единицы, мин/макс, выбор, дефолт) |
 | `settings/service.py` | `SettingsService.get/set/all/is_default/stored_invalid`; set → проверка диапазона и порядка (`ORDERED_GROUPS`: пороги спама low ≤ mid ≤ high) + аудит |
 | `web/app.py` | FastAPI: `GET /health` → 200 / 503 (БД); страницы карантина по подписанной ссылке; `console=True` — консоль (роутеры, CSP и заголовки безопасности) |
 | `web/nav.py` | дерево меню (ADR-0013): Dashboard, Mail Filter (+ объекты), Configuration, Administration, Statistics; видимость по правам |
 | `web/auth.py` | роли прежнего шлюза (admin, qmanager, audit, helpdesk) и права; scrypt, блокировка после неудач, сессии (SHA-256 токена, простой), портал по AD bind |
 | `web/core.py` | Jinja + gettext, `need(perm)`, CSRF в `form()`, flash, время в `rules.timezone` |
-| `web/pages_*.py` | страницы: session (вход/выход/язык), filter (правила, импорт/экспорт), objects (кто/что/когда/действия), config (вкладки настроек), users (учётки, LDAP, сертификаты), admin (сводка, службы, журнал, трекинг, очереди, аудит), quarantine (3 карантина, личные списки), portal (владелец ящика), stats |
+| `web/pages_*.py` | страницы: session (вход/выход/язык), filter (список правил слева, правило справа — блоки From/To/What/When/Action, ADR-0019; импорт/экспорт), actions (объекты действий: встроенные финальные и свои), objects (кто/что/когда), config (вкладки настроек), users (учётки, LDAP, сертификаты), admin (сводка, службы, журнал, трекинг, очереди, аудит), quarantine (3 карантина, личные списки), portal (владелец ящика), stats |
 | `web/setting_forms.py`, `templates/settings_macros.html` | настройки: таблица параметров + окно правки одного значения; таблицы списков «Создать / Изменить / Убрать» с комментариями; список по одному в строке; узел + порт + Use MX; узлы доставки для правил |
 | `web/labels.py` | подписи вместо кодов: действия аудита, задачи root, очереди, ошибки форм (msgid `ui` у SettingError/AuthError) |
 | `web/stats.py`, `web/system.py` | статистика из БД; systemctl / journalctl / `postqueue -j` (только чтение) |
@@ -48,6 +48,7 @@
 | `mail/filter.py` | фильтр после очереди: gw_id, запись в БД, проверки (этап 2), правила (`dispatch`); ошибка, недоступная проверка или сломанное правило → 75 |
 | `mail/dispatch.py` | этапы 3–4, 6: побочные действия notify/bcc (шаг 0, один раз), решение по получателю, карантин → доставки по группам изменений → блокировки (block — NDR по настройке, bounce — всегда, drop — никогда); другой получатель (redirect) и узел доставки (route → X-MKMG-Route, ADR-0017); готовые получатели не повторяются при ретрае; без правил — поведение этапа 2; исходящие подписываются DKIM перед следующим узлом |
 | `rules/facts.py`, `rules/objects.py`, `rules/engine.py` | факты письма (вердикты, заголовки, вложения), объекты кто/что/когда, движок (приоритет, ИЛИ внутри поля, И между полями, финальное действие) |
+| `rules/actions.py` | объекты действий (ADR-0019): встроенные финальные `BUILTIN`, `to_objects` (старые описания → имена, для миграции 0008 и импорта YAML), `resolve` (имена → описания для движка) |
 | `rules/modify.py` | правки письма: заголовок (поставить / удалить), метка темы, снятие вложений (уведомление вместо части), дисклеймер |
 | `rules/store.py`, `rules/starter.yaml` | загрузка набора, справочник AD (владелец адреса, группы с вложенностью), импорт/экспорт YAML с версиями и аудитом; стартовый набор §5.4 |
 | `quarantine/store.py` | файлы AES-256-GCM (`/etc/mkmg/mail.key`), элементы по получателю, выпуск/удаление/истечение, `actions_log` |
@@ -125,7 +126,7 @@
 
 ## ADR
 
-`docs/adr/README.md` — 0001…0018.
+`docs/adr/README.md` — 0001…0019.
 
 ## Чеклист обновления перед push
 

@@ -50,17 +50,21 @@ def test_console_new_rule_goes_last_drag_order_saved(engine, starter, vault, tmp
     token = csrf(client, "/rules")
     page = client.get("/rules").text
     assert 'data-reorder="rule-order"' in page and 'draggable="true"' in page and "r-prio" not in page
-    assert 'name="priority"' not in client.get("/rules/new").text
-    r = client.post("/rules/save", data={"csrf": token, "name": "claude-last", "direction": "in",
-                                         "final": "accept"}, follow_redirects=False)
+    assert 'name="priority"' not in page
+    r = client.post("/rules", data={"csrf": token, "action": "create", "name": "claude-last", "direction": "in"},
+                    follow_redirects=False)
     assert r.status_code == 303
     assert _names(starter)[-1] == "claude-last"
     # edit keeps the place
     rid = starter.scalars(select(Rule.id).where(Rule.name == "claude-last")).one()
     before = _names(starter)
-    client.post("/rules/save", data={"csrf": token, "id": str(rid), "name": "claude-last", "direction": "both",
-                                     "final": "accept"})
+    client.post("/rules", data={"csrf": token, "action": "props", "id": str(rid), "name": "claude-last",
+                                "direction": "both", "enabled": "1", "priority": "100"})
+    client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": "actions",
+                                "name": "accept"})
     assert _names(starter) == before
+    starter.expire_all()
+    assert starter.get(Rule, rid).direction == "both"
     ids = [r.id for r in edit.ordered(starter)]
     order = [ids[-1], *ids[:-1]]
     r = client.post("/rules", data={"csrf": token, "action": "order", "order[]": [str(i) for i in order]},
@@ -68,12 +72,7 @@ def test_console_new_rule_goes_last_drag_order_saved(engine, starter, vault, tmp
     assert r.status_code == 303 and _names(starter)[0] == "claude-last"
     stale = client.post("/rules", data={"csrf": token, "action": "order", "order[]": [str(i) for i in order[1:]]})
     assert stale.status_code == 400 and _names(starter)[0] == "claude-last"
-    # a priority slipped into the form does not move the rule
     first = edit.ordered(starter)[0]
-    client.post("/rules/save", data={"csrf": token, "id": str(first.id), "name": first.name,
-                                     "direction": first.direction, "priority": "1", "final": "accept"})
-    starter.expire_all()
-    assert _names(starter)[0] == first.name
     login(client, "claude-audit")  # a role that may only look: no dragging, no ordering
     assert 'draggable="true"' not in client.get("/rules").text
     token = csrf(client, "/rules")
