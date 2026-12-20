@@ -101,18 +101,21 @@
   </table>
   </div>
   {% if editable %}
-  <div class="modal-overlay hidden" data-dialog="grid-{{ g.key }}" role="dialog" aria-modal="true">
+  {% set ro = g.reopen %}
+  <div class="modal-overlay{% if not ro %} hidden{% endif %}" data-dialog="grid-{{ g.key }}" role="dialog" aria-modal="true">
     <form method="post" action="{{ action }}" class="modal-card wide">
       {{ csrf_field() }}
       <input type="hidden" name="__key" value="{{ g.key }}">
-      <input type="hidden" name="__op" value="add"><input type="hidden" name="__idx" value="">
-      <div class="modal-title" data-title-add="{{ _('Create') }}: {{ g.label }}" data-title-edit="{{ _('Edit') }}: {{ g.label }}">{{ _("Create") }}: {{ g.label }}</div>
+      <input type="hidden" name="__op" value="{{ ro.op if ro else 'add' }}"><input type="hidden" name="__idx" value="{{ ro.idx if ro else '' }}">
+      <div class="modal-title" data-title-add="{{ _('Create') }}: {{ g.label }}" data-title-edit="{{ _('Edit') }}: {{ g.label }}">{{ _("Edit") if ro and ro.op == "edit" else _("Create") }}: {{ g.label }}</div>
+      {% if ro and g.error %}<div class="flash err">{{ g.error }}</div>{% endif %}
       {% for c in g.columns %}
+      {% set v = ro.cells[loop.index0] if ro else "" %}
       {% if c.kind == "mx" %}
-      <label class="check-row"><input type="checkbox" name="c{{ loop.index0 }}" value="1"> {{ _("Use MX lookup (host name only; an IP address is used as it is)") }}</label>
+      <label class="check-row"><input type="checkbox" name="c{{ loop.index0 }}" value="1"{% if v in ("1", "on") %} checked{% endif %}> {{ _("Use MX lookup (host name only; an IP address is used as it is)") }}</label>
       {% else %}
-      <div class="field"><label for="c{{ loop.index0 }}-{{ g.key }}">{{ c.label }}</label>
-        <input id="c{{ loop.index0 }}-{{ g.key }}" type="{{ 'number' if c.kind == 'port' else 'text' }}" name="c{{ loop.index0 }}"{% if c.kind == "port" %} min="1" max="65535" placeholder="25"{% elif c.kind == "comment" %} maxlength="200"{% endif %}></div>
+      <div class="field{% if ro and loop.first %} error{% endif %}"><label for="c{{ loop.index0 }}-{{ g.key }}">{{ c.label }}</label>
+        <input id="c{{ loop.index0 }}-{{ g.key }}" type="{{ 'number' if c.kind == 'port' else 'text' }}" name="c{{ loop.index0 }}" value="{{ v }}"{% if c.kind == "port" %} min="1" max="65535" placeholder="25"{% elif c.kind == "comment" %} maxlength="200"{% endif %}></div>
       {% endif %}
       {% endfor %}
       <div class="modal-actions">

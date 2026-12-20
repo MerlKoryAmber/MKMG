@@ -80,8 +80,86 @@ def result(code: str, lang: str) -> str:
         "none": tr("no record", lang),
         "temperror": tr("temporary error", lang),
         "permerror": tr("permanent error", lang),
+        "clean": tr("clean", lang),
+        "virus": tr("virus found", lang),
+        "partial": tr("not fully scanned", lang),
+        "scored": tr("scored", lang),
+        "skipped": tr("skipped", lang),
+        "not_checked": tr("not checked", lang),
+        "error": tr("error", lang),
     }
     return labels.get(code, code)
+
+
+def check(source: str, lang: str) -> str:
+    """Name of a check in a message card (the verdict source)."""
+    labels = {
+        "mime": tr("Message structure (MIME)", lang),
+        "antivirus": tr("Antivirus", lang),
+        "spam": tr("Spam filter", lang),
+        "spf": "SPF",
+        "dkim": "DKIM",
+        "dmarc": "DMARC",
+        "model": tr("Learning model (shadow mode)", lang),
+    }
+    return labels.get(source, source)
+
+
+def rule_action(code: str, lang: str) -> str:
+    """A rule action as it is named in Action objects."""
+    labels = {
+        "accept": tr("Accept (deliver)", lang),
+        "block": tr("Block", lang),
+        "quarantine": tr("Quarantine", lang),
+        "remove_attachments": tr("Remove attachments", lang),
+        "header": tr("Add header", lang),
+        "disclaimer": tr("Disclaimer", lang),
+        "notify": tr("Notification", lang),
+        "bcc": tr("Blind copy", lang),
+    }
+    return labels.get(code, audit_action(code, lang))
+
+
+def service(state: str, lang: str) -> str:
+    """systemd state of a service."""
+    labels = {
+        "active": tr("running", lang),
+        "inactive": tr("stopped", lang),
+        "failed": tr("failed", lang),
+        "activating": tr("starting", lang),
+        "deactivating": tr("stopping", lang),
+        "reloading": tr("reloading", lang),
+    }
+    return labels.get(state, state or tr("unknown", lang))
+
+
+def audit_object(action: str, obj: str | None, lang: str) -> str:
+    """The object of an audit line: a setting by its label (comments of a list as such), others as stored."""
+    obj = obj or ""
+    if action == "setting.set":
+        return setting(obj, lang)
+    return obj
+
+
+def audit_value(action: str, raw: str | None, lang: str) -> tuple[str, str]:
+    """(short, full) of an audit value; console accounts show the role and state in words."""
+    if action in ("user.add", "user.set") and raw:
+        from gw.web.auth import ROLE_LABELS
+
+        words = []
+        for part in raw.split():
+            if part in ROLE_LABELS:
+                words.append(tr(ROLE_LABELS[part], lang))
+            elif part == "enabled=True":
+                words.append(tr("enabled", lang))
+            elif part == "enabled=False":
+                words.append(tr("disabled", lang))
+            elif part == "password":
+                words.append(tr("password changed", lang))
+            else:
+                words.append(part)
+        return ", ".join(words), ""
+    return value(raw)
 
 
 def setting_error(exc, lang: str) -> str:

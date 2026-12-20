@@ -202,6 +202,7 @@ def _page(
     status: int = 200,
     note: str = "",
     grid_error: str = "",
+    grid_post: dict | None = None,
 ):
     title, tabs, _apply = PAGES[page]
     tab_keys = {t: (label, keys) for t, label, keys in tabs}
@@ -218,8 +219,9 @@ def _page(
         grids = [
             setting_forms.grid_view(f["key"], f["label"], f["hint"], svc.get(f["key"]),
                                     svc.get(setting_forms.comments_key(f["key"])), p.language,
-                                    f["error"] or grid_error)
+                                    f["error"] or (grid_error if mine else ""), grid_post if mine else None)
             for f in fields
+            for mine in [bool(grid_post) and grid_post.get("__key") == f["key"]]
         ] if (page, tab) in setting_forms.GRIDS else []
     base = PATHS[page]
     items = [(t, tr(label, p.language), f"{base}?tab={t}") for t, label, _k in tabs]
@@ -287,9 +289,10 @@ def _route(page: str):
                 return back(f"{PATHS[page]}?tab={tab}")
             errors = svc.set_many(posted, actor(p))
         if errors:
-            if "__op" in data:  # a grid entry: the page shows the reason above the grid
+            if "__op" in data:  # a grid entry: the reason above its grid, its window open again
                 return _page(request, p, page, tab, None, None, status=400,
-                             grid_error=labels.setting_error(next(iter(errors.values())), p.language))
+                             grid_error=labels.setting_error(next(iter(errors.values())), p.language),
+                             grid_post=data)
             return _page(request, p, page, tab, posted, errors, status=400)
         if apply and keys:
             rootreq.submit(w.data_dir, "apply", {}, actor(p))

@@ -190,7 +190,7 @@ def tracking(
             "status": status,
             "limit": limit,
         },
-        statuses=("delivered", "blocked", "quarantined", "held", "pending"),
+        statuses=("delivered", "passed", "blocked", "quarantined", "held", "pending", "split"),
         opened=opened,
         log=log,
         can_log=p.can("view_server"),

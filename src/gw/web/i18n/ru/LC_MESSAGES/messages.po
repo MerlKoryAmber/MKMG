@@ -2389,3 +2389,69 @@ msgstr "Комментарии к маршрутам по доменам"
 msgid "Comment column of the list in the console; edited together with its entries."
 msgstr "Столбец «Комментарий» списка в консоли; правится вместе с записями."
 
+msgid "Antivirus"
+msgstr "Антивирус"
+
+msgid "Blind copy"
+msgstr "Скрытая копия"
+
+msgid "Learning model (shadow mode)"
+msgstr "Обучаемая модель (теневой режим)"
+
+msgid "Message structure (MIME)"
+msgstr "Структура письма (MIME)"
+
+msgid "Notification"
+msgstr "Уведомление"
+
+msgid "Spam filter"
+msgstr "Антиспам"
+
+msgid "clean"
+msgstr "чисто"
+
+msgid "disabled"
+msgstr "выключена"
+
+msgid "enabled"
+msgstr "включена"
+
+msgid "error"
+msgstr "ошибка"
+
+msgid "not checked"
+msgstr "не проверялось"
+
+msgid "not fully scanned"
+msgstr "проверено не полностью"
+
+msgid "password changed"
+msgstr "пароль сменён"
+
+msgid "reloading"
+msgstr "перечитывает настройки"
+
+msgid "running"
+msgstr "работает"
+
+msgid "scored"
+msgstr "оценено"
+
+msgid "skipped"
+msgstr "пропущено"
+
+msgid "starting"
+msgstr "запускается"
+
+msgid "stopped"
+msgstr "остановлена"
+
+msgid "stopping"
+msgstr "останавливается"
+
+msgid "unknown"
+msgstr "неизвестно"
+
+msgid "virus found"
+msgstr "найден вирус"
+

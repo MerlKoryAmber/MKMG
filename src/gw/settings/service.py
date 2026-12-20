@@ -45,8 +45,9 @@ class SettingsService:
             return True
 
     def is_default(self, key: str) -> bool:
-        get_def(key)
-        return self.session.get(Setting, key) is None
+        """True when the value in effect equals the default (a stored default counts as default)."""
+        d = get_def(key)
+        return self.session.get(Setting, key) is None or self.get(key) == d.coerce(d.default)
 
     def set(self, key: str, raw: Any, actor: str) -> Any:
         definition: SettingDef = get_def(key)

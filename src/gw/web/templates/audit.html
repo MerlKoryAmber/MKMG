@@ -12,8 +12,8 @@
   <thead><tr><th>{{ _("When") }}</th><th>{{ _("Who") }}</th><th>{{ _("Action") }}</th><th>{{ _("Object") }}</th><th>{{ _("Was") }}</th><th>{{ _("Became") }}</th></tr></thead>
   <tbody>
   {% for a in rows %}
-  <tr><td>{{ when(a.at, True) }}</td><td>{{ who(a.actor) }}</td><td>{{ audit_label(a.action) }}</td><td>{{ a.object }}</td>
-    {% for v in (a.old_value, a.new_value) %}{% set short, full = audit_value(v) %}
+  <tr><td>{{ when(a.at, True) }}</td><td>{{ who(a.actor) }}</td><td>{{ audit_label(a.action) }}</td><td>{{ audit_object(a.action, a.object) }}</td>
+    {% for v in (a.old_value, a.new_value) %}{% set short, full = audit_value(v, a.action) %}
     <td class="small">{% if full and full != short %}<details><summary>{{ short }}</summary><pre class="mono wrap">{{ full }}</pre></details>{% else %}{{ short }}{% endif %}</td>{% endfor %}</tr>
   {% else %}<tr><td colspan="6" class="muted">—</td></tr>{% endfor %}
   </tbody>

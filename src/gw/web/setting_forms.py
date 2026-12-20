@@ -206,8 +206,13 @@ def decorate(view: dict[str, Any], key: str, value: Any, lang: str) -> dict[str,
 
 
 def grid_view(key: str, label: str, hint: str, value: str, comments: str, lang: str,
-              error: str = "") -> dict[str, Any]:
+              error: str = "", posted: dict[str, Any] | None = None) -> dict[str, Any]:
+    reopen = None
+    if posted and posted.get("__op") in ("add", "edit"):  # refused: window again, with what was typed
+        typed = [str(posted.get(f"c{i}", "")) for i in range(len(COLUMNS[key]))]
+        reopen = {"op": posted["__op"], "idx": str(posted.get("__idx", "")), "cells": typed}
     return {
+        "reopen": reopen,
         "key": key,
         "label": label,
         "hint": hint,
