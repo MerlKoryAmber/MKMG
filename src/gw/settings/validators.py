@@ -125,3 +125,26 @@ def https_url_or_empty(value: str) -> str | None:
     if not m or not _DOMAIN.match(m.group(1)) or ".." in path.split("/"):
         return "expected https://host or https://host/path"
     return None
+
+
+_SELECTOR = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def dkim_selector(value: str) -> str | None:
+    return None if _SELECTOR.match(value) else "expected letters, digits and dashes, e.g. mkmg or mail2026"
+
+
+def transports(value: str) -> str | None:
+    """``domain=[host]:port`` entries; a domain at most once."""
+    seen: set[str] = set()
+    for entry in items(value):
+        domain, eq, hop = entry.partition("=")
+        domain = domain.strip().lower()
+        if not eq or not _DOMAIN.match(domain):
+            return f"expected domain=[host]:port, got {entry!r}"
+        if domain in seen:
+            return f"route for {domain} given twice"
+        seen.add(domain)
+        if hop.strip() == "" or next_hop(hop.strip()) is not None:
+            return f"{domain}: expected [host] or [host]:port, e.g. [10.0.0.5]:25"
+    return None

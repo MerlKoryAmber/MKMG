@@ -36,6 +36,7 @@ class Facts:
     received_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     # personal welcome/block list of the recipient being evaluated (ADR-0013 п. 7): −100 / +100
     score_adjust: float = 0.0
+    size: int = 0  # bytes, as received
 
     @property
     def spam_score(self) -> float | None:
@@ -96,4 +97,4 @@ def build(raw: bytes, direction: str, sender: str, client_ip: str | None, verdic
     msg = parse(raw)
     return Facts(direction=direction, sender=sender or "", client_ip=client_ip, verdicts=verdicts,
                  headers=_headers(msg), attachments=attachments_of(msg),
-                 received_at=received_at or datetime.now(UTC))
+                 received_at=received_at or datetime.now(UTC), size=len(raw))

@@ -29,6 +29,9 @@ setting() { $MKMG settings get "$1" | python3 -c 'import json,sys; print(json.lo
 ORIG_AD_SERVERS=$(setting ad.servers)
 ORIG_LOW=$(setting spam.threshold_low); ORIG_MID=$(setting spam.threshold_mid)
 ORIG_PUBLIC_URL=$(setting quarantine.public_url)
+ORIG_DKIM_SIGN=$(setting dkim.sign); ORIG_DKIM_SEL=$(setting dkim.selector)
+ORIG_TRANSPORTS=$(setting mail.transports); ORIG_RATE=$(setting out.rate_limit_per_domain)
+RULES_BAK=$(mktemp /root/claude-verify-rules.XXXXXX)
 PORT=$(sed -n 's/^MKMG_WEB_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null); PORT=${PORT:-8600}
 CONSOLE_PORT=$(sed -n 's/^MKMG_CONSOLE_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null); CONSOLE_PORT=${CONSOLE_PORT:-8006}
 restore_thresholds() {  # mid first: the three thresholds must stay in order low <= mid <= high
@@ -51,6 +54,18 @@ cleanup() {
     [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] || problems+=("ad.servers is not $ORIG_AD_SERVERS")
     restore_thresholds
     $MKMG settings set quarantine.public_url "$ORIG_PUBLIC_URL" --actor claude-verify >/dev/null 2>&1
+    $MKMG settings set dkim.sign "$ORIG_DKIM_SIGN" --actor claude-verify >/dev/null 2>&1
+    $MKMG settings set dkim.selector "$ORIG_DKIM_SEL" --actor claude-verify >/dev/null 2>&1
+    $MKMG settings set out.rate_limit_per_domain "$ORIG_RATE" --actor claude-verify >/dev/null 2>&1
+    if [[ "$(setting mail.transports)" != "$ORIG_TRANSPORTS" ]]; then
+      $MKMG settings set mail.transports "$ORIG_TRANSPORTS" --actor claude-verify >/dev/null 2>&1
+      $MKMG postfix apply >/dev/null 2>&1
+    fi
+    if [[ -s "$RULES_BAK" ]] && ! diff -q <($MKMG rules export 2>/dev/null) "$RULES_BAK" >/dev/null; then
+      $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null 2>&1 \
+        || problems+=("rules not restored: mkmg rules import $RULES_BAK --apply")
+    fi
+    [[ "$(setting dkim.sign)" == "$ORIG_DKIM_SIGN" ]] || problems+=("dkim.sign is not $ORIG_DKIM_SIGN")
     [[ "$(setting quarantine.public_url)" == "$ORIG_PUBLIC_URL" ]] || problems+=("quarantine.public_url is not '$ORIG_PUBLIC_URL'")
     [[ "$(setting spam.threshold_low)" == "$ORIG_LOW" && "$(setting spam.threshold_mid)" == "$ORIG_MID" ]] \
       || problems+=("spam thresholds are not $ORIG_LOW / $ORIG_MID")
@@ -58,6 +73,8 @@ cleanup() {
     problems+=("postgresql does not answer: start it, then: mkmg settings set ad.servers '$ORIG_AD_SERVERS'")
   fi
   grep -rl -- "$NONCE" "$SINK" 2>/dev/null | xargs -r rm -f
+  rm -f /etc/mkmg/dkim/claude-verify.key "$RULES_BAK.s6"
+  [[ ${#problems[@]} -eq 0 ]] && rm -f "$RULES_BAK"
   for u in claude-verify-audit claude-verify-admin; do $MKMG users delete "$u" --actor claude-verify >/dev/null 2>&1; done
   $MKMG users list 2>/dev/null | grep -q '^claude-verify-' && problems+=("console test accounts left (mkmg users list)")
   postqueue -j 2>/dev/null | python3 -I -c 'import json,sys
@@ -352,6 +369,76 @@ n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 11 ]] && ok "sink has 11 
 [[ $(hits "Spam high") -eq 1 ]] && ok "blocked 1" || bad "blocked $(hits "Spam high")"
 held=$(( $(q_items virus held) + $(q_items attachment held) )); [[ "$held" -eq 3 ]] && ok "quarantine held 3" || bad "quarantine held $held"
 q=$(in_queue "$NONCE"); [[ "$q" -eq 0 ]] && ok "queue: 0 test messages" || bad "queue: $q test messages"
+
+echo "== stage 6: outbound — DKIM, disclaimer, notify, routes, rate limit (all to the sink)"
+OURDOM="${RCPT#*@}"; S6="$NONCE-s6"
+$MKMG rules export > "$RULES_BAK" && ok "rules saved before stage 6 changes" || bad "rules export"
+$MKMG dkim keygen --selector claude-verify >/dev/null && [[ -s /etc/mkmg/dkim/claude-verify.key ]] \
+  && ok "DKIM key generated (root:mkmg 640: $(stat -c '%U:%G %a' /etc/mkmg/dkim/claude-verify.key))" || bad "dkim keygen"
+$MKMG settings set dkim.selector claude-verify --actor claude-verify >/dev/null
+$MKMG settings set dkim.sign on --actor claude-verify >/dev/null
+r=$(smtp 26 "$S6-dkim@$OURDOM" "claude-ext@example.org" "$S6-dkim"); [[ "$r" == "250 250" ]] && ok "outbound accepted ($r)" || bad "outbound: $r"
+if f=$(sink_file "$S6-dkim"); then
+  REC=$($MKMG dkim show --selector claude-verify | sed 's/^[^ ]* TXT //')
+  v=$(/opt/mkmg/current/venv/bin/python -I - "$f" "$REC" <<'PY'
+import sys, dkim
+m = open(sys.argv[1], "rb").read().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+print(dkim.verify(m, dnsfunc=lambda name, timeout=5: sys.argv[2].encode()))
+PY
+)
+  [[ "$v" == "True" ]] && ok "DKIM signature verifies (d=$OURDOM s=claude-verify)" || bad "DKIM verify: $v"
+else bad "signed message not in the sink"; fi
+r=$(smtp 25 "$S6-in@example.org" "$RCPT" "$S6-in-nosig"); f=$(sink_file "$S6-in-nosig") && ! grep -q 's=claude-verify' "$f" \
+  && ok "inbound not signed while signing is on" || bad "inbound signed or lost ($r)"
+$MKMG settings set dkim.sign off --actor claude-verify >/dev/null
+
+# disclaimer for our senders to outside, notify the sender, through a rule set changed for the test
+/opt/mkmg/current/venv/bin/python -I - "$RULES_BAK" "$OURDOM" "$S6" > "$RULES_BAK.s6" <<'PY'
+import sys, yaml
+data = yaml.safe_load(open(sys.argv[1]))
+dom, tag = sys.argv[2], sys.argv[3]
+for g in data["groups"]:
+    if g["name"] == "disclaimer-senders":
+        g["items"] = [{"type": "email", "value": f"{tag}-disc@{dom}"}]
+data["groups"].append({"name": f"{tag}-g", "kind": "who", "description": "claude-verify",
+                       "items": [{"type": "email", "value": f"{tag}-notify@{dom}"}]})
+for r in data["rules"]:
+    if r["name"] == "Disclaimer":
+        r["enabled"] = True
+        for a in r["actions"]:
+            if a["type"] == "disclaimer":
+                a["text"] = f"{tag} disclaimer text"
+data["rules"].append({"name": f"{tag}-notify", "direction": "out", "priority": 50, "enabled": True,
+                      "from": [f"{tag}-g"], "actions": [{"type": "notify", "to": "__SENDER__"}]})
+print(yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
+PY
+$MKMG rules import "$RULES_BAK.s6" --apply --actor claude-verify >/dev/null && ok "test rules applied" || bad "test rules import"
+python3 -I - "$S6-disc@$OURDOM" "claude-ext@example.org" "$RCPT" "$S6-disc" <<'PY'
+import smtplib, sys
+sender, ext, internal, subj = sys.argv[1:5]
+s = smtplib.SMTP("127.0.0.1", 26, timeout=60); s.ehlo("verify.example.org")
+s.sendmail(sender, [ext, internal], f"From: <{sender}>\r\nTo: <{ext}>\r\nSubject: {subj}\r\n\r\nbody\r\n".encode()); s.quit()
+PY
+sleep 3
+for _ in $(seq 1 60); do [[ $(grep -rl -- "Subject: $S6-disc" "$SINK" 2>/dev/null | wc -l) -ge 2 ]] && break; sleep 1; done
+n_disc=$(grep -rl -- "$S6 disclaimer text" "$SINK" 2>/dev/null | wc -l); n_all=$(grep -rl -- "Subject: $S6-disc" "$SINK" 2>/dev/null | wc -l)
+[[ "$n_all" -eq 2 && "$n_disc" -eq 1 ]] && ok "disclaimer: 1 of 2 copies (external only)" || bad "disclaimer copies: $n_disc of $n_all"
+r=$(smtp 25 "$S6-disc@example.org" "$RCPT" "$S6-in-disc"); f=$(sink_file "$S6-in-disc") && ! grep -q "disclaimer text" "$f" \
+  && ok "inbound: no disclaimer" || bad "inbound disclaimer ($r)"
+r=$(smtp 26 "$S6-notify@$OURDOM" "claude-ext@example.org" "$S6-ntf"); sleep 3
+n=$(grep -rl -- "$S6-ntf" "$SINK" 2>/dev/null | wc -l); notice=$(grep -rl -- "$S6-ntf" "$SINK" 2>/dev/null | xargs -r grep -l "Auto-Submitted: auto-generated" | wc -l)
+[[ "$n" -eq 2 && "$notice" -eq 1 ]] && ok "notify: message + 1 notice to the sender" || bad "notify: $n files, $notice notices"
+$MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null && ok "rules restored" || bad "rules restore"
+
+# route for our domain (to the sink as well) and the outbound rate limit per sender domain
+$MKMG settings set mail.transports "$OURDOM=[127.0.0.1]:2526" --actor claude-verify >/dev/null && $MKMG postfix apply >/dev/null
+[[ "$(postmap -q "$OURDOM" texthash:/etc/postfix/mkmg_transport)" == "relay:[127.0.0.1]:2526" ]] && ok "route rendered (transport_maps)" || bad "route not rendered"
+r=$(smtp 25 "$S6-route@example.org" "$RCPT" "$S6-route"); sink_file "$S6-route" >/dev/null && ok "delivered by the route" || bad "route delivery ($r)"
+$MKMG settings set mail.transports "" --actor claude-verify >/dev/null && $MKMG postfix apply >/dev/null
+$MKMG settings set out.rate_limit_per_domain 2 --actor claude-verify >/dev/null; sleep 6
+codes=""; for i in 1 2 3; do codes+="$(smtp 26 "$S6-rate@$OURDOM" "claude-ext@example.org" "$S6-rate-$i" | cut -d' ' -f1) "; done
+[[ "$codes" == "250 250 450 " ]] && ok "rate limit: 250 250 450 (third refused, retried later)" || bad "rate limit codes: $codes"
+$MKMG settings set out.rate_limit_per_domain 0 --actor claude-verify >/dev/null
 
 echo "== cleanup"
 cleanup && ok "stand restored" || bad "stand NOT restored (see above)"

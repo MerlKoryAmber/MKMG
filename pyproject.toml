@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mkmg"
-version = "0.5.0"
+version = "0.6.0"
 description = "MK MG — edge mail gateway (Postfix + checks + rules + quarantine + console)"
 requires-python = ">=3.12"
 dependencies = [
@@ -22,6 +22,7 @@ dependencies = [
     "python-multipart>=0.0.9",
     "jinja2>=3.1,<4",
     "babel>=2.14,<3",
+    "dkimpy>=1.1,<2",
 ]
 
 [project.optional-dependencies]

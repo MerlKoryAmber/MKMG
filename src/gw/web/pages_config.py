@@ -12,7 +12,9 @@ from fastapi import APIRouter, Request
 
 from gw import rootreq
 from gw.i18n import tr
+from gw.mail import dkim_sign
 from gw.settings import REGISTRY, SettingsService
+from gw.settings.validators import items
 from gw.web import labels
 from gw.web.core import actor, back, form, need, render, web
 
@@ -30,6 +32,7 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                     "ui.default_language",
                     "rules.timezone",
                     "notify.language",
+                    "notify.admin_address",
                     "check.timeout_seconds",
                     "web.session_idle_minutes",
                     "web.login_max_failures",
@@ -63,6 +66,7 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                     "smtp.conn_count_limit",
                     "smtp.conn_rate_limit",
                     "smtp.message_rate_limit",
+                    "out.rate_limit_per_domain",
                     "queue.delay_warning_hours",
                     "queue.lifetime_days",
                     "rules.ndr_on_block",
@@ -75,6 +79,9 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
             ),
             ("networks", "Networks", ["mail.trusted_networks", "dnsbl.skip_networks"]),
             ("tls", "TLS", ["tls.received_header", "tls.log"]),
+            ("transports", "Transports", ["mail.transports"]),
+            ("dkim", "DKIM",
+             ["dkim.sign", "dkim.selector", "dkim.sign_all", "dkim.domains", "dkim.key_bits"]),
         ],
         True,
     ),
@@ -190,6 +197,7 @@ def _page(
             for k in tab_keys[tab][1]
         ]
         domains = svc.get("mail.relay_domains")
+        dkim = _dkim_view(svc) if (page, tab) == ("mailproxy", "dkim") else None
     base = PATHS[page]
     items = [(t, tr(label, p.language), f"{base}?tab={t}") for t, label, _k in tabs]
     return render(
@@ -206,8 +214,35 @@ def _page(
         page=page,
         note=note,
         domains=domains,
+        dkim=dkim,
         error=tr("Nothing was saved: correct the marked fields.", p.language) if errors else "",
     )
+
+
+def _dkim_view(svc: SettingsService) -> dict:
+    """The DNS records to publish for the current selector (the key is readable by the service group)."""
+    selector = svc.get("dkim.selector")
+    source = svc.get("mail.relay_domains") if svc.get("dkim.sign_all") == "on" else svc.get("dkim.domains")
+    domains = [d for d in items(source or "")]
+    try:
+        record = dkim_sign.dns_record((dkim_sign.DKIM_DIR / f"{selector}.key").read_bytes())
+    except (OSError, ValueError):
+        record = ""
+    return {"selector": selector, "record": record, "names": [f"{selector}._domainkey.{d}" for d in domains],
+            "bits": svc.get("dkim.key_bits")}
+
+
+@router.post("/config/dkim/keygen")
+async def dkim_keygen(request: Request):
+    """Generate the key for the current selector (root task); an existing key is never replaced."""
+    p = need(request, "edit_config")
+    await form(request, p)
+    w = web(request)
+    with w.factory() as session:
+        svc = SettingsService(session)
+        selector, bits = svc.get("dkim.selector"), svc.get("dkim.key_bits")
+    rootreq.submit(w.data_dir, "dkim-keygen", {"selector": selector, "bits": bits}, actor(p))
+    return back("/config/mailproxy?tab=dkim&ok=requested")
 
 
 def _route(page: str):

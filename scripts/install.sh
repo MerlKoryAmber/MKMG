@@ -140,6 +140,8 @@ if [[ ! -s /etc/mkmg/mail.key ]]; then
   ( umask 027; head -c 32 /dev/urandom > /etc/mkmg/mail.key )
 fi
 chown root:mkmg /etc/mkmg/mail.key; chmod 640 /etc/mkmg/mail.key
+# DKIM keys (stage 6): created by `mkmg dkim keygen` / the console; the filter (group mkmg) reads them
+install -d -o root -g mkmg -m 750 /etc/mkmg/dkim
 install -d -o mkmg -g mkmg -m 700 /var/lib/mkmg/quarantine
 install -d -o root -g root -m 700 /etc/mkmg/tls
 if [[ ! -f /etc/mkmg/tls/smtp.key ]]; then
@@ -228,7 +230,7 @@ if wait_health && wait_port 10040; then
   # previous release may not know the settings that need fixing. Postfix keeps its last good files.
   # --- rules: the starter set (PLAN §5.4) when there are no rules yet; existing rules are never touched
   # (--if-empty checks inside the same database session: a failed query never wipes existing rules)
-  "$PREFIX/current/venv/bin/mkmg" rules import --starter --apply --if-empty --actor install | tail -1 \
+  "$PREFIX/current/venv/bin/mkmg" rules import --starter --apply --if-empty --add-missing --actor install | tail -1 \
     || echo "WARNING: starter rules not imported; until rules exist, virus and broken MIME are held (stage 2)" >&2
   # --- checks: SpamAssassin + freshclam configs from settings; services must answer before mail flows
   if ! "$PREFIX/current/venv/bin/mkmg" checks apply; then

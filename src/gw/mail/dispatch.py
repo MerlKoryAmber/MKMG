@@ -8,6 +8,8 @@ Nobody loses a message. Delivery is at-least-once: only a crash in the moment be
 
 Order inside one attempt: quarantine first (the encrypted original is on disk before anything else),
 then deliveries group by group, then blocks (with a non-delivery report if ``rules.ndr_on_block``).
+Before all of them: notify / bcc of the matched rules (stage 6), each sent once per message.
+Outgoing mail is DKIM-signed right before it is handed on (``dkim.sign``); no key → defer (ADR-0014).
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from gw.db.models import Message, Recipient
 from gw.db.models_rules import RuleHit
-from gw.mail import checks
+from gw.mail import checks, dkim_sign, side
 from gw.mail.scanners import Result
 from gw.quarantine import store as qstore
 from gw.rules import engine, modify, userlists
@@ -45,12 +47,15 @@ NDR_TEXT = {
 class Outcome:
     by_status: dict[str, list[str]] = field(default_factory=dict)
     removed: list[str] = field(default_factory=list)
+    sent: list[str] = field(default_factory=list)  # notices and copies (stage 6)
 
     @property
     def summary(self) -> str:
         parts = [f"{k}={len(v)}" for k, v in sorted(self.by_status.items())]
         if self.removed:
             parts.append(f"attachments_removed={len(self.removed)}")
+        if self.sent:
+            parts.append(f"sent={len(self.sent)}")
         return " ".join(parts)
 
     @property
@@ -72,7 +77,7 @@ def _mark(session: Session, rows: list[Recipient], status: str, out: Outcome) ->
 
 def dispatch(session: Session, gw_id: str, env, raw: bytes, results: list[Result],
              reinject: Callable[[bytes, list[str]], None], vault: Callable[[], qstore.Vault],
-             sendmail: str, run=None) -> Outcome:
+             sendmail: str, run=None, key_dir=None) -> Outcome:
     """Deliver, quarantine or block every recipient not finished by an earlier attempt."""
     from gw.mail.filter import add_headers  # filter imports this module
 
@@ -84,6 +89,13 @@ def dispatch(session: Session, gw_id: str, env, raw: bytes, results: list[Result
             out.by_status.setdefault(r.status, []).append(r.address)
     if not pending:
         return out
+    if env.direction == "out":  # sign what leaves; a missing key raises: the message waits in the queue
+        signer = dkim_sign.Signer.load(SettingsService(session), key_dir)
+        plain = reinject
+
+        def reinject(body: bytes, rcpts: list[str]) -> None:  # noqa: F811 — the signing wrapper
+            plain(signer.sign(body), rcpts)
+
     ruleset = load_rules(session)
     if ruleset.empty:
         return _legacy_hold(session, gw_id, raw, results, pending, reinject, add_headers, out)
@@ -103,6 +115,19 @@ def dispatch(session: Session, gw_id: str, env, raw: bytes, results: list[Result
             listed[r.address] = kind
     _store_hits(session, gw_id, decisions, listed)
     ours = [("X-MKMG-ID", gw_id), *checks.headers(results, None)]
+
+    # 0. notices and copies (once per message, recorded in actions_log)
+    if any(d.side for d in decisions.values()):
+        runner = run or subprocess.run
+
+        def notice(body: bytes, to: str) -> None:
+            done = runner([sendmail, "-G", "-i", "-f", "", "--", to], input=body, capture_output=True,
+                          timeout=120, check=False)
+            if done.returncode != 0:
+                raise RuntimeError(f"notice sendmail exit {done.returncode}")
+
+        out.sent += side.run(session, gw_id, env, raw, facts, decisions, s, lang, s.get("mail.hostname"),
+                             notice, reinject, lambda body: add_headers(body, ours))
 
     # 1. quarantine: the original, encrypted, before anything leaves
     entries = [(a, d.kind) for a, d in decisions.items() if d.final == "quarantine"]

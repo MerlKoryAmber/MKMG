@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -113,7 +114,7 @@ rules:
 # --- YAML import --------------------------------------------------------------------------------------------
 def test_import_is_dry_run_by_default_and_versions(session):
     rep = store.import_rules(session, store.starter_text(), "test")
-    assert len(rep.rules_added) == 10 and not store.has_rules(session)
+    assert len(rep.rules_added) == 12 and not store.has_rules(session)
     store.import_rules(session, store.starter_text(), "test", apply=True)
     assert session.scalars(select(Rule)).all() and not store.import_rules(session, store.starter_text(), "t").changed
     changed = store.starter_text().replace("priority: 60", "priority: 61")
@@ -191,12 +192,23 @@ rules:
     assert d.final == "accept" and [h.rule_name for h in d.hits] == ["Z-high"]
 
 
+def _with_items(session, items: dict[str, list], enable: tuple[str, ...] = ()) -> None:
+    import yaml
+
+    data = yaml.safe_load(store.export_rules(session))
+    for g in data["groups"]:
+        if g["name"] in items:
+            g["items"] = items[g["name"]]
+    for r in data["rules"]:
+        if r["name"] in enable:
+            r["enabled"] = True
+    store.import_rules(session, yaml.safe_dump(data, sort_keys=False), "test", apply=True)
+
+
 @pytest.fixture()
 def listed(starter):
-    text = store.export_rules(starter)
-    text = text.replace("  items: []\n", "  items: [{type: email, value: bad@example.org}]\n", 1)  # blocklist
-    text = text.replace("  items: []\n", "  items: [{type: domain, value: example.net}]\n", 1)  # welcomelist
-    store.import_rules(starter, text, "test", apply=True)
+    _with_items(starter, {"blocklist": [{"type": "email", "value": "bad@example.org"}],
+                          "welcomelist": [{"type": "domain", "value": "example.net"}]})
     return starter
 
 
@@ -240,7 +252,7 @@ def test_envelope_not_header_from(listed):
 def test_import_replaces_the_whole_set(starter):
     text = "rules: [{name: Only, direction: in, priority: 1, actions: [{type: accept}]}]"
     rep = store.import_rules(starter, text, "test", apply=True)
-    assert len(rep.rules_removed) == 10 and len(rep.groups_removed) == 8
+    assert len(rep.rules_removed) == 12 and len(rep.groups_removed) == 11
     assert [r.name for r in starter.scalars(select(Rule))] == ["Only"]
 
 
@@ -263,3 +275,51 @@ def test_if_empty_never_touches_existing_rules(starter, monkeypatch, capsys):
     assert cli_rules.cmd_rules_import(None, args) == 0
     assert "already exist" in capsys.readouterr().out
     assert [r.name for r in starter.scalars(select(Rule))] == ["Mine"]
+
+
+# --- stage 6 (ADR-0014): outbound starter rules that start switched off; PLAN §5.6 for each -------------------
+def _ours(session) -> None:
+    SettingsService(session).set("mail.relay_domains", "example.local", "test")
+
+
+def test_outbound_leak_rule(starter):
+    _ours(starter)
+    _with_items(starter, {}, enable=("Outbound leak",))
+    big = facts(direction="out", sender="u@example.local")
+    big = replace(big, size=26 * 1024 * 1024)
+    hits = lambda d: [h.rule_name for h in d.hits]  # noqa: E731
+    d = decide(starter, big, "partner@example.org")
+    assert "Outbound leak" in hits(d) and (d.final, d.kind) == ("quarantine", "attachment")
+    assert "Outbound leak" not in hits(decide(starter, big, "colleague@example.local"))  # internal recipient
+    assert "Outbound leak" not in hits(decide(starter, replace(big, size=1000), "partner@example.org"))
+    assert "Outbound leak" not in hits(decide(starter, replace(big, direction="in"), "partner@example.org"))
+
+
+def test_disclaimer_rule_only_for_listed_senders_to_outside(starter):
+    _ours(starter)
+    _with_items(starter, {"disclaimer-senders": [{"type": "domain", "value": "example.local"}]},
+                enable=("Disclaimer",))
+    f = facts(direction="out", sender="u@example.local")
+    d = decide(starter, f, "partner@example.org")
+    assert d.final == "accept" and [c.type for c in d.changes] == ["disclaimer"]
+    assert not decide(starter, f, "colleague@example.local").changes  # internal recipient
+    assert not decide(starter, replace(f, sender="x@other.org"), "partner@example.org").changes
+    assert not decide(starter, replace(f, direction="in"), "partner@example.org").changes
+
+
+def test_new_starter_rules_are_off_and_outbound_virus_notifies(starter):
+    rows = {r.name: r for r in starter.scalars(select(Rule))}
+    assert not rows["Outbound leak"].enabled and not rows["Disclaimer"].enabled
+    d = decide(starter, facts(direction="out", sender="u@example.local", av="virus"), "partner@example.org")
+    assert d.final == "block" and [dict(c.params)["to"] for c in d.side] == ["__SENDER__", "__ADMIN__"]
+
+
+def test_add_missing_adds_switched_off_and_keeps_existing(session):
+    text = "rules: [{name: Mine, direction: in, priority: 50, actions: [{type: accept}]}]"
+    store.import_rules(session, text, "test", apply=True)
+    rep = store.add_missing(session, store.starter_text(), "test", apply=True)
+    rows = {r.name: r for r in session.scalars(select(Rule))}
+    assert "Mine" in rows and len(rep.rules_added) == 12 and not rep.rules_removed
+    assert all(not r.enabled for n, r in rows.items() if n != "Mine")
+    again = store.add_missing(session, store.starter_text(), "test", apply=True)
+    assert not again.changed

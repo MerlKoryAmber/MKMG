@@ -1,4 +1,4 @@
-"""Changes rules make to a message: set a header, remove attachments (ADR-0012).
+"""Changes rules make to a message: set a header, remove attachments (ADR-0012), add a disclaimer (ADR-0014).
 
 Header changes work on the raw header section (the rest of the message is left byte for byte).
 Removing attachments re-serialises the message: the removed parts are replaced by a short text
@@ -7,6 +7,7 @@ notice; the original goes to the attachment quarantine when the action asks for 
 
 from __future__ import annotations
 
+import html
 import re
 from email.header import Header
 
@@ -76,6 +77,49 @@ def remove_attachments(raw: bytes, items: tuple[objects.Item, ...], gw_id: str,
     return msg.as_bytes(), removed
 
 
+SIGNED = ("multipart/signed", "multipart/encrypted", "application/pkcs7-mime", "application/x-pkcs7-mime")
+SEPARATOR = "-" * 30
+
+
+def add_disclaimer(raw: bytes, text: str, separator: bool = True) -> tuple[bytes, bool]:
+    """Append ``text`` to the first plain and the first HTML body part. Signed or encrypted messages are left
+    alone (a change would break the signature). Returns (message, changed)."""
+    msg = F.parse(raw)
+    if msg.get_content_type().lower() in SIGNED:
+        return raw, False
+    targets: dict[str, object] = {}
+    for part in msg.walk():
+        if part.is_multipart():
+            if part.get_content_type().lower() in SIGNED:
+                return raw, False
+            continue
+        if F.attachments_of_part(part) is not None:
+            continue
+        ctype = part.get_content_type().lower()
+        if ctype in ("text/plain", "text/html") and ctype not in targets:
+            targets[ctype] = part
+    if not targets:
+        return raw, False
+    changed = False
+    for ctype, part in targets.items():
+        try:
+            content = part.get_content()
+        except (LookupError, ValueError):  # an unknown charset: leave this part as it is
+            continue
+        if ctype == "text/plain":
+            sep = SEPARATOR + "\n" if separator else ""
+            new = content.rstrip("\n") + "\n\n" + sep + text.strip() + "\n"
+        else:
+            block = ('<div class="mkmg-disclaimer">' + ("<hr>" if separator else "")
+                     + html.escape(text.strip()).replace("\n", "<br>") + "</div>")
+            m = re.search(r"</body\s*>", content, re.IGNORECASE)
+            new = content[: m.start()] + block + content[m.start():] if m else content + block
+        part.clear_content()
+        part.set_content(new, subtype=ctype.split("/")[1], charset="utf-8", cte="quoted-printable")
+        changed = True
+    return (msg.as_bytes(), True) if changed else (raw, False)
+
+
 def apply(raw: bytes, changes: tuple[Change, ...], facts: F.Facts, gw_id: str,
           lang: str) -> tuple[bytes, list[str]]:
     """All changes for one group of recipients, in rule order. Returns (message, removed attachment names)."""
@@ -88,4 +132,7 @@ def apply(raw: bytes, changes: tuple[Change, ...], facts: F.Facts, gw_id: str,
             items = () if params.get("all") else c.items
             raw, removed = remove_attachments(raw, items, gw_id, lang)
             removed_all += removed
+        elif c.type == "disclaimer":
+            raw, _changed = add_disclaimer(raw, substitute(str(params["text"]), facts),
+                                           bool(params.get("separator", True)))
     return raw, removed_all

@@ -26,13 +26,16 @@
 | `rootreq.py` | запросы консоли к root: файл `requests/*.json` → `mkmg-root.path` → `mkmg root run-requests`; строгая проверка, фиксированные argv; `SafeDir` — файлы в каталогах `mkmg` только через дескриптор каталога (openat, O_NOFOLLOW) |
 | `cli_console.py` | `mkmg users list/add/passwd/set/delete`, `mkmg console` (HTTPS), `mkmg root run-requests` |
 | `rules/edit.py`, `rules/userlists.py` | правка правил и групп из веба (версии, аудит, переименование переносится в правила); личные списки welcome −100 / block +100 (только входящие, только этот получатель) |
+| `mail/dkim_sign.py` | DKIM-подпись исходящих (dkimpy), ключ `/etc/mkmg/dkim/<селектор>.key`, `generate`, `dns_record` |
+| `mail/side.py` | действия notify / bcc: один раз на письмо (отметка в `actions_log`) |
+| `settings/outbound_defs.py` | `dkim.*`, `notify.admin_address`, `mail.transports`, `out.rate_limit_per_domain` |
 | `quarantine/view.py` | безопасный показ письма: заголовки, текст (HTML → текст), список вложений |
 | `settings/console_defs.py` | `web.session_idle_minutes` 60, `web.login_max_failures` 5, `web.lockout_minutes` 15, `web.password_min_length` 12, `web.portal` |
 | `web/quarantine.py` | `GET/POST /quarantine/{token}`: показ одного письма, выпуск/удаление только POST; вирус — отказ |
 | `cli.py` | `mkmg db upgrade`, `settings list/get/set`, `health`, `web`; под root команды БД перезапускаются от `mkmg` (peer) |
 | `cli_mail.py` | `mkmg filter` (из Postfix pipe), `policy`, `postfix render/apply`, `trace GW_ID` (с вердиктами), `ad sync/status`, `checks render/apply` |
 | `mail/filter.py` | фильтр после очереди: gw_id, запись в БД, проверки (этап 2), правила (`dispatch`); ошибка, недоступная проверка или сломанное правило → 75 |
-| `mail/dispatch.py` | этапы 3–4: решение по получателю, карантин → доставки по группам изменений → блокировки (NDR по настройке); готовые получатели не повторяются при ретрае; без правил — поведение этапа 2 |
+| `mail/dispatch.py` | этапы 3–4, 6: побочные действия notify/bcc (шаг 0, один раз), решение по получателю, карантин → доставки по группам изменений → блокировки (NDR по настройке); готовые получатели не повторяются при ретрае; без правил — поведение этапа 2; исходящие подписываются DKIM перед следующим узлом |
 | `rules/facts.py`, `rules/objects.py`, `rules/engine.py` | факты письма (вердикты, заголовки, вложения), объекты кто/что/когда, движок (приоритет, ИЛИ внутри поля, И между полями, финальное действие) |
 | `rules/modify.py` | правки письма: заголовок, снятие вложений (уведомление вместо части) |
 | `rules/store.py`, `rules/starter.yaml` | загрузка набора, справочник AD (владелец адреса, группы с вложенностью), импорт/экспорт YAML с версиями и аудитом; стартовый набор §5.4 |
@@ -57,6 +60,8 @@
 Проверки (2): `checks.antivirus` on, `checks.spam` on, `spam.max_size_kb` 1024, `spf.check` on, `spf.fail_action` reject/tag, `dns.mode` recursive/forward, `av.update_mirror` (зеркало Microsoft). MIME: структурные дефекты и два `Content-Type`/`Content-Transfer-Encoding` в одной части → `broken` (hold), все прочие дефекты (base64 без `=`, нет закрывающей границы, неизвестная кодировка и т.п.) → `defects` (доставляется). Антивирус: сверх лимитов clamd (`AlertExceedsMax`) → `partial`, доставляется, решают правила.
 
 Правила и карантин (3–4): `rules.ndr_on_block` off, `rules.dangerous_extensions`, `rules.timezone` Europe/Moscow, `quarantine.virus_retention_days` 7, `quarantine.daily_report` on, `quarantine.public_url` (пусто), `quarantine.report_from`, `notify.language` en.
+
+Исходящие (6): `dkim.sign` off, `dkim.selector` mkmg, `dkim.sign_all` on, `dkim.domains`, `dkim.key_bits` 2048, `notify.admin_address`, `mail.transports` (домен=[хост]:порт), `out.rate_limit_per_domain` 0.
 
 Консоль (5): `web.session_idle_minutes` 60, `web.login_max_failures` 5, `web.lockout_minutes` 15, `web.password_min_length` 12, `web.portal` on.
 
@@ -85,7 +90,7 @@
 | `deploy/systemd/mkmg-web.service`, `mkmg-policy.service`, `mkmg-test-sink.service` | юниты: веб, policy+выкачка AD, тестовый приёмник (только `--test-sink`) |
 | `mkmg-console.service`, `mkmg-root.path` + `mkmg-root.service` | консоль HTTPS (mkmg, группа systemd-journal); root-задачи по файлам запросов |
 | `/var/lib/mkmg/tls/console.{crt,key}`, `requests/`, `requests-done/`, `tls-upload/` | сертификат консоли (самоподписанный до замены), очередь запросов к root |
-| `scripts/verify.sh --rcpt ящик@домен` | стендовый гейт (только лаборатория с sink): 93 проверки (PASS) с этапа 5, при любом выходе — восстановление стенда (trap EXIT), синтетика `claude-verify-` убирается |
+| `scripts/verify.sh --rcpt ящик@домен` | стендовый гейт (только лаборатория с sink): 106 проверок (PASS) с этапа 6, при любом выходе — восстановление стенда (trap EXIT), синтетика `claude-verify-` убирается |
 | `/etc/mkmg/ad.secret`, `/etc/mkmg/tls/` | пароль учётки AD (root:mkmg 640); самоподписанный сертификат SMTP |
 | `/etc/mkmg/mail.key`, `/var/lib/mkmg/quarantine/` | ключ карантина (root:mkmg 640, создаётся один раз, бэкапить вместе с данными); зашифрованные письма |
 | `mkmg-quarantine.timer` | 07:00 ежедневно: истечение срока и сводки |
@@ -98,7 +103,7 @@
 
 ## ADR
 
-`docs/adr/README.md` — 0001…0013.
+`docs/adr/README.md` — 0001…0014.
 
 ## Чеклист обновления перед push
 

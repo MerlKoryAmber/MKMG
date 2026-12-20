@@ -21,8 +21,9 @@ from zoneinfo import ZoneInfo
 
 from gw.rules.facts import Attachment, Facts
 
-WHO_TYPES = ("email", "domain", "regex", "network", "ad_user", "ad_group")
-WHAT_TYPES = ("spam_score", "virus", "av_partial", "mime", "spf", "dkim", "header", "content_type",
+WHO_TYPES = ("email", "domain", "regex", "network", "ad_user", "ad_group", "external", "internal")
+WHAT_TYPES = ("spam_score", "virus", "av_partial", "mime", "spf", "dkim", "header", "size_over",
+              "content_type",
               "filename", "dangerous_attachment")
 WHEN_TYPES = ("timeframe",)
 TYPES = {"who": WHO_TYPES, "what": WHAT_TYPES, "when": WHEN_TYPES}
@@ -61,6 +62,11 @@ def prepare(kind: str, type_: str, value: Any, setting: Callable[[str], Any]) ->
     if type_ not in TYPES.get(kind, ()):
         allowed = ", ".join(TYPES.get(kind, ()))
         raise ObjectError(f"{type_!r} is not a {kind} object (expected one of: {allowed})")
+    if kind == "who" and type_ in ("external", "internal"):
+        # our domains: mail.relay_domains, a subdomain counts as ours (as Postfix relay_domains)
+        ours = re.split(r"[\s,]+", setting("mail.relay_domains") or "")
+        domains = frozenset(d.strip().lower() for d in ours if d.strip())
+        return Item(type_, None, domains)
     if kind == "who":
         if not isinstance(value, str) or not value.strip():
             raise ObjectError(f"{type_}: a non-empty text value is required")
@@ -102,6 +108,14 @@ def _prepare_what(type_: str, value: Any, setting: Callable[[str], Any]) -> Item
         return Item(type_, value, (field, _regex(str(value.get("regex", "")))))
     if type_ in ("content_type", "filename"):
         return Item(type_, value, _regex(str(value.get("regex", ""))))
+    if type_ == "size_over":
+        try:
+            mb = float(value["mb"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ObjectError("size_over: expected {mb: number}") from exc
+        if mb <= 0:
+            raise ObjectError("size_over: the size must be above 0 MB")
+        return Item(type_, value, int(mb * 1024 * 1024))
     exts = {e.strip().lstrip(".").lower() for e in re.split(r"[\s,]+", setting("rules.dangerous_extensions"))}
     return Item(type_, value, frozenset(e for e in exts if e))
 
@@ -126,8 +140,15 @@ def _timeframe(value: Any) -> tuple[frozenset[int], int, int]:
 
 
 # --- matching ----------------------------------------------------------------------------------------------
+def is_ours(address: str, domains: frozenset[str]) -> bool:
+    domain = address.lower().rpartition("@")[2]
+    return bool(domain) and any(domain == d or domain.endswith("." + d) for d in domains)
+
+
 def match_address(item: Item, address: str, client_ip: str | None, directory: Directory | None) -> bool:
     a = address.lower()
+    if item.type in ("external", "internal"):
+        return bool(a) and is_ours(a, item.compiled) == (item.type == "internal")
     if item.type == "email":
         return a == item.compiled
     if item.type == "domain":
@@ -176,6 +197,8 @@ def match_what(item: Item, facts: Facts) -> bool:
     if t == "header":
         field, rx = item.compiled
         return any(rx.search(v) for v in facts.header_values(field))
+    if t == "size_over":
+        return facts.size > item.compiled
     return any(attachment_matches(item, a) for a in facts.attachments)
 
 

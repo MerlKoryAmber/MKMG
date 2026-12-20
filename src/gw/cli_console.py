@@ -168,6 +168,45 @@ def install_certificate(data_dir: str, name: str) -> tuple[int, str]:
     return done.returncode, f"installed: {cert.subject.rfc4514_string()}\n{done.stderr}"
 
 
+def dkim_keygen(selector: str, bits: int) -> tuple[int, str]:
+    """Root: create /etc/mkmg/dkim/<selector>.key (root:mkmg 640) unless it exists; the DNS record back."""
+    import shutil
+
+    from gw.mail import dkim_sign
+
+    try:
+        record = dkim_sign.generate(selector, bits)
+        for path, mode in ((dkim_sign.DKIM_DIR, 0o750), (dkim_sign.DKIM_DIR / f"{selector}.key", 0o640)):
+            shutil.chown(path, user="root", group="mkmg")
+            os.chmod(path, mode)
+    except (OSError, LookupError, dkim_sign.DkimError) as exc:
+        return 1, f"key not created: {exc}"
+    return 0, f"{selector}._domainkey TXT {record}"
+
+
+def cmd_dkim_keygen(_cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    from gw import cli_mail
+
+    if not cli_mail._is_root():
+        print("error: run as root", file=sys.stderr)
+        return 2
+    rc, text = dkim_keygen(args.selector, args.bits)
+    print(text, file=sys.stderr if rc else sys.stdout)
+    return rc
+
+
+def cmd_dkim_show(_cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    from gw.mail import dkim_sign
+
+    try:
+        record = dkim_sign.dns_record((dkim_sign.DKIM_DIR / f"{args.selector}.key").read_bytes())
+    except (OSError, ValueError) as exc:
+        print(f"no readable key for selector {args.selector}: {exc}", file=sys.stderr)
+        return 1
+    print(f"{args.selector}._domainkey TXT {record}")
+    return 0
+
+
 def cmd_root_run(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
     from gw import cli_mail
 
@@ -180,7 +219,8 @@ def cmd_root_run(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
         _write_secret(cfg.ad_secret_file, args["password"])
         return 0, "AD bind password stored"
 
-    special = {"ad-secret": secret, "certificate": lambda a: install_certificate(cfg.data_dir, a["name"])}
+    special = {"ad-secret": secret, "certificate": lambda a: install_certificate(cfg.data_dir, a["name"]),
+               "dkim-keygen": lambda a: dkim_keygen(a["selector"], a["bits"])}
     n = rootreq.run_all(cfg.data_dir, mkmg, special=special)
     print(f"requests processed: {n}")
     return 0
@@ -216,5 +256,14 @@ def add_parsers(sub) -> None:
     d.add_argument("--actor")
     d.set_defaults(func=cmd_users_delete)
     sub.add_parser("console", help="run the HTTPS console").set_defaults(func=cmd_console)
+    dk = sub.add_parser("dkim", help="DKIM signing key (ADR-0014)")
+    dk = dk.add_subparsers(dest="d_cmd", required=True)
+    kg = dk.add_parser("keygen", help="(root) create the key for a selector unless it exists")
+    kg.add_argument("--selector", default="mkmg")
+    kg.add_argument("--bits", type=int, choices=(1024, 2048, 4096), default=2048)
+    kg.set_defaults(func=cmd_dkim_keygen)
+    sh = dk.add_parser("show", help="the DNS TXT record of a selector's key")
+    sh.add_argument("--selector", default="mkmg")
+    sh.set_defaults(func=cmd_dkim_show)
     ro = sub.add_parser("root", help="(service mkmg-root) console requests that need root")
     ro.add_subparsers(dest="r_cmd", required=True).add_parser("run-requests").set_defaults(func=cmd_root_run)

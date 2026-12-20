@@ -1963,3 +1963,174 @@ msgstr "Файл — не корректный YAML"
 msgid "The group {name} is used by rules: {rules}"
 msgstr "Группу {name} используют правила: {rules}"
 
+msgid "A root task creates the private key on the server; it never leaves it."
+msgstr "Закрытый ключ создаёт задача root на сервере; с сервера он не уходит."
+
+msgid ""
+"Add a DKIM signature to messages leaving through port 26. Turn on only after the key is"
+" generated and its public part is published in DNS. While on and the key is missing, outgoing mail waits in"
+" the queue."
+msgstr ""
+"Добавлять подпись DKIM к письмам, уходящим через порт 26. Включайте только после того, "
+"как ключ создан и его открытая часть опубликована в DNS. Пока подпись включена, а ключа нет, исходящие "
+"письма ждут в очереди."
+
+msgid "Administrator address for notices"
+msgstr "Адрес администратора для уведомлений"
+
+msgid "Another address to notify"
+msgstr "Другой адрес для уведомления"
+
+msgid ""
+"At most this many messages a minute from one sender domain through port 26; more are refused with a "
+"temporary error (the sender's server retries). 0: no limit."
+msgstr ""
+"Не больше стольких писем в минуту от одного домена отправителя через порт 26; сверх этого — временный отказ"
+" (сервер отправителя повторит). 0 — без ограничения."
+
+msgid "DKIM"
+msgstr "DKIM"
+
+msgid "DKIM key size"
+msgstr "Размер ключа DKIM"
+
+msgid "DKIM selector"
+msgstr "Селектор DKIM"
+
+msgid "DNS records for DKIM"
+msgstr "Записи DNS для DKIM"
+
+msgid "Disclaimer"
+msgstr "Дисклеймер"
+
+msgid "Domains to sign"
+msgstr "Подписываемые домены"
+
+msgid "Generate a key"
+msgstr "Создать ключ"
+
+msgid "In our domains"
+msgstr "В наших доменах"
+
+msgid ""
+"Inbound next hop for single domains, as domain=[host]:port, separated by spaces or "
+"commas. Domains without a route use the inbound next hop."
+msgstr ""
+"Следующий узел для входящих отдельных доменов в виде домен=[хост]:порт, через пробел или "
+"запятую. Домены без маршрута идут на следующий узел для входящих."
+
+msgid "Message larger than"
+msgstr "Письмо больше"
+
+msgid "Name of the key in DNS: the record is published at <selector>._domainkey.<domain>."
+msgstr "Имя ключа в DNS: запись публикуется как <селектор>._domainkey.<домен>."
+
+msgid "No domain to sign: set the accepted domains or the domains to sign."
+msgstr "Нет доменов для подписи: задайте принимаемые домены или подписываемые домены."
+
+msgid ""
+"No value: our domains are the accepted domains (Configuration → Mail Proxy → Relay Domains), with their "
+"subdomains."
+msgstr ""
+"Значение не нужно: наши домены — принимаемые домены (Конфигурация → Почтовый прокси → Домены ретрансляции) "
+"с поддоменами."
+
+msgid "Notify"
+msgstr "Уведомить"
+
+msgid "On: sign mail from every accepted domain. Off: only from the domains in the list below."
+msgstr "Вкл.: подписывать письма всех принимаемых доменов. Выкл.: только доменов из списка ниже."
+
+msgid "Optional. A copy of the message goes to this address; the decision for the recipients does not change."
+msgstr "Необязательно. Копия письма уходит на этот адрес; решение для получателей не меняется."
+
+msgid ""
+"Optional. A short notice about the message (sender, recipients, subject, message id); the message itself is"
+" never attached."
+msgstr ""
+"Необязательно. Короткое уведомление о письме (отправитель, получатели, тема, идентификатор); само письмо не"
+" вкладывается никогда."
+
+msgid ""
+"Optional. Text added at the end of the message (plain and HTML). Signed or encrypted messages are not "
+"changed."
+msgstr "Необязательно. Текст в конце письма (обычный текст и HTML). Подписанные и зашифрованные письма не меняются."
+
+msgid "Outgoing messages per sender domain"
+msgstr "Исходящих писем на домен отправителя"
+
+msgid "Outside our domains"
+msgstr "Вне наших доменов"
+
+msgid "Publish this TXT record for every signed domain, then turn signing on."
+msgstr "Опубликуйте эту TXT-запись для каждого подписываемого домена, затем включите подпись."
+
+msgid "Routes per domain"
+msgstr "Маршруты по доменам"
+
+msgid "Send a copy to"
+msgstr "Отправить копию на"
+
+msgid "Separator line before the text"
+msgstr "Линия-разделитель перед текстом"
+
+msgid "Sign all our domains"
+msgstr "Подписывать все наши домены"
+
+msgid "Sign outgoing mail with DKIM"
+msgstr "Подписывать исходящие письма DKIM"
+
+msgid "Size above"
+msgstr "Размер больше"
+
+msgid "Size of a newly generated RSA key. 2048 is the usual choice; some DNS panels cannot hold 4096."
+msgstr "Размер нового ключа RSA. Обычно 2048; некоторые панели DNS не вмещают 4096."
+
+msgid "The administrator (address in Configuration → Options)"
+msgstr "Администратора (адрес в Конфигурация → Параметры)"
+
+msgid "The original message (before the changes of the rules)"
+msgstr "Исходное письмо (до изменений правилами)"
+
+msgid "The sender"
+msgstr "Отправителя"
+
+msgid "The whole message as received, attachments included."
+msgstr "Всё письмо в том виде, как получено, вместе с вложениями."
+
+msgid "There is no key for this selector yet."
+msgstr "Для этого селектора ключа ещё нет."
+
+msgid "Transports"
+msgstr "Маршруты"
+
+msgid "Used when signing all our domains is off: sender domains to sign, separated by spaces or commas."
+msgstr ""
+"Используется, когда подпись всех наших доменов выключена: домены отправителей для подписи, через пробел или"
+" запятую."
+
+msgid ""
+"Where rule notices addressed to the administrator go (for example the outbound virus rule). Empty: such "
+"notices are not sent."
+msgstr ""
+"Куда уходят уведомления правил для администратора (например, правила «вирус в исходящих»). Пусто — такие "
+"уведомления не отправляются."
+
+msgid "bits"
+msgstr "бит"
+
+msgid "disclaimer needs a text"
+msgstr "для дисклеймера нужен текст"
+
+msgid "notify and bcc need an address (notify also __SENDER__ or __ADMIN__)"
+msgstr "для уведомления и копии нужен адрес (для уведомления также __SENDER__ или __ADMIN__)"
+
+msgid "size: a number of megabytes"
+msgstr "размер: число мегабайт"
+
+msgid "Other action"
+msgstr "Другое действие"
+
+msgid "The administrator"
+msgstr "Администратору"
+

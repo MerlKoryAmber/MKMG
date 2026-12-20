@@ -51,9 +51,19 @@ def describe_actions(actions: list[dict[str, Any]], lang: str) -> list[str]:
             )
         elif t == "header":
             out.append(tr("Add header", lang) + f": {a.get('field')}: {a.get('value')}")
+        elif t == "disclaimer":
+            out.append(tr("Disclaimer", lang))
+        elif t == "notify":
+            out.append(tr("Notify", lang) + ": " + _target(a.get("to", ""), lang))
+        elif t == "bcc":
+            out.append(tr("Send a copy to", lang) + f": {a.get('to')}")
         else:
-            out.append(str(t))
+            out.append(tr("Other action", lang))
     return out
+
+
+def _target(to: str, lang: str) -> str:
+    return {"__SENDER__": tr("The sender", lang), "__ADMIN__": tr("The administrator", lang)}.get(to, to)
 
 
 def rule_view(r: Rule, lang: str) -> dict[str, Any]:
@@ -122,6 +132,9 @@ def _rule_form(r: Rule | None) -> dict[str, Any]:
     final = next((a for a in actions if a.get("type") in ("accept", "block", "quarantine")), None)
     header = next((a for a in actions if a.get("type") == "header"), None)
     ra = next((a for a in actions if a.get("type") == "remove_attachments"), None)
+    disc = next((a for a in actions if a.get("type") == "disclaimer"), None)
+    notify = [str(a.get("to", "")) for a in actions if a.get("type") == "notify"]
+    bcc = next((a for a in actions if a.get("type") == "bcc"), None)
     return {
         "id": r.id if r else None,
         "name": r.name if r else "",
@@ -138,6 +151,13 @@ def _rule_form(r: Rule | None) -> dict[str, Any]:
         "remove_quarantine": bool(ra.get("quarantine", True)) if ra else True,
         "header_field": (header or {}).get("field", ""),
         "header_value": (header or {}).get("value", ""),
+        "disclaimer_text": (disc or {}).get("text", ""),
+        "disclaimer_separator": bool((disc or {}).get("separator", True)),
+        "notify_sender": "__SENDER__" in notify,
+        "notify_admin": "__ADMIN__" in notify,
+        "notify_address": next((n for n in notify if n not in ("__SENDER__", "__ADMIN__")), ""),
+        "bcc_address": (bcc or {}).get("to", ""),
+        "bcc_original": bool((bcc or {}).get("original", True)),
         "version": r.version if r else 0,
     }
 
@@ -158,6 +178,18 @@ def parse_rule(data: dict[str, Any]) -> dict[str, Any]:
         )
     if data.get("remove") == "1":
         actions.append({"type": "remove_attachments", "quarantine": data.get("remove_quarantine") == "1"})
+    text = str(data.get("disclaimer_text", "")).strip()
+    if text:
+        actions.append({"type": "disclaimer", "text": text,
+                        "separator": data.get("disclaimer_separator") == "1"})
+    for flag, to in (("notify_sender", "__SENDER__"), ("notify_admin", "__ADMIN__")):
+        if data.get(flag) == "1":
+            actions.append({"type": "notify", "to": to})
+    if str(data.get("notify_address", "")).strip():
+        actions.append({"type": "notify", "to": str(data["notify_address"]).strip()})
+    if str(data.get("bcc_address", "")).strip():
+        actions.append({"type": "bcc", "to": str(data["bcc_address"]).strip(),
+                        "original": data.get("bcc_original") == "1"})
     final = data.get("final", "none")
     if final not in FINALS:
         raise RuleError("unknown final action")
