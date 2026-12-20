@@ -140,6 +140,8 @@ if [[ ! -s /etc/mkmg/mail.key ]]; then
   ( umask 027; head -c 32 /dev/urandom > /etc/mkmg/mail.key )
 fi
 chown root:mkmg /etc/mkmg/mail.key; chmod 640 /etc/mkmg/mail.key
+# DKIM keys (stage 6): created by `mkmg dkim keygen` / the console; the filter (group mkmg) reads them
+install -d -o root -g mkmg -m 750 /etc/mkmg/dkim
 install -d -o mkmg -g mkmg -m 700 /var/lib/mkmg/quarantine
 install -d -o root -g root -m 700 /etc/mkmg/tls
 if [[ ! -f /etc/mkmg/tls/smtp.key ]]; then
