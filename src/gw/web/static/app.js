@@ -102,7 +102,7 @@
     if (a[1] < b[1]) { return -1; }
     return a[1] > b[1] ? 1 : 0;
   }
-  document.querySelectorAll("table.grid:not(.kv):not(.props):not(.list-edit)").forEach(function (table) {
+  document.querySelectorAll("table.grid:not(.kv):not(.props):not(.list-edit):not(.rule-order)").forEach(function (table) {
     var head = table.tHead ? table.tHead.rows[0] : table.rows[0];
     var body = table.tBodies[0];
     if (!head || !body || body.rows.length < 2) { return; }
@@ -223,6 +223,61 @@
         if (tr) { fill("edit", tr); }
       });
     }
+  });
+
+  // rule order (Mail Filter): drag a row or use the arrows, then "Save order" posts the ids top to bottom
+  document.querySelectorAll("table[data-reorder]").forEach(function (table) {
+    var body = table.tBodies[0];
+    var bar = document.getElementById(table.dataset.reorder);
+    if (!body || !bar) { return; }
+    var dragged = null;
+    function changed() {
+      Array.prototype.forEach.call(body.rows, function (r, i) {
+        var pos = r.querySelector("[data-pos]");
+        if (pos) { pos.textContent = String(i + 1); }
+      });
+      bar.querySelectorAll("input[name='order[]']").forEach(function (x) { x.remove(); });
+      Array.prototype.forEach.call(body.rows, function (r) {
+        if (!r.dataset.id) { return; }
+        var h = document.createElement("input");
+        h.type = "hidden"; h.name = "order[]"; h.value = r.dataset.id;
+        bar.appendChild(h);
+      });
+      bar.classList.remove("hidden");
+    }
+    body.addEventListener("dragstart", function (e) {
+      var tr = e.target.closest ? e.target.closest("tr[data-id]") : null;
+      if (!tr) { return; }
+      dragged = tr; tr.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", tr.dataset.id);
+    });
+    body.addEventListener("dragover", function (e) {
+      if (!dragged) { return; }
+      e.preventDefault();
+      var tr = e.target.closest ? e.target.closest("tr[data-id]") : null;
+      if (!tr || tr === dragged) { return; }
+      var box = tr.getBoundingClientRect();
+      body.insertBefore(dragged, e.clientY > box.top + box.height / 2 ? tr.nextSibling : tr);
+    });
+    body.addEventListener("drop", function (e) { if (dragged) { e.preventDefault(); } });
+    body.addEventListener("dragend", function () {
+      if (!dragged) { return; }
+      dragged.classList.remove("dragging"); dragged = null;
+      changed();
+    });
+    body.addEventListener("click", function (e) {
+      var b = e.target.closest ? e.target.closest("button[data-move]") : null;
+      if (!b) { return; }
+      var tr = b.closest("tr");
+      if (b.dataset.move === "-1" && tr.previousElementSibling) {
+        body.insertBefore(tr, tr.previousElementSibling);
+      } else if (b.dataset.move === "1" && tr.nextElementSibling) {
+        body.insertBefore(tr.nextElementSibling, tr);
+      } else { return; }
+      changed();
+      b.focus();
+    });
   });
 
   // item editors: show only the value fields of the chosen object type

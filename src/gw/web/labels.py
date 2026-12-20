@@ -11,6 +11,7 @@ def audit_action(code: str, lang: str) -> str:
     labels = {
         "rule.set": tr("Rule saved", lang),
         "rule.delete": tr("Rule deleted", lang),
+        "rule.order": tr("Order of rules changed", lang),
         "group.set": tr("Object group saved", lang),
         "group.delete": tr("Object group deleted", lang),
         "setting.set": tr("Setting changed", lang),
@@ -150,6 +151,8 @@ def audit_object(action: str, obj: str | None, lang: str) -> str:
     obj = obj or ""
     if action == "setting.set":
         return setting(obj, lang)
+    if action == "rule.order":
+        return tr(obj, lang)
     return obj
 
 

@@ -222,3 +222,12 @@ body.dev-on .login-page { min-height: calc(100vh - 37px); }
 /* user menu: theme for yourself (mk-themes, as in MK 2FA) */
 .user-menu-theme { display: block; padding: 8px 10px 6px; font-size: 12px; color: var(--muted); }
 .user-menu-theme select { display: block; width: 100%; margin-top: 4px; }
+
+/* rule order (Mail Filter): drag by the number, or arrows for the keyboard */
+table.rule-order td.order-cell { white-space: nowrap; }
+table.rule-order tr[draggable="true"] td.order-cell { cursor: grab; }
+table.rule-order .drag-handle { color: var(--muted); margin-right: 6px; letter-spacing: -2px; }
+table.rule-order .order-btn { padding: 0 6px; margin-left: 4px; line-height: 1.4; }
+table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light); }
+.order-bar { display: flex; gap: 10px; align-items: center; padding: 8px 12px; margin-bottom: 10px;
+  border: 1px solid var(--ir-accent); border-radius: 8px; background: var(--ir-accent-light); }

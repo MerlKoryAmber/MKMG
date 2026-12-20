@@ -26,7 +26,7 @@
 | `web/templates/`, `web/static/` | шаблоны Jinja; `style.css` (MK: navy/gold, дерево меню), `app.js` (модальное подтверждение, без `confirm()`), шрифт Inter (OFL) |
 | `rootreq.py` | запросы консоли к root: файл `requests/*.json` → `mkmg-root.path` → `mkmg root run-requests`; строгая проверка, фиксированные argv; `SafeDir` — файлы в каталогах `mkmg` только через дескриптор каталога (openat, O_NOFOLLOW) |
 | `cli_console.py` | `mkmg users list/add/passwd/set/delete`, `mkmg console` (HTTPS), `mkmg root run-requests` |
-| `rules/edit.py`, `rules/userlists.py` | правка правил и групп из веба (версии, аудит, переименование переносится в правила); личные списки welcome −100 / block +100 (только входящие, только этот получатель) |
+| `rules/edit.py`, `rules/userlists.py` | правка правил и групп из веба (версии, аудит, переименование переносится в правила), порядок правил `ordered`/`reorder` (порядок консоли → приоритеты, аудит `rule.order`); личные списки welcome −100 / block +100 (только входящие, только этот получатель) |
 | `backup.py` | бэкап: pg_dump + архивы данных и ключей, MANIFEST с sha256, проверка, чистка (ADR-0016) |
 | `metrics.py` | метрики очереди и исходов в формате Prometheus |
 | `doctor.py` | проверка владельцев и прав секретов |
@@ -59,8 +59,8 @@
 | `mail/checks.py` | этап 2: запуск проверок (спам — в обе стороны), `hold_reason` (только без правил), заголовки `X-MKMG-*`, запись `verdicts` |
 | `mail/scanners.py` | клиенты clamd (INSTREAM) и spamd (SYMBOLS), MIME, DKIM из тестов SA, SPF из `Received-SPF` |
 | `mail/spf.py` | SPF на RCPT (pyspf через свой резолвер), один раз на транзакцию |
-| `mail/services_conf.py` | `mkmg checks apply`: SpamAssassin `mkmg.cf`, freshclam, Unbound (`dns.mode`) |
-| `settings/check_defs.py` | настройки проверок: антивирус, спам, SPF, `dns.mode`, `av.update_mirror` |
+| `mail/services_conf.py` | `mkmg checks apply`: SpamAssassin `mkmg.cf` (+ свои баллы `spam.custom_scores`; не прошёл `--lint` — прежний файл), freshclam, Unbound (`dns.mode`) |
+| `settings/check_defs.py` | настройки проверок: антивирус, спам, SPF, `dns.mode`, `av.update_mirror`, свои баллы SpamAssassin `spam.custom_scores` (+ `.comments`) |
 | `mail/postfix.py` | генерация main.cf/master.cf/header_checks из настроек; apply с бэкапом и `postfix check` |
 | `settings/mail_defs.py`, `settings/validators.py` | настройки пути письма (1b) и проверки строк (домены, сети, next hop, DNSBL, DN, фильтр) |
 
@@ -68,7 +68,7 @@
 
 Почта (1b): `mail.hostname`, `mail.relay_domains`, `mail.trusted_networks` (127.0.0.0/8), `mail.inbound_next_hop`/`outbound_next_hop` (пусто = очередь), `mail.message_size_limit_mb` 50, `smtp.conn_count_limit` 50 / `conn_rate_limit` 60 / `message_rate_limit` 0, `dnsbl.sites` (пусто) / `dnsbl.threshold` 1, `ad.recipient_check` on, `ad.servers`, `ad.security` ldaps, `ad.base_dn`, `ad.bind_user`, `ad.sync_filter`, `ad.timeout_seconds` 30, `ad.sync_interval_minutes` 15, `ad.max_list_age_hours` 24, `ad.sync_max_drop_percent` 50. Как в прежнем шлюзе: `smtp.banner`, `smtp.helo_checks`, `smtp.reject_unknown_client`, `smtp.reject_unknown_sender_domain`, `smtp.smtputf8`, `smtp.max_processes_in/out`, `tls.received_header`, `tls.log`, `queue.delay_warning_hours` 4, `queue.lifetime_days` 5, `dnsbl.skip_networks`.
 
-Проверки (2): `checks.antivirus` on, `checks.spam` on, `spam.max_size_kb` 1024, `spf.check` on, `spf.fail_action` reject/tag, `dns.mode` recursive/forward, `av.update_mirror` (зеркало Microsoft). MIME: структурные дефекты и два `Content-Type`/`Content-Transfer-Encoding` в одной части → `broken` (hold), все прочие дефекты (base64 без `=`, нет закрывающей границы, неизвестная кодировка и т.п.) → `defects` (доставляется). Антивирус: сверх лимитов clamd (`AlertExceedsMax`) → `partial`, доставляется, решают правила.
+Проверки (2): `checks.antivirus` on, `checks.spam` on, `spam.max_size_kb` 1024, `spf.check` on, `spf.fail_action` reject/tag, `dns.mode` recursive/forward, `av.update_mirror` (зеркало Microsoft), `spam.custom_scores` (`ПРАВИЛО=балл`, −100…100, консоль → Детектор спама → Свои баллы). MIME: структурные дефекты и два `Content-Type`/`Content-Transfer-Encoding` в одной части → `broken` (hold), все прочие дефекты (base64 без `=`, нет закрывающей границы, неизвестная кодировка и т.п.) → `defects` (доставляется). Антивирус: сверх лимитов clamd (`AlertExceedsMax`) → `partial`, доставляется, решают правила.
 
 Правила и карантин (3–4): `rules.ndr_on_block` off, `rules.dangerous_extensions`, `rules.timezone` Europe/Moscow, `quarantine.virus_retention_days` 7, `quarantine.daily_report` on, `quarantine.public_url` (пусто), `quarantine.report_from`, `notify.language` en.
 
@@ -107,7 +107,7 @@
 | `/var/lib/mkmg/tls/console.{crt,key}`, `requests/`, `requests-done/`, `tls-upload/` | сертификат консоли (самоподписанный до замены), очередь запросов к root |
 | `scripts/failtest.sh`, `scripts/loadtest.sh` | прогоны отказов и нагрузки (только лаборатория с sink) |
 | `deploy/selinux/mkmg.te` | модуль SELinux (тип данных шлюза) |
-| `scripts/verify.sh --rcpt ящик@домен` | стендовый гейт (только лаборатория с sink): 119 проверок (PASS) с этапа 8, при любом выходе — восстановление стенда (trap EXIT), синтетика `claude-verify-` убирается |
+| `scripts/verify.sh --rcpt ящик@домен` | стендовый гейт (только лаборатория с sink): 129 проверок (PASS) на 20.12.2026, при любом выходе — восстановление стенда (trap EXIT), синтетика `claude-verify-` убирается |
 | `/etc/mkmg/ad.secret`, `/etc/mkmg/tls/` | пароль учётки AD (root:mkmg 640); самоподписанный сертификат SMTP |
 | `/etc/mkmg/mail.key`, `/var/lib/mkmg/quarantine/` | ключ карантина (root:mkmg 640, создаётся один раз, бэкапить вместе с данными); зашифрованные письма |
 | `mkmg-quarantine.timer` | 07:00 ежедневно: истечение срока и сводки |

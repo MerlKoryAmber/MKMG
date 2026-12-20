@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% from "macros.html" import csrf_field, confirm_button, direction, file_pick with context %}
 {% block content %}
-<p class="muted">{{ _("Rules run by priority, the higher number first. A final action (accept, block, bounce, drop, quarantine) stops the rules for that recipient. The decision is made for every recipient separately; an empty field means any.") }}</p>
+<p class="muted">{{ _("Rules run from the top of the list down. A final action (accept, block, bounce, drop, quarantine) stops the rules for that recipient. The decision is made for every recipient separately; an empty field means any.") }}</p>
+{% if editable %}<p class="field-hint">{{ _("To change the order, drag a rule by its number or use the arrows, then save the order. A new rule is added at the bottom.") }}</p>{% endif %}
 {% if editable %}
 <div class="actions">
   <a class="btn" href="/rules/new">{{ _("Add rule") }}</a>
@@ -33,17 +34,26 @@
 </div>
 {% endif %}
 
+{% if editable %}
+<form method="post" action="/rules" id="rule-order" class="order-bar hidden">
+  {{ csrf_field() }}<input type="hidden" name="action" value="order">
+  <span>{{ _("The order has changed.") }}</span>
+  <button type="submit" class="small">{{ _("Save order") }}</button>
+  <a class="btn ghost small" href="/rules">{{ _("Cancel") }}</a>
+</form>
+{% endif %}
 <div class="table-wrap">
-<table class="grid">
+<table class="grid rule-order"{% if editable %} data-reorder="rule-order"{% endif %}>
   <thead><tr>
-    <th>{{ _("Priority") }}</th><th>{{ _("Name") }}</th><th>{{ _("Direction") }}</th><th>{{ _("From") }}</th>
+    <th>{{ _("No.") }}</th><th>{{ _("Name") }}</th><th>{{ _("Direction") }}</th><th>{{ _("From") }}</th>
     <th>{{ _("To") }}</th><th>{{ _("What") }}</th><th>{{ _("When") }}</th><th>{{ _("Actions") }}</th>
     <th>{{ _("State") }}</th><th></th>
   </tr></thead>
   <tbody>
   {% for r in rules %}
-  <tr>
-    <td>{{ r.priority }}</td>
+  <tr data-id="{{ r.id }}"{% if editable %} draggable="true"{% endif %}>
+    <td class="order-cell">{% if editable %}<span class="drag-handle" aria-hidden="true">⋮⋮</span>{% endif %}<span data-pos>{{ loop.index }}</span>
+      {% if editable %}<button type="button" class="ghost small order-btn" data-move="-1" aria-label="{{ _('Move up') }}" title="{{ _('Move up') }}">↑</button><button type="button" class="ghost small order-btn" data-move="1" aria-label="{{ _('Move down') }}" title="{{ _('Move down') }}">↓</button>{% endif %}</td>
     <td><a href="/rules/{{ r.id }}">{{ r.name }}</a> <span class="muted">v{{ r.version }}</span></td>
     <td>{{ direction(r.direction) }}</td>
     <td>{% if r.from %}{{ r.from|join(", ") }}{% else %}<span class="any">{{ _("any sender") }}</span>{% endif %}</td>

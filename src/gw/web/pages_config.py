@@ -111,6 +111,7 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                     "model.path",
                 ],
             ),
+            ("scores", "Custom Scores", ["spam.custom_scores"]),
             (
                 "quarantine",
                 "Quarantine",

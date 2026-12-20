@@ -57,4 +57,18 @@ CHECK_DEFS = [
              "some countries. Empty: no updates.",
         type=str, default="https://packages.microsoft.com/clamav", validate=v.https_url_or_empty,
     ),
+    SettingDef(
+        key="spam.custom_scores",
+        label="Custom scores",
+        hint="Your own score for a SpamAssassin rule (e.g. BAYES_99, URIBL_BLACK): it replaces the score of "
+        "that rule. Checked with spamassassin --lint before "
+        "it is used; a file that does not pass is put back.",
+        type=str, default="", validate=v.sa_scores,
+    ),
+    SettingDef(
+        key="spam.custom_scores.comments",
+        label="Comments of custom scores",
+        hint="Comment column of the list in the console; edited together with its entries.",
+        type=str, default="", validate=v.comments,
+    ),
 ]

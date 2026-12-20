@@ -462,9 +462,6 @@ msgstr "(оригинал сохраняется в карантине)"
 msgid "(set; empty: keep)"
 msgstr "(задан; пусто — не менять)"
 
-msgid "0 to 100; a higher number runs first."
-msgstr "От 0 до 100; правило с большим числом выполняется раньше."
-
 msgid "A group is a named set of objects used in rules; inside a group any object matches."
 msgstr "Группа — именованный набор объектов для правил; внутри группы достаточно совпадения любого объекта."
 
@@ -1119,9 +1116,6 @@ msgstr "Очередь Postfix"
 
 msgid "Postfix queue id"
 msgstr "Идентификатор в очереди Postfix"
-
-msgid "Priority"
-msgstr "Приоритет"
 
 msgid "Quarantine"
 msgstr "Карантин"
@@ -2598,12 +2592,67 @@ msgstr "удалить заголовок: From, To, Cc, Date, Message-ID, MIME,
 msgid "Change. Removes every header with this name (not From, To, Cc, Date, Message-ID, MIME, Content-*)."
 msgstr "Изменение. Удаляет все заголовки с этим именем (кроме From, To, Cc, Date, Message-ID, MIME, Content-*)."
 
+msgid "Move down"
+msgstr "Ниже"
+
+msgid "Move up"
+msgstr "Выше"
+
+msgid "No."
+msgstr "№"
+
+msgid "Order of rules"
+msgstr "Порядок правил"
+
+msgid "Order of rules changed"
+msgstr "Порядок правил изменён"
+
 msgid ""
-"Rules run by priority, the higher number first. A final action (accept, block, bounce, drop, quarantine) "
-"stops the rules for that recipient. The decision is made for every recipient separately; an empty field "
-"means any."
+"Rules run from the top of the list down. A final action (accept, block, bounce, drop, quarantine) stops the"
+" rules for that recipient. The decision is made for every recipient separately; an empty field means any."
 msgstr ""
-"Правила выполняются по приоритету, сначала большее число. Финальное действие (принять, заблокировать, "
-"вернуть, удалить, карантин) останавливает правила для этого получателя. Решение принимается для каждого "
-"получателя отдельно; пустое поле означает «любой»."
+"Правила выполняются сверху вниз по списку. Финальное действие (принять, заблокировать, вернуть, удалить, "
+"карантин) останавливает правила для этого получателя. Решение принимается для каждого получателя отдельно; "
+"пустое поле означает «любой»."
+
+msgid "Save order"
+msgstr "Сохранить порядок"
+
+msgid "The order has changed."
+msgstr "Порядок изменён."
+
+msgid ""
+"To change the order, drag a rule by its number or use the arrows, then save the order. A new rule is added "
+"at the bottom."
+msgstr ""
+"Чтобы изменить порядок, перетащите правило за номер или нажмите стрелки, затем сохраните порядок. Новое "
+"правило добавляется в конец."
+
+msgid "at most 101 rules can be ordered"
+msgstr "упорядочить можно не больше 101 правила"
+
+msgid "the rule list changed meanwhile: open it again"
+msgstr "список правил успели изменить: откройте его заново"
+
+msgid "Comments of custom scores"
+msgstr "Комментарии к своим баллам"
+
+msgid "Custom Scores"
+msgstr "Свои баллы"
+
+msgid "Custom scores"
+msgstr "Свои баллы"
+
+msgid "SpamAssassin rule"
+msgstr "Правило SpamAssassin"
+
+msgid ""
+"Your own score for a SpamAssassin rule (e.g. BAYES_99, URIBL_BLACK): it replaces the score of that rule. Checked with spamassassin --lint before it is used; a file "
+"that does not pass is put back."
+msgstr ""
+"Свой балл для правила SpamAssassin (например, BAYES_99, URIBL_BLACK): заменяет балл этого правила. Перед применением проверяется spamassassin --lint; файл, который не"
+" прошёл проверку, возвращается прежний."
+
+msgid "Points"
+msgstr "Балл"
 

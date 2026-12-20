@@ -115,7 +115,7 @@
       <label class="check-row"><input type="checkbox" name="c{{ loop.index0 }}" value="1"{% if v in ("1", "on") %} checked{% endif %}> {{ _("Use MX lookup (host name only; an IP address is used as it is)") }}</label>
       {% else %}
       <div class="field{% if ro and loop.first %} error{% endif %}"><label for="c{{ loop.index0 }}-{{ g.key }}">{{ c.label }}</label>
-        <input id="c{{ loop.index0 }}-{{ g.key }}" type="{{ 'number' if c.kind == 'port' else 'text' }}" name="c{{ loop.index0 }}" value="{{ v }}"{% if c.kind == "port" %} min="1" max="65535" placeholder="25"{% elif c.kind == "comment" %} maxlength="200"{% endif %}></div>
+        <input id="c{{ loop.index0 }}-{{ g.key }}" type="{{ 'number' if c.kind in ('port', 'score') else 'text' }}" name="c{{ loop.index0 }}" value="{{ v }}"{% if c.kind == "port" %} min="1" max="65535" placeholder="25"{% elif c.kind == "score" %} min="-100" max="100" step="0.001" placeholder="5.0"{% elif c.kind == "comment" %} maxlength="200"{% endif %}></div>
       {% endif %}
       {% endfor %}
       <div class="modal-actions">
