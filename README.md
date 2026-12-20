@@ -25,6 +25,29 @@ echo -n '<пароль служебной учётки AD>' > /etc/mkmg/ad.secre
 mkmg users add admin --role admin               # затем https://<хост>:8006/ — дальше всё в консоли
 ```
 
+## Эксплуатация (этап 8, ADR-0016)
+
+```bash
+mkmg doctor                      # права и владельцы ключей и секретов
+mkmg metrics                     # очередь и исходы в формате Prometheus (таймер пишет /var/lib/mkmg/metrics/mkmg.prom)
+mkmg backup run                  # root: база + /var/lib/mkmg + /etc/mkmg в backup.dir, проверка, чистка старых (таймер 03:30)
+mkmg backup check /var/backups/mkmg/mkmg-<дата>-<время>
+```
+
+Бэкап содержит ключи (ключ шифрования карантина, DKIM, TLS) — держать на другом диске или шаре с доступом только root.
+
+**Восстановление** (вручную, необратимо для текущих данных — сначала свежий `mkmg backup run`):
+
+1. `mkmg backup check <папка>`; остановить приём: `systemctl stop postfix mkmg-policy mkmg-web mkmg-console`.
+2. База: `runuser -u postgres -- dropdb mkmg && runuser -u postgres -- createdb -O mkmg mkmg`,
+   затем `runuser -u mkmg -- pg_restore -d mkmg <папка>/db.dump`.
+3. Файлы: `tar -xzf <папка>/etc.tar.gz -C /etc` и `tar -xzf <папка>/data.tar.gz -C /var/lib`,
+   затем `restorecon -R /var/lib/mkmg`.
+4. `mkmg db upgrade && mkmg postfix apply && mkmg checks apply`, запустить службы; `verify.sh` — только в лаборатории.
+
+Проверки устойчивости (только лаборатория с `--test-sink`): `failtest.sh --rcpt <ящик>` — отказы AD, базы, диска
+карантина, ClamAV, DNS со сверкой числами; `loadtest.sh --rcpt <ящик> --rate 20 --seconds 60` — нагрузка.
+
 Шрифт Inter (`src/gw/web/static/fonts`) — SIL Open Font License 1.1, копия из MK 2FA.
 Карта кода: [docs/SKELETON.md](docs/SKELETON.md).
 
