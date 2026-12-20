@@ -32,6 +32,7 @@ ORIG_LOW=$(setting spam.threshold_low); ORIG_MID=$(setting spam.threshold_mid)
 ORIG_PUBLIC_URL=$(setting quarantine.public_url)
 ORIG_DKIM_SIGN=$(setting dkim.sign); ORIG_DKIM_SEL=$(setting dkim.selector)
 ORIG_TRANSPORTS=$(setting mail.transports); ORIG_RATE=$(setting out.rate_limit_per_domain)
+ORIG_HOSTS=$(setting mail.delivery_hosts)
 ORIG_MODEL_SHADOW=$(setting model.shadow); ORIG_MODEL_PATH=$(setting model.path)
 RULES_BAK=$(mktemp /root/claude-verify-rules.XXXXXX)
 PORT=$(sed -n 's/^MKMG_WEB_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null); PORT=${PORT:-8600}
@@ -61,10 +62,12 @@ cleanup() {
     $MKMG settings set out.rate_limit_per_domain "$ORIG_RATE" --actor claude-verify >/dev/null 2>&1
     $MKMG settings set model.shadow "$ORIG_MODEL_SHADOW" --actor claude-verify >/dev/null 2>&1
     $MKMG settings set model.path "$ORIG_MODEL_PATH" --actor claude-verify >/dev/null 2>&1
-    if [[ "$(setting mail.transports)" != "$ORIG_TRANSPORTS" ]]; then
+    if [[ "$(setting mail.transports)" != "$ORIG_TRANSPORTS" || "$(setting mail.delivery_hosts)" != "$ORIG_HOSTS" ]]; then
       $MKMG settings set mail.transports "$ORIG_TRANSPORTS" --actor claude-verify >/dev/null 2>&1
+      $MKMG settings set mail.delivery_hosts "$ORIG_HOSTS" --actor claude-verify >/dev/null 2>&1
       $MKMG postfix apply >/dev/null 2>&1
     fi
+    [[ "$(setting mail.delivery_hosts)" == "$ORIG_HOSTS" ]] || problems+=("mail.delivery_hosts is not '$ORIG_HOSTS'")
     if [[ -s "$RULES_BAK" ]] && ! diff -q <($MKMG rules export 2>/dev/null) "$RULES_BAK" >/dev/null; then
       $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null 2>&1 \
         || problems+=("rules not restored: mkmg rules import $RULES_BAK --apply")
@@ -77,7 +80,7 @@ cleanup() {
     problems+=("postgresql does not answer: start it, then: mkmg settings set ad.servers '$ORIG_AD_SERVERS'")
   fi
   grep -rl -- "$NONCE" "$SINK" 2>/dev/null | xargs -r rm -f
-  rm -f /etc/mkmg/dkim/claude-verify.key "$RULES_BAK.s6" /var/lib/mkmg/model/claude-verify.json
+  rm -f /etc/mkmg/dkim/claude-verify.key "$RULES_BAK.s6" "$RULES_BAK.ra" /var/lib/mkmg/model/claude-verify.json
   [[ ${#problems[@]} -eq 0 ]] && rm -f "$RULES_BAK"
   for u in claude-verify-audit claude-verify-admin; do $MKMG users delete "$u" --actor claude-verify >/dev/null 2>&1; done
   $MKMG users list 2>/dev/null | grep -q '^claude-verify-' && problems+=("console test accounts left (mkmg users list)")
@@ -445,6 +448,49 @@ $MKMG settings set out.rate_limit_per_domain 2 --actor claude-verify >/dev/null;
 codes=""; for i in 1 2 3; do codes+="$(smtp 26 "$S6-rate@$OURDOM" "claude-ext@example.org" "$S6-rate-$i" | cut -d' ' -f1) "; done
 [[ "$codes" == "250 250 450 " ]] && ok "rate limit: 250 250 450 (third refused, retried later)" || bad "rate limit codes: $codes"
 $MKMG settings set out.rate_limit_per_domain 0 --actor claude-verify >/dev/null
+
+# rule actions (20.12.2026): deliver via a delivery host (FILTER in the re-inject header checks), subject tag,
+# tag in the Tracking Center, drop without a report
+RA="$NONCE-ra"
+$MKMG settings set mail.delivery_hosts "claude-verify=[127.0.0.1]:2526" --actor claude-verify >/dev/null && $MKMG postfix apply >/dev/null
+grep -qxF '/^X-MKMG-Route: claude-verify$/ FILTER relay:[127.0.0.1]:2526' /etc/postfix/mkmg_header_checks \
+  && tail -1 /etc/postfix/mkmg_header_checks | grep -qxF '/^X-MKMG-Route:/ HOLD' \
+  && ok "delivery host rendered (FILTER) with HOLD for unknown names" || bad "delivery host not rendered"
+/opt/mkmg/current/venv/bin/python -I - "$RULES_BAK" "$RA" > "$RULES_BAK.ra" <<'PY'
+import sys, yaml
+data = yaml.safe_load(open(sys.argv[1]))
+tag = sys.argv[2]
+for who in ("route", "drop"):
+    data["groups"].append({"name": f"{tag}-{who}", "kind": "who", "description": "claude-verify",
+                           "items": [{"type": "email", "value": f"{tag}-{who}@example.org"}]})
+data["rules"].append({"name": f"{tag}-route", "direction": "in", "priority": 99, "enabled": True,
+                      "from": [f"{tag}-route"], "actions": [
+                          {"type": "route", "host": "claude-verify"},
+                          {"type": "subject_tag", "tag": "[claude-tag]"},
+                          {"type": "tag", "tag": "claude-verify"}]})
+data["rules"].append({"name": f"{tag}-drop", "direction": "in", "priority": 99, "enabled": True,
+                      "from": [f"{tag}-drop"], "actions": [{"type": "drop"}]})
+print(yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
+PY
+$MKMG rules import "$RULES_BAK.ra" --apply --actor claude-verify >/dev/null && ok "rule actions: test rules applied" || bad "rule actions: rules import"
+since=$(date '+%Y-%m-%d %H:%M:%S')
+r=$(smtp 25 "$RA-route@example.org" "$RCPT" "$RA-route")
+if f=$(sink_file "$RA-route"); then
+  grep -q '^Subject: \[claude-tag\] ' "$f" && grep -q '^X-MKMG-Route: claude-verify' "$f" \
+    && ok "deliver via + subject tag: in the sink with [claude-tag]" || bad "deliver via: subject or route header missing"
+  for _ in $(seq 1 10); do journalctl --since "$since" -q 2>/dev/null | grep -q 'filter: header X-MKMG-Route: claude-verify' && break; sleep 1; done
+  journalctl --since "$since" -q 2>/dev/null | grep -q 'filter: header X-MKMG-Route: claude-verify' \
+    && ok "deliver via: Postfix applied the FILTER (cleanup log)" || bad "deliver via: no FILTER line in the log"
+  g=$(gw_of "$f")
+  n=$(runuser -u mkmg -- psql -qtA -d mkmg -v g="$g" <<<"select count(*) from rule_hits where gw_id = :'g' and action = 'tag:claude-verify';")
+  [[ "$n" == "1" ]] && ok "tag kept for the Tracking Center ($g)" || bad "tag rows: $n"
+else bad "deliver via: message not in the sink ($r)"; fi
+r=$(smtp 25 "$RA-drop@example.org" "$RCPT" "$RA-drop"); sleep 8
+st=$(runuser -u mkmg -- psql -qtA -d mkmg -v s="$RA-drop@example.org" <<<"select string_agg(r.status, ',') from recipients r join messages m using (gw_id) where m.env_from = :'s';")
+! grep -rqF -- "$RA-drop" "$SINK" 2>/dev/null && [[ "$st" == "blocked" ]] \
+  && ok "drop: not delivered, recorded as blocked, no report ($r)" || bad "drop: status '$st' ($r)"
+$MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null && ok "rules restored after rule actions" || bad "rules restore"
+$MKMG settings set mail.delivery_hosts "$ORIG_HOSTS" --actor claude-verify >/dev/null && $MKMG postfix apply >/dev/null
 
 echo "== stage 7: labels and the model in shadow (never changes a decision)"
 S7="$NONCE-s7"; MODEL=/var/lib/mkmg/model/claude-verify.json

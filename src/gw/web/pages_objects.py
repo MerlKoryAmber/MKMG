@@ -64,7 +64,29 @@ ACTIONS = (
         "Change. Removes the attachments the rule's What groups select and "
         "adds a notice; the original can be kept in the attachment quarantine.",
     ),
+    (
+        "bounce",
+        "Bounce (report to the sender)",
+        "Final. The recipient does not get the message; the sender always gets a non-delivery report.",
+    ),
+    ("drop", "Drop (no report)", "Final. The message is deleted for this recipient; nobody is told."),
     ("header", "Add header", "Change. Adds or replaces a header (field and value)."),
+    (
+        "header_remove",
+        "Remove header",
+        "Change. Removes every header with this name (not From, To, Date).",
+    ),
+    ("subject_tag", "Tag the subject", "Change. Puts a tag such as [SPAM] before or after the subject."),
+    ("redirect", "Change recipient", "Change. Delivers the message to another address instead."),
+    (
+        "route",
+        "Deliver via",
+        "Change. Delivers through a host from Mail Proxy → Routes → Delivery hosts instead of the usual "
+        "next hop.",
+    ),
+    ("notify", "Notify", "Sends a notice to the sender, the administrator, each recipient or an address."),
+    ("bcc", "Send a copy to", "Sends a copy of the message to an address; the decision does not change."),
+    ("tag", "Tag", "Marks the message; the Tracking Center can search by the tag."),
 )
 
 

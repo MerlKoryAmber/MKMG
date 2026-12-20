@@ -1841,9 +1841,6 @@ msgstr "Имя пользователя: буквы, цифры, точка, д�
 msgid "Wrong user name or password, or the account is locked for a while after failed attempts."
 msgstr "Неверное имя пользователя или пароль, либо учётная запись временно заблокирована после неудачных попыток."
 
-msgid "a rule may have only one final action (accept, block or quarantine)"
-msgstr "у правила может быть только одно финальное действие (принять, заблокировать или в карантин)"
-
 msgid "a rule needs at least one action"
 msgstr "правилу нужно хотя бы одно действие"
 
@@ -2058,9 +2055,6 @@ msgstr "бит"
 
 msgid "disclaimer needs a text"
 msgstr "для дисклеймера нужен текст"
-
-msgid "notify and bcc need an address (notify also __SENDER__ or __ADMIN__)"
-msgstr "для уведомления и копии нужен адрес (для уведомления также __SENDER__ или __ADMIN__)"
 
 msgid "size: a number of megabytes"
 msgstr "размер: число мегабайт"
@@ -2454,4 +2448,161 @@ msgstr "неизвестно"
 
 msgid "virus found"
 msgstr "найден вирус"
+
+msgid "After the subject"
+msgstr "После темы"
+
+msgid "Before the subject"
+msgstr "Перед темой"
+
+msgid "Block (report as set in Options)"
+msgstr "Заблокировать (отчёт — по «Параметрам»)"
+
+msgid "Bounce (report to the sender)"
+msgstr "Вернуть (с отчётом отправителю)"
+
+msgid "Change recipient"
+msgstr "Сменить получателя"
+
+msgid "Change. Delivers the message to another address instead."
+msgstr "Изменение. Доставляет письмо на другой адрес вместо получателя."
+
+msgid "Change. Delivers through a host from Mail Proxy → Routes → Delivery hosts instead of the usual next hop."
+msgstr ""
+"Изменение. Доставляет через узел из «Почтовый прокси → Маршруты → Узлы доставки» вместо обычного следующего"
+" узла."
+
+msgid "Change. Puts a tag such as [SPAM] before or after the subject."
+msgstr "Изменение. Ставит метку вроде [SPAM] перед темой или после неё."
+
+msgid "Change. Removes every header with this name (not From, To, Date)."
+msgstr "Изменение. Удаляет все заголовки с этим именем (кроме From, To, Date)."
+
+msgid "Comments of delivery hosts"
+msgstr "Комментарии к узлам доставки"
+
+msgid "Copy sent"
+msgstr "Копия отправлена"
+
+msgid "Deliver via"
+msgstr "Доставить через"
+
+msgid "Delivery hosts"
+msgstr "Узлы доставки"
+
+msgid "Drop (no report)"
+msgstr "Удалить (без отчёта)"
+
+msgid "Each recipient"
+msgstr "Каждый получатель"
+
+msgid "Each recipient of the message"
+msgstr "Каждый получатель письма"
+
+msgid "Final. The message is deleted for this recipient; nobody is told."
+msgstr "Финальное. Письмо для этого получателя удаляется; никто не уведомляется."
+
+msgid "Final. The recipient does not get the message; the sender always gets a non-delivery report."
+msgstr "Финальное. Получатель письмо не получает; отправителю всегда уходит отчёт о недоставке."
+
+msgid ""
+"Hosts a rule can send a message to instead of the usual next hop (action \"Deliver via\"): name, host and port (25 if empty). A host that is unreachable keeps the message in "
+"the queue."
+msgstr ""
+"Узлы, на которые правило может отправить письмо вместо обычного следующего узла (действие «Доставить "
+"через»): имя, узел и порт (пусто — 25). Если узел недоступен, письмо "
+"ждёт в очереди."
+
+msgid "Marks the message; the Tracking Center can search by the tag."
+msgstr "Помечает письмо; в Центре отслеживания можно искать по метке."
+
+msgid "Notification sent"
+msgstr "Уведомление отправлено"
+
+msgid ""
+"Optional. A mark shown in the message card; the Tracking Center can search by it. Letters, digits, spaces "
+"and . : - only, at most 24 characters."
+msgstr ""
+"Необязательно. Метка видна в карточке письма, по ней ищет Центр отслеживания. Только буквы, цифры, пробелы "
+"и . : -, не длиннее 24 символов."
+
+msgid ""
+"Optional. Added once: a subject that already has the tag is not changed. __SCORE__ is replaced by the spam "
+"score."
+msgstr "Необязательно. Ставится один раз: тема, где метка уже есть, не меняется. __SCORE__ заменяется спам-счётом."
+
+msgid ""
+"Optional. Every header with this name is removed. From, To, Cc, Date, Message-ID, MIME and Content headers "
+"cannot be removed."
+msgstr ""
+"Необязательно. Удаляются все заголовки с этим именем. From, To, Cc, Date, Message-ID, MIME и Content-* "
+"удалить нельзя."
+
+msgid ""
+"Optional. Hosts are listed in Mail Proxy → Routes → Delivery hosts. If the host is unreachable or removed "
+"from the list, the message waits in the queue."
+msgstr ""
+"Необязательно. Узлы задаются в «Почтовый прокси → Маршруты → Узлы доставки». Если узел недоступен или убран"
+" из списка, письмо ждёт в очереди."
+
+msgid ""
+"Optional. The message goes to this address instead of the recipient (written in the message card). To keep "
+"the recipient and add a copy, use Send a copy to."
+msgstr ""
+"Необязательно. Письмо уходит на этот адрес вместо получателя (видно в карточке письма). Чтобы оставить "
+"получателя и добавить копию — «Отправить копию»."
+
+msgid "Remove header"
+msgstr "Удалить заголовок"
+
+msgid "Sends a copy of the message to an address; the decision does not change."
+msgstr "Отправляет копию письма на адрес; решение по письму не меняется."
+
+msgid "Sends a notice to the sender, the administrator, each recipient or an address."
+msgstr "Отправляет уведомление отправителю, администратору, каждому получателю или на адрес."
+
+msgid "Sent to another recipient"
+msgstr "Отправлено другому получателю"
+
+msgid "Tag"
+msgstr "Метка"
+
+msgid "Tag the subject"
+msgstr "Изменить тему"
+
+msgid "The usual next hop"
+msgstr "Обычный следующий узел"
+
+msgid "a rule may have only one final action"
+msgstr "у правила может быть только одно финальное действие"
+
+msgid "header_remove needs a header name (letters, digits, hyphens)"
+msgstr "для удаления заголовка нужно его имя (буквы, цифры, дефисы)"
+
+msgid "not in the list"
+msgstr "нет в списке"
+
+msgid "notify and bcc need an address (notify also __SENDER__/__ADMIN__/__RCPT__)"
+msgstr "уведомлению и копии нужен адрес (уведомлению также отправитель, администратор или получатель)"
+
+msgid "redirect needs an address"
+msgstr "для смены получателя нужен адрес"
+
+msgid "route needs a delivery host from the list"
+msgstr "нужен узел доставки из списка"
+
+msgid "set by a rule"
+msgstr "ставит правило"
+
+msgid "subject_tag needs a tag of one line, at most 64 characters"
+msgstr "метка темы — одна строка, не длиннее 64 символов"
+
+msgid "subject_tag: position is prefix or suffix"
+msgstr "метка темы ставится перед темой или после неё"
+
+msgid "tag: letters, digits, spaces and . : - only, at most 24 characters"
+msgstr "метка: только буквы, цифры, пробелы и . : -, не длиннее 24 символов"
+
+msgid "header_remove: From, To, Cc, Date, Message-ID, MIME, Content-* and X-MKMG-* stay"
+msgstr "удалить заголовок: From, To, Cc, Date, Message-ID, MIME, Content-* и X-MKMG-* удалять нельзя"
 

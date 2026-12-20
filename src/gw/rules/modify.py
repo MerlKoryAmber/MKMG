@@ -1,4 +1,5 @@
-"""Changes rules make to a message: set a header, remove attachments (ADR-0012), add a disclaimer (ADR-0014).
+"""Changes rules make to a message: set or remove a header, tag the subject, remove attachments (ADR-0012),
+add a disclaimer (ADR-0014). Another recipient and another delivery host are applied by the dispatcher.
 
 Header changes work on the raw header section (the rest of the message is left byte for byte).
 Removing attachments re-serialises the message: the removed parts are replaced by a short text
@@ -28,6 +29,33 @@ def _encode(value: str) -> str:
         return value
     except UnicodeEncodeError:
         return Header(value, "utf-8").encode()
+
+
+def remove_header(raw: bytes, field: str) -> bytes:
+    """Remove every ``field`` header (with its folded lines); the body is left byte for byte."""
+    m = _SPLIT.search(raw)
+    head, body = (raw, b"") if m is None else (raw[: m.end(1)], raw[m.end(1):])
+    name = field.strip().lower().encode()
+    kept, skipping = [], False
+    for line in re.split(rb"(?<=\n)", head):
+        if not line:
+            continue
+        if skipping and line[:1] in (b" ", b"\t"):
+            continue
+        skipping = line.split(b":", 1)[0].strip().lower() == name
+        if not skipping:
+            kept.append(line)
+    return b"".join(kept) + body
+
+
+def tag_subject(raw: bytes, subject: str, tag: str, position: str = "prefix") -> tuple[bytes, str]:
+    """Put ``tag`` before (or after) the subject once: a subject that already has it is left alone.
+    Returns (message, subject now)."""
+    tag = " ".join(tag.split())
+    if tag.lower() in subject.lower():
+        return raw, subject
+    new = f"{tag} {subject}".strip() if position != "suffix" else f"{subject} {tag}".strip()
+    return set_header(raw, "Subject", new), new
 
 
 def set_header(raw: bytes, field: str, value: str) -> bytes:
@@ -124,10 +152,16 @@ def apply(raw: bytes, changes: tuple[Change, ...], facts: F.Facts, gw_id: str,
           lang: str) -> tuple[bytes, list[str]]:
     """All changes for one group of recipients, in rule order. Returns (message, removed attachment names)."""
     removed_all: list[str] = []
+    subject = facts.subject
     for c in changes:
         params = dict(c.params)
         if c.type == "header":
             raw = set_header(raw, str(params["field"]), substitute(str(params["value"]), facts))
+        elif c.type == "header_remove":
+            raw = remove_header(raw, str(params["field"]))
+        elif c.type == "subject_tag":
+            raw, subject = tag_subject(raw, subject, substitute(str(params["tag"]), facts),
+                                       str(params.get("position", "prefix")))
         elif c.type == "remove_attachments":
             items = () if params.get("all") else c.items
             raw, removed = remove_attachments(raw, items, gw_id, lang)

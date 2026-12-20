@@ -9,6 +9,7 @@
   <div class="field"><label for="t-id">{{ _("Message ID") }}</label><input id="t-id" type="search" name="gw_id" value="{{ q.gw_id }}"></div>
   <div class="field"><label for="t-st">{{ _("Result") }}</label>
     <select id="t-st" name="status"><option value="">{{ _("Any") }}</option>{% for s in statuses %}<option value="{{ s }}"{% if s == q.status %} selected{% endif %}>{{ status(s)|striptags }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="t-tag">{{ _("Tag") }}</label><input id="t-tag" type="text" name="tag" value="{{ q.tag }}" placeholder="{{ _('set by a rule') }}"></div>
   <div class="field"><label for="t-l">{{ _("Limit") }}</label><input id="t-l" type="number" name="limit" value="{{ q.limit }}" min="10" max="2000"></div>
   <button type="submit">{{ _("Search") }}</button>
 </form>

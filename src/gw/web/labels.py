@@ -26,6 +26,9 @@ def audit_action(code: str, lang: str) -> str:
         "release": tr("Released", lang),
         "delete": tr("Deleted", lang),
         "expire": tr("Expired", lang),
+        "redirect": tr("Sent to another recipient", lang),
+        "notify": tr("Notification sent", lang),
+        "bcc": tr("Copy sent", lang),
     }
     if code in labels:
         return labels[code]
@@ -116,7 +119,16 @@ def rule_action(code: str, lang: str) -> str:
         "disclaimer": tr("Disclaimer", lang),
         "notify": tr("Notification", lang),
         "bcc": tr("Blind copy", lang),
+        "bounce": tr("Bounce (report to the sender)", lang),
+        "drop": tr("Drop (no report)", lang),
+        "header_remove": tr("Remove header", lang),
+        "subject_tag": tr("Tag the subject", lang),
+        "redirect": tr("Change recipient", lang),
     }
+    if code.startswith("tag:"):
+        return tr("Tag", lang) + ": " + code[4:]
+    if code.startswith("route:"):
+        return tr("Deliver via", lang) + ": " + code[6:]
     return labels.get(code, audit_action(code, lang))
 
 

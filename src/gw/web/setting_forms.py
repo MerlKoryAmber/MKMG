@@ -28,12 +28,13 @@ LIST_KEYS = {
     "rules.dangerous_extensions",
 }
 ROUTES = "mail.transports"
+HOSTS = "mail.delivery_hosts"  # same columns as ROUTES: name instead of domain
 HOP_KEYS = {"mail.inbound_next_hop", "mail.outbound_next_hop"}
 COMMA_JOINED = {"rules.dangerous_extensions"}  # stored with commas (its default), the others with spaces
 GRIDS: dict[tuple[str, str], list[str]] = {
     ("mailproxy", "domains"): ["mail.relay_domains"],
     ("mailproxy", "networks"): ["mail.trusted_networks", "dnsbl.skip_networks"],
-    ("mailproxy", "transports"): [ROUTES],
+    ("mailproxy", "transports"): [ROUTES, HOSTS],
 }
 # grid columns: (label msgid, kind); kinds: text, port, mx (checkbox), comment
 COLUMNS: dict[str, list[tuple[str, str]]] = {
@@ -42,7 +43,9 @@ COLUMNS: dict[str, list[tuple[str, str]]] = {
     "dnsbl.skip_networks": [("Network", "text"), ("Comment", "comment")],
     ROUTES: [("Domain", "text"), ("Host", "text"), ("Port", "port"), ("Use MX", "mx"),
              ("Comment", "comment")],
+    HOSTS: [("Name", "text"), ("Host", "text"), ("Port", "port"), ("Use MX", "mx"), ("Comment", "comment")],
 }
+PAIRED = (ROUTES, HOSTS)  # name=next hop entries
 _HOP = re.compile(r"^(?:\[(?P<b>[^\]]*)\]|(?P<h>[^\[\]:]+))(?::(?P<port>\d{1,5}))?$")
 
 
@@ -88,7 +91,7 @@ def rows(key: str, value: str, comments: str = "") -> list[list[str]]:
     notes = _comments(comments)
     out = []
     for entry in items(value):
-        if key == ROUTES:
+        if key in PAIRED:
             domain, _eq, hop = entry.partition("=")
             host, port, mx = split_hop(hop)
             cells = [domain, host, port, "1" if mx else ""]
@@ -106,7 +109,7 @@ def join_rows(key: str, entries: list[list[str]]) -> tuple[str, str]:
     notes: dict[str, str] = {}
     parts = []
     for e in entries:
-        if key == ROUTES:
+        if key in PAIRED:
             domain, host, port, mx = (e + ["", "", "", ""])[:4]
             if not (domain.strip() or host.strip()):
                 continue

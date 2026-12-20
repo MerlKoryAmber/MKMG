@@ -89,7 +89,7 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
             ),
             ("networks", "Networks", ["mail.trusted_networks", "dnsbl.skip_networks"]),
             ("tls", "TLS", ["tls.received_header", "tls.log"]),
-            ("transports", "Transports", ["mail.transports"]),
+            ("transports", "Transports", ["mail.transports", "mail.delivery_hosts"]),
             ("dkim", "DKIM",
              ["dkim.sign", "dkim.selector", "dkim.sign_all", "dkim.domains", "dkim.key_bits"]),
         ],

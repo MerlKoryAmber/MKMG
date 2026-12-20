@@ -159,6 +159,25 @@ def transports(value: str) -> str | None:
     return None
 
 
+_HOST_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,23}$")
+
+
+def delivery_hosts(value: str) -> str | None:
+    """``name=[host]:port`` entries: hosts a rule may send a message to."""
+    seen: set[str] = set()
+    for entry in items(value):
+        name, eq, hop = entry.partition("=")
+        name = name.strip().lower()
+        if not eq or not _HOST_NAME.match(name):
+            return f"expected name=[host]:port with a name of a-z, 0-9 and -, got {entry!r}"
+        if name in seen:
+            return f"delivery host {name} given twice"
+        seen.add(name)
+        if hop.strip() == "" or next_hop(hop.strip()) is not None:
+            return f"{name}: expected [host] or [host]:port, e.g. [10.0.0.5]:25"
+    return None
+
+
 def comments(value: str) -> str | None:
     """Comments of list entries: a JSON object, entry → one line of text."""
     import json

@@ -149,6 +149,7 @@ def tracking(
     rcpt: str = "",
     gw_id: str = "",
     status: str = "",
+    tag: str = "",
     limit: int = 200,
     open: str = "",  # noqa: A002 — the message whose log is shown under the list
 ):
@@ -169,12 +170,15 @@ def tracking(
             q = q.where(func.lower(Recipient.address).contains(rcpt.strip().lower()))
         if status:
             q = q.where(Recipient.status == status)
+        if tag.strip():  # rule action "tag", kept with the rule hit
+            q = q.where(Message.gw_id.in_(select(RuleHit.gw_id).where(
+                func.lower(RuleHit.action) == f"tag:{tag.strip().lower()}")))
         rows = session.execute(q.order_by(Message.received_at.desc()).limit(limit)).all()
         opened = session.get(Message, open.strip()) if open.strip() else None
     w = web(request)
     log = _message_log(w, p, opened.gw_id, opened.queue_id) if opened is not None else []
     query = {"start": start, "end": end, "sender": sender, "rcpt": rcpt, "gw_id": gw_id, "status": status,
-             "limit": limit}
+             "tag": tag, "limit": limit}
     return render(
         request,
         "tracking.html",
@@ -188,6 +192,7 @@ def tracking(
             "rcpt": rcpt,
             "gw_id": gw_id,
             "status": status,
+            "tag": tag,
             "limit": limit,
         },
         statuses=("delivered", "passed", "blocked", "quarantined", "held", "pending", "split"),
