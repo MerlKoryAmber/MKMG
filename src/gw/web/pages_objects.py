@@ -36,6 +36,7 @@ TYPE_LABELS = {
     "external": "Outside our domains",
     "internal": "In our domains",
     "size_over": "Message larger than",
+    "model_score": "Model probability of spam at least",
     "timeframe": "Time frame",
 }
 RESULTS = {
@@ -96,6 +97,8 @@ def describe(type_: str, value: Any, lang: str) -> str:
         return label
     if type_ == "size_over":
         return f"{label} {(value or {}).get('mb')} {tr('MB', lang)}"
+    if type_ == "model_score":
+        return f"{label} {(value or {}).get('min')}"
     if type_ in objects.WHO_TYPES:
         return f"{label}: {value}"
     if type_ == "spam_score":
@@ -261,6 +264,14 @@ def item_from_form(kind: str, data: dict[str, Any]) -> dict[str, Any]:
             return {"type": t, "value": {"mb": float(str(data.get("mb", "")).replace(",", "."))}}
         except ValueError as exc:
             raise RuleError("size: a number of megabytes") from exc
+    if t == "model_score":
+        try:
+            low = float(str(data.get("model_min", "")).replace(",", "."))
+        except ValueError as exc:
+            raise RuleError("model probability: a number from 0 to 1") from exc
+        if not 0 <= low <= 1:
+            raise RuleError("model probability: a number from 0 to 1")
+        return {"type": t, "value": {"min": low}}
     if t == "spam_score":
         if data.get("score_setting") in SCORE_SETTINGS:
             return {"type": t, "value": {"setting": data["score_setting"]}}

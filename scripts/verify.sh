@@ -34,6 +34,10 @@ ORIG_DKIM_SIGN=$(setting dkim.sign); ORIG_DKIM_SEL=$(setting dkim.selector)
 ORIG_TRANSPORTS=$(setting mail.transports); ORIG_RATE=$(setting out.rate_limit_per_domain)
 ORIG_HOSTS=$(setting mail.delivery_hosts); ORIG_SCORES=$(setting spam.custom_scores)
 ORIG_MODEL_SHADOW=$(setting model.shadow); ORIG_MODEL_PATH=$(setting model.path)
+ORIG_LEARN=$(setting learn.enabled); ORIG_LEARN_NETS=$(setting learn.networks); LEARN_PORT=$(setting learn.port)
+LEARN_MAXID=$(runuser -u mkmg -- psql -qtA -d mkmg -c "select coalesce(max(id), 0) from labels" 2>/dev/null)
+LEARN_MAXID=${LEARN_MAXID:-0}
+LAST_TRAIN_EXISTED=0; [[ -e /var/lib/mkmg/model/last_train.json ]] && LAST_TRAIN_EXISTED=1
 RULES_BAK=$(mktemp /root/claude-verify-rules.XXXXXX)
 PORT=$(sed -n 's/^MKMG_WEB_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null); PORT=${PORT:-8600}
 CONSOLE_PORT=$(sed -n 's/^MKMG_CONSOLE_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null); CONSOLE_PORT=${CONSOLE_PORT:-8006}
@@ -73,6 +77,14 @@ cleanup() {
       $MKMG checks apply >/dev/null 2>&1
     fi
     [[ "$(setting spam.custom_scores)" == "$ORIG_SCORES" ]] || problems+=("spam.custom_scores is not '$ORIG_SCORES'")
+    if [[ "$(setting learn.enabled)" != "$ORIG_LEARN" || "$(setting learn.networks)" != "$ORIG_LEARN_NETS" ]]; then
+      $MKMG settings set learn.networks "$ORIG_LEARN_NETS" --actor claude-verify >/dev/null 2>&1
+      $MKMG settings set learn.enabled "$ORIG_LEARN" --actor claude-verify >/dev/null 2>&1
+      $MKMG postfix apply >/dev/null 2>&1
+    fi
+    [[ "$(setting learn.enabled)" == "$ORIG_LEARN" ]] || problems+=("learn.enabled is not $ORIG_LEARN")
+    runuser -u mkmg -- psql -qtA -d mkmg -c "delete from labels where source = 'port' and id > $LEARN_MAXID" >/dev/null 2>&1
+    ((LAST_TRAIN_EXISTED)) || rm -f /var/lib/mkmg/model/last_train.json
     if [[ -s "$RULES_BAK" ]] && ! diff -q <($MKMG rules export 2>/dev/null) "$RULES_BAK" >/dev/null; then
       $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null 2>&1 \
         || problems+=("rules not restored: mkmg rules import $RULES_BAK --apply")
@@ -536,6 +548,57 @@ r=$(smtp 25 "$S7-b@example.org" "$RCPT" "$S7-broken"); f=$(sink_file "$S7-broken
 $MKMG settings set model.shadow "$ORIG_MODEL_SHADOW" --actor claude-verify >/dev/null
 $MKMG settings set model.path "$ORIG_MODEL_PATH" --actor claude-verify >/dev/null
 rm -f "$MODEL"
+
+echo "== ADR-0018: learning port (spam samples, never delivered), model tasks of the console"
+out=$(runuser -u mkmg -- $MKMG model candidate 2>&1); [[ -s /var/lib/mkmg/model/last_train.json ]] \
+  && ok "console task 'train' as the filter user: $(tail -1 <<<"$out")" || bad "model candidate: $out"
+$MKMG settings set learn.networks "127.0.0.1" --actor claude-verify >/dev/null
+$MKMG settings set learn.enabled on --actor claude-verify >/dev/null
+out=$($MKMG postfix apply 2>&1)
+for _ in $(seq 1 10); do ss -ltnH "sport = :$LEARN_PORT" | grep -q . && break; sleep 1; done
+ss -ltnH "sport = :$LEARN_PORT" | grep -q . && ok "learning port $LEARN_PORT listening ($(tail -1 <<<"$out"))" \
+  || bad "learning port $LEARN_PORT not listening: $out"
+if [[ -f /etc/mkmg/firewall-ports ]]; then
+  firewall-cmd --list-ports | grep -qw "$LEARN_PORT/tcp" && ok "firewall: $LEARN_PORT/tcp opened (no reload)" \
+    || bad "firewall: $LEARN_PORT/tcp not open"
+fi
+LS="$NONCE-learn"; since=$(date '+%Y-%m-%d %H:%M:%S')
+r=$(smtp "$LEARN_PORT" "$LS@example.org" "$RCPT" "$LS")
+n=0
+for _ in $(seq 1 60); do
+  n=$(runuser -u mkmg -- psql -qtA -d mkmg -c "select count(*) from labels where source = 'port' and label = 'spam' and id > $LEARN_MAXID")
+  [[ "$n" == "1" ]] && break; sleep 1
+done
+[[ "$n" == "1" ]] && ok "sample became 1 spam label, source port ($r)" || bad "learning port labels: $n ($r)"
+f=$(runuser -u mkmg -- psql -qtA -d mkmg -c "select features from labels where source = 'port' and id > $LEARN_MAXID")
+! grep -qi "synthetic\|$NONCE" <<<"$f" && grep -q 'sa_score' <<<"$f" \
+  && ok "label keeps check results only, no text" || bad "label features: $(cut -c1-120 <<<"$f")"
+sleep 3; ! grep -rqF -- "$LS" "$SINK" 2>/dev/null && ok "sample not delivered (sink)" || bad "sample reached the sink"
+journalctl --since "$since" -q 2>/dev/null | grep -q 'mkmg-learn .*result=learnt' \
+  && ok "journal: mkmg-learn result=learnt" || bad "no mkmg-learn line in the journal"
+r=$(python3 -I - "$LEARN_PORT" <<'PY'
+import smtplib, sys
+s = smtplib.SMTP("127.0.0.1", int(sys.argv[1]), timeout=30); s.ehlo("verify.example.org")
+s.mail("x@example.org"); print(s.rcpt("y@example.org")[0]); s.quit()
+PY
+)
+[[ "$r" == "250" ]] && ok "learning port: an allowed client is accepted (250)" || bad "allowed client: $r"
+$MKMG settings set learn.networks "192.0.2.1" --actor claude-verify >/dev/null; $MKMG postfix apply >/dev/null
+r=$(python3 -I - "$LEARN_PORT" <<'PY'
+import smtplib, sys
+s = smtplib.SMTP("127.0.0.1", int(sys.argv[1]), timeout=30); s.ehlo("verify.example.org")
+s.mail("x@example.org"); print(s.rcpt("y@example.org")[0]); s.quit()
+PY
+)
+[[ "$r" =~ ^5 ]] && ok "learning port: a client not in the list is refused ($r)" || bad "foreign client: $r"
+$MKMG settings set learn.networks "$ORIG_LEARN_NETS" --actor claude-verify >/dev/null
+$MKMG settings set learn.enabled "$ORIG_LEARN" --actor claude-verify >/dev/null
+$MKMG postfix apply >/dev/null; sleep 2
+! ss -ltnH "sport = :$LEARN_PORT" | grep -q . && ok "learning port closed again" || bad "learning port still listening"
+if [[ -f /etc/mkmg/firewall-ports ]]; then
+  ! firewall-cmd --list-ports | grep -qw "$LEARN_PORT/tcp" && ok "firewall: $LEARN_PORT/tcp closed again" \
+    || bad "firewall: $LEARN_PORT/tcp still open"
+fi
 
 echo "== stage 8: MIME limits, secrets, metrics, backup, SELinux"
 S8="$NONCE-s8"

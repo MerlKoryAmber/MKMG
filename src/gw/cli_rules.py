@@ -180,6 +180,13 @@ def cmd_q_daily(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
         expired = q.purge(session)
         sent = report.send_daily(session, _vault(cfg).key)
     print(f"expired {expired}; reports sent {sent}")
+    from gw.model import manage
+
+    try:  # the model never stops the quarantine maintenance
+        with _session(cfg) as session:
+            print(manage.scheduled(session))
+    except Exception as exc:  # noqa: BLE001
+        print(f"model: training failed: {type(exc).__name__}: {exc}")
     return 0
 
 

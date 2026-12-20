@@ -1,4 +1,6 @@
-"""CLI of stage 7 (ADR-0015): ``mkmg labels collect|stats``, ``mkmg model train|show``."""
+"""CLI of the model (ADR-0015, ADR-0018): ``mkmg labels``, ``mkmg model``, ``mkmg learn`` (port pipe).
+
+Everything here also has a place in the web (Spam Detector → Model); the root helper runs these for it."""
 
 from __future__ import annotations
 
@@ -87,6 +89,61 @@ def cmd_model_show(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int
     return 0
 
 
+def cmd_model_candidate(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
+    from gw.model import manage
+
+    with _session(cfg) as s:
+        summary = manage.train_candidate(s)
+    print(f"labels {summary['labels']} (spam {summary['spam']}), candidate "
+          + ("written" if summary["written"] else f"not written: {summary['note']}"))
+    return 0 if summary["written"] else 1
+
+
+def cmd_model_apply(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
+    from gw.model import manage
+    from gw.settings import SettingsService
+
+    with _session(cfg) as s:
+        print(manage.apply_candidate(SettingsService(s)))
+    return 0
+
+
+def cmd_model_revert(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
+    from gw.model import manage
+    from gw.settings import SettingsService
+
+    with _session(cfg) as s:
+        print(manage.revert(SettingsService(s)))
+    return 0
+
+
+def cmd_learn(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    """Postfix pipe of the learning port: 0 — learnt (or the port is off), 75 — retry later."""
+    import sys
+    import syslog
+
+    from gw.mail.scanners import CheckUnavailable
+    from gw.model import learn
+    from gw.settings import SettingsService
+
+    raw = sys.stdin.buffer.read()
+    try:
+        with _session(cfg) as s:
+            if SettingsService(s).get("learn.enabled") != "on":
+                syslog.syslog(f"mkmg-learn queue_id={args.queue_id} result=ignored (learning port is off)")
+                return 0
+            label = learn.learn(s, raw)
+    except CheckUnavailable as exc:
+        syslog.syslog(f"mkmg-learn queue_id={args.queue_id} result=defer reason={exc}")
+        return 75
+    except Exception as exc:  # noqa: BLE001 — Postfix keeps the sample and retries
+        syslog.syslog(f"mkmg-learn queue_id={args.queue_id} result=defer reason={type(exc).__name__}")
+        return 75
+    syslog.syslog(f"mkmg-learn queue_id={args.queue_id} client={args.client} result=learnt "
+                  f"label={label} spam")
+    return 0
+
+
 def add_parsers(sub) -> None:
     lb = sub.add_parser("labels", help="labels from released / deleted spam (ADR-0015)")
     ls = lb.add_subparsers(dest="l_cmd", required=True)
@@ -103,3 +160,12 @@ def add_parsers(sub) -> None:
     sh.add_argument("--path")
     sh.add_argument("--top", type=int, default=15)
     sh.set_defaults(func=cmd_model_show)
+    ms.add_parser("candidate", help="train a candidate next to the model in use (web: Train)").set_defaults(
+        func=cmd_model_candidate)
+    ms.add_parser("apply", help="use the candidate (web: Apply)").set_defaults(func=cmd_model_apply)
+    ms.add_parser("revert", help="go back to the previous model (web: Go back)").set_defaults(
+        func=cmd_model_revert)
+    le = sub.add_parser("learn", help="Postfix pipe of the learning port: the message on stdin is spam")
+    le.add_argument("--queue-id", default="-")
+    le.add_argument("--client", default="-")
+    le.set_defaults(func=cmd_learn)

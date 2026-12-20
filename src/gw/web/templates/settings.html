@@ -12,12 +12,14 @@
   <p class="field-hint">{{ _("The direction of a message is decided by the port it arrives on, never by its addresses. The ports are fixed.") }}</p>
 </div>
 {% elif grids %}
+{% if plain %}{{ props(plain, editable, action) }}{% endif %}
 {% for g in grids %}{{ list_grid(g, editable, action) }}{% endfor %}
 {% if editable and page != "system" %}<p class="muted">{{ _("Every change also applies the mail service configuration (a root task).") }}</p>{% endif %}
 {% else %}
 {{ props(fields, editable, action) }}
 {% if not editable %}<p class="muted">{{ _("Your role can view the configuration but not change it.") }}</p>
 {% elif page != "system" %}<p class="muted">{{ _("Every change also applies the mail service configuration (a root task).") }}</p>{% endif %}
+{% if model %}{% include "model_panel.html" %}{% endif %}
 {% if dkim %}
 <h2 class="spaced">{{ _("DNS records for DKIM") }}</h2>
 <div class="card">

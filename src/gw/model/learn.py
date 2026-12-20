@@ -1,0 +1,53 @@
+"""The learning port (ADR-0018 п. 5): a message sent there is a spam sample, never delivered.
+
+Postfix hands it to ``mkmg learn`` (pipe). The checks run on the sample (or on the message forwarded as an
+attachment): MIME, antivirus, SpamAssassin. Only the features are kept as a ``spam`` label with the source
+``port``; the text is not stored. SPF / DKIM are not counted: they would describe whoever forwarded it.
+"""
+
+from __future__ import annotations
+
+import json
+import secrets
+from datetime import UTC, datetime
+from email import policy
+from email.parser import BytesParser
+
+from sqlalchemy.orm import Session
+
+from gw.db.models_model import Label
+from gw.mail import checks
+from gw.model import features as feat
+
+SOURCE = "port"
+SOURCES = ("mime", "antivirus", "spam")
+
+
+def sample_of(raw: bytes) -> bytes:
+    """The forwarded message when the sample carries one as an attachment, otherwise the message itself."""
+    try:
+        msg = BytesParser(policy=policy.compat32).parsebytes(raw)
+    except Exception:  # noqa: BLE001 — a broken sample is learnt as it is
+        return raw
+    for part in msg.walk():
+        if part.get_content_type() == "message/rfc822":
+            inner = part.get_payload()
+            if isinstance(inner, list) and inner:
+                return inner[0].as_bytes()
+    return raw
+
+
+def learn(session: Session, raw: bytes, services: checks.Services | None = None) -> str:
+    """Store one spam label; returns its id.
+
+    Raises ``CheckUnavailable`` (Postfix retries) when a check is down."""
+    body = sample_of(raw)
+    cfg = checks.CheckConfig.load(session)
+    results = [r for r in checks.run_checks(body, "in", None, cfg, services) if r.source in SOURCES]
+    f = feat.build([(r.source, r.result, r.score, r.detail) for r in results], len(body), "in")
+    now = datetime.now(UTC)
+    gw_id = "learn-" + secrets.token_hex(12)
+    session.add(Label(gw_id=gw_id, label="spam", source=SOURCE, at=now, received_at=now,
+                      features=json.dumps(f, sort_keys=True), features_version=feat.VERSION))
+    session.commit()
+    return gw_id

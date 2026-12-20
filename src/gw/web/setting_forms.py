@@ -26,6 +26,7 @@ LIST_KEYS = {
     "ad.servers",
     "dkim.domains",
     "rules.dangerous_extensions",
+    "learn.networks",
 }
 ROUTES = "mail.transports"
 HOSTS = "mail.delivery_hosts"  # same columns as ROUTES: name instead of domain
@@ -37,12 +38,14 @@ GRIDS: dict[tuple[str, str], list[str]] = {
     ("mailproxy", "networks"): ["mail.trusted_networks", "dnsbl.skip_networks"],
     ("mailproxy", "transports"): [ROUTES, HOSTS],
     ("spam", "scores"): [SCORES],
+    ("spam", "learn"): ["learn.networks"],
 }
 # grid columns: (label msgid, kind); kinds: text, port, score, mx (checkbox), comment
 COLUMNS: dict[str, list[tuple[str, str]]] = {
     "mail.relay_domains": [("Relay Domain", "text"), ("Comment", "comment")],
     "mail.trusted_networks": [("Trusted Network", "text"), ("Comment", "comment")],
     "dnsbl.skip_networks": [("Network", "text"), ("Comment", "comment")],
+    "learn.networks": [("Network", "text"), ("Comment", "comment")],
     ROUTES: [("Domain", "text"), ("Host", "text"), ("Port", "port"), ("Use MX", "mx"),
              ("Comment", "comment")],
     HOSTS: [("Name", "text"), ("Host", "text"), ("Port", "port"), ("Use MX", "mx"), ("Comment", "comment")],

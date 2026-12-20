@@ -1,0 +1,80 @@
+{% from "macros.html" import csrf_field %}
+{% macro report(r) %}{% if r and r.holdout is defined %}
+<table class="grid kv">
+  <tr><td>{{ _("Labels") }}</td><td>{{ r.labels }} ({{ _("training") }} {{ r.train }}, {{ _("check on the latest") }} {{ r.holdout }})</td></tr>
+  {% if r.tp is defined %}
+  <tr><td>{{ _("Spam caught") }}</td><td>{{ r.tp }}</td></tr>
+  <tr><td>{{ _("Spam missed") }}</td><td>{{ r.fn }}</td></tr>
+  <tr><td>{{ _("Not spam marked as spam (false positives)") }}</td><td>{{ r.fp }} {{ _("of") }} {{ r.fp + r.tn }}</td></tr>
+  {% endif %}
+</table>{% endif %}{% endmacro %}
+<h2 class="spaced">{{ _("Model state") }}</h2>
+<div class="tiles">
+  <div class="tile"><div class="v">{{ model.spam }}</div><div class="l">{{ _("Spam labels") }}</div></div>
+  <div class="tile"><div class="v">{{ model.ham }}</div><div class="l">{{ _("Not-spam labels") }}</div></div>
+  <div class="tile"><div class="v">{% if model.current %}{{ when(model.current.trained_at) }}{% else %}—{% endif %}</div>
+    <div class="l">{{ _("Model in use, trained") }}</div></div>
+  <div class="tile"><div class="v">{% if model.current_fp is not none %}{{ "%.2f"|format(model.current_fp) }} %{% else %}—{% endif %}</div>
+    <div class="l">{{ _("False positives of the model in use") }}</div></div>
+</div>
+<p class="field-hint">{{ _("Labels come from people: a message released from the spam quarantine is not spam, a message deleted there is spam, a message sent to the learning port is spam. The model sees only the check results, never the text.") }}</p>
+{% if model.current_broken %}<p class="flash err">{{ _("The model file cannot be read: the gateway works without the model. Train and apply a new one.") }}</p>{% endif %}
+
+<div class="cols">
+  <div class="card"><h2>{{ _("Model in use") }}</h2>
+    {% if model.current %}{{ report(model.current.report) }}{% else %}<p class="muted">{{ _("No model yet.") }}</p>{% endif %}
+    {% if editable and model.prev %}
+    <form method="post" action="/config/model/revert">{{ csrf_field() }}<button type="submit" class="ghost">{{ _("Go back to the previous model") }}</button></form>{% endif %}
+  </div>
+  <div class="card"><h2>{{ _("Candidate") }}</h2>
+    {% if model.candidate %}
+    <p class="muted">{{ _("Trained") }} {{ when(model.candidate.trained_at) }}</p>
+    {{ report(model.candidate.report) }}
+    {% if model.auto %}<p class="field-hint">{{ _("Automatic use") }}: {{ _(model.auto[1]).format(**model.auto[2]) }}</p>{% endif %}
+    {% if editable %}<form method="post" action="/config/model/apply">{{ csrf_field() }}<button type="submit">{{ _("Use the candidate") }}</button></form>{% endif %}
+    {% else %}<p class="muted">{{ _("No candidate. Train one: the model in use keeps working until you use the new one.") }}</p>{% endif %}
+    {% if model.last %}<p class="field-hint">{{ _("Last training") }} {{ when(model.last.at) }}: {{ _("labels") }} {{ model.last.labels }}{% if not model.last.written %} — {{ _(model.last.note) }} ({{ _("needed") }} {{ model.last.need }}){% endif %}</p>{% endif %}
+    {% if editable %}<form method="post" action="/config/model/train">{{ csrf_field() }}<button type="submit" class="ghost">{{ _("Train now") }}</button>
+      <span class="muted">{{ _("A root task; the result appears here in a minute.") }}</span></form>{% endif %}
+  </div>
+</div>
+
+<h2 class="spaced">{{ _("Labels by source") }}</h2>
+<div class="card">
+<table class="grid">
+  <thead><tr><th>{{ _("Source") }}</th><th>{{ _("Spam") }}</th><th>{{ _("Not spam") }}</th><th></th></tr></thead>
+  <tbody>
+  {% for src, c in model.sources %}
+  <tr><td>{{ _(model.source_names[src]) }}</td><td>{{ c.spam }}</td><td>{{ c.ham }}</td>
+    <td>{% if editable and (c.spam or c.ham) %}<details><summary>{{ _("Delete these labels") }}</summary>
+      <form method="post" action="/config/model/forget/{{ src }}">{{ csrf_field() }}
+        <p class="field-hint">{{ _("All labels of this source are deleted for good; the model in use does not change until the next training.") }}</p>
+        <button type="submit" class="danger">{{ _("Delete") }} {{ c.spam + c.ham }}</button></form></details>{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2 class="spaced">{{ _("Model and SpamAssassin compared") }}</h2>
+<p>{% for d in model.periods %}{% if d == model.compare.days %}<strong>{{ d }} {{ _("days") }}</strong>{% else %}<a href="/config/spam?tab=model&days={{ d }}">{{ d }} {{ _("days") }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+{% set c = model.compare %}
+<div class="tiles">
+  <div class="tile"><div class="v">{{ c.both }}</div><div class="l">{{ _("Both say spam") }}</div></div>
+  <div class="tile"><div class="v">{{ c.neither }}</div><div class="l">{{ _("Both say not spam") }}</div></div>
+  <div class="tile"><div class="v">{{ c.model_only }}</div><div class="l">{{ _("Only the model says spam") }}</div></div>
+  <div class="tile"><div class="v">{{ c.sa_only }}</div><div class="l">{{ _("Only SpamAssassin says spam") }}</div></div>
+  <div class="tile"><div class="v">{{ c.errors }}</div><div class="l">{{ _("Model errors") }}</div></div>
+</div>
+<p class="field-hint">{{ _("SpamAssassin says spam from the lowest spam threshold up. Messages without a model opinion (the model was off) are not counted.") }}</p>
+{% if c.recent %}
+<div class="card">
+<table class="grid">
+  <thead><tr><th>{{ _("Received") }}</th><th>{{ _("Disagreement") }}</th><th>{{ _("Model probability") }}</th><th>{{ _("Spam score") }}</th></tr></thead>
+  <tbody>{% for r in c.recent %}
+  <tr><td><a href="/tracking/{{ r.gw_id }}">{{ when(r.at) }}</a></td>
+    <td>{{ _("Only the model says spam") if r.kind == "model_only" else _("Only SpamAssassin says spam") }}</td>
+    <td>{{ "%.2f"|format(r.model) if r.model is not none else "—" }}</td><td>{{ "%.1f"|format(r.sa) if r.sa is not none else "—" }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+</div>
+{% elif not c.total %}<p class="muted">{{ _("No messages with a model opinion in this period: turn the spam model on.") }}</p>{% endif %}

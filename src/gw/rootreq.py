@@ -42,6 +42,9 @@ KINDS = (
     "ad-sync",
     "certificate",
     "dkim-keygen",
+    "model-train",
+    "model-apply",
+    "model-revert",
 )
 MAX_SIZE = 256 * 1024
 SELECTOR = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
@@ -232,6 +235,9 @@ def commands(kind: str, args: dict[str, Any], mkmg: str) -> list[list[str]]:
         return [["/usr/bin/systemctl", "restart", args["service"]]]
     if kind == "ad-sync":
         return [[mkmg, "ad", "sync"]]
+    if kind in ("model-train", "model-apply", "model-revert"):  # the model files belong to the filter's user
+        verb = {"model-train": "candidate", "model-apply": "apply", "model-revert": "revert"}[kind]
+        return [["/usr/sbin/runuser", "-u", "mkmg", "--", mkmg, "model", verb]]
     return []
 
 

@@ -50,6 +50,10 @@ def task(kind: str, lang: str) -> str:
         "ad-secret": tr("Change the AD password", lang),
         "ad-sync": tr("Download the mailbox list from AD", lang),
         "certificate": tr("Install a certificate", lang),
+        "dkim-keygen": tr("Create a DKIM key", lang),
+        "model-train": tr("Train a candidate model", lang),
+        "model-apply": tr("Use the candidate model", lang),
+        "model-revert": tr("Go back to the previous model", lang),
     }
     return labels.get(kind, kind)
 

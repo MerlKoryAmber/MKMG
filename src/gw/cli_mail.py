@@ -103,8 +103,15 @@ def cmd_postfix_render(cfg: config.BootstrapConfig, args: argparse.Namespace) ->
 def cmd_postfix_apply(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
     from gw.mail import postfix
 
-    ok, text = postfix.apply(_render(cfg), Path("/etc/postfix"), Path(cfg.data_dir) / "postfix-backup")
+    files = _render(cfg)
+    ok, text = postfix.apply(files, Path("/etc/postfix"), Path(cfg.data_dir) / "postfix-backup")
     print(text, file=sys.stdout if ok else sys.stderr)
+    if ok and _is_root():
+        from gw.mail import firewall
+
+        note = firewall.sync_learn_port(postfix.learn_port_of(files["master.cf"]))
+        if note:
+            print(note)
     return 0 if ok else 1
 
 
