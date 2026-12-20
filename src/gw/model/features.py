@@ -18,9 +18,8 @@ def build(verdicts: Iterable[Row], size: int, direction: str) -> dict[str, float
     """``verdicts``: (source, result, score, detail) as stored in ``verdicts`` or produced by the checks."""
     f: dict[str, float] = {"bias": 1.0, f"dir:{direction}": 1.0,
                            "size_log": round(math.log10(max(size, 1)), 3)}
+    # only these sources count: the model's own verdict is never learnt from
     for source, result, score, detail in verdicts:
-        if source == "model":
-            continue  # never learn from itself
         if source == "spam" and result == "scored" and score is not None:
             f["sa_score"] = max(-20.0, min(float(score), 50.0)) / 10.0
             for test in (detail or "").split(","):

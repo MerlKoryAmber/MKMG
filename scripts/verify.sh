@@ -88,6 +88,8 @@ for l in sys.stdin:
     | runuser -u mkmg -- psql -qtA -d mkmg -v nonce="$NONCE%" 2>/dev/null | xargs -r rm -f
   runuser -u mkmg -- psql -qtA -d mkmg -v ON_ERROR_STOP=1 -v nonce="$NONCE%" <<'SQL' >/dev/null
 delete from actions_log where gw_id in (select gw_id from messages where env_from like :'nonce');
+delete from labels where gw_id in (select gw_id from recipients where address like :'nonce')
+                      or gw_id in (select gw_id from messages where env_from like :'nonce');
 delete from messages where gw_id in (select gw_id from recipients where address like :'nonce')
                         or env_from like :'nonce';
 delete from ad_unknown where address like :'nonce';

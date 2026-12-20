@@ -52,6 +52,8 @@ def test_labels_from_human_actions_only_and_idempotent(session):
     _act(session, b, "release")                  # ham: a false positive
     _act(session, c, "expire", actor="system")   # silence is not a label
     _act(session, d, "release", kind="virus")    # not a spam item
+    e = _msg(session, 5, 7.0, "X", T0 + timedelta(minutes=4))
+    _act(session, e, "delete", actor="system")   # not a person
     _act(session, "gw-claude-gone", "delete")    # message already purged
     session.commit()
     got = labels.collect(session)
