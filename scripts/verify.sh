@@ -495,8 +495,8 @@ r=$(smtp 25 "$RA-route@example.org" "$RCPT" "$RA-route")
 if f=$(sink_file "$RA-route"); then
   grep -q '^Subject: \[claude-tag\] ' "$f" && grep -q '^X-MKMG-Route: claude-verify' "$f" \
     && ok "deliver via + subject tag: in the sink with [claude-tag]" || bad "deliver via: subject or route header missing"
-  for _ in $(seq 1 30); do journalctl --since "$since" -q 2>/dev/null | grep -q 'filter: header X-MKMG-Route: claude-verify' && break; sleep 1; done
-  journalctl --since "$since" -q 2>/dev/null | grep -q 'filter: header X-MKMG-Route: claude-verify' \
+  for _ in $(seq 1 30); do journalctl --since "$since" -q 2>/dev/null | grep -c 'filter: header X-MKMG-Route: claude-verify' >/dev/null && break; sleep 1; done
+  journalctl --since "$since" -q 2>/dev/null | grep -c 'filter: header X-MKMG-Route: claude-verify' >/dev/null \
     && ok "deliver via: Postfix applied the FILTER (cleanup log)" || bad "deliver via: no FILTER line in the log"
   g=$(gw_of "$f")
   n=$(runuser -u mkmg -- psql -qtA -d mkmg -v g="$g" <<<"select count(*) from rule_hits where gw_id = :'g' and action = 'tag:claude-verify';")
@@ -574,8 +574,8 @@ f=$(runuser -u mkmg -- psql -qtA -d mkmg -c "select features from labels where s
 ! grep -qi "synthetic\|$NONCE" <<<"$f" && grep -q 'sa_score' <<<"$f" \
   && ok "label keeps check results only, no text" || bad "label features: $(cut -c1-120 <<<"$f")"
 sleep 3; ! grep -rqF -- "$LS" "$SINK" 2>/dev/null && ok "sample not delivered (sink)" || bad "sample reached the sink"
-for _ in $(seq 1 30); do journalctl --since "$since" -q 2>/dev/null | grep -q 'mkmg-learn .*result=learnt' && break; sleep 1; done
-journalctl --since "$since" -q 2>/dev/null | grep -q 'mkmg-learn .*result=learnt' \
+for _ in $(seq 1 30); do journalctl --since "$since" -q 2>/dev/null | grep -c 'mkmg-learn .*result=learnt' >/dev/null && break; sleep 1; done
+journalctl --since "$since" -q 2>/dev/null | grep -c 'mkmg-learn .*result=learnt' >/dev/null \
   && ok "journal: mkmg-learn result=learnt" || bad "no mkmg-learn line in the journal"
 r=$(python3 -I - "$LEARN_PORT" <<'PY'
 import smtplib, sys
