@@ -35,7 +35,7 @@
 | `model/features.py` | признаки из вердиктов, без текста письма |
 | `model/logistic.py` | логистическая регрессия на чистом Python, отчёт на отложенной выборке по времени |
 | `model/shadow.py` | вердикт модели в фильтре: только запись, ошибка → `model: error` |
-| `cli_model.py` | `mkmg labels collect/stats`, `mkmg model train/show` |
+| `cli_model.py` | `mkmg labels collect/stats`, `mkmg model train/show/candidate/apply/revert` (train пишет кандидата), `mkmg learn` (pipe порта обучения) |
 | `mail/watchdog.py` | сторож фильтра: SIGALRM → `FilterTimeout` (75); `critical()` откладывает сигнал до записи сдачи письма, уведомления, NDR |
 | `mail/dkim_sign.py` | DKIM-подпись исходящих (dkimpy), ключ `/etc/mkmg/dkim/<селектор>.key`, `generate`, `dns_record` |
 | `mail/side.py` | действия notify / bcc: один раз на письмо (отметка в `actions_log`) |
@@ -78,7 +78,7 @@
 
 Укрепление (8): `mime.max_parts` 500, `mime.max_depth` 20, `filter.time_limit_seconds` 300, `filter.processes` 4, `backup.dir` /var/backups/mkmg, `backup.keep_days` 14, `queue.alert_deferred` 100.
 
-Модель (7): `model.shadow` off, `model.path` /var/lib/mkmg/model/model.json.
+Модель (7, ADR-0018): `model.shadow` off, `model.influence` off, `model.train_schedule` off/daily, `model.min_labels` 50, `model.auto_apply` off, `model.auto_apply_max_fp_percent` 1, `model.path` /var/lib/mkmg/model/model.json (рядом candidate/model.prev/last_train). Порт обучения: `learn.enabled` off, `learn.port` 2525, `learn.networks` (+ `.comments`).
 
 Исходящие (6): `dkim.sign` off, `dkim.selector` mkmg, `dkim.sign_all` on, `dkim.domains`, `dkim.key_bits` 2048, `notify.admin_address`, `mail.transports` (домен=[хост]:порт), `out.rate_limit_per_domain` 0.
 
@@ -98,6 +98,7 @@
 | `127.0.0.1:3310` / `:783` | `mkmg-clamd` / `spamassassin` |
 | `127.0.0.1:8600` `GET/POST /quarantine/{token}` | страница письма из сводки (публикация наружу — через обратный прокси, этап 5) |
 | `:8006` HTTPS | `mkmg-console`: консоль (`/login`, `/dashboard`, …; в режиме лабы `GET /login` сразу открывает консоль под admin, `?out=1` — кнопки «Войти как …», `POST /login/dev` — вход без пароля, выкл. → 404; `/tracking?open=<id>` — журнал письма под списком) и портал владельца ящика (`/portal`) |
+| `learn.port` (2525, выкл.) | порт обучения (ADR-0018): только `learn.networks`, образцы → метки `spam`, не доставляет |
 | `127.0.0.1:2526` | только стенд: `mkmg-test-sink` (smtp-sink → `/var/lib/mkmg-sink`) |
 
 ## Развёртывание
@@ -124,7 +125,7 @@
 
 ## ADR
 
-`docs/adr/README.md` — 0001…0017.
+`docs/adr/README.md` — 0001…0018.
 
 ## Чеклист обновления перед push
 
