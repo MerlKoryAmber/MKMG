@@ -281,7 +281,7 @@ def learn_service(port: int) -> str:
             f"  -o smtpd_client_restrictions=check_client_access,cidr:/etc/postfix/{LEARN_CLIENTS},reject\n"
             "  -o smtpd_helo_restrictions=\n"
             "  -o smtpd_sender_restrictions=\n"
-            "  -o smtpd_relay_restrictions=permit\n"
+            f"  -o smtpd_relay_restrictions=check_client_access,cidr:/etc/postfix/{LEARN_CLIENTS},reject\n"
             "  -o smtpd_recipient_restrictions=permit\n"
             "  -o receive_override_options=no_address_mappings\n")
 
