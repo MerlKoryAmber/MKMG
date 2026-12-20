@@ -354,8 +354,7 @@ async def rule_save(request: Request):
         current = session.get(Rule, rule_id) if rule_id else None
         try:
             parsed = parse_rule(data)
-            if "priority" not in data or not str(data.get("priority", "")).strip():
-                parsed["priority"] = current.priority if current is not None else 0
+            parsed["priority"] = current.priority if current is not None else 0  # place: the list only
             row = edit.save_rule(session, parsed, actor(p), rule_id)
             if current is None:  # a new rule runs last until it is dragged up
                 edit.reorder(session, [r.id for r in edit.ordered(session) if r.id != row.id] + [row.id],

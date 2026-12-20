@@ -32,9 +32,13 @@ def test_reorder_sets_distinct_priorities_and_the_filter_follows(starter):
 
 def test_reorder_refuses_a_stale_list(starter):
     ids = [r.id for r in edit.ordered(starter)]
+    before = [(r.id, r.priority) for r in edit.ordered(starter)]
     for bad in (ids[:-1], ids + [999999], ids[:-1] + ids[:1]):
         with pytest.raises(RuleError):
             edit.reorder(starter, bad, "claude-test")
+        starter.rollback()
+        starter.expire_all()
+        assert [(r.id, r.priority) for r in edit.ordered(starter)] == before
 
 
 def test_console_new_rule_goes_last_drag_order_saved(engine, starter, vault, tmp_path):
@@ -64,5 +68,15 @@ def test_console_new_rule_goes_last_drag_order_saved(engine, starter, vault, tmp
     assert r.status_code == 303 and _names(starter)[0] == "claude-last"
     stale = client.post("/rules", data={"csrf": token, "action": "order", "order[]": [str(i) for i in order[1:]]})
     assert stale.status_code == 400 and _names(starter)[0] == "claude-last"
-    login(client, "claude-audit")  # a role that may only look: no dragging
+    # a priority slipped into the form does not move the rule
+    first = edit.ordered(starter)[0]
+    client.post("/rules/save", data={"csrf": token, "id": str(first.id), "name": first.name,
+                                     "direction": first.direction, "priority": "1", "final": "accept"})
+    starter.expire_all()
+    assert _names(starter)[0] == first.name
+    login(client, "claude-audit")  # a role that may only look: no dragging, no ordering
     assert 'draggable="true"' not in client.get("/rules").text
+    token = csrf(client, "/rules")
+    r = client.post("/rules", data={"csrf": token, "action": "order", "order[]": [str(i) for i in order[::-1]]},
+                    follow_redirects=False)
+    assert r.status_code == 403 and _names(starter)[0] == first.name

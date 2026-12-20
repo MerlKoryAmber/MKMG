@@ -151,6 +151,8 @@ def audit_object(action: str, obj: str | None, lang: str) -> str:
     obj = obj or ""
     if action == "setting.set":
         return setting(obj, lang)
+    if action == "rule.order":
+        return tr(obj, lang)
     return obj
 
 

@@ -46,7 +46,7 @@ COLUMNS: dict[str, list[tuple[str, str]]] = {
     ROUTES: [("Domain", "text"), ("Host", "text"), ("Port", "port"), ("Use MX", "mx"),
              ("Comment", "comment")],
     HOSTS: [("Name", "text"), ("Host", "text"), ("Port", "port"), ("Use MX", "mx"), ("Comment", "comment")],
-    SCORES: [("SpamAssassin rule", "text"), ("Score", "score"), ("Comment", "comment")],
+    SCORES: [("SpamAssassin rule", "text"), ("Points", "score"), ("Comment", "comment")],
 }
 PAIRED = (ROUTES, HOSTS)  # name=next hop entries
 _HOP = re.compile(r"^(?:\[(?P<b>[^\]]*)\]|(?P<h>[^\[\]:]+))(?::(?P<port>\d{1,5}))?$")

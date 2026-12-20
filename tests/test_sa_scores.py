@@ -12,7 +12,8 @@ from gw.web import setting_forms as sf
 
 def test_scores_validated_and_rendered():
     assert v.sa_scores("BAYES_99=4.5 URIBL_BLACK=-1 T_LOCAL=0") is None
-    for bad in ("BAYES_99", "BAYES 99=1", "X=abc", "X=101", "X=-100.5", "X=1 X=2", "X=nan", "bad-name=1"):
+    for bad in ("BAYES_99", "BAYES 99=1", "X=abc", "X=101", "X=-100.5", "X=1 X=2", "X=nan", "bad-name=1",
+                "X=1e2", "X=inf", "X=+1", "X=1.", "X=1;score Y 5", "X=1\nscore Y 5"):
         assert v.sa_scores(bad) is not None, bad
     cf = services_conf.render_spamassassin("", "BAYES_99=4.50 URIBL_BLACK=-1")
     assert cf.endswith("# custom scores (spam.custom_scores)\nscore BAYES_99 4.5\nscore URIBL_BLACK -1\n")
@@ -41,6 +42,9 @@ def test_lint_failure_puts_the_previous_file_back(tmp_path, monkeypatch):
     ok, text = services_conf.apply({str(sa): "score BAD x\n"}, run=run)
     assert not ok and "put back" in text and sa.read_text(encoding="utf-8") == "old\n"
     assert ["systemctl", "reload-or-restart", "spamassassin"] not in calls  # spamd keeps the old rules
+    sa.unlink()  # no file before: a file that fails the lint is removed again
+    ok, _text = services_conf.apply({str(sa): "score BAD x\n"}, run=run)
+    assert not ok and not sa.exists()
 
 
 def test_console_scores_tab_saves_and_requests_apply(engine, starter, vault, tmp_path):

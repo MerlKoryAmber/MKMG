@@ -179,6 +179,7 @@ def delivery_hosts(value: str) -> str | None:
 
 
 _SA_RULE = re.compile(r"^[A-Za-z0-9_]{1,64}$")
+_SA_SCORE = re.compile(r"^-?\d{1,3}(?:\.\d{1,3})?$")
 
 
 def sa_scores(value: str) -> str | None:
@@ -191,10 +192,9 @@ def sa_scores(value: str) -> str | None:
         if name in seen:
             return f"score for {name} given twice"
         seen.add(name)
-        try:
-            number = float(score)
-        except ValueError:
+        if not _SA_SCORE.match(score):
             return f"{name}: the score is a number, e.g. 2.5 or -1"
+        number = float(score)
         if not -100 <= number <= 100 or number != number:
             return f"{name}: the score is from -100 to 100"
     return None
