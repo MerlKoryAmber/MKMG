@@ -118,4 +118,4 @@ class Verdict(Base):
 
 
 # Stage 3–4 tables live in their own module; importing it registers them on Base.metadata.
-from gw.db import models_console, models_rules  # noqa: E402, F401
+from gw.db import models_console, models_model, models_rules  # noqa: E402, F401

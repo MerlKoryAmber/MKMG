@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from gw.db.models import Message, Recipient, utcnow
 from gw.gwid import new_gw_id
 from gw.mail import checks, dispatch
+from gw.model import shadow
 from gw.quarantine.store import Vault
 
 EX_OK = 0
@@ -140,6 +141,9 @@ def run(session_factory, env: Envelope, raw: bytes, sendmail: str = SENDMAIL, em
             gw_id = record(session, env, len(raw))
             cfg = checks.CheckConfig.load(session)
             results = checks.run_checks(raw, env.direction, env.client_ip, cfg, services)
+            model = shadow.verdict(session, results, len(raw), env.direction)  # shadow: never decides
+            if model is not None:
+                results.append(model)
             checks.store(session, gw_id, results)
             done = dispatch.dispatch(session, gw_id, env, raw, results,
                                      lambda body, rcpts: reinject(body, env, sendmail, rcpts), vault,

@@ -65,7 +65,8 @@ class Outcome:
 
 
 def _verdicts(results: list[Result]) -> dict[str, F.Verdict]:
-    return {r.source: F.Verdict(r.result, r.score, r.detail) for r in results}
+    # the shadow model is never a fact for the rules (ADR-0015 п. 4)
+    return {r.source: F.Verdict(r.result, r.score, r.detail) for r in results if r.source != "model"}
 
 
 def _mark(session: Session, rows: list[Recipient], status: str, out: Outcome) -> None:

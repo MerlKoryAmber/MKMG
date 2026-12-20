@@ -31,6 +31,7 @@ ORIG_LOW=$(setting spam.threshold_low); ORIG_MID=$(setting spam.threshold_mid)
 ORIG_PUBLIC_URL=$(setting quarantine.public_url)
 ORIG_DKIM_SIGN=$(setting dkim.sign); ORIG_DKIM_SEL=$(setting dkim.selector)
 ORIG_TRANSPORTS=$(setting mail.transports); ORIG_RATE=$(setting out.rate_limit_per_domain)
+ORIG_MODEL_SHADOW=$(setting model.shadow); ORIG_MODEL_PATH=$(setting model.path)
 RULES_BAK=$(mktemp /root/claude-verify-rules.XXXXXX)
 PORT=$(sed -n 's/^MKMG_WEB_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null); PORT=${PORT:-8600}
 CONSOLE_PORT=$(sed -n 's/^MKMG_CONSOLE_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null); CONSOLE_PORT=${CONSOLE_PORT:-8006}
@@ -57,6 +58,8 @@ cleanup() {
     $MKMG settings set dkim.sign "$ORIG_DKIM_SIGN" --actor claude-verify >/dev/null 2>&1
     $MKMG settings set dkim.selector "$ORIG_DKIM_SEL" --actor claude-verify >/dev/null 2>&1
     $MKMG settings set out.rate_limit_per_domain "$ORIG_RATE" --actor claude-verify >/dev/null 2>&1
+    $MKMG settings set model.shadow "$ORIG_MODEL_SHADOW" --actor claude-verify >/dev/null 2>&1
+    $MKMG settings set model.path "$ORIG_MODEL_PATH" --actor claude-verify >/dev/null 2>&1
     if [[ "$(setting mail.transports)" != "$ORIG_TRANSPORTS" ]]; then
       $MKMG settings set mail.transports "$ORIG_TRANSPORTS" --actor claude-verify >/dev/null 2>&1
       $MKMG postfix apply >/dev/null 2>&1
@@ -73,7 +76,7 @@ cleanup() {
     problems+=("postgresql does not answer: start it, then: mkmg settings set ad.servers '$ORIG_AD_SERVERS'")
   fi
   grep -rl -- "$NONCE" "$SINK" 2>/dev/null | xargs -r rm -f
-  rm -f /etc/mkmg/dkim/claude-verify.key "$RULES_BAK.s6"
+  rm -f /etc/mkmg/dkim/claude-verify.key "$RULES_BAK.s6" /var/lib/mkmg/model/claude-verify.json
   [[ ${#problems[@]} -eq 0 ]] && rm -f "$RULES_BAK"
   for u in claude-verify-audit claude-verify-admin; do $MKMG users delete "$u" --actor claude-verify >/dev/null 2>&1; done
   $MKMG users list 2>/dev/null | grep -q '^claude-verify-' && problems+=("console test accounts left (mkmg users list)")
@@ -439,6 +442,36 @@ $MKMG settings set out.rate_limit_per_domain 2 --actor claude-verify >/dev/null;
 codes=""; for i in 1 2 3; do codes+="$(smtp 26 "$S6-rate@$OURDOM" "claude-ext@example.org" "$S6-rate-$i" | cut -d' ' -f1) "; done
 [[ "$codes" == "250 250 450 " ]] && ok "rate limit: 250 250 450 (third refused, retried later)" || bad "rate limit codes: $codes"
 $MKMG settings set out.rate_limit_per_domain 0 --actor claude-verify >/dev/null
+
+echo "== stage 7: labels and the model in shadow (never changes a decision)"
+S7="$NONCE-s7"; MODEL=/var/lib/mkmg/model/claude-verify.json
+out=$($MKMG labels collect 2>&1) && ok "labels collect: $out" || bad "labels collect: $out"
+out=$($MKMG model train --dry-run 2>&1); grep -q "^labels [0-9]*: train" <<<"$out" \
+  && ok "model train --dry-run reports raw numbers ($(head -1 <<<"$out"))" || bad "model train: $out"
+install -d -o mkmg -g mkmg -m 755 /var/lib/mkmg/model
+/opt/mkmg/current/venv/bin/python -I - "$MODEL" <<'PY' && ok "synthetic model written (claude-verify)" || bad "synthetic model"
+import sys
+from pathlib import Path
+from gw.model import logistic
+rows = [({"bias": 1.0, "sa_score": (0.6 if i % 3 else 0.1)}, 1 if i % 3 else 0) for i in range(40)]
+model, _ = logistic.fit(rows)
+logistic.save(model, Path(sys.argv[1]))
+PY
+chmod 644 "$MODEL"
+$MKMG settings set model.path "$MODEL" --actor claude-verify >/dev/null
+$MKMG settings set model.shadow on --actor claude-verify >/dev/null
+r=$(smtp 25 "$S7@example.org" "$RCPT" "$S7-clean"); f=$(sink_file "$S7-clean") \
+  && grep -q '^X-MKMG-Model: \(ham\|spam\) [0-9.]* shadow' "$f" && ok "shadow verdict in the header, delivered ($r)" \
+  || bad "shadow header missing ($r)"
+n=$(runuser -u mkmg -- psql -qtA -d mkmg -c "select count(*) from verdicts v join messages m using (gw_id) where v.source = 'model' and m.env_from = '$S7@example.org'")
+[[ "$n" == "1" ]] && ok "shadow verdict stored (1)" || bad "shadow verdict rows: $n"
+echo '{"kind": "broken"' > "$MODEL"
+r=$(smtp 25 "$S7-b@example.org" "$RCPT" "$S7-broken"); f=$(sink_file "$S7-broken") \
+  && grep -q '^X-MKMG-Model: error' "$f" && ok "broken model file: delivered anyway, verdict error ($r)" \
+  || bad "broken model: $r"
+$MKMG settings set model.shadow "$ORIG_MODEL_SHADOW" --actor claude-verify >/dev/null
+$MKMG settings set model.path "$ORIG_MODEL_PATH" --actor claude-verify >/dev/null
+rm -f "$MODEL"
 
 echo "== cleanup"
 cleanup && ok "stand restored" || bad "stand NOT restored (see above)"
