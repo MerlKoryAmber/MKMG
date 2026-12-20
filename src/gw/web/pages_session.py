@@ -194,7 +194,7 @@ async def portal_login(request: Request):
         s = SettingsService(session)
         owner = auth.portal_owner(session, name) if s.get("web.portal") == "on" else None
         ok = False
-        # one counter per account: SAM, UPN and any of its addresses lead to the same key
+        # one counter per account: its SAM and UPN lead to the same key (sign-in by AD login, ADR-0013 п. 6)
         key = owner.dn if owner is not None else name
         if not PORTAL_THROTTLE.locked(key):
             bind = w.extra.get("ad_bind") or ad.user_bind

@@ -153,7 +153,9 @@ def delete_group(session: Session, group_id: int, actor: str) -> None:
         raise RuleError("no such group")
     users = rules_using(session, row.name)
     if users:
-        raise RuleError(f"group {row.name!r} is used by rules: {', '.join(users)}")
+        raise RuleError(f"group {row.name!r} is used by rules: {', '.join(users)}",
+                        N_("The group {name} is used by rules: {rules}"), name=row.name,
+                        rules=", ".join(users))
     _audit(session, actor, "group.delete", row.name, _group_dict(row), None)
     session.delete(row)
     session.commit()

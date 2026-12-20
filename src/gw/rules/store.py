@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from gw.db.models import AdAddress, Audit, utcnow
 from gw.db.models_rules import AdGroupMember, AdOwner, ObjectGroup, ObjectItem, Rule, RuleVersion
+from gw.i18n import N_
 from gw.rules.engine import Group, PreparedRule, RuleError, RuleSet, prepare_group, prepare_rule
 from gw.settings import SettingsService
 
@@ -107,7 +108,7 @@ def parse_yaml(text: str) -> dict[str, Any]:
     try:
         data = yaml.safe_load(text) or {}
     except yaml.YAMLError as exc:
-        raise RuleError(f"not valid YAML: {exc}") from exc
+        raise RuleError(f"not valid YAML: {exc}", N_("The file is not valid YAML")) from exc
     if not isinstance(data, dict) or not set(data) <= {"groups", "rules"}:
         raise RuleError("expected a mapping with 'groups' and 'rules'")
     return {"groups": data.get("groups") or [], "rules": data.get("rules") or []}

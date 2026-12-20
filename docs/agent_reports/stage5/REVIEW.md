@@ -315,3 +315,116 @@
 
 👀 Требует ручной проверки: стенд (Cursor не заходил); UI глазами; hang root на FIFO; symlink-тест на Linux. Приёмка — человек.
 
+---
+
+# REVIEW: этап 5 (консоль), раунд 3
+
+Исполнитель: Cursor (проверяющий). Автор кода: Claude.
+ТЗ: `docs/cursor/TASK-cursor-review-stage5-round3.md`.
+Предмет: коммит `a0496b5` (diff от `93194a5`) на `feature/stage5-console`. `HEAD` на момент проверки = `bdb1f90` (коммит ТЗ).
+Время: 20.12.2026, 05:37 МСК.
+Раунды 1–2 выше не менялись. Код не правился. Мутации — в рабочем дереве, затем `git checkout -- <файл>`. Коммит не делался, стенд не трогался. Дописан только этот раздел.
+
+## Команды и сырые числа
+
+- `git status` на старте и после отката мутаций: чисто. `git diff 93194a5...a0496b5 --shortstat`: **19** файлов, **330** insertions, **267** deletions.
+- `tools\verify.ps1`: ruff «All checks passed»; pytest **234 passed, 1 skipped** (symlink — только POSIX), 1 warning (`StarletteDeprecationWarning`), 62.88 с; `VERIFY: OK`. Совпало с CHANGELOG/REPORT (234 + 1 Linux). После отката мутаций: `test_portal_sign_in_is_throttled`, `test_every_interface_string_has_russian`, `test_russian_list_error` — **3 passed**.
+- `"C:\Program Files\Git\bin\bash.exe" -n scripts/install.sh` → **0**; `uninstall.sh` → **0**; `verify.sh` → **0**.
+- Мутации (правка → pytest → `git checkout --`):
+  1. Ключ троттлинга снова введённое `name` вместо `owner.dn` → **1 failed**. Упал `test_portal_sign_in_is_throttled`: после 5 неудач SAM верный пароль по UPN дал не 401 (клиент довёл редирект до 200).
+  2. Пустой `msgstr` у `"Enter an address (user@example.org), a domain (example.org) or *.example.org"` (строка из `N_`) → **2 failed**. Упали `test_every_interface_string_has_russian` (строка в `missing`) и `test_russian_list_error` (на ru нет «Укажите адрес»).
+- Локально (не стенд), без записи в репозиторий:
+  - `portal_owner`: `claude-user`, `claude-user@example.local`, `CLAUDE-USER`, `  claude-user  ` → один `dn`; `u@example.local` и `alias@example.local` → `None`.
+  - вход портала верным паролем по `u@example.local` и `alias@example.local` → **401**.
+  - 5 неудач SAM: ключ словаря `cn=claude user,ou=users,dc=example,dc=local`; SAM / UPN / `CLAUDE-USER` с верным паролем → **401**, bind не вызывался. 5 неудач UPN, затем SAM с верным паролем → **401**.
+  - 5 неудач по `u@example.local`: ключ `u@example.local`; затем SAM с верным паролем → **303** `/portal`.
+  - после lock SAM поток `LIMIT+5` чужих имён: `locked(dn)=True`, ключ на месте, SAM и UPN с верным паролем → **401**; `len(_fails)=5005` (вычищены просроченные, lock не снят).
+  - извлечение Babel видит строки `N_`: адрес списка, «A group named {name} already exists», «Invalid value: check the format described under the field», `Python`. В `.po` **593** строки `msgid`; `all_msgids` **592**, missing **0**.
+  - ru LDAP `ad.servers=not a host!!!`, фильтр `mail=*`, реле-домен, next hop `10.0.0.5:25`: поле `Недопустимое значение: проверьте формат по пояснению под полем`; в тексте ошибки нет `expected host` / `not a domain name` / `expected [host]`.
+  - ru список `not an address` → `Укажите адрес (user@example.org), домен (example.org) или *.example.org`.
+  - ru дубль группы `blocklist` → `Группа blocklist уже есть`.
+  - ru приоритет 500 → `приоритет — число от 0 до 100`; пустой тип объекта → `выберите тип объекта`.
+  - ru YAML `[` → `Не сохранено: not valid YAML: while parsing a flow node…`; удаление используемой `blocklist` → `Не сохранено: group 'blocklist' is used by rules: Blocklist`.
+  - ru `/admin`: подпись `Python` (в каталоге msgstr тоже `Python`).
+  - `requests` заменён обычным файлом: `run_all` → **0**, stderr `request queue not processed: … is not a plain directory`, исключения нет. Симлинк каталога на этой машине не создался (`WinError 1314`). `requests-done` как обычный файл: `mkdir` → `FileExistsError`, до `try`/`SafeDir`.
+- Каталог / модули: `auth.py` **349**, `pages_filter.py` **320**, `pages_session.py` **239**, `rootreq.py` **283**. `ListError` после `__init__` оставляет мёртвый `pass`.
+- `alert(`/`confirm(`/`prompt(` в `src/gw` — пусто. Нейтральный пример `10.0.0.5` в отказе next hop на этот прогон в текст ошибки не попал (рамка без `{problem}`).
+- Стенд Cursor не открывал. 93/93 и сценарии FIFO/ссылки из CHANGELOG/`verify.sh` — без SSH. `O_NOFOLLOW` на этой машине нет; тест symlink skipped. WSL нет.
+- В конце ТЗ: `tools\graphify.ps1 update .` → граф **1679** узлов.
+
+## Закрытие находок раунда 2
+
+| № | r2 | Статус | Доказательство |
+| --- | --- | --- | --- |
+| 1 | троттлинг: SAM≠UPN и сброс словаря | **закрыто** | ключ `owner.dn` (`pages_session.py:197-198`); 5 неудач SAM держат UPN; поток `LIMIT+5` lock не снимает. Мутация ключа → `name` роняет тест. Адрес ящика в ключ не входит — находка 1 этого раунда (комментарий и CHANGELOG шире `portal_owner`). |
+| 2 | английские фразы в ошибках форм | **частично** | LDAP, список, дубль группы, валидаторы на ru без английских фраз отказа (прогон выше). YAML и «группа используется правилами» по-прежнему с английским хвостом. См. находку 2. |
+| 3 | `Python` без `_()` | **закрыто** | `admin.html:11` — `{{ _("Python") }}`; в `.po` есть msgid. Имя языка исполнения оставлено `Python`, как допускал r2. |
+| 4 | `SafeDir.read` без `O_NONBLOCK` | **закрыто** по коду | `rootreq.py:168` открывает с `O_NONBLOCK`; нерегулярный файл — `RequestError`. В `verify.sh` добавлен сценарий FIFO. Живой hang на этой ОС Cursor не гонял. |
+| 5 | ссылка вместо каталога очереди роняет oneshot | **закрыто** для `requests` | `SafeDir` в `try`; отказ в stderr, `return 0` (`rootreq.py:242-246`). Прогон: `requests` = файл, без падения. Остаток `requests-done` — находка 3. |
+| 6 | числа CHANGELOG/handoff | **частично** | CHANGELOG: каталог 593, тесты 234, гейт 93. Handoff: тесты 234, гейт 93, `auth.py` ~350. Хвост: подвал REPORT всё ещё «pytest 233» / «92/92»; таблица handoff — «раунд 2». |
+
+## Находки раунда 3
+
+### критично
+
+Нет. Письмо на разобранных путях не теряется. Обход lock портала сменой SAM↔UPN закрыт тестом, который краснеет при ключе `name`.
+
+### важно
+
+Нет.
+
+### мелочь
+
+1. **Комментарий и CHANGELOG обещают один счётчик и для адреса ящика; `portal_owner` адрес не ищет**  
+   `src/gw/web/pages_session.py:197-198`, `src/gw/web/auth.py:266-271`, `CHANGELOG.md` (ревью r2)  
+   Суть: ТЗ п. 2 — «SAM / UPN / адресом одной учётки — один счётчик». Ключ — `owner.dn`, только если имя нашлось как SAM или UPN. Почтовый адрес и алиас, отличные от UPN, дают `owner is None`: вход с верным паролем **401**, 5 неудач по адресу пишутся в отдельный ключ и SAM не запирают. Обхода блокировки SAM/UPN через адрес нет: адрес в портал не пускает. ADR-0013 п. 6 — «вход логином AD»; подпись формы — «Windows (domain) account».  
+   Доказано: прогон выше.  
+   Предлагаю: либо искать владельца ещё по `ad_addresses`, либо убрать «адрес» из комментария, CHANGELOG и формулировки счётчика.
+
+2. **На ru у импорта YAML и удаления используемой группы остаётся английский хвост**  
+   `src/gw/rules/store.py:110`, `src/gw/rules/edit.py:156`, `src/gw/web/labels.py:106-107`  
+   Суть: хвост находки 2 раунда 2 и хвост handoff. Рамка «Не сохранено:» русская, дальше `not valid YAML: …` / `group 'blocklist' is used by rules: …`. Babel f-string не извлекает. Типичные формы из ТЗ п. 3 уже русские.  
+   Доказано: POST ru, тексты выше.  
+   Предлагаю: msgid/`ui` как у дубля группы; тест ru без `not valid YAML` / `used by rules`.
+
+3. **`requests-done` как не-каталог по-прежнему роняет `run_all` до обработчика**  
+   `src/gw/rootreq.py:238`  
+   Суть: `done_path.mkdir(...)` стоит до `try`. Если путь занят файлом, `FileExistsError` не переводится в отказ stderr. Очередь `requests` этим коммитом закрыта. Почта этим путём не идёт.  
+   Доказано: локально `requests-done` = файл → `FileExistsError`.  
+   Предлагаю: `mkdir` внутрь того же `try`, что открывает `SafeDir`.
+
+4. **Подвал REPORT и строка Cursor в handoff не совпадают со срезом**  
+   `docs/agent_reports/stage5/REPORT.md` (последний абзац: pytest 233, стенд 92/92), `docs/handoff/CURRENT.md` (таблица: «раунд 2»)  
+   Тело REPORT уже 234 / 93. На работу консоли не влияет.  
+   Предлагаю: поправить две строки.
+
+## Разбор по пунктам ТЗ
+
+### 1. Находки раунда 2
+
+Закрыты: 1 (SAM/UPN и переполнение), 3, 4 (код), 5 (каталог `requests`). Частично: 2 (четыре формы ТЗ — да; YAML и used-group — нет), 6 (CHANGELOG и срез handoff — да; подвал REPORT и таблица агентов — нет). Таблица выше.
+
+### 2. Троттлинг портала
+
+Ключ известной учётки — `owner.dn`. SAM и UPN делят счётчик; регистр и пробелы ключ не обходят. Переполнение вычищает записи с `until <= now`, действующий lock остаётся. Мутация «ключ снова `name`» роняет тест на шаге UPN. Адрес ящика, не равный UPN, к учётке не сводится (находка 1). Неизвестный логин по-прежнему bind на `@invalid` (тест `test_portal_login_by_ad_and_only_own_items`).
+
+### 3. Переводы
+
+`N_` в `gw.i18n` и в keywords `tests/test_i18n.py`. Пустой перевод строки списка роняет тест каталога. На ru ошибки LDAP, личного списка, дубля группы и валидаторов — русские рамки без английских фраз отказа. YAML и used-group — находка 2.
+
+### 4. `rootreq`
+
+`SafeDir.read` открывает с `O_NONBLOCK`. `requests` не каталог: отказ, причина в stderr, процесс не падает. Симлинк каталога на Windows Cursor не создал; по коду `lstat` не `S_ISDIR` → тот же `RequestError`. FIFO на стенде — только сценарий `verify.sh`, Cursor не запускал. `requests-done` — находка 3.
+
+### 5. Регресс
+
+`verify.ps1` зелёный, 234 passed / 1 skipped. `bash -n` трёх скриптов — 0. `graphify.ps1 update .` выполнен. Стендовый `verify.sh` Cursor не запускал.
+
+---
+
+Итог раунда 3: **0 критично / 0 важно / 4 мелочь**. Раунд 2: важно 1 закрыто по SAM/UPN и переполнению; важно 2 — ядро закрыто, хвост мелочь.
+
+✅ Проверено автоматически: ruff чисто; pytest 234 passed, 1 skipped; мутации ключ троттлинга 1 / пустой перевод `N_` 2; `bash -n` = 0; локальные прогоны SAM/UPN/адреса, spray LIMIT+5, ru-ошибок LDAP/списка/дубля/валидаторов, `requests` = файл.
+
+👀 Требует ручной проверки: стенд (Cursor не заходил) — FIFO и ссылка в очереди root, вход HTTPS; UI глазами; симлинк каталога `requests` на Linux. Приёмка — человек.
+

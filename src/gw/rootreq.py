@@ -235,11 +235,11 @@ def run_all(
 ) -> int:
     """Process every pending request once (root). Returns how many were processed."""
     todo_path, done_path = dirs(data_dir)
-    done_path.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not todo_path.exists():
         return 0
     n = 0
     try:
+        done_path.mkdir(mode=0o700, parents=True, exist_ok=True)
         todo, done = SafeDir(todo_path), SafeDir(done_path)
     except (OSError, RequestError) as exc:  # e.g. a link planted instead of the directory: refuse, say why
         print(f"request queue not processed: {exc}", file=sys.stderr)
