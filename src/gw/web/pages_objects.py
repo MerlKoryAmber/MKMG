@@ -74,7 +74,7 @@ ACTIONS = (
     (
         "header_remove",
         "Remove header",
-        "Change. Removes every header with this name (not From, To, Date).",
+        "Change. Removes every header with this name (not From, To, Cc, Date, Message-ID, MIME, Content-*).",
     ),
     ("subject_tag", "Tag the subject", "Change. Puts a tag such as [SPAM] before or after the subject."),
     ("redirect", "Change recipient", "Change. Delivers the message to another address instead."),

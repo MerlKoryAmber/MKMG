@@ -188,11 +188,49 @@ def _rule_form(r: Rule | None) -> dict[str, Any]:
     }
 
 
+def _names(data: dict[str, Any], key: str) -> list[str]:
+    v = data.get(key + "[]", [])
+    return [v] if isinstance(v, str) else list(v)
+
+
+class _Typed:
+    """What was posted, shaped as a rule, so a refused form shows it again (nothing typed is lost)."""
+
+    def __init__(self, data: dict[str, Any], rule_id: int | None, version: int) -> None:
+        self.id, self.version = rule_id, version
+        self.name = str(data.get("name", "")).strip()
+        self.direction = data.get("direction") or "in"
+        self.priority = str(data.get("priority", ""))
+        self.enabled = data.get("enabled") == "1"
+        self.body = {f: _names(data, f) for f in ("from", "to", "what", "when")}
+        self.body["actions"] = _actions(data, strict=False)
+
+
 def parse_rule(data: dict[str, Any]) -> dict[str, Any]:
     def names(key: str) -> list[str]:
-        v = data.get(key + "[]", [])
-        return [v] if isinstance(v, str) else list(v)
+        return _names(data, key)
 
+    actions = _actions(data)
+    try:
+        priority = int(str(data.get("priority", "")).strip())
+    except ValueError as exc:
+        raise RuleError("priority must be a number 0..100") from exc
+    if not 0 <= priority <= 100:
+        raise RuleError("priority must be a number 0..100")
+    return {
+        "name": str(data.get("name", "")).strip(),
+        "direction": data.get("direction"),
+        "priority": priority,
+        "enabled": data.get("enabled") == "1",
+        "from": names("from"),
+        "to": names("to"),
+        "what": names("what"),
+        "when": names("when"),
+        "actions": actions,
+    }
+
+
+def _actions(data: dict[str, Any], strict: bool = True) -> list[dict[str, Any]]:
     actions: list[dict[str, Any]] = []
     if str(data.get("header_field", "")).strip():
         actions.append(
@@ -230,31 +268,19 @@ def parse_rule(data: dict[str, Any]) -> dict[str, Any]:
         actions.append({"type": "tag", "tag": str(data["tag"]).strip()})
     final = data.get("final", "none")
     if final not in FINALS:
-        raise RuleError("unknown final action")
+        if strict:
+            raise RuleError("unknown final action")
+        final = "none"
     if final == "quarantine":
         kind = data.get("qkind")
         if kind not in QUARANTINE_KINDS:
-            raise RuleError("quarantine needs a kind")
+            if strict:
+                raise RuleError("quarantine needs a kind")
+            kind = "spam"
         actions.append({"type": "quarantine", "kind": kind})
     elif final != "none":
         actions.append({"type": final})
-    try:
-        priority = int(str(data.get("priority", "")).strip())
-    except ValueError as exc:
-        raise RuleError("priority must be a number 0..100") from exc
-    if not 0 <= priority <= 100:
-        raise RuleError("priority must be a number 0..100")
-    return {
-        "name": str(data.get("name", "")).strip(),
-        "direction": data.get("direction"),
-        "priority": priority,
-        "enabled": data.get("enabled") == "1",
-        "from": names("from"),
-        "to": names("to"),
-        "what": names("what"),
-        "when": names("when"),
-        "actions": actions,
-    }
+    return actions
 
 
 def _editor(
@@ -327,11 +353,7 @@ async def rule_save(request: Request):
             parsed = parse_rule(data)
             edit.save_rule(session, parsed, actor(p), rule_id)
         except RuleError as exc:
-            values = (
-                {**_rule_form(current), **{k: v for k, v in parsed.items() if k != "actions"}}
-                if "parsed" in locals()
-                else _rule_form(current)
-            )
+            values = _rule_form(_Typed(data, rule_id, current.version if current else 0))
             return _editor(request, p, current, values, error=labels.error(exc, p.language), status=400)
     return back("/rules", "saved")
 

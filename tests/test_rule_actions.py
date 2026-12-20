@@ -46,6 +46,8 @@ def _status(factory, address="u@example.local") -> str:
 @pytest.mark.parametrize("bad", [
     {"type": "header_remove", "field": "From"},
     {"type": "header_remove", "field": "content-type"},
+    {"type": "header_remove", "field": "Content-ID"},
+    {"type": "header_remove", "field": "content-language"},
     {"type": "header_remove", "field": "X-MKMG-ID"},
     {"type": "header_remove", "field": "bad name"},
     {"type": "subject_tag", "tag": " "},
@@ -208,5 +210,50 @@ def test_rule_editor_round_trip_of_new_actions(engine, session, vault, tmp_path)
     assert 'value="X-Mailer"' in page and 'value="claude-review@example.local"' in page
     assert '<option value="claude-relay" selected>' in page and '<option value="bounce" selected>' in page
     bad = client.post("/rules/save", data={"csrf": token, "name": "claude-bad", "direction": "in",
-                                           "priority": "40", "header_remove": "From", "final": "none"})
+                                           "priority": "40", "header_remove": "From", "subject_tag": "[keep]",
+                                           "tag": "claude-keep", "final": "drop"})
     assert bad.status_code == 400
+    # what was typed stays in the form, the reason is in Russian without technical text
+    assert 'value="From"' in bad.text and 'value="[keep]"' in bad.text and 'value="claude-keep"' in bad.text
+    assert '<option value="drop" selected>' in bad.text
+    assert "claude-bad: header_remove" not in bad.text  # the reason from the catalog, not the technical text
+    from gw.rules.engine import prepare_rule
+    from gw.web import labels
+
+    with pytest.raises(RuleError) as exc:
+        prepare_rule(None, "claude-bad", 1, "in", 40, {"actions": [{"type": "header_remove", "field": "From"}]}, {})
+    assert str(exc.value).startswith("claude-bad: ") and "удалять нельзя" in labels.error(exc.value, "ru")
+    # editing an existing rule: the refused input is shown, not the saved values
+    bad = client.post("/rules/save", data={"csrf": token, "id": str(rule.id), "name": "claude-all",
+                                           "direction": "in", "priority": "40", "header_remove": "Content-ID",
+                                           "final": "none"})
+    assert bad.status_code == 400 and 'value="Content-ID"' in bad.text and 'value="X-Mailer"' not in bad.text
+
+
+def test_redirect_retry_after_partial_delivery_sends_nothing_twice(engine, session, factory, monkeypatch, vault,
+                                                                  tmp_path):
+    from console_support import add_users, login, make_client
+
+    SettingsService(session).set("mail.relay_domains", "example.local", "test")
+    store.import_rules(session, """
+groups:
+  - {name: claude-u, kind: who, items: [{type: email, value: u@example.local}]}
+rules:
+  - {name: Claude redirect, direction: in, priority: 50, to: [claude-u],
+     actions: [{type: redirect, to: claude-review@example.local}]}
+""", "test", apply=True)
+    rc, sm = run(factory, monkeypatch, vault, RAW, env("u@example.local", "v@example.local"), sm=Sendmail(fail_on=2))
+    assert rc == 75  # the second group failed: Postfix retries the whole message
+    rc, sm2 = run(factory, monkeypatch, vault, RAW, env("u@example.local", "v@example.local"))
+    assert rc == 0
+    sent = [r for r, _b in _delivered(sm) if r != ["v@example.local"]] + [r for r, _b in _delivered(sm2)]
+    assert sent == [["claude-review@example.local"], ["v@example.local"]]
+    assert _status(factory) == "delivered" and _status(factory, "v@example.local") == "delivered"
+    with factory() as s:
+        (log,) = s.scalars(select(ActionLog).where(ActionLog.action == "redirect")).all()
+        gw_id = log.gw_id
+    assert (log.recipient, log.detail) == ("u@example.local", "claude-review@example.local")
+    add_users(session)
+    client, _host = make_client(engine, vault, tmp_path)
+    login(client, "claude-admin")
+    assert "u@example.local → claude-review@example.local" in client.get(f"/tracking/{gw_id}").text

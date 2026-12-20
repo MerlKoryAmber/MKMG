@@ -190,7 +190,11 @@ def error(exc: BaseException, lang: str) -> str:
     catalog; otherwise a translated lead-in and the technical detail (names of fields, values) as is."""
     ui = getattr(exc, "ui", None)
     if ui:
-        return tr(ui, lang).format(**getattr(exc, "params", {}))
+        text = tr(ui, lang)
+        try:
+            return text.format(**getattr(exc, "params", {}))
+        except (KeyError, IndexError, ValueError):  # a technical text with braces of its own
+            return text
     text = str(exc)
     translated = tr(text, lang)
     if translated != text or lang == "en":

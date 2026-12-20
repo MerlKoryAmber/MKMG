@@ -33,7 +33,7 @@
   {% endif %}
   {% if acts %}
   <div class="card"><h2>{{ _("Actions") }}</h2>
-    <table class="grid">{% for a in acts %}<tr><td>{{ when(a.at, True) }}</td><td>{{ who(a.actor) }}</td><td>{{ audit_label(a.action) }}</td><td>{{ a.recipient or "" }}</td></tr>{% endfor %}</table>
+    <table class="grid">{% for a in acts %}<tr><td>{{ when(a.at, True) }}</td><td>{{ who(a.actor) }}</td><td>{{ audit_label(a.action) }}</td><td>{{ a.recipient or "" }}{% if a.action == "redirect" and a.detail %} → {{ a.detail }}{% endif %}</td></tr>{% endfor %}</table>
   </div>
   {% endif %}
 </div>

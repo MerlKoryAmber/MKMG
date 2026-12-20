@@ -1261,14 +1261,6 @@ msgstr "Правила импортированы."
 msgid "Rules removed"
 msgstr "Удалено правил"
 
-msgid ""
-"Rules run by priority, the higher number first. A final action (accept, block, quarantine) stops the rules "
-"for that recipient. The decision is made for every recipient separately; an empty field means any."
-msgstr ""
-"Правила выполняются по приоритету, большее число — раньше. Финальное действие (принять, заблокировать, в "
-"карантин) останавливает правила для этого получателя. Решение принимается для каждого получателя отдельно; "
-"пустое поле означает «любой»."
-
 msgid "Rules that matched"
 msgstr "Сработавшие правила"
 
@@ -2475,9 +2467,6 @@ msgstr ""
 msgid "Change. Puts a tag such as [SPAM] before or after the subject."
 msgstr "Изменение. Ставит метку вроде [SPAM] перед темой или после неё."
 
-msgid "Change. Removes every header with this name (not From, To, Date)."
-msgstr "Изменение. Удаляет все заголовки с этим именем (кроме From, To, Date)."
-
 msgid "Comments of delivery hosts"
 msgstr "Комментарии к узлам доставки"
 
@@ -2605,4 +2594,16 @@ msgstr "метка: только буквы, цифры, пробелы и . : -
 
 msgid "header_remove: From, To, Cc, Date, Message-ID, MIME, Content-* and X-MKMG-* stay"
 msgstr "удалить заголовок: From, To, Cc, Date, Message-ID, MIME, Content-* и X-MKMG-* удалять нельзя"
+
+msgid "Change. Removes every header with this name (not From, To, Cc, Date, Message-ID, MIME, Content-*)."
+msgstr "Изменение. Удаляет все заголовки с этим именем (кроме From, To, Cc, Date, Message-ID, MIME, Content-*)."
+
+msgid ""
+"Rules run by priority, the higher number first. A final action (accept, block, bounce, drop, quarantine) "
+"stops the rules for that recipient. The decision is made for every recipient separately; an empty field "
+"means any."
+msgstr ""
+"Правила выполняются по приоритету, сначала большее число. Финальное действие (принять, заблокировать, "
+"вернуть, удалить, карантин) останавливает правила для этого получателя. Решение принимается для каждого "
+"получателя отдельно; пустое поле означает «любой»."
 

@@ -487,6 +487,7 @@ if f=$(sink_file "$RA-route"); then
 else bad "deliver via: message not in the sink ($r)"; fi
 r=$(smtp 25 "$RA-drop@example.org" "$RCPT" "$RA-drop"); sleep 8
 st=$(runuser -u mkmg -- psql -qtA -d mkmg -v s="$RA-drop@example.org" <<<"select string_agg(r.status, ',') from recipients r join messages m using (gw_id) where m.env_from = :'s';")
+# the subject is in a non-delivery report too: nothing in the sink = neither the message nor a report
 ! grep -rqF -- "$RA-drop" "$SINK" 2>/dev/null && [[ "$st" == "blocked" ]] \
   && ok "drop: not delivered, recorded as blocked, no report ($r)" || bad "drop: status '$st' ($r)"
 $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null && ok "rules restored after rule actions" || bad "rules restore"

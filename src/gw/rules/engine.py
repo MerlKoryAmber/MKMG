@@ -160,7 +160,7 @@ def _check_new(kind: str, params: dict[str, Any]) -> None:
         name = str(params.get("field", "")).strip()
         if not _HEADER_NAME.match(name):
             raise RuleError("header_remove needs a header name (letters, digits, hyphens)")
-        if name.lower() in PROTECTED_HEADERS or name.lower().startswith("x-mkmg-"):
+        if name.lower() in PROTECTED_HEADERS or name.lower().startswith(("x-mkmg-", "content-")):
             raise RuleError(
                 "header_remove: From, To, Cc, Date, Message-ID, MIME, Content-* and X-MKMG-* stay"
             )
@@ -200,7 +200,7 @@ def prepare_rule(rid: int | None, name: str, version: int, direction: str, prior
     try:
         actions = check_actions(body.get("actions"))
     except RuleError as exc:
-        raise RuleError(f"{name}: {exc}") from exc
+        raise RuleError(f"{name}: {exc}", exc.ui or str(exc), **exc.params) from exc
     return PreparedRule(rid, name, version, direction, priority, fields, actions)
 
 
