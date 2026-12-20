@@ -99,7 +99,7 @@
 
 | Путь | Что |
 | --- | --- |
-| `scripts/install.sh --wheel …` | пакеты (только недостающие), PostgreSQL, пользователь `mkmg`, роль/БД, env, релиз на каждый wheel `releases/<версия>-<sha12>` (venv на месте, маркер sha256 последним), `db upgrade`, юнит (рядом или `../deploy/systemd`), health, откат симлинка на прошлую версию с проверкой health |
+| `scripts/install.sh --wheel …` | `--dev-passwordless on|off` — вход в консоль без пароля (только лаба, флаг в env); пакеты (только недостающие), PostgreSQL, пользователь `mkmg`, роль/БД, env, релиз на каждый wheel `releases/<версия>-<sha12>` (venv на месте, маркер sha256 последним), `db upgrade`, юнит (рядом или `../deploy/systemd`), health, откат симлинка на прошлую версию с проверкой health |
 | `scripts/uninstall.sh [--purge]` | снять своё; `--purge` — БД, данные, конфиг, пользователь; `--purge` снимает и модуль SELinux `mkmg` |
 | `deploy/systemd/mkmg-web.service`, `mkmg-policy.service`, `mkmg-test-sink.service` | юниты: веб, policy+выкачка AD, тестовый приёмник (только `--test-sink`) |
 | `mkmg-console.service`, `mkmg-root.path` + `mkmg-root.service` | консоль HTTPS (mkmg, группа systemd-journal); root-задачи по файлам запросов |

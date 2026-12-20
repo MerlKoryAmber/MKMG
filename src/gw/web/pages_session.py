@@ -6,9 +6,11 @@ import secrets
 import threading
 import time
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
+from sqlalchemy import select
 
+from gw.db.models_console import ConsoleUser
 from gw.i18n import LANGUAGES, tr
 from gw.mail import ad
 from gw.settings import SettingsService
@@ -82,6 +84,7 @@ def login_page(request: Request, next: str = ""):
         action="/login",
         next=next,
         name="",
+        dev_users=_dev_users(request),
         label_name=tr("User name", lang),
         other_href="/portal/login",
         other_label=tr("Mailbox owner? Open your quarantine", lang),
@@ -119,6 +122,34 @@ async def login(request: Request):
         token = auth.new_session(session, "console", user.name, user.role, lang)
         can = auth.Principal("console", user.name, user.role, lang, "").can
     resp = RedirectResponse(_safe_next(str(data.get("next", "")), nav.first_page(can)), status_code=303)
+    _set_cookie(resp, request, token, lang)
+    return resp
+
+
+def _dev_users(request: Request) -> list:
+    if not web(request).extra.get("dev_passwordless"):
+        return []
+    with web(request).factory() as session:
+        rows = session.scalars(select(ConsoleUser).where(ConsoleUser.enabled).order_by(ConsoleUser.name))
+        return [{"name": u.name, "role": u.role} for u in rows]
+
+
+@router.post("/login/dev")
+async def login_dev(request: Request):
+    """Lab only (install.sh --dev-passwordless on): sign in as an enabled console account, audited."""
+    if not web(request).extra.get("dev_passwordless"):
+        raise HTTPException(status_code=404)
+    data = await request.form()
+    lang = str(data.get("lang", "en"))
+    lang = lang if lang in LANGUAGES else "en"
+    with web(request).factory() as session:
+        user = auth.login_dev(session, str(data.get("name", "")))
+        if user is None:
+            return RedirectResponse("/login", status_code=303)
+        lang = user.language or lang
+        token = auth.new_session(session, "console", user.name, user.role, lang)
+        can = auth.Principal("console", user.name, user.role, lang, "").can
+    resp = RedirectResponse(nav.first_page(can), status_code=303)
     _set_cookie(resp, request, token, lang)
     return resp
 

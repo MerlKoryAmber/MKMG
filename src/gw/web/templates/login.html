@@ -8,6 +8,16 @@
 </head>
 <body>
 <div class="login-page">
+  {% if dev_passwordless %}<div class="dev-banner" role="alert">{{ _("Development mode: sign-in without a password. Lab only — turn it off with install.sh --dev-passwordless off.") }}</div>{% endif %}
+  {% if dev_users %}
+  <form class="login-box dev-box" method="post" action="/login/dev">
+    <p class="muted">{{ _("Sign in without a password") }}</p>
+    <input type="hidden" name="lang" value="{{ lang }}">
+    {% for u in dev_users %}
+    <button type="submit" name="name" value="{{ u.name }}">{{ _("Sign in as") }} {{ u.name }} ({{ role_label(u.role) }})</button>
+    {% endfor %}
+  </form>
+  {% endif %}
   <form class="login-box" method="post" action="{{ action }}">
     <div class="brand-title">MK <span>MG</span></div>
     <p class="muted">{{ title }}</p>

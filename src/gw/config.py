@@ -38,6 +38,8 @@ class BootstrapConfig:
     mail_key_file: str = DEFAULT_MAIL_KEY_FILE
     console_host: str = DEFAULT_CONSOLE_HOST
     console_port: int = DEFAULT_CONSOLE_PORT
+    # lab only: console sign-in without a password (install.sh --dev-passwordless on|off), as in MK FW
+    dev_passwordless: bool = False
 
 
 def load(env: dict[str, str] | None = None) -> BootstrapConfig:
@@ -64,6 +66,7 @@ def load(env: dict[str, str] | None = None) -> BootstrapConfig:
         mail_key_file=env.get("MKMG_MAIL_KEY_FILE", DEFAULT_MAIL_KEY_FILE),
         console_host=env.get("MKMG_CONSOLE_HOST", DEFAULT_CONSOLE_HOST),
         console_port=int(cport_raw),
+        dev_passwordless=env.get("MKMG_DEV_PASSWORDLESS", "off").strip().lower() == "on",
     )
 
 

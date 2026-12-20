@@ -13,8 +13,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1 -Setup
 ## Установка (AlmaLinux 10)
 
 ```bash
-bash install.sh --wheel mkmg-<версия>-py3-none-any.whl [--open-firewall] [--test-sink]
+bash install.sh --wheel mkmg-<версия>-py3-none-any.whl [--open-firewall] [--test-sink] [--dev-passwordless on|off]
 #   из dist\mkmg-<версия> (tools\package.ps1) или scripts/ git-дерева; --open-firewall — 25/26/8006 в firewalld (без reload);
+#   --dev-passwordless on — ТОЛЬКО ЛАБА: вход в консоль кнопкой «Войти как …» без пароля, красная плашка, вход в аудите;
+#   хранится в /etc/mkmg/mkmg.env между обновлениями, выключение — --dev-passwordless off;
 #   --test-sink — только лаборатория (приёмник на 127.0.0.1:2526)
 mkmg settings list --lang ru                   # под root команды БД выполняются от пользователя mkmg
 mkmg settings set mail.hostname mx.example.local

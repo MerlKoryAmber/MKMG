@@ -113,6 +113,7 @@ def render(
         "title": title,
         "path": path,
         "version": __version__,
+        "dev_passwordless": bool(w.extra.get("dev_passwordless")),
         "tree": nav.visible(p.can) if p is not None and p.kind == "console" else [],
         "nav_top": top,
         "nav_child": child,
