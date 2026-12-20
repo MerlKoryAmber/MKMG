@@ -128,7 +128,7 @@ def test_postfix_gets_the_time_limit_and_process_count(session):
         "mkmg-in_time_limit = 380s" in files["main.cf"] and "mkmg-out_time_limit = 380s" in files["main.cf"]
     )
     filters = [
-        line for line in files["master.cf"].splitlines() if line.startswith("mkmg-") and "pipe" in line
+        line for line in files["master.cf"].splitlines() if line.startswith(("mkmg-in ", "mkmg-out ")) and "pipe" in line
     ]
     assert len(filters) == 2 and all(line.split()[6] == "7" for line in filters)
 

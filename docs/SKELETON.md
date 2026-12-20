@@ -35,7 +35,7 @@
 | `model/features.py` | признаки из вердиктов, без текста письма |
 | `model/logistic.py` | логистическая регрессия на чистом Python, отчёт на отложенной выборке по времени |
 | `model/shadow.py` | вердикт модели в фильтре: только запись, ошибка → `model: error` |
-| `cli_model.py` | `mkmg labels collect/stats`, `mkmg model train/show` |
+| `cli_model.py` | `mkmg labels collect/stats`, `mkmg model train/show/candidate/apply/revert` (train пишет кандидата), `mkmg learn` (pipe порта обучения) |
 | `mail/watchdog.py` | сторож фильтра: SIGALRM → `FilterTimeout` (75); `critical()` откладывает сигнал до записи сдачи письма, уведомления, NDR |
 | `mail/dkim_sign.py` | DKIM-подпись исходящих (dkimpy), ключ `/etc/mkmg/dkim/<селектор>.key`, `generate`, `dns_record` |
 | `mail/side.py` | действия notify / bcc: один раз на письмо (отметка в `actions_log`) |
@@ -60,6 +60,10 @@
 | `mail/scanners.py` | клиенты clamd (INSTREAM) и spamd (SYMBOLS), MIME, DKIM из тестов SA, SPF из `Received-SPF` |
 | `mail/spf.py` | SPF на RCPT (pyspf через свой резолвер), один раз на транзакцию |
 | `mail/services_conf.py` | `mkmg checks apply`: SpamAssassin `mkmg.cf` (+ свои баллы `spam.custom_scores`; не прошёл `--lint` — прежний файл), freshclam, Unbound (`dns.mode`) |
+| `model/manage.py` | модель из веба (ADR-0018): кандидат, применить, вернуть, расписание и автоприменение, состояние |
+| `model/learn.py` | порт обучения: образец (или вложенное `message/rfc822` / вложение `*.eml`) → метка `spam` источника `port`, без текста |
+| `mail/firewall.py` | порт обучения в firewalld: только `--add-port/--remove-port`, свой порт в `/etc/mkmg/firewall-learn-port` |
+| `web/pages_model.py` | Детектор спама → Модель: кнопки (задачи root `model-*`), сверка модели и SpamAssassin, удаление меток |
 | `settings/check_defs.py` | настройки проверок: антивирус, спам, SPF, `dns.mode`, `av.update_mirror`, свои баллы SpamAssassin `spam.custom_scores` (+ `.comments`) |
 | `mail/postfix.py` | генерация main.cf/master.cf/header_checks из настроек; apply с бэкапом и `postfix check` |
 | `settings/mail_defs.py`, `settings/validators.py` | настройки пути письма (1b) и проверки строк (домены, сети, next hop, DNSBL, DN, фильтр) |
@@ -74,7 +78,7 @@
 
 Укрепление (8): `mime.max_parts` 500, `mime.max_depth` 20, `filter.time_limit_seconds` 300, `filter.processes` 4, `backup.dir` /var/backups/mkmg, `backup.keep_days` 14, `queue.alert_deferred` 100.
 
-Модель (7): `model.shadow` off, `model.path` /var/lib/mkmg/model/model.json.
+Модель (7, ADR-0018): `model.shadow` off, `model.influence` off, `model.train_schedule` off/daily, `model.min_labels` 50, `model.auto_apply` off, `model.auto_apply_max_fp_percent` 1, `model.path` /var/lib/mkmg/model/model.json (рядом candidate/model.prev/last_train). Порт обучения: `learn.enabled` off, `learn.port` 2525, `learn.networks` (+ `.comments`).
 
 Исходящие (6): `dkim.sign` off, `dkim.selector` mkmg, `dkim.sign_all` on, `dkim.domains`, `dkim.key_bits` 2048, `notify.admin_address`, `mail.transports` (домен=[хост]:порт), `out.rate_limit_per_domain` 0.
 
@@ -94,6 +98,7 @@
 | `127.0.0.1:3310` / `:783` | `mkmg-clamd` / `spamassassin` |
 | `127.0.0.1:8600` `GET/POST /quarantine/{token}` | страница письма из сводки (публикация наружу — через обратный прокси, этап 5) |
 | `:8006` HTTPS | `mkmg-console`: консоль (`/login`, `/dashboard`, …; в режиме лабы `GET /login` сразу открывает консоль под admin, `?out=1` — кнопки «Войти как …», `POST /login/dev` — вход без пароля, выкл. → 404; `/tracking?open=<id>` — журнал письма под списком) и портал владельца ящика (`/portal`) |
+| `learn.port` (2525, выкл.) | порт обучения (ADR-0018): только `learn.networks`, образцы → метки `spam`, не доставляет |
 | `127.0.0.1:2526` | только стенд: `mkmg-test-sink` (smtp-sink → `/var/lib/mkmg-sink`) |
 
 ## Развёртывание
@@ -107,7 +112,7 @@
 | `/var/lib/mkmg/tls/console.{crt,key}`, `requests/`, `requests-done/`, `tls-upload/` | сертификат консоли (самоподписанный до замены), очередь запросов к root |
 | `scripts/failtest.sh`, `scripts/loadtest.sh` | прогоны отказов и нагрузки (только лаборатория с sink) |
 | `deploy/selinux/mkmg.te` | модуль SELinux (тип данных шлюза) |
-| `scripts/verify.sh --rcpt ящик@домен` | стендовый гейт (только лаборатория с sink): 129 проверок (PASS) на 20.12.2026, при любом выходе — восстановление стенда (trap EXIT), синтетика `claude-verify-` убирается |
+| `scripts/verify.sh --rcpt ящик@домен` | стендовый гейт (только лаборатория с sink): 140 проверок (PASS) на 20.12.2026, при любом выходе — восстановление стенда (trap EXIT), синтетика `claude-verify-` убирается |
 | `/etc/mkmg/ad.secret`, `/etc/mkmg/tls/` | пароль учётки AD (root:mkmg 640); самоподписанный сертификат SMTP |
 | `/etc/mkmg/mail.key`, `/var/lib/mkmg/quarantine/` | ключ карантина (root:mkmg 640, создаётся один раз, бэкапить вместе с данными); зашифрованные письма |
 | `mkmg-quarantine.timer` | 07:00 ежедневно: истечение срока и сводки |
@@ -120,7 +125,7 @@
 
 ## ADR
 
-`docs/adr/README.md` — 0001…0017.
+`docs/adr/README.md` — 0001…0018.
 
 ## Чеклист обновления перед push
 

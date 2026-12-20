@@ -28,6 +28,11 @@ if [[ -f /etc/mkmg/firewall-ports ]]; then  # only ports that install.sh --open-
       firewall-cmd -q --remove-port="$p" 2>/dev/null || true
       firewall-cmd -q --permanent --remove-port="$p" 2>/dev/null || true
     done
+    if [[ -f /etc/mkmg/firewall-learn-port ]]; then  # the learning port mkmg postfix apply opened
+      firewall-cmd -q --remove-port="$(cat /etc/mkmg/firewall-learn-port)" 2>/dev/null || true
+      firewall-cmd -q --permanent --remove-port="$(cat /etc/mkmg/firewall-learn-port)" 2>/dev/null || true
+      rm -f /etc/mkmg/firewall-learn-port
+    fi
     rm -f /etc/mkmg/firewall-ports; log "firewalld: removed the ports install.sh opened"
   else
     echo "WARNING: firewalld is not running; permanent ports $(cat /etc/mkmg/firewall-ports) stay open." >&2

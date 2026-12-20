@@ -97,13 +97,22 @@ def cmd_rules_test(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int
     with _session(cfg) as session:
         cc = checks.CheckConfig.load(session)
         results = checks.run_checks(raw, args.direction, args.client or None, cc)
+        from gw.model import shadow
+        from gw.settings import SettingsService
+
+        model = shadow.verdict(session, results, len(raw), args.direction)
+        if model is not None:
+            results.append(model)
+        svc = SettingsService(session)
+        allowed = svc.get("model.influence") == "on" and svc.get("model.shadow") == "on"
         ruleset = store.load(session)
         at = datetime.fromisoformat(args.at) if args.at else None
         if at is not None and at.tzinfo is None:
             raise ValueError("--at needs a time zone, e.g. 2026-12-21T01:30+03:00")
-        facts = F.build(raw, args.direction, args.sender, args.client or None, _verdicts(results),
+        facts = F.build(raw, args.direction, args.sender, args.client or None, _verdicts(results, allowed),
                         received_at=at)
-        shown = (f"{r.source}={r.result}" + (f"/{r.score:.1f}" if r.score is not None else "")
+        shown = (f"{r.source}={r.result}"
+                 + (f"/{r.score:.{2 if r.source == 'model' else 1}f}" if r.score is not None else "")
                  for r in results)
         print("verdicts: " + " ".join(shown))
         print("attachments: " + (", ".join(f"{a.filename or '(no name)'} [{a.content_type}]"
@@ -180,6 +189,13 @@ def cmd_q_daily(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
         expired = q.purge(session)
         sent = report.send_daily(session, _vault(cfg).key)
     print(f"expired {expired}; reports sent {sent}")
+    from gw.model import manage
+
+    try:  # the model never stops the quarantine maintenance
+        with _session(cfg) as session:
+            print(manage.scheduled(session))
+    except Exception as exc:  # noqa: BLE001
+        print(f"model: training failed: {type(exc).__name__}: {exc}")
     return 0
 
 

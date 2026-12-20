@@ -97,6 +97,11 @@ def _env(lang: str) -> Environment:
 def fmt_time(value: datetime | None, tz: ZoneInfo, lang: str, seconds: bool = False) -> str:
     if value is None:
         return "—"
+    if isinstance(value, str):  # ISO time from a file (e.g. the model's trained_at)
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            return value
     if value.tzinfo is None:
         value = value.replace(tzinfo=UTC)
     local = value.astimezone(tz)

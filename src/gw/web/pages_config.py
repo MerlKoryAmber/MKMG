@@ -15,7 +15,7 @@ from gw.i18n import tr
 from gw.mail import dkim_sign
 from gw.settings import REGISTRY, SettingsService
 from gw.settings.validators import items
-from gw.web import labels, setting_forms
+from gw.web import labels, pages_model, setting_forms
 from gw.web.core import actor, back, form, need, render, web
 
 router = APIRouter()
@@ -107,11 +107,12 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                     "spam.threshold_low",
                     "spam.threshold_mid",
                     "spam.threshold_high",
-                    "model.shadow",
-                    "model.path",
                 ],
             ),
             ("scores", "Custom Scores", ["spam.custom_scores"]),
+            ("model", "Model", ["model.shadow", "model.influence", "model.train_schedule", "model.min_labels",
+                                "model.auto_apply", "model.auto_apply_max_fp_percent"]),
+            ("learn", "Learning Port", ["learn.enabled", "learn.port", "learn.networks"]),
             (
                 "quarantine",
                 "Quarantine",
@@ -162,6 +163,7 @@ CHOICE_LABELS = {
     "none": "None (plain LDAP)",
     "reject": "Reject",
     "tag": "Only mark (header)",
+    "daily": "Daily",
 }
 PATHS = {
     "system": "/config",
@@ -204,6 +206,7 @@ def _page(
     note: str = "",
     grid_error: str = "",
     grid_post: dict | None = None,
+    days: int = 7,
 ):
     title, tabs, _apply = PAGES[page]
     tab_keys = {t: (label, keys) for t, label, keys in tabs}
@@ -217,13 +220,15 @@ def _page(
         ]
         domains = svc.get("mail.relay_domains")
         dkim = _dkim_view(svc) if (page, tab) == ("mailproxy", "dkim") else None
+        model = pages_model.view(session, days) if (page, tab) == ("spam", "model") else None
+        grid_keys = setting_forms.GRIDS.get((page, tab), [])
         grids = [
             setting_forms.grid_view(f["key"], f["label"], f["hint"], svc.get(f["key"]),
                                     svc.get(setting_forms.comments_key(f["key"])), p.language,
                                     f["error"] or (grid_error if mine else ""), grid_post if mine else None)
-            for f in fields
+            for f in fields if f["key"] in grid_keys
             for mine in [bool(grid_post) and grid_post.get("__key") == f["key"]]
-        ] if (page, tab) in setting_forms.GRIDS else []
+        ]
     base = PATHS[page]
     items = [(t, tr(label, p.language), f"{base}?tab={t}") for t, label, _k in tabs]
     return render(
@@ -235,6 +240,8 @@ def _page(
         tabs=items,
         tab=tab,
         fields=fields,
+        plain=[f for f in fields if f["key"] not in grid_keys],
+        model=model,
         editable=p.can("edit_config"),
         action=f"{base}?tab={tab}",
         page=page,
@@ -273,9 +280,9 @@ async def dkim_keygen(request: Request):
 
 
 def _route(page: str):
-    async def get(request: Request, tab: str = ""):
+    async def get(request: Request, tab: str = "", days: int = 7):
         p = need(request, "view_config")
-        return _page(request, p, page, tab)
+        return _page(request, p, page, tab, days=days)
 
     async def post(request: Request, tab: str = ""):
         p = need(request, "edit_config")
