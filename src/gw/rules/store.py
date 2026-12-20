@@ -209,6 +209,22 @@ def import_rules(session: Session, text: str, actor: str, apply: bool = False) -
     return rep
 
 
+def add_missing(session: Session, text: str, actor: str, apply: bool = False) -> ImportReport:
+    """Add the groups and rules of ``text`` that the database does not have (by name). Existing ones are not
+    changed; added rules are switched off, so an update never changes mail handling on its own (ADR-0014)."""
+    import yaml
+
+    have = parse_yaml(export_rules(session))
+    new = parse_yaml(text)
+    g_names = {g["name"] for g in have.get("groups") or []}
+    r_names = {r["name"] for r in have.get("rules") or []}
+    groups = list(have.get("groups") or []) + [g for g in new.get("groups") or [] if g["name"] not in g_names]
+    added = [dict(r, enabled=False) for r in new.get("rules") or [] if r["name"] not in r_names]
+    merged = {"groups": groups, "rules": list(have.get("rules") or []) + added}
+    text = yaml.safe_dump(merged, allow_unicode=True, sort_keys=False)
+    return import_rules(session, text, actor, apply=apply)
+
+
 def export_rules(session: Session) -> str:
     import yaml
 

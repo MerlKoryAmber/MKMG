@@ -34,8 +34,9 @@
   <div class="field"><label for="i-type">{{ _("Type") }}</label>
     <select id="i-type" name="type" data-type-select="1">{% for t, label in types %}<option value="{{ t }}">{{ label }}</option>{% endfor %}</select></div>
   {% if g.kind == "who" %}
-  <div class="field"><label for="i-val">{{ _("Value") }}</label><input id="i-val" type="text" name="value" required>
+  <div class="field" data-for-type="email domain regex network ad_user ad_group"><label for="i-val">{{ _("Value") }}</label><input id="i-val" type="text" name="value">
     <div class="field-hint">{{ _("Address: user@example.org. Domain: example.org, or *.example.org with subdomains. Network: 10.0.0.0/8. AD user: login, UPN or address. AD group: group name.") }}</div></div>
+  <p class="field-hint" data-for-type="external internal">{{ _("No value: our domains are the accepted domains (Configuration → Mail Proxy → Relay Domains), with their subdomains.") }}</p>
   {% elif g.kind == "when" %}
   <div class="field"><label>{{ _("Days") }}</label><div class="choice-stack">
     {% for d in days %}<label class="check-row"><input type="checkbox" name="days[]" value="{{ loop.index }}" checked> {{ _(d) }}</label>{% endfor %}</div></div>
@@ -51,6 +52,8 @@
   <div class="field" data-for-type="{{ t }}"><label>{{ _("Result") }}</label>
     <select name="result">{% for v in values %}<option value="{{ v }}">{{ result_label(v) }}</option>{% endfor %}</select></div>
   {% endfor %}
+  <div class="field" data-for-type="size_over"><label for="i-mb">{{ _("Size above") }}</label><input id="i-mb" type="number" step="0.1" min="0.1" name="mb"> {{ _("MB") }}
+    <div class="field-hint">{{ _("The whole message as received, attachments included.") }}</div></div>
   <div class="field" data-for-type="header"><label for="i-field">{{ _("Header name") }}</label><input id="i-field" type="text" name="field"></div>
   <div class="field" data-for-type="header content_type filename"><label for="i-re">{{ _("Regular expression") }}</label><input id="i-re" type="text" name="regex">
     <div class="field-hint">{{ _("Case is ignored. Example for file names: \\.(zip|rar)$") }}</div></div>

@@ -56,6 +56,25 @@
       <div class="field-hint">{{ _("Optional. Headers starting with X-MKMG- belong to the gateway.") }}</div>
     </div>
     <div class="field">
+<label for="r-disc">{{ _("Disclaimer") }}</label>
+<textarea id="r-disc" name="disclaimer_text" rows="3"{% if not editable %} disabled{% endif %}>{{ f.disclaimer_text }}</textarea>
+<label class="check"><input type="checkbox" name="disclaimer_separator" value="1"{% if f.disclaimer_separator %} checked{% endif %}{% if not editable %} disabled{% endif %}> {{ _("Separator line before the text") }}</label>
+<div class="field-hint">{{ _("Optional. Text added at the end of the message (plain and HTML). Signed or encrypted messages are not changed.") }}</div>
+</div>
+<div class="field">
+<span class="label">{{ _("Notify") }}</span>
+<label class="check"><input type="checkbox" name="notify_sender" value="1"{% if f.notify_sender %} checked{% endif %}{% if not editable %} disabled{% endif %}> {{ _("The sender") }}</label>
+<label class="check"><input type="checkbox" name="notify_admin" value="1"{% if f.notify_admin %} checked{% endif %}{% if not editable %} disabled{% endif %}> {{ _("The administrator (address in Configuration → Options)") }}</label>
+<input type="text" name="notify_address" value="{{ f.notify_address }}" placeholder="security@example.local" aria-label="{{ _('Another address to notify') }}"{% if not editable %} disabled{% endif %}>
+<div class="field-hint">{{ _("Optional. A short notice about the message (sender, recipients, subject, message id); the message itself is never attached.") }}</div>
+</div>
+<div class="field">
+<label for="r-bcc">{{ _("Send a copy to") }}</label>
+<input id="r-bcc" type="text" name="bcc_address" value="{{ f.bcc_address }}" placeholder="archive@example.local"{% if not editable %} disabled{% endif %}>
+<label class="check"><input type="checkbox" name="bcc_original" value="1"{% if f.bcc_original %} checked{% endif %}{% if not editable %} disabled{% endif %}> {{ _("The original message (before the changes of the rules)") }}</label>
+<div class="field-hint">{{ _("Optional. A copy of the message goes to this address; the decision for the recipients does not change.") }}</div>
+</div>
+<div class="field">
       <label for="r-final">{{ _("Final action") }}</label>
       <select id="r-final" name="final"{% if not editable %} disabled{% endif %}>
         <option value="none"{% if f.final == "none" %} selected{% endif %}>{{ _("None (continue with the next rule)") }}</option>

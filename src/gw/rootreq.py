@@ -41,8 +41,11 @@ KINDS = (
     "ad-secret",
     "ad-sync",
     "certificate",
+    "dkim-keygen",
 )
 MAX_SIZE = 256 * 1024
+SELECTOR = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+SELECTOR = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 REQ_ID = re.compile(r"^[0-9]{14}-[0-9a-f]{8}$")
 
 
@@ -84,6 +87,13 @@ def check(kind: str, args: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(name, str) or not re.fullmatch(r"[0-9a-f]{16}", name):
             raise RequestError("certificate: bad upload name")
         return {"name": name}
+    if kind == "dkim-keygen":
+        selector, bits = args.get("selector"), args.get("bits")
+        if not isinstance(selector, str) or not SELECTOR.fullmatch(selector):
+            raise RequestError("dkim-keygen: bad selector")
+        if bits not in (1024, 2048, 4096):
+            raise RequestError("dkim-keygen: key size must be 1024, 2048 or 4096")
+        return {"selector": selector, "bits": bits}
     return {}
 
 

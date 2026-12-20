@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -20,7 +21,10 @@ from gw.rules.facts import Facts
 from gw.rules.objects import Directory, Item, ObjectError
 
 FINAL = ("accept", "block", "quarantine")
-MODIFY = ("header", "remove_attachments")
+MODIFY = ("header", "remove_attachments", "disclaimer")
+SIDE = ("notify", "bcc")  # separate messages; never change the decision
+NOTIFY_TARGETS = ("__SENDER__", "__ADMIN__")
+_EMAIL = re.compile(r"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$")
 QUARANTINE_KINDS = ("spam", "virus", "attachment")
 DIRECTIONS = ("in", "out", "both")
 FIELDS = ("from", "to", "what", "when")
@@ -88,6 +92,7 @@ class Decision:
     kind: str | None  # quarantine kind
     changes: tuple[Change, ...]
     hits: tuple[Hit, ...]
+    side: tuple[Change, ...] = ()  # notify / bcc of the matched rules, in rule order
 
 
 @dataclass(frozen=True)
@@ -105,8 +110,8 @@ def check_actions(raw: list[dict[str, Any]]) -> tuple[Action, ...]:
         raise RuleError("a rule needs at least one action")
     out, finals = [], 0
     for a in raw:
-        if not isinstance(a, dict) or a.get("type") not in FINAL + MODIFY:
-            raise RuleError(f"unknown action {a!r} (expected one of: {', '.join(FINAL + MODIFY)})")
+        if not isinstance(a, dict) or a.get("type") not in FINAL + MODIFY + SIDE:
+            raise RuleError(f"unknown action {a!r} (expected one of: {', '.join(FINAL + MODIFY + SIDE)})")
         params = {k: v for k, v in a.items() if k != "type"}
         if a["type"] == "quarantine" and params.get("kind") not in QUARANTINE_KINDS:
             raise RuleError(f"quarantine needs kind: one of {', '.join(QUARANTINE_KINDS)}")
@@ -114,11 +119,18 @@ def check_actions(raw: list[dict[str, Any]]) -> tuple[Action, ...]:
             raise RuleError("header needs field and value")
         if a["type"] == "header" and str(params["field"]).lower().startswith("x-mkmg-"):
             raise RuleError("header: X-MKMG-* headers belong to the gateway")
+        if a["type"] == "disclaimer" and not str(params.get("text", "")).strip():
+            raise RuleError("disclaimer needs a text")
+        if a["type"] in SIDE:
+            to = str(params.get("to", "")).strip()
+            if not (to in NOTIFY_TARGETS and a["type"] == "notify") and not _EMAIL.match(to):
+                raise RuleError("notify and bcc need an address (notify also __SENDER__ or __ADMIN__)")
         finals += a["type"] in FINAL
         out.append(Action(a["type"], params))
     if finals > 1:
         raise RuleError("a rule may have only one final action (accept, block or quarantine)")
-    return tuple(sorted(out, key=lambda x: x.type in FINAL))  # changes first, final last
+    # changes first, then copies and notices, the final action last
+    return tuple(sorted(out, key=lambda x: 2 if x.type in FINAL else 1 if x.type in SIDE else 0))
 
 
 def prepare_rule(rid: int | None, name: str, version: int, direction: str, priority: int, body: dict,
@@ -163,6 +175,7 @@ def _field(groups: tuple[Group, ...], test: Callable[[Item], bool]) -> bool:
 
 def evaluate(rs: RuleSet, facts: Facts, recipient: str, directory: Directory | None) -> Decision:
     changes: list[Change] = []
+    side: list[Change] = []
     hits: list[Hit] = []
     sender_ip = facts.client_ip
     for r in rs.rules:
@@ -177,7 +190,10 @@ def evaluate(rs: RuleSet, facts: Facts, recipient: str, directory: Directory | N
         for a in r.actions:
             hits.append(Hit(r.id, r.name, r.version, a.type))
             if a.type in FINAL:
-                return Decision(a.type, a.params.get("kind"), tuple(changes), tuple(hits))
+                return Decision(a.type, a.params.get("kind"), tuple(changes), tuple(hits), tuple(side))
+            if a.type in SIDE:
+                side.append(Change(a.type, tuple(sorted(a.params.items())), (), r.name))
+                continue
             changes.append(Change(a.type, tuple(sorted(a.params.items())),
                                   r.attachment_items if a.type == "remove_attachments" else (), r.name))
-    return Decision("accept", None, tuple(changes), tuple(hits))
+    return Decision("accept", None, tuple(changes), tuple(hits), tuple(side))

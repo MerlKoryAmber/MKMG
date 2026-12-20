@@ -228,7 +228,7 @@ if wait_health && wait_port 10040; then
   # previous release may not know the settings that need fixing. Postfix keeps its last good files.
   # --- rules: the starter set (PLAN §5.4) when there are no rules yet; existing rules are never touched
   # (--if-empty checks inside the same database session: a failed query never wipes existing rules)
-  "$PREFIX/current/venv/bin/mkmg" rules import --starter --apply --if-empty --actor install | tail -1 \
+  "$PREFIX/current/venv/bin/mkmg" rules import --starter --apply --if-empty --add-missing --actor install | tail -1 \
     || echo "WARNING: starter rules not imported; until rules exist, virus and broken MIME are held (stage 2)" >&2
   # --- checks: SpamAssassin + freshclam configs from settings; services must answer before mail flows
   if ! "$PREFIX/current/venv/bin/mkmg" checks apply; then

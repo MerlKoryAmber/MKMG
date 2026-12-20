@@ -22,5 +22,25 @@
     {% if page != "system" %}<span class="muted">{{ _("Saving also applies the mail service configuration (a root task).") }}</span>{% endif %}</div>
   {% else %}<p class="muted">{{ _("Your role can view the configuration but not change it.") }}</p>{% endif %}
 </form>
+{% if dkim %}
+<h2 class="spaced">{{ _("DNS records for DKIM") }}</h2>
+<div class="card">
+  {% if dkim.record %}
+  <p class="field-hint">{{ _("Publish this TXT record for every signed domain, then turn signing on.") }}</p>
+  <table class="grid kv">
+    {% for n in dkim.names %}<tr><td class="mono">{{ n }}</td><td class="mono wrap">{{ dkim.record }}</td></tr>
+    {% else %}<tr><td class="muted">{{ _("No domain to sign: set the accepted domains or the domains to sign.") }}</td></tr>{% endfor %}
+  </table>
+  {% else %}
+  <p>{{ _("There is no key for this selector yet.") }}</p>
+  {% if editable %}
+  <form method="post" action="/config/dkim/keygen">{{ csrf_field() }}
+    <button type="submit">{{ _("Generate a key") }}</button>
+    <span class="muted">{{ _("A root task creates the private key on the server; it never leaves it.") }}</span>
+  </form>
+  {% endif %}
+  {% endif %}
+</div>
+{% endif %}
 {% endif %}
 {% endblock %}

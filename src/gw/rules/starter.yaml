@@ -23,20 +23,32 @@ groups:
     items: [{type: mime, value: {result: broken}}]
   - name: dangerous-attachments
     kind: what
-    description: Attachments with an extension from the setting rules.dangerous_extensions.
+    description: Attachments with an extension from the list of dangerous extensions (Mail Filter settings).
     items: [{type: dangerous_attachment, value: null}]
   - name: spam-high
     kind: what
-    description: Spam score at or above spam.threshold_high.
+    description: Spam score at or above the high spam threshold (Spam Detector settings).
     items: [{type: spam_score, value: {setting: spam.threshold_high}}]
   - name: spam-mid
     kind: what
-    description: Spam score at or above spam.threshold_mid.
+    description: Spam score at or above the medium spam threshold (Spam Detector settings).
     items: [{type: spam_score, value: {setting: spam.threshold_mid}}]
   - name: spam-low
     kind: what
-    description: Spam score at or above spam.threshold_low.
+    description: Spam score at or above the low spam threshold (Spam Detector settings).
     items: [{type: spam_score, value: {setting: spam.threshold_low}}]
+  - name: external-recipients
+    kind: who
+    description: Recipients outside our domains (accepted domains in Mail Proxy settings).
+    items: [{type: external, value: null}]
+  - name: disclaimer-senders
+    kind: who
+    description: Our senders whose outgoing mail gets the disclaimer (addresses, domains). Empty after install.
+    items: []
+  - name: leak
+    kind: what
+    description: What must not leave unchecked. After install - messages above 25 MB; add file types and patterns.
+    items: [{type: size_over, value: {mb: 25}}]
 
 rules:
   # inbound, port 25
@@ -64,6 +76,24 @@ rules:
     priority: 60
     what: [spam-low]
     actions: [{type: quarantine, kind: spam}]
-  # outbound, port 26 (notify sender and admin, disclaimer, leak rules — stage 6)
-  - {name: Outbound virus, direction: out, priority: 96, what: [virus], actions: [{type: block}]}
+  # outbound, port 26 (stage 6, ADR-0014). New rules are added to an existing database switched off.
+  - name: Outbound virus
+    direction: out
+    priority: 96
+    what: [virus]
+    actions: [{type: notify, to: __SENDER__}, {type: notify, to: __ADMIN__}, {type: block}]
+  - name: Outbound leak
+    direction: out
+    priority: 85
+    enabled: false
+    to: [external-recipients]
+    what: [leak]
+    actions: [{type: quarantine, kind: attachment}]
   - {name: Outbound spam, direction: out, priority: 80, what: [spam-low], actions: [{type: block}]}
+  - name: Disclaimer
+    direction: out
+    priority: 10
+    enabled: false
+    from: [disclaimer-senders]
+    to: [external-recipients]
+    actions: [{type: disclaimer, text: "This message and its attachments are intended only for the named recipients.", separator: true}]

@@ -8,6 +8,9 @@ Decides at RCPT time, before the message is accepted, from the database only (AD
 * address not in the list, first asked before the latest successful download → ``550 5.1.1``;
 * address not in the list, first asked after it (maybe a new mailbox)       → ``450 4.2.0``.
 
+Outbound (port 26): at most ``out.rate_limit_per_domain`` messages a minute per sender domain, more
+→ ``450 4.7.1`` (the sender's server retries; nothing is lost). A message counts once (Postfix ``instance``).
+
 So 550 is given only when a list downloaded *after* the first attempt still lacks the address
 (CLAUDE.md, «Грабли»: 450 vs 550). The same process downloads the list every ad.sync_interval_minutes.
 """
@@ -17,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import OrderedDict, deque
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -38,12 +42,15 @@ DB_DOWN = "450 4.3.0 Mail system temporarily unavailable, try again later"
 LIST_STALE = "450 4.4.3 <{rcpt}>: Recipient check temporarily unavailable, try again later"
 NOT_YET = "450 4.2.0 <{rcpt}>: Recipient not yet known, try again later"
 NO_MAILBOX = "550 5.1.1 <{rcpt}>: Recipient address rejected: no such mailbox"
+RATE_LIMITED = "450 4.7.1 Too many messages from {domain} this minute, try again later"
+RATE_WINDOW = 60.0
+SEEN_KEEP = 10000  # message instances remembered (one count per message)
 
 KEYS = ("mail.relay_domains", "ad.recipient_check", "ad.servers", "ad.security", "ad.base_dn", "ad.bind_user",
         "ad.sync_filter", "ad.timeout_seconds", "ad.sync_interval_minutes", "ad.max_list_age_hours",
         "ad.sync_max_drop_percent", "spf.check", "spf.fail_action",
         "check.timeout_seconds", "mail.trusted_networks",
-        "dnsbl.skip_networks", "mail.hostname")
+        "dnsbl.skip_networks", "mail.hostname", "out.rate_limit_per_domain")
 
 
 def aware(dt: datetime | None) -> datetime | None:
@@ -70,6 +77,8 @@ class Policy:
         self.clock = clock
         self.now = now
         self.state = State()
+        self._sent: dict[str, deque[float]] = {}  # sender domain → times of counted messages
+        self._seen: OrderedDict[str, bool] = OrderedDict()  # message instance → allowed
 
     # --- settings -------------------------------------------------------------------------------
     def refresh(self, force: bool = False) -> None:
@@ -111,13 +120,34 @@ class Policy:
         if not self.state.db_ok:
             return DB_DOWN
         if attrs.get("server_port") == OUTBOUND_PORT:
-            return DUNNO
+            return self._rate(attrs)
         if rcpt.rpartition("@")[2].lower() not in self.state.domains:
             return DUNNO  # not ours: reject_unauth_destination decides
         action = self._recipient(rcpt) if self.state.check_on else DUNNO
         if action != DUNNO:
             return action
         return self._spf(attrs) or DUNNO
+
+    def _rate(self, attrs: dict[str, str]) -> str:
+        limit = (self.state.values or {}).get("out.rate_limit_per_domain", 0)
+        domain = attrs.get("sender", "").rpartition("@")[2].lower()
+        if not limit or not domain:
+            return DUNNO
+        instance = attrs.get("instance", "")
+        if instance and instance in self._seen:  # the next RCPT of a message already counted
+            return DUNNO if self._seen[instance] else RATE_LIMITED.format(domain=domain)
+        now = self.clock()
+        times = self._sent.setdefault(domain, deque())
+        while times and now - times[0] >= RATE_WINDOW:
+            times.popleft()
+        allowed = len(times) < limit
+        if allowed:
+            times.append(now)
+        if instance:
+            self._seen[instance] = allowed
+            while len(self._seen) > SEEN_KEEP:
+                self._seen.popitem(last=False)
+        return DUNNO if allowed else RATE_LIMITED.format(domain=domain)
 
     def _spf(self, attrs: dict[str, str]) -> str | None:
         v = self.state.values

@@ -1,6 +1,6 @@
 """CLI for rules and quarantine (stages 3–4, ADR-0012); the console takes over at stage 5.
 
-    mkmg rules import FILE|- [--apply] | rules import --starter [--apply] [--if-empty]
+    mkmg rules import FILE|- [--apply] | rules import --starter [--apply] [--if-empty] [--add-missing]
     mkmg rules export | rules list
     mkmg rules test FILE.eml --to ADDR [--to ADDR] [--from ADDR] [--direction in|out] [--client IP] [--at ISO]
     mkmg quarantine list [--recipient ADDR] [--state held] | show ID
@@ -45,9 +45,14 @@ def cmd_rules_import(cfg: config.BootstrapConfig, args: argparse.Namespace) -> i
     text = store.starter_text() if args.starter else _read(args.file).decode("utf-8")
     with _session(cfg) as session:
         if args.if_empty and store.has_rules(session):
-            print("rules already exist: nothing imported")
-            return 0
-        rep = store.import_rules(session, text, _actor(args), apply=args.apply)
+            if not getattr(args, "add_missing", False):
+                print("rules already exist: nothing imported")
+                return 0
+            rep = store.add_missing(session, text, _actor(args), apply=args.apply)
+        elif getattr(args, "add_missing", False):
+            rep = store.add_missing(session, text, _actor(args), apply=args.apply)
+        else:
+            rep = store.import_rules(session, text, _actor(args), apply=args.apply)
     print("\n".join(rep.lines()))
     if not rep.changed:
         print("nothing to change")
@@ -192,6 +197,10 @@ def add_parsers(sub) -> None:
     im.add_argument("--starter", action="store_true", help="the built-in starter set (PLAN §5.4)")
     im.add_argument("--apply", action="store_true", help="write the changes")
     im.add_argument("--if-empty", action="store_true", help="only when there are no rules yet (install)")
+    im.add_argument("--add-missing", action="store_true",
+                    help="only add groups and rules missing by name (added rules switched off); "
+                         "with --if-empty: "
+                         "the whole set on an empty database, else only what is missing")
     im.add_argument("--actor")
     im.set_defaults(func=cmd_rules_import)
     ru.add_parser("export", help="print all groups and rules as YAML").set_defaults(func=cmd_rules_export)

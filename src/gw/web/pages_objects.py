@@ -33,6 +33,9 @@ TYPE_LABELS = {
     "content_type": "Attachment content type",
     "filename": "Attachment file name",
     "dangerous_attachment": "Dangerous attachment (extension list in settings)",
+    "external": "Outside our domains",
+    "internal": "In our domains",
+    "size_over": "Message larger than",
     "timeframe": "Time frame",
 }
 RESULTS = {
@@ -67,6 +70,10 @@ ACTIONS = (
 
 def describe(type_: str, value: Any, lang: str) -> str:
     label = tr(TYPE_LABELS.get(type_, type_), lang)
+    if type_ in ("external", "internal"):
+        return label
+    if type_ == "size_over":
+        return f"{label} {(value or {}).get('mb')} {tr('MB', lang)}"
     if type_ in objects.WHO_TYPES:
         return f"{label}: {value}"
     if type_ == "spam_score":
@@ -210,6 +217,8 @@ def item_from_form(kind: str, data: dict[str, Any]) -> dict[str, Any]:
     t = data.get("type", "")
     if t not in objects.TYPES.get(kind, ()):
         raise RuleError("choose an object type")
+    if t in ("external", "internal"):
+        return {"type": t, "value": None}
     if kind == "who":
         return {"type": t, "value": str(data.get("value", "")).strip()}
     if kind == "when":
@@ -225,6 +234,11 @@ def item_from_form(kind: str, data: dict[str, Any]) -> dict[str, Any]:
         }
     if t in ("virus", "av_partial", "dangerous_attachment"):
         return {"type": t, "value": None}
+    if t == "size_over":
+        try:
+            return {"type": t, "value": {"mb": float(str(data.get("mb", "")).replace(",", "."))}}
+        except ValueError as exc:
+            raise RuleError("size: a number of megabytes") from exc
     if t == "spam_score":
         if data.get("score_setting") in SCORE_SETTINGS:
             return {"type": t, "value": {"setting": data["score_setting"]}}
