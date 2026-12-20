@@ -125,7 +125,7 @@ def test_postfix_gets_the_time_limit_and_process_count(session):
     s.set("filter.processes", 7, "test")
     files = postfix.render(postfix.MailSettings.from_service(s), "gw.example.local")
     assert (
-        "mkmg-in_time_limit = 260s" in files["main.cf"] and "mkmg-out_time_limit = 260s" in files["main.cf"]
+        "mkmg-in_time_limit = 380s" in files["main.cf"] and "mkmg-out_time_limit = 380s" in files["main.cf"]
     )
     filters = [
         line for line in files["master.cf"].splitlines() if line.startswith("mkmg-") and "pipe" in line
@@ -263,6 +263,7 @@ def test_old_backup_names_only(tmp_path):
 
 
 def test_dashboard_warns_on_deferred_queue(engine, starter, vault, tmp_path, monkeypatch):
+    import console_support
     from console_support import add_users, login, make_client
 
     add_users(starter)
@@ -274,3 +275,41 @@ def test_dashboard_warns_on_deferred_queue(engine, starter, vault, tmp_path, mon
     assert "Слишком много отложенных писем" not in client.get("/dashboard").text  # 0: no warning
     SettingsService(starter).set("queue.alert_deferred", 1, "test")
     assert "Слишком много отложенных писем" not in client.get("/dashboard").text  # 1 is not more than 1
+    two = console_support.QUEUE_JSON + console_support.QUEUE_JSON.replace("4ABCDEF123", "5ABCDEF124")
+    monkeypatch.setattr(console_support, "QUEUE_JSON", two)
+    page = client.get("/dashboard").text
+    assert "Слишком много отложенных писем" in page and "отложено: 2" in page
+
+
+def test_parser_recursion_is_broken_mime_not_a_retry_loop(monkeypatch):
+    def deep(*_a, **_k):
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(scanners.email, "message_from_bytes", deep)
+    r = scanners.mime(b"Subject: s\n\nx\n")
+    assert r.result == "broken" and r.detail.startswith("TooDeep")
+
+
+def test_missing_source_fails_backup_and_keeps_old(tmp_path, data):
+    root = tmp_path / "bk"
+    old = root / "mkmg-20201101-033000"
+    old.mkdir(parents=True)
+    gone = {**data, "data.tar.gz": str(tmp_path / "no-such-folder")}
+    with pytest.raises(RuntimeError, match="missing"):
+        backup.run_backup(root, 1, FakePg(), now=datetime(2026, 12, 20, tzinfo=UTC), sources=gone)
+    assert [p.name for p in root.iterdir()] == [old.name]
+
+
+def test_alarm_inside_a_hand_over_waits_until_it_is_recorded():
+    from gw.mail import watchdog
+
+    watchdog.reset()
+    done = []
+    with pytest.raises(watchdog.FilterTimeout), watchdog.critical():
+        watchdog.on_alarm(14, None)  # the alarm fires while sendmail runs
+        done.append("sent")
+        done.append("recorded")
+    assert done == ["sent", "recorded"]
+    with pytest.raises(watchdog.FilterTimeout):
+        watchdog.on_alarm(14, None)  # outside a hand-over it stops the run at once
+    watchdog.reset()

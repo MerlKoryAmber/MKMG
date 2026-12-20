@@ -2150,13 +2150,6 @@ msgstr "Модель спама в теневом режиме"
 msgid "Where mkmg model train writes the model and the filter reads it."
 msgstr "Куда mkmg model train пишет модель и откуда её читает фильтр."
 
-msgid ""
-"A check that runs longer is stopped; the message stays in the Postfix queue and is tried again later (never"
-" lost). Postfix itself stops the filter one minute after this limit."
-msgstr ""
-"Проверка дольше этого останавливается; письмо остаётся в очереди Postfix и будет проверено позже (не "
-"теряется). Сам Postfix останавливает фильтр через минуту после этого предела."
-
 msgid "A message nested deeper is treated as broken MIME and held in quarantine."
 msgstr "Письмо с более глубокой вложенностью считается битым MIME и задерживается в карантине."
 
@@ -2229,4 +2222,11 @@ msgstr "отложено"
 
 msgid "Too many deferred messages"
 msgstr "Слишком много отложенных писем"
+
+msgid ""
+"A check that runs longer is stopped; the message stays in the Postfix queue and is tried again later (never"
+" lost). Postfix itself stops the filter three minutes after this limit."
+msgstr ""
+"Проверка дольше этого останавливается; письмо остаётся в очереди Postfix и будет проверено позже (не "
+"теряется). Сам Postfix останавливает фильтр через три минуты после этого предела."
 

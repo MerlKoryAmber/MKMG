@@ -502,8 +502,8 @@ out=$($MKMG backup run --dir "$BK" --keep-days 1 2>&1) && b=$(ls -d "$BK"/mkmg-*
 rm -rf "$BK"
 [[ "$(stat -c %C /var/lib/mkmg/quarantine | cut -d: -f3)" == "mkmg_var_lib_t" ]] && semodule -l | grep -qw mkmg \
   && ok "SELinux: module mkmg, quarantine labelled mkmg_var_lib_t" || bad "SELinux label or module"
-avc=$(awk -v t="$START_EPOCH" -F'[(:.]' '/type=AVC/ && /comm="mkmg"/ { if ($2 + 0 >= t) n++ } END { print n + 0 }' /var/log/audit/audit.log)
-[[ "$avc" == "0" ]] && ok "SELinux: 0 AVC from the filter during this run" || bad "SELinux: $avc AVC from comm=mkmg"
+avc=$(awk -v t="$START_EPOCH" -F'[(:.]' '/type=AVC/ && (/scontext=[^ ]*postfix_pipe_t/ || /mkmg_var_lib_t/) { if ($2 + 0 >= t) n++ } END { print n + 0 }' /var/log/audit/audit.log)
+[[ "$avc" == "0" ]] && ok "SELinux: 0 AVC from the filter domain or on gateway data during this run" || bad "SELinux: $avc AVC (postfix_pipe_t / mkmg_var_lib_t)"
 
 echo "== cleanup"
 cleanup && ok "stand restored" || bad "stand NOT restored (see above)"

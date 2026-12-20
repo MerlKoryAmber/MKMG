@@ -145,8 +145,15 @@ def _shape(msg) -> tuple[int, int]:
 def mime(raw: bytes, max_parts: int = 500, max_depth: int = 20) -> Result:
     """``broken`` (held in quarantine) also when a message has more parts or deeper nesting than
     the limits: such a message is a scanner bomb, not mail (stage 8, ADR-0016)."""
-    msg = email.message_from_bytes(raw, policy=email.policy.default)
-    parts, depth = _shape(msg)
+    try:
+        msg = email.message_from_bytes(raw, policy=email.policy.default)
+        parts, depth = _shape(msg)
+        return _mime(msg, parts, depth, max_parts, max_depth)
+    except RecursionError:  # nesting deeper than the parser can follow: a bomb, never a retry loop
+        return Result("mime", "broken", detail="TooDeep (beyond the parser)")
+
+
+def _mime(msg, parts: int, depth: int, max_parts: int, max_depth: int) -> Result:
     if parts > max_parts or depth > max_depth:
         what = "TooManyParts" if parts > max_parts else "TooDeep"
         return Result("mime", "broken", detail=f"{what} (parts {parts}, depth {depth})")

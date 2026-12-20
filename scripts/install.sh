@@ -215,6 +215,8 @@ for u in mkmg-backup mkmg-metrics; do
   install -m 644 "$UNIT_DIR/$u.timer" "/etc/systemd/system/$u.timer"
 done
 install -d -o mkmg -g mkmg -m 755 /var/lib/mkmg/metrics
+# every folder of /var/lib/mkmg exists now: label them all (a new folder does not inherit the type)
+if command -v selinuxenabled >/dev/null && selinuxenabled; then restorecon -R /var/lib/mkmg; fi
 install -m 644 "$UNIT_DIR/mkmg-root.service" /etc/systemd/system/mkmg-root.service
 install -m 644 "$UNIT_DIR/mkmg-root.path" /etc/systemd/system/mkmg-root.path
 systemctl daemon-reload

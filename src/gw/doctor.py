@@ -25,6 +25,7 @@ RULES = (
     Rule("/etc/mkmg/tls/*.key", "root", "root", 0o600),
     Rule("/etc/mkmg/dkim/*.key", "root", "mkmg", 0o640),
     Rule("/var/lib/mkmg/tls/*.key", "mkmg", "mkmg", 0o600),
+    Rule("/var/lib/mkmg/tls-upload/*.key", "mkmg", "mkmg", 0o600),
     Rule("/root/mkmg-console-admin.txt", "root", "root", 0o600),
 )
 DIRS = (

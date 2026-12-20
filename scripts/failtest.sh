@@ -112,10 +112,15 @@ reconcile db "$a" "$r4" "$r5"
 echo "== 3. disk full under the quarantine (tmpfs 1 MB filled; the host disk is never filled)"
 mount -t tmpfs -o size=1m,mode=700,uid=$(id -u mkmg),gid=$(id -g mkmg),context=system_u:object_r:mkmg_var_lib_t:s0 \
   claude-failtest "$QDIR"
-dd if=/dev/zero of="$QDIR/claude-fill" bs=64k 2>/dev/null; df -h "$QDIR" | tail -1 | awk '{print "      quarantine fs: "$3" used, "$4" free"}'
-read -r a r4 r5 < <(send disk eicar); sleep 10; during disk
-umount "$QDIR"
-reconcile disk "$a" "$r4" "$r5"
+# fill ONLY a tmpfs mounted right here: never the real quarantine, never the host disk
+if mountpoint -q "$QDIR" && [[ "$(findmnt -n -o FSTYPE,SOURCE "$QDIR")" == "tmpfs claude-failtest" ]]; then
+  dd if=/dev/zero of="$QDIR/claude-fill" bs=64k 2>/dev/null; df -h "$QDIR" | tail -1 | awk '{print "      quarantine fs: "$3" used, "$4" free"}'
+  read -r a r4 r5 < <(send disk eicar); sleep 10; during disk
+  umount "$QDIR"
+  reconcile disk "$a" "$r4" "$r5"
+else
+  bad "disk: tmpfs not mounted over $QDIR — scenario skipped, nothing filled"
+fi
 
 echo "== 4. ClamAV hung (SIGSTOP), check timeout 10 s"
 $MKMG settings set check.timeout_seconds 10 --actor claude-failtest >/dev/null

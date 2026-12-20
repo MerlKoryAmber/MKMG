@@ -49,9 +49,10 @@ def _tar(src: str, dest: Path) -> int:
         count += info.isfile()
         return info
 
+    if not os.path.isdir(src):  # an empty archive would pass the check and let prune drop good backups
+        raise RuntimeError(f"{src}: folder missing, backup not written")
     with tarfile.open(dest, "w:gz", compresslevel=6) as tar:
-        if os.path.isdir(src):
-            tar.add(src, arcname=os.path.basename(src), filter=keep)
+        tar.add(src, arcname=os.path.basename(src), filter=keep)
     return count
 
 

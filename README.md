@@ -38,7 +38,8 @@ mkmg backup check /var/backups/mkmg/mkmg-<дата>-<время>
 
 **Восстановление** (вручную, необратимо для текущих данных — сначала свежий `mkmg backup run`):
 
-1. `mkmg backup check <папка>`; остановить приём: `systemctl stop postfix mkmg-policy mkmg-web mkmg-console`.
+1. `mkmg backup check <папка>`; остановить приём и таймеры: `systemctl stop postfix mkmg-policy mkmg-web mkmg-console
+   mkmg-metrics.timer mkmg-backup.timer mkmg-quarantine.timer`.
 2. База: `runuser -u postgres -- dropdb mkmg && runuser -u postgres -- createdb -O mkmg mkmg`,
    затем `runuser -u mkmg -- pg_restore -d mkmg <папка>/db.dump`.
 3. Файлы: `tar -xzf <папка>/etc.tar.gz -C /etc` и `tar -xzf <папка>/data.tar.gz -C /var/lib`,

@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from gw.db.models import Message, Recipient, utcnow
 from gw.gwid import new_gw_id
-from gw.mail import checks, dispatch
+from gw.mail import checks, dispatch, watchdog
 from gw.model import shadow
 from gw.quarantine.store import Vault
 
@@ -131,12 +131,7 @@ def _no_vault() -> Vault:
     raise RuntimeError("quarantine is not available in this process (no key file given)")
 
 
-class FilterTimeout(Exception):
-    """The whole filter run took longer than ``filter.time_limit_seconds``."""
-
-
-def _on_alarm(_signum, _frame):
-    raise FilterTimeout("filter time limit reached")
+FilterTimeout = watchdog.FilterTimeout  # re-exported: callers and tests use filter.FilterTimeout
 
 
 def run(session_factory, env: Envelope, raw: bytes, sendmail: str = SENDMAIL, emit=_syslog,
@@ -146,7 +141,8 @@ def run(session_factory, env: Envelope, raw: bytes, sendmail: str = SENDMAIL, em
     A watchdog (SIGALRM, POSIX) turns a hung run into exit 75: Postfix keeps the message and retries."""
     alarm = hasattr(signal, "SIGALRM") and limit
     if alarm:
-        signal.signal(signal.SIGALRM, _on_alarm)
+        watchdog.reset()
+        signal.signal(signal.SIGALRM, watchdog.on_alarm)
         signal.alarm(int(limit))
     try:
         return _run(session_factory, env, raw, sendmail, emit, services, vault)

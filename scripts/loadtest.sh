@@ -103,4 +103,7 @@ print(f"offered {offered}, accepted {acc}, refused {ref}, delivered {d}, queue n
 print(f"accept rate {acc / send_s:.1f} msg/s over {send_s:.0f} s; end-to-end {d / e2e:.1f} msg/s "
       f"(first accept → last delivery {e2e:.0f} s)")
 print("RESULT", "OK: every accepted message delivered" if d == acc and q == 0 else f"LOST OR STUCK: {acc - d}")
+sys.exit(0 if d == acc and q == 0 else 1)
 PY
+rc=$?
+exit $rc

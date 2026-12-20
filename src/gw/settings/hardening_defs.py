@@ -31,7 +31,7 @@ HARDENING_DEFS = [
         key="filter.time_limit_seconds",
         label="Time limit for checking one message",
         hint="A check that runs longer is stopped; the message stays in the Postfix queue and is tried again "
-        "later (never lost). Postfix itself stops the filter one minute after this limit.",
+        "later (never lost). Postfix itself stops the filter three minutes after this limit.",
         type=int,
         default=300,
         unit="seconds",
