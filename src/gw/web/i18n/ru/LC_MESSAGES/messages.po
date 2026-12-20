@@ -2134,3 +2134,19 @@ msgstr "Другое действие"
 msgid "The administrator"
 msgstr "Администратору"
 
+msgid "Model file"
+msgstr "Файл модели"
+
+msgid ""
+"On: the gateway computes the model's opinion for every message and records it (verdict and the X-MKMG-Model"
+" header). It never changes what happens to a message. Train the model first: mkmg model train."
+msgstr ""
+"Вкл.: шлюз считает мнение модели по каждому письму и записывает его (вердикт и заголовок X-MKMG-Model). На "
+"судьбу письма это никогда не влияет. Сначала обучите модель: mkmg model train."
+
+msgid "Spam model in shadow mode"
+msgstr "Модель спама в теневом режиме"
+
+msgid "Where mkmg model train writes the model and the filter reads it."
+msgstr "Куда mkmg model train пишет модель и откуда её читает фильтр."
+

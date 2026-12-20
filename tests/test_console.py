@@ -204,13 +204,16 @@ def test_settings_form_validates_all_before_saving(app, session):
     token = csrf(client, "/config/spam")
     r = client.post("/config/spam?tab=options", data={"csrf": token, "checks.spam": "on", "spam.max_size_kb": "512",
                                                       "spam.threshold_low": "9", "spam.threshold_mid": "5",
-                                                      "spam.threshold_high": "10"})
+                                                      "spam.threshold_high": "10", "model.shadow": "off",
+                                                      "model.path": "/var/lib/mkmg/model/model.json"})
     assert r.status_code == 400 and "order" in r.text
     session.expire_all()
     assert SettingsService(session).get("spam.threshold_low") == 3.0
     r = client.post("/config/spam?tab=options", data={"csrf": token, "checks.spam": "on", "spam.max_size_kb": "512",
                                                       "spam.threshold_low": "4", "spam.threshold_mid": "6",
-                                                      "spam.threshold_high": "11"}, follow_redirects=False)
+                                                      "spam.threshold_high": "11", "model.shadow": "off",
+                                                      "model.path": "/var/lib/mkmg/model/model.json"},
+                    follow_redirects=False)
     assert r.status_code == 303
     session.expire_all()
     assert SettingsService(session).get("spam.threshold_mid") == 6.0
@@ -315,5 +318,6 @@ def test_russian_admin_tabs_and_errors(app, session):
     token = csrf(client, "/config/spam")
     r = client.post("/config/spam?tab=options", data={"csrf": token, "checks.spam": "on", "spam.max_size_kb": "512",
                                                       "spam.threshold_low": "6", "spam.threshold_mid": "5",
-                                                      "spam.threshold_high": "10"})
+                                                      "spam.threshold_high": "10", "model.shadow": "off",
+                                                      "model.path": "/var/lib/mkmg/model/model.json"})
     assert r.status_code == 400 and "Соблюдайте порядок" in r.text and "must keep the order" not in r.text

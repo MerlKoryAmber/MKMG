@@ -97,6 +97,8 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                     "spam.threshold_low",
                     "spam.threshold_mid",
                     "spam.threshold_high",
+                    "model.shadow",
+                    "model.path",
                 ],
             ),
             (

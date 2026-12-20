@@ -100,6 +100,10 @@ def headers(results: list[Result], hold: str | None) -> list[tuple[str, str]]:
     for src in ("spf", "dkim", "dmarc"):
         if src in by:
             out.append((f"X-MKMG-{src.upper()}", by[src].result))
+    model = by.get("model")
+    if model is not None:  # shadow only (ADR-0015): an opinion in the header, never a decision
+        out.append(("X-MKMG-Model", model.result if model.score is None
+                    else f"{model.result} {model.score:.3f} shadow"))
     if hold:
         out.append(("X-MKMG-Hold", hold))
     return out

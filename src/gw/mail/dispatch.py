@@ -65,7 +65,8 @@ class Outcome:
 
 
 def _verdicts(results: list[Result]) -> dict[str, F.Verdict]:
-    return {r.source: F.Verdict(r.result, r.score, r.detail) for r in results}
+    # the shadow model is never a fact for the rules (ADR-0015 п. 4)
+    return {r.source: F.Verdict(r.result, r.score, r.detail) for r in results if r.source != "model"}
 
 
 def _mark(session: Session, rows: list[Recipient], status: str, out: Outcome) -> None:
@@ -102,7 +103,9 @@ def dispatch(session: Session, gw_id: str, env, raw: bytes, results: list[Result
     s = SettingsService(session)
     lang = s.get("notify.language")
     received = msg.received_at if msg.received_at.tzinfo else msg.received_at.replace(tzinfo=UTC)
-    facts = F.build(raw, env.direction, env.sender, env.client_ip, _verdicts(results), received_at=received)
+    # facts from the message without any X-MKMG-* planted by the sender (they are removed on delivery too)
+    facts = F.build(add_headers(raw, []), env.direction, env.sender, env.client_ip, _verdicts(results),
+                    received_at=received)
     directory = DbDirectory(session)
     decisions, listed = {}, {}
     for r in pending:
