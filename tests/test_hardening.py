@@ -210,20 +210,21 @@ def test_metrics_counts_queue_and_alerts(session):
     text = metrics.collect(session, alert_deferred=2, run=_postqueue(items))
     assert 'mkmg_postfix_queue_messages{queue="deferred"} 3' in text
     assert 'mkmg_postfix_queue_messages{queue="active"} 1' in text
-    assert "mkmg_queue_alert 1" in text and "mkmg_postfix_queue_up 1" in text
+    lines = text.splitlines()
+    assert "mkmg_queue_alert 1" in lines and "mkmg_postfix_queue_up 1" in lines
     assert 'mkmg_messages_last_hour{direction="in",outcome="delivered"} 1' in text
     age = int(
         next(line for line in text.splitlines() if line.startswith("mkmg_postfix_deferred_oldest")).split()[1]
     )
     assert 590 <= age <= 700
-    assert "mkmg_queue_alert 0" in metrics.collect(session, alert_deferred=0, run=_postqueue(items))
+    assert "mkmg_queue_alert 0" in metrics.collect(session, alert_deferred=0, run=_postqueue(items)).splitlines()
 
 
 def test_metrics_survive_postqueue_failure(session, tmp_path):
     text = metrics.collect(
         session, 100, run=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout=b"")
     )
-    assert "mkmg_postfix_queue_up 0" in text
+    assert "mkmg_postfix_queue_up 0" in text.splitlines()
     path = tmp_path / "m" / "mkmg.prom"
     metrics.write(text, path)
     assert path.read_text() == text and not path.with_suffix(".prom.new").exists()
