@@ -56,15 +56,21 @@ def suggested_name(a: dict[str, Any]) -> str:
     return (_SLUG.sub("-", f"{head}-{main}").strip("-") or head)[:100]
 
 
-def to_objects(actions: list[Any], objects: dict[str, dict[str, Any]]) -> list[str]:
+def to_objects(actions: list[Any], objects: dict[str, dict[str, Any]],
+               taken: set[str] | frozenset[str] = frozenset()) -> list[str]:
     """Names for a rule's actions. ``objects`` (name → description) gets the new action objects; an object
-    with the same description is reused, a taken name gets a number."""
+    with the same description is reused. A name taken by a built-in action, an action object or any other
+    group (``taken``: who / what / when groups share the names) gets a number."""
+    from gw.rules.engine import RuleError
+
     names = []
     by_content = {canonical(d): n for n, d in objects.items()}
     for a in actions:
         if isinstance(a, str):
             names.append(a)
             continue
+        if not isinstance(a, dict):
+            raise RuleError(f"unknown action {a!r}", N_("Unknown action type"))
         a = dict(a)
         built = builtin_name(a)
         if built:
@@ -79,7 +85,7 @@ def to_objects(actions: list[Any], objects: dict[str, dict[str, Any]]) -> list[s
         if c not in by_content:
             base = name = suggested_name(a)
             n = 2
-            while name in objects or name in BUILTIN:
+            while name in objects or name in BUILTIN or name in taken:
                 name = f"{base}-{n}"
                 n += 1
             objects[name] = a

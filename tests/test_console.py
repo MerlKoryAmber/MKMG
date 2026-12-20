@@ -185,6 +185,11 @@ def test_rule_from_the_web_keeps_from_to_and_changes_mail(app, factory, session,
         r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": field,
                                         "name": name}, follow_redirects=False)
         assert r.status_code == 303, r.text[:300]
+    session.expire_all()
+    assert session.get(Rule, rid).enabled is False  # a draft never touches mail
+    r = client.post("/rules", data={"csrf": token, "action": "props", "id": str(rid), "name": "claude-web-block",
+                                    "direction": "in", "enabled": "1"}, follow_redirects=False)
+    assert r.status_code == 303
     # the new rule runs last: move it to the top
     from gw.rules import edit
 
@@ -194,7 +199,7 @@ def test_rule_from_the_web_keeps_from_to_and_changes_mail(app, factory, session,
     session.expire_all()
     rule = session.get(Rule, rid)
     assert rule.body["from"] == ["claude-senders"] and rule.body["to"] == ["claude-rcpts"]
-    assert rule.body["actions"] == ["block"] and rule.version == 4
+    assert rule.body["actions"] == ["block"] and rule.version == 5 and rule.enabled
     page = client.get(f"/rules?id={rid}").text
     assert "claude-senders" in page and 'value="remove"' in page
     # the rule decides for the listed recipient only
@@ -206,7 +211,19 @@ def test_rule_from_the_web_keeps_from_to_and_changes_mail(app, factory, session,
     client.post("/rules", data={"csrf": token, "action": "remove", "id": str(rid), "field": "from",
                                 "name": "claude-senders"})
     session.expire_all()
-    assert session.get(Rule, rid).body["from"] == [] and session.get(Rule, rid).version == 5
+    assert session.get(Rule, rid).body["from"] == [] and session.get(Rule, rid).version == 6
+    # a who group is not an action; an action object is not a sender
+    for field, name in (("actions", "claude-senders"), ("from", "notify-admin")):
+        r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": field,
+                                        "name": name})
+        assert r.status_code == 400, (field, name)
+    # Action Objects deletes action objects only
+    r = client.post("/objects/action", data={"csrf": token, "id": str(gid), "op": "delete"})
+    assert r.status_code == 400
+    session.expire_all()
+    from gw.db.models_rules import ObjectGroup
+
+    assert session.get(ObjectGroup, gid) is not None
 
 
 def test_bad_rule_is_not_saved(app, session):

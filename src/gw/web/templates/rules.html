@@ -72,7 +72,8 @@
 {% if detail %}
 {% set r = detail.rule %}
 <div class="card">
-  <h2>{{ r.name }} <span class="muted">v{{ r.version }}</span></h2>
+  <h2>{{ r.name }} <span class="muted">v{{ r.version }}</span>{% if not r.enabled %} <span class="badge">{{ _("Off") }}</span>{% endif %}</h2>
+  {% if not r.enabled %}<p class="field-hint">{{ _("The rule is off: it does not touch mail. Turn it on when its blocks are ready.") }}</p>{% endif %}
   {% if editable %}
   <form method="post" action="/rules" class="rule-props">
     {{ csrf_field() }}<input type="hidden" name="id" value="{{ r.id }}"><input type="hidden" name="action" value="props">
@@ -100,9 +101,9 @@
   <table class="grid">
     <tbody>
     {% for row in b.rows %}
-    <tr><td><span class="mono">{{ row.name }}</span>{% if row.final %} <span class="badge warn">{{ _("final") }}</span>{% endif %}
-      {% if row.text and row.text != row.name %}<div class="field-hint">{{ row.text }}</div>{% endif %}</td>
-      <td class="row-tools">{% if editable %}<form method="post" action="/rules" class="inline">{{ csrf_field() }}
+    <tr><td>{% if row.builtin %}{{ row.text }}{% else %}<span class="mono">{{ row.name }}</span>{% endif %}{% if row.final %} <span class="badge warn">{{ _("final") }}</span>{% endif %}
+      {% if not row.builtin and row.text and row.text != row.name %}<div class="field-hint">{{ row.text }}</div>{% endif %}</td>
+      <td class="row-tools">{% if editable and row.name %}<form method="post" action="/rules" class="inline">{{ csrf_field() }}
         <input type="hidden" name="id" value="{{ r.id }}"><input type="hidden" name="action" value="remove">
         <input type="hidden" name="field" value="{{ b.field }}"><input type="hidden" name="name" value="{{ row.name }}">
         <button type="submit" class="ghost small" title="{{ _('Remove from the rule') }}" aria-label="{{ _('Remove from the rule') }}">×</button></form>{% endif %}</td></tr>
@@ -146,7 +147,7 @@
     <div class="field"><label for="rn-name">{{ _("Name") }}</label><input id="rn-name" type="text" name="name" required maxlength="128"></div>
     <div class="field"><label for="rn-dir">{{ _("Direction") }}</label><select id="rn-dir" name="direction">
       {% for d in ("in", "out", "both") %}<option value="{{ d }}">{{ direction(d) }}</option>{% endfor %}</select></div>
-    <p class="field-hint">{{ _("The rule starts empty, at the bottom of the list: then add objects to its blocks.") }}</p>
+    <p class="field-hint">{{ _("The rule starts empty and turned off, at the bottom of the list: add objects to its blocks, then turn it on.") }}</p>
     <div class="modal-actions">
       <button type="button" class="ghost" data-dialog-cancel>{{ _("Cancel") }}</button>
       <button type="submit">{{ _("OK") }}</button>

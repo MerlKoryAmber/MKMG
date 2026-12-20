@@ -364,15 +364,19 @@ rid=$(sed -n 's#.*[?&]id=\([0-9]*\).*#\1#p' <<<"$loc")
 [[ -n "$rid" ]] && ok "rule created in the web (empty)" || bad "rule create: '$loc'"
 c1=$(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d action=add -d "id=$rid" -d field=from \
   --data-urlencode "name=$NONCE-who" "$CB/rules")
-c2=$(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d action=add -d "id=$rid" -d field=actions -d name=block "$CB/rules")
+c2=skip; [[ "$c1" == 303 && -n "$gid" ]] && \
+  c2=$(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d action=add -d "id=$rid" -d field=actions -d name=block "$CB/rules")
 c3=$(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d action=add -d "id=$rid" -d field=actions -d name=drop "$CB/rules")
 [[ "$c1 $c2 $c3" == "303 303 400" ]] && ok "From and the final action added; a second final action refused" || bad "rule blocks: $c1 $c2 $c3"
 order=(-d "order[]=$rid"); for i in $(sqlv "select id from rules where id <> $rid order by priority desc, name;"); do order+=(-d "order[]=$i"); done
 c4=$(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d action=order "${order[@]}" "$CB/rules")
+c5=$(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d action=props -d "id=$rid" --data-urlencode "name=$NONCE-rule" \
+  -d direction=in -d enabled=1 "$CB/rules")
+[[ "$c5" == 303 && $(sqlv "select enabled from rules where id = $rid;") == t ]] && ok "new rule was off, turned on" || bad "rule on: $c5"
 [[ "$c4" == 303 && $(sqlv "select name from rules order by priority desc, name limit 1;") == "$NONCE-rule" ]] && ok "rule dragged to the top" || bad "rule order: $c4"
 body=$(sqlv "select body::text from rules where id = $rid;")
-grep -q "$NONCE-who" <<<"$body" && grep -q '"block"' <<<"$body" && [[ $(sqlv "select version from rules where id = $rid;") == 3 ]] \
-  && ok "rule keeps From and the action by name, version 3" || bad "rule body: $body"
+grep -q "$NONCE-who" <<<"$body" && grep -q '"block"' <<<"$body" && [[ $(sqlv "select version from rules where id = $rid;") == 4 ]] \
+  && ok "rule keeps From and the action by name, version 4" || bad "rule body: $body"
 [[ $(c_login "$CJA" claude-verify-audit "$CPW") == 303 ]] && ok "auditor signs in" || bad "auditor sign-in"
 TA=$(csrf_of "$CJA" /rules)
 code=$(curl -sk -b "$CJA" -o /dev/null -w '%{http_code}' -d "csrf=$TA" -d action=create --data-urlencode "name=$NONCE-audit" -d direction=in "$CB/rules")

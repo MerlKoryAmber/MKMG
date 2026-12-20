@@ -26,7 +26,7 @@ groups = sa.table("object_groups", sa.column("id", sa.Integer), sa.column("name"
 items = sa.table("object_items", sa.column("id", sa.Integer), sa.column("group_id", sa.Integer),
                  sa.column("type", sa.String), sa.column("value", sa.JSON))
 rules = sa.table("rules", sa.column("id", sa.Integer), sa.column("name", sa.String),
-                 sa.column("body", sa.JSON))
+                 sa.column("body", sa.JSON), sa.column("enabled", sa.Boolean))
 
 
 def _objects(conn) -> dict[str, dict]:
@@ -46,11 +46,14 @@ def upgrade() -> None:
     conn = op.get_bind()
     objects = _objects(conn)
     before = set(objects)
+    taken = {n for (n,) in conn.execute(sa.select(groups.c.name).where(groups.c.kind != actions.KIND))}
     changed = 0
-    for rid, body in conn.execute(sa.select(rules.c.id, rules.c.body)).all():
+    # the order of the rules is the order of the YAML export (priority, name): the same names as an import
+    for rid, body in conn.execute(sa.select(rules.c.id, rules.c.body)
+                                  .order_by(sa.text("priority desc"), rules.c.name)).all():
         body = dict(body or {})
         old = list(body.get("actions") or [])
-        new = actions.to_objects(old, objects)
+        new = actions.to_objects(old, objects, taken)
         if new != old:
             body["actions"] = new
             conn.execute(rules.update().where(rules.c.id == rid).values(body=body))
@@ -74,7 +77,11 @@ def downgrade() -> None:
     for rid, name, body in conn.execute(sa.select(rules.c.id, rules.c.name, rules.c.body)).all():
         body = dict(body or {})
         body["actions"] = actions.resolve(body.get("actions") or [], objects, name)
-        conn.execute(rules.update().where(rules.c.id == rid).values(body=body))
+        values: dict = {"body": body}
+        if not body["actions"]:  # the code before 0008 wants an action: an empty rule comes back off
+            body["actions"] = [{"type": "accept"}]
+            values["enabled"] = False
+        conn.execute(rules.update().where(rules.c.id == rid).values(**values))
     ids = [r[0] for r in conn.execute(sa.select(groups.c.id).where(groups.c.kind == actions.KIND))]
     if ids:
         conn.execute(items.delete().where(items.c.group_id.in_(ids)))

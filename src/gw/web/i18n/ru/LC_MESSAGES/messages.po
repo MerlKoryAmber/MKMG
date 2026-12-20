@@ -2904,9 +2904,6 @@ msgstr ""
 msgid "Shown in the rules, e.g. tag-spam-subject."
 msgstr "Показывается в правилах, например tag-spam-subject."
 
-msgid "The rule starts empty, at the bottom of the list: then add objects to its blocks."
-msgstr "Правило создаётся пустым внизу списка: затем добавьте объекты в его блоки."
-
 msgid "Time of receipt. When objects. Empty: any time."
 msgstr "Время приёма. Объекты «Когда». Пусто — любое время."
 
@@ -2981,4 +2978,10 @@ msgstr "Выберите узел доставки из списка"
 
 msgid "Tag: letters, digits, spaces and . : - only, at most 24 characters"
 msgstr "Метка: только буквы, цифры, пробелы и . : -, не больше 24 символов"
+
+msgid "The rule starts empty and turned off, at the bottom of the list: add objects to its blocks, then turn it on."
+msgstr "Правило создаётся пустым и выключенным внизу списка: добавьте объекты в его блоки, затем включите."
+
+msgid "The rule is off: it does not touch mail. Turn it on when its blocks are ready."
+msgstr "Правило выключено и не трогает почту. Включите, когда блоки готовы."
 

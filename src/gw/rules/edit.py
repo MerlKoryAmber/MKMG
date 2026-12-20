@@ -199,8 +199,9 @@ def _data(row: Rule) -> dict[str, Any]:
 
 
 def create_rule(session: Session, name: str, direction: str, actor: str) -> Rule:
-    """A new rule with nothing in it (it does nothing yet); it runs last until it is dragged up."""
-    row = save_rule(session, {"name": name.strip(), "direction": direction, "priority": 0, "enabled": True,
+    """A new rule with nothing in it, turned off: a half-built rule (a final action before its From / To)
+    never touches mail. It runs last until it is dragged up."""
+    row = save_rule(session, {"name": name.strip(), "direction": direction, "priority": 0, "enabled": False,
                               "actions": []}, actor)
     reorder(session, [r.id for r in ordered(session) if r.id != row.id] + [row.id], actor, audit=False)
     return row

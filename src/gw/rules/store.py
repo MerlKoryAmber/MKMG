@@ -155,8 +155,9 @@ def _actions_to_objects(groups: list[dict], rules: list[dict]) -> None:
     objects = {g["name"]: actions.describe(g["items"][0]["type"], g["items"][0]["value"])
                for g in groups if g["kind"] == actions.KIND and len(g["items"]) == 1}
     before = set(objects)
+    taken = {g["name"] for g in groups if g["kind"] != actions.KIND}
     for r in rules:
-        r["body"]["actions"] = actions.to_objects(r["body"]["actions"], objects)
+        r["body"]["actions"] = actions.to_objects(r["body"]["actions"], objects, taken)
     for name in sorted(set(objects) - before):
         desc = dict(objects[name])
         t = desc.pop("type")

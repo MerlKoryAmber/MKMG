@@ -95,6 +95,9 @@ async def actions_save(request: Request):
     with web(request).factory() as session:
         try:
             if data.get("op") == "delete" and gid is not None:
+                g = session.get(ObjectGroup, gid)
+                if g is None or g.kind != actions.KIND:
+                    raise RuleError("no such group")
                 edit.delete_group(session, gid, actor(p))
                 return back("/objects/action", "deleted")
             type_ = str(data.get("type", ""))

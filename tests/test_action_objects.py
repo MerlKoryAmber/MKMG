@@ -100,3 +100,38 @@ def test_migration_0008_down_and_up_keeps_the_decisions(engine, starter, capsys)
     assert f"rules changed {changed}," in out
     _run(engine, "upgrade")  # a second run changes nothing
     assert "rules changed 0, action objects added 0" in capsys.readouterr().out
+
+
+def test_names_never_clash_with_who_what_when_groups(session):
+    text = OLD.replace("  - {name: claude-u,", "  - {name: tag-t1, kind: what, items: [{type: virus, value: null}]}\n"
+                       "  - {name: claude-u,")
+    store.import_rules(session, text, "test", apply=True)
+    rules = {r.name: r.body["actions"] for r in session.scalars(select(Rule))}
+    assert "tag-t1-2" in rules["B"] and "tag-t1" not in rules["B"]
+    kinds = {g.name: g.kind for g in session.scalars(select(ObjectGroup))}
+    assert kinds["tag-t1"] == "what" and kinds["tag-t1-2"] == "action"
+
+
+def test_migration_0008_with_a_clashing_group_and_an_empty_rule(engine, session, capsys):
+    from gw.db.models_rules import ObjectItem
+
+    session.add(ObjectGroup(name="tag-t1", kind="what", description="", items=[ObjectItem(type="virus", value=None)]))
+    session.add(Rule(name="Old", direction="in", priority=10, enabled=True, version=1,
+                     body={"actions": [{"type": "tag", "tag": "t1"}, {"type": "block"}]}))
+    session.add(Rule(name="Empty", direction="in", priority=5, enabled=True, version=1, body={"actions": []}))
+    session.commit()
+    _run(engine, "upgrade")
+    session.expire_all()
+    old = session.scalars(select(Rule).where(Rule.name == "Old")).one()
+    assert old.body["actions"] == ["tag-t1-2", "block"]
+    _run(engine, "downgrade")
+    session.expire_all()
+    empty = session.scalars(select(Rule).where(Rule.name == "Empty")).one()
+    assert empty.enabled is False and empty.body["actions"] == [{"type": "accept"}]
+    assert session.scalars(select(Rule).where(Rule.name == "Old")).one().body["actions"] == [
+        {"type": "tag", "tag": "t1"}, {"type": "block"}]
+
+
+def test_a_bad_entry_is_a_rule_error():
+    with pytest.raises(RuleError):
+        actions.to_objects([None], {})

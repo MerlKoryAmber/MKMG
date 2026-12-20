@@ -106,8 +106,10 @@ def _detail(session, r: Rule, objects: dict[str, dict[str, Any]], lang: str) -> 
     for field, kind, title in BLOCKS:
         have = body.get(field) or []
         if field == "actions":
-            rows = [{"name": a, "text": action_label(a, objects, lang), "final": _is_final(a, objects)}
-                    for a in have if isinstance(a, str)]
+            rows = [{"name": a if isinstance(a, str) else "", "text": action_label(a, objects, lang),
+                     "final": _is_final(a, objects),
+                     "builtin": not isinstance(a, str) or a in actions.BUILTIN}
+                    for a in have]
             pool = [(n, tr(lbl, lang), "final") for n, (_d, lbl) in actions.BUILTIN.items() if not has_final]
             pool += [(n, action_label(n, objects, lang), "object") for n in sorted(objects)]
         else:
