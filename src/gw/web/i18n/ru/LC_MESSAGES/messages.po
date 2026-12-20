@@ -1,0 +1,1965 @@
+# Russian translations for MK MG.
+# Copyright (C) 2026 ORGANIZATION
+# This file is distributed under the same license as the MK MG project.
+# FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: MK MG VERSION\n"
+"Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
+"POT-Creation-Date: 2026-12-20 04:13+0300\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language: ru\n"
+"Language-Team: ru <LL@li.org>\n"
+"Plural-Forms: nplurals=3; plural=n % 10 == 1 && n % 100 != 11 ? 0 : n % 10 >= 2 && n % 10 <= 4 && (n % 100 "
+"< 12 || n % 100 > 14) ? 1 : 2;\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+msgid "Check timeout"
+msgstr "Таймаут проверки"
+
+msgid "Quarantine retention"
+msgstr "Срок хранения в карантине"
+
+msgid "Spam score: low"
+msgstr "Спам-счёт: низкий"
+
+msgid "Spam score: medium"
+msgstr "Спам-счёт: средний"
+
+msgid "Spam score: high"
+msgstr "Спам-счёт: высокий"
+
+msgid "Default interface language"
+msgstr "Язык интерфейса по умолчанию"
+
+msgid ""
+"Maximum time for one check (spam, antivirus, DNS). A check that does not finish in time defers the message;"
+" it is never lost."
+msgstr "Предел времени одной проверки (спам, антивирус, DNS). Не успела — письмо откладывается, но не теряется."
+
+msgid "How long a message in the spam or attachment quarantine is kept before it is deleted."
+msgstr "Сколько хранится письмо в карантине до удаления."
+
+msgid ""
+"Messages with a SpamAssassin score at or above this: inbound go to the spam quarantine, outbound are "
+"blocked (starter rules)."
+msgstr ""
+"Письма со счётом SpamAssassin не ниже этого: входящие — в карантин спама, исходящие блокируются (стартовые "
+"правила)."
+
+msgid "Inbound messages with a score at or above this go to the spam quarantine (starter rules)."
+msgstr "Входящие письма со счётом не ниже этого попадают в карантин спама (стартовые правила)."
+
+msgid "Inbound messages with a score at or above this are blocked (starter rules)."
+msgstr "Входящие письма со счётом не ниже этого блокируются (стартовые правила)."
+
+msgid "Language of the console for users who have not chosen one."
+msgstr "Язык консоли для пользователей, которые его не выбрали."
+
+msgid "changed from default"
+msgstr "изменено относительно значения по умолчанию"
+
+msgid "web not reachable at"
+msgstr "веб-служба недоступна по адресу"
+
+msgid "stored value is invalid, the default is used"
+msgstr "сохранённое значение недопустимо, действует значение по умолчанию"
+
+msgid "Gateway host name"
+msgstr "Имя хоста шлюза"
+
+msgid ""
+"Fully qualified name the gateway uses in the SMTP greeting. Empty: the system host name, if it is fully "
+"qualified."
+msgstr "Полное имя, которым шлюз представляется в SMTP. Пусто — системное имя хоста, если оно полное."
+
+msgid "Accepted domains"
+msgstr "Принимаемые домены"
+
+msgid ""
+"Domains the gateway accepts inbound mail for on port 25, separated by spaces or commas. Mail for any other "
+"domain is refused."
+msgstr ""
+"Домены, для которых шлюз принимает входящую почту на порту 25, через пробел или запятую. Почта для других "
+"доменов отклоняется."
+
+msgid "Internal mail servers"
+msgstr "Внутренние почтовые серверы"
+
+msgid "Networks allowed to send outbound mail through port 26, separated by spaces or commas."
+msgstr "Сети, которым разрешено отправлять исходящую почту через порт 26, через пробел или запятую."
+
+msgid "Inbound next hop"
+msgstr "Следующий узел для входящих"
+
+msgid "Where checked inbound mail goes, as [host] or [host]:port. Empty: mail waits in the queue."
+msgstr "Куда уходит проверенная входящая почта: [хост] или [хост]:порт. Пусто — почта ждёт в очереди."
+
+msgid "Outbound next hop"
+msgstr "Следующий узел для исходящих"
+
+msgid ""
+"Where checked outbound mail goes, as [host] or [host]:port. Empty: mail waits in the queue (the gateway "
+"does not deliver to the internet by itself)."
+msgstr ""
+"Куда уходит проверенная исходящая почта: [хост] или [хост]:порт. Пусто — почта ждёт в очереди (сам в "
+"интернет шлюз не доставляет)."
+
+msgid "Maximum message size"
+msgstr "Максимальный размер письма"
+
+msgid "Larger messages are refused during the SMTP session."
+msgstr "Письма больше отклоняются ещё в SMTP-сессии."
+
+msgid "Simultaneous connections per IP"
+msgstr "Одновременных подключений с одного IP"
+
+msgid "How many connections one client IP may keep open at once. 0 turns the limit off."
+msgstr "Сколько подключений один IP может держать одновременно. 0 — без ограничения."
+
+msgid "Connections per minute per IP"
+msgstr "Подключений в минуту с одного IP"
+
+msgid "How many new connections one client IP may open per minute. 0 turns the limit off."
+msgstr "Сколько новых подключений один IP может открыть за минуту. 0 — без ограничения."
+
+msgid "Messages per minute per IP"
+msgstr "Писем в минуту с одного IP"
+
+msgid "How many messages one client IP may send per minute. 0 turns the limit off."
+msgstr "Сколько писем один IP может отправить за минуту. 0 — без ограничения."
+
+msgid "DNS blocklists"
+msgstr "Чёрные списки DNS (DNSBL)"
+
+msgid ""
+"Blocklist zones checked when a client connects, separated by spaces or commas; zone*2 gives a list double "
+"weight. Empty: no blocklist check."
+msgstr ""
+"Зоны чёрных списков, проверяемые при подключении, через пробел или запятую; zone*2 — двойной вес. Пусто — "
+"проверки нет."
+
+msgid "Blocklist score to refuse"
+msgstr "Порог отказа по чёрным спискам"
+
+msgid "A client whose combined blocklist score reaches this value is refused."
+msgstr "Клиенту, чей суммарный вес по спискам достиг этого значения, — отказ."
+
+msgid "Check recipients in Active Directory"
+msgstr "Проверять получателей в Active Directory"
+
+msgid "Domain controllers"
+msgstr "Контроллеры домена"
+
+msgid ""
+"Host names of domain controllers, optionally with :port, separated by spaces or commas. They are tried in "
+"order."
+msgstr "Имена контроллеров домена, можно с :порт, через пробел или запятую. Опрашиваются по порядку."
+
+msgid "Connection security"
+msgstr "Защита подключения"
+
+msgid ""
+"How the connection to AD is protected. Without encryption the service account password crosses the network "
+"in clear text: use it only in a lab."
+msgstr ""
+"Как защищено подключение к AD. Без шифрования пароль служебной учётки идёт по сети открытым текстом — "
+"только для лаборатории."
+
+msgid "Search base"
+msgstr "База поиска"
+
+msgid "Where in the directory recipients are searched, e.g. DC=example,DC=local."
+msgstr "Где в каталоге искать получателей, например DC=example,DC=local."
+
+msgid "Service account"
+msgstr "Служебная учётная запись"
+
+msgid ""
+"Read-only account used to search the directory, e.g. svc-mail@example.local. Its password is kept in a file"
+" on the server, not in the database."
+msgstr ""
+"Учётка только на чтение для поиска в каталоге, например svc-mail@example.local. Пароль хранится в файле на "
+"сервере, не в базе."
+
+msgid "AD request timeout"
+msgstr "Тайм-аут запроса к AD"
+
+msgid ""
+"A domain controller that does not answer in time counts as unavailable; the download is retried at the next"
+" interval and the previous list is kept."
+msgstr ""
+"Контроллер, не ответивший вовремя, считается недоступным; выкачка повторяется в следующий раз, прежний "
+"список остаётся."
+
+msgid "MB"
+msgstr "МБ"
+
+msgid "per minute"
+msgstr "в минуту"
+
+msgid ""
+"Inbound mail for an address that is not in the mailbox list downloaded from AD is deferred (450) until the "
+"next download; if that download still lacks the address, it is refused (550)."
+msgstr ""
+"Почта на адрес, которого нет в списке ящиков из AD, откладывается (450) до следующей выкачки; если и она "
+"адреса не дала — отказ (550)."
+
+msgid "Mailbox search filter"
+msgstr "Фильтр поиска ящиков"
+
+msgid ""
+"LDAP filter for the objects whose addresses are downloaded (mail, proxyAddresses, userPrincipalName). Only "
+"addresses in the accepted domains are kept."
+msgstr ""
+"LDAP-фильтр объектов, чьи адреса выкачиваются (mail, proxyAddresses, userPrincipalName). Сохраняются только"
+" адреса принимаемых доменов."
+
+msgid "Mailbox list download interval"
+msgstr "Интервал выкачки списка ящиков"
+
+msgid ""
+"How often the list of mailboxes is downloaded from AD. A new mailbox starts receiving mail after the next "
+"download; until then senders are asked to retry (450)."
+msgstr ""
+"Как часто список ящиков выкачивается из AD. Новый ящик начинает получать почту после следующей выкачки; до "
+"тех пор отправителям отвечают «повторите позже» (450)."
+
+msgid "Maximum age of the mailbox list"
+msgstr "Максимальный возраст списка ящиков"
+
+msgid ""
+"When the last successful download is older than this, mail for addresses that are not in the list is "
+"deferred (450) instead of refused (550)."
+msgstr ""
+"Если последняя удачная выкачка старше этого срока, почта на адреса не из списка откладывается (450), а не "
+"отклоняется (550)."
+
+msgid "Largest allowed drop in the list"
+msgstr "Допустимое уменьшение списка"
+
+msgid ""
+"A download with this many percent fewer addresses than the previous list is refused and the previous list "
+"is kept (protects against a wrong filter or a partial answer)."
+msgstr ""
+"Выкачка, где адресов на столько процентов меньше прежнего, отвергается, прежний список остаётся (защита от "
+"неверного фильтра или неполного ответа)."
+
+msgid "minutes"
+msgstr "минуты"
+
+msgid "hours"
+msgstr "часы"
+
+msgid "%"
+msgstr "%"
+
+msgid "SMTP greeting text"
+msgstr "Текст приветствия SMTP"
+
+msgid "Text after the host name in the SMTP greeting."
+msgstr "Текст после имени хоста в приветствии SMTP."
+
+msgid "HELO checks"
+msgstr "Проверки HELO"
+
+msgid ""
+"Require HELO and turn away clients whose HELO name is not a valid, fully qualified host name."
+msgstr ""
+"Требовать HELO и не принимать клиентов, чьё имя в HELO не является правильным полным именем хоста."
+
+msgid "Check reverse DNS of clients"
+msgstr "Проверять обратную запись DNS клиента"
+
+msgid ""
+"Turn away clients whose IP address has no matching host name in DNS; they are told to retry later (450). Many legitimate small servers fail this check."
+msgstr ""
+"Не принимать клиентов, у IP которых нет соответствующего имени в DNS; им отвечают «повторите позже» (450). Многие честные небольшие серверы эту проверку не проходят."
+
+msgid "Check sender domain in DNS"
+msgstr "Проверять домен отправителя в DNS"
+
+msgid ""
+"Turn away mail whose sender domain has no DNS record; usually answered with 450, retry later."
+msgstr ""
+"Не принимать письма, у домена отправителя которых нет записи в DNS; обычно ответ 450 «повторите позже»."
+
+msgid "International addresses (SMTPUTF8)"
+msgstr "Международные адреса (SMTPUTF8)"
+
+msgid "Accept mail with non-ASCII addresses."
+msgstr "Принимать почту с адресами не в ASCII."
+
+msgid "Inbound SMTP processes"
+msgstr "Процессов SMTP для входящих"
+
+msgid "Most simultaneous inbound SMTP sessions on port 25."
+msgstr "Наибольшее число одновременных входящих SMTP-сессий на порту 25."
+
+msgid "Outbound SMTP processes"
+msgstr "Процессов SMTP для исходящих"
+
+msgid "Most simultaneous outbound SMTP sessions on port 26."
+msgstr "Наибольшее число одновременных SMTP-сессий на порту 26."
+
+msgid "TLS details in Received header"
+msgstr "Сведения TLS в заголовке Received"
+
+msgid "Record the TLS protocol and cipher of the incoming connection in the Received header."
+msgstr "Записывать протокол и шифр TLS входящего подключения в заголовок Received."
+
+msgid "Log TLS sessions"
+msgstr "Журнал сессий TLS"
+
+msgid "Write a summary of each TLS handshake to the mail log."
+msgstr "Писать в почтовый журнал сводку каждого TLS-рукопожатия."
+
+msgid "Delay warning"
+msgstr "Предупреждение о задержке"
+
+msgid "Tell the sender when a message could not be delivered for this long. 0: no warning."
+msgstr "Сообщать отправителю, если письмо не удаётся доставить столько времени. 0 — не сообщать."
+
+msgid "Queue lifetime"
+msgstr "Срок жизни в очереди"
+
+msgid "How long an undeliverable message is retried before it is returned to the sender."
+msgstr "Сколько повторять доставку письма, прежде чем вернуть его отправителю."
+
+msgid "Networks without blocklist check"
+msgstr "Сети без проверки по чёрным спискам"
+
+msgid ""
+"Client networks that are never checked against the blocklists, separated by spaces or commas."
+msgstr ""
+"Сети клиентов, которые никогда не проверяются по чёрным спискам, через пробел или запятую."
+
+msgid "Antivirus check"
+msgstr "Антивирусная проверка"
+
+msgid "Spam check"
+msgstr "Проверка на спам"
+
+msgid "Score every message (inbound and outbound) with SpamAssassin; the score is recorded and added as a header."
+msgstr "Оценивать каждое письмо (входящее и исходящее) SpamAssassin; счёт записывается и добавляется заголовком."
+
+msgid "Largest message for the spam check"
+msgstr "Наибольшее письмо для проверки на спам"
+
+msgid "Larger messages are not scored (spam is rarely large); the verdict says so."
+msgstr "Письма больше не оцениваются (спам редко бывает большим); это видно в вердикте."
+
+msgid "SPF check"
+msgstr "Проверка SPF"
+
+msgid ""
+"Check the sender's SPF record during the SMTP session. Clients in the internal networks and in"
+" the networks without blocklist check are not checked."
+msgstr ""
+"Проверять SPF отправителя во время SMTP-сессии. Клиенты из внутренних сетей и сетей без проверки "
+"по чёрным спискам не проверяются."
+
+msgid "On SPF fail"
+msgstr "При провале SPF"
+
+msgid ""
+"What to do when the sender's domain says the client may not send for it (SPF fail): refuse the message, or "
+"accept it and only record the result."
+msgstr ""
+"Что делать, если домен отправителя запрещает этому клиенту слать от его имени (SPF fail): отказать или "
+"принять и только записать результат."
+
+msgid "Virus signature source"
+msgstr "Источник сигнатур вирусов"
+
+msgid ""
+"Address the signature updater downloads from (https://host/path). The default is Microsoft's public ClamAV "
+"mirror; the official database.clamav.net refuses some countries. Empty: no updates."
+msgstr ""
+"Адрес, откуда обновляются сигнатуры (https://хост/путь). По умолчанию — публичное зеркало ClamAV от "
+"Microsoft; официальный database.clamav.net из некоторых стран не отдаёт. Пусто — без обновлений."
+
+msgid "KB"
+msgstr "КБ"
+
+msgid "Resolver for checks"
+msgstr "Резолвер для проверок"
+
+msgid "Notify sender on block"
+msgstr "Сообщать отправителю о блокировке"
+
+msgid ""
+"When a rule blocks a message, send the sender a non-delivery report. Off by default: spam senders are usually forged, and reports to them land on innocent people."
+msgstr ""
+"Если правило блокирует письмо, отправлять отправителю отчёт о недоставке. По умолчанию выключено, как в "
+"прежний шлюз: адрес отправителя спама обычно подделан, и отчёты получают непричастные люди."
+
+msgid "Dangerous file extensions"
+msgstr "Опасные расширения файлов"
+
+msgid ""
+"Attachments with these extensions match the \"dangerous attachment\" condition of rules (comma-separated, "
+"without the dot)."
+msgstr "Вложения с такими расширениями подходят под условие правил «опасное вложение» (через запятую, без точки)."
+
+msgid "Time zone for rules"
+msgstr "Часовой пояс правил"
+
+msgid "Time zone in which the \"when\" conditions of rules (days, hours) are evaluated."
+msgstr "Часовой пояс, в котором считаются условия «когда» в правилах (дни, часы)."
+
+msgid "Virus quarantine retention"
+msgstr "Срок хранения карантина вирусов"
+
+msgid "How long a message in the virus quarantine is kept before it is deleted."
+msgstr "Сколько хранится письмо в карантине вирусов, прежде чем будет удалено."
+
+msgid "Daily quarantine report"
+msgstr "Ежедневная сводка карантина"
+
+msgid "Once a day, send each recipient with new messages in the spam quarantine a list of them."
+msgstr "Раз в сутки отправлять каждому получателю, у которого есть новые письма в карантине спама, их список."
+
+msgid "Quarantine link address"
+msgstr "Адрес ссылок карантина"
+
+msgid ""
+"Address users open from the daily report (https://host). Empty: the report lists messages without release "
+"links."
+msgstr ""
+"Адрес, который пользователи открывают из ежедневной сводки (https://хост). Пусто — в сводке список писем "
+"без ссылок на выпуск."
+
+msgid "Report sender"
+msgstr "Отправитель сводки"
+
+msgid "Address the daily report and notices come from. Empty: postmaster at the gateway's host name."
+msgstr "Адрес, от которого приходят сводка и уведомления. Пусто — postmaster на имени хоста шлюза."
+
+msgid "Language of messages to users"
+msgstr "Язык писем пользователям"
+
+msgid "Language of the daily report, removed-attachment notices and non-delivery reports."
+msgstr "Язык ежедневной сводки, уведомлений о снятых вложениях и отчётов о недоставке."
+
+msgid "seconds"
+msgstr "секунды"
+
+msgid "days"
+msgstr "дни"
+
+msgid "points"
+msgstr "баллы"
+
+msgid "Session idle timeout"
+msgstr "Тайм-аут бездействия сессии"
+
+msgid "A console or quarantine portal session without activity for this long is signed out."
+msgstr "Сессия консоли или портала карантина без действий дольше этого времени завершается."
+
+msgid "Failed sign-ins before lock"
+msgstr "Неудачных входов до блокировки"
+
+msgid "After this many wrong passwords in a row the account is locked for the lock time."
+msgstr "После стольких неверных паролей подряд учётная запись блокируется на время блокировки."
+
+msgid "Lock time"
+msgstr "Время блокировки"
+
+msgid "How long an account stays locked after too many wrong passwords."
+msgstr "Сколько учётная запись остаётся заблокированной после слишком многих неверных паролей."
+
+msgid "Minimum password length"
+msgstr "Минимальная длина пароля"
+
+msgid "Shortest password allowed for console accounts."
+msgstr "Самый короткий допустимый пароль учётных записей консоли."
+
+msgid "Quarantine portal"
+msgstr "Портал карантина"
+
+msgid ""
+"Let mailbox owners sign in with their Active Directory account to see their own quarantine and personal "
+"welcome and block lists."
+msgstr ""
+"Разрешить владельцам ящиков входить учётной записью Active Directory, чтобы видеть свой карантин и личные "
+"белый и чёрный списки."
+
+#, python-format
+msgid "%(num)d day"
+msgstr "%(num)d день"
+
+#, python-format
+msgid "%(num)d days"
+msgstr "%(num)d дней"
+
+msgid "(no name)"
+msgstr "(без имени)"
+
+msgid "(no subject)"
+msgstr "(без темы)"
+
+msgid "(original kept in quarantine)"
+msgstr "(оригинал сохраняется в карантине)"
+
+msgid "(set; empty: keep)"
+msgstr "(задан; пусто — не менять)"
+
+msgid "0 to 100; a higher number runs first."
+msgstr "От 0 до 100; правило с большим числом выполняется раньше."
+
+msgid "A group is a named set of objects used in rules; inside a group any object matches."
+msgstr "Группа — именованный набор объектов для правил; внутри группы достаточно совпадения любого объекта."
+
+msgid "A threshold setting follows its changes; a number stays fixed."
+msgstr "Порог из настройки меняется вместе с ней; число остаётся неизменным."
+
+msgid "AD group"
+msgstr "Группа AD"
+
+msgid "AD user"
+msgstr "Пользователь AD"
+
+msgid "Accept (deliver)"
+msgstr "Принять (доставить)"
+
+msgid "Action"
+msgstr "Действие"
+
+msgid "Action Objects"
+msgstr "Объекты действий"
+
+msgid "Action or object"
+msgstr "Действие или объект"
+
+msgid "Actions"
+msgstr "Действия"
+
+msgid "Actions are chosen in each rule. This list shows what each action does and which rules use it."
+msgstr ""
+"Действия выбираются в каждом правиле. Здесь видно, что делает каждое действие и какие правила его "
+"используют."
+
+msgid "Actions on messages (release, delete)"
+msgstr "Действия с письмами (выпуск, удаление)"
+
+msgid ""
+"Actions that need root (apply configuration, queue, restarts, certificate, AD password) run as tasks of the"
+" root service."
+msgstr ""
+"Действия, которым нужен root (применение конфигурации, очередь, перезапуски, сертификат, пароль AD), "
+"выполняются как задачи службы root."
+
+msgid "Add"
+msgstr "Добавить"
+
+msgid "Add account"
+msgstr "Добавить учётную запись"
+
+msgid "Add group"
+msgstr "Добавить группу"
+
+msgid "Add header"
+msgstr "Добавить заголовок"
+
+msgid "Add object"
+msgstr "Добавить объект"
+
+msgid "Add rule"
+msgstr "Добавить правило"
+
+msgid "Add sender"
+msgstr "Добавить отправителя"
+
+msgid "Added by"
+msgstr "Кто добавил"
+
+msgid "Added."
+msgstr "Добавлено."
+
+msgid "Address (user@example.org), domain (example.org) or a domain with subdomains (*.example.org)."
+msgstr "Адрес (user@example.org), домен (example.org) или домен с поддоменами (*.example.org)."
+
+msgid ""
+"Address: user@example.org. Domain: example.org, or *.example.org with subdomains. Network: 10.0.0.0/8. AD "
+"user: login, UPN or address. AD group: group name."
+msgstr ""
+"Адрес: user@example.org. Домен: example.org или *.example.org с поддоменами. Сеть: 10.0.0.0/8. Пользователь"
+" AD: логин, UPN или адрес. Группа AD: имя группы."
+
+msgid "Addresses"
+msgstr "Адреса"
+
+msgid "Administration"
+msgstr "Администрирование"
+
+msgid "Administrator"
+msgstr "Администратор"
+
+msgid "All messages of the period by the hour of the day they arrived (console time zone)."
+msgstr "Все письма за период по часу суток, в который они пришли (часовой пояс консоли)."
+
+msgid "An address of the mailbox; the entry applies to all its aliases."
+msgstr "Адрес ящика; запись действует для всех его алиасов."
+
+msgid "Antivirus could not check everything"
+msgstr "Антивирус проверил не всё"
+
+msgid "Apply configuration"
+msgstr "Применить конфигурацию"
+
+msgid "Apply import"
+msgstr "Применить импорт"
+
+msgid "Arrived"
+msgstr "Поступило"
+
+msgid "At least the minimum length from Configuration → Options."
+msgstr "Не короче минимальной длины из «Конфигурация → Параметры»."
+
+msgid "Attachment"
+msgstr "Вложение"
+
+msgid "Attachment Quarantine"
+msgstr "Карантин вложений"
+
+msgid "Attachment content type"
+msgstr "Тип содержимого вложения"
+
+msgid "Attachment file name"
+msgstr "Имя файла вложения"
+
+msgid "Attachment quarantine"
+msgstr "Карантин вложений"
+
+msgid "Attachments"
+msgstr "Вложения"
+
+msgid "Audit Log"
+msgstr "Журнал аудита"
+
+msgid "Auditor"
+msgstr "Аудитор"
+
+msgid "Back"
+msgstr "Назад"
+
+msgid "Became"
+msgstr "Стало"
+
+msgid "Bind password"
+msgstr "Пароль привязки"
+
+msgid "Block"
+msgstr "Заблокировать"
+
+msgid "Blocked"
+msgstr "Заблокировано"
+
+msgid "Blocked (recipients)"
+msgstr "Заблокировано (получатели)"
+
+msgid "Both directions"
+msgstr "Оба направления"
+
+msgid "Cancel"
+msgstr "Отмена"
+
+msgid "Case is ignored. Example for file names: \\.(zip|rar)$"
+msgstr "Регистр не учитывается. Пример для имён файлов: \\.(zip|rar)$"
+
+msgid "Certificate"
+msgstr "Сертификат"
+
+msgid "Certificates"
+msgstr "Сертификаты"
+
+msgid "Change"
+msgstr "Изменить"
+
+msgid "Change. Adds or replaces a header (field and value)."
+msgstr "Изменение. Добавляет или заменяет заголовок (имя и значение)."
+
+msgid ""
+"Change. Removes the attachments the rule's What groups select and adds a notice; the original can be kept "
+"in the attachment quarantine."
+msgstr ""
+"Изменение. Снимает вложения, выбранные группами «Что» правила, и добавляет уведомление; оригинал можно "
+"сохранить в карантине вложений."
+
+msgid "Changes of settings, rules, accounts"
+msgstr "Изменения настроек, правил, учётных записей"
+
+msgid "Changes to the message run first, then the final action. A final action stops the rules for that recipient."
+msgstr ""
+"Сначала выполняются изменения письма, затем финальное действие. Финальное действие останавливает правила "
+"для этого получателя."
+
+msgid "Check"
+msgstr "Проверка"
+
+msgid "Check the file"
+msgstr "Проверить файл"
+
+msgid "Checks"
+msgstr "Проверки"
+
+msgid "Choose file"
+msgstr "Выбрать файл"
+
+msgid "Client"
+msgstr "Клиент"
+
+msgid "Comment"
+msgstr "Комментарий"
+
+msgid "Configuration"
+msgstr "Конфигурация"
+
+msgid "Connection and download"
+msgstr "Подключение и выкачка"
+
+msgid "Console certificate (HTTPS)"
+msgstr "Сертификат консоли (HTTPS)"
+
+msgid "Console for administrators"
+msgstr "Консоль для администраторов"
+
+msgid "Content: spam score, virus, MIME, headers, attachments. Groups are What Objects; any of them matches."
+msgstr "Содержимое: спам-счёт, вирус, MIME, заголовки, вложения. Группы — объекты «Что»; достаточно любой из них."
+
+msgid "DKIM result"
+msgstr "Результат DKIM"
+
+msgid "Dangerous attachment (extension list in settings)"
+msgstr "Опасное вложение (список расширений в настройках)"
+
+msgid "Dashboard"
+msgstr "Сводка"
+
+msgid "Days"
+msgstr "Дни"
+
+msgid "Delete"
+msgstr "Удалить"
+
+msgid "Delete ALL messages from the Postfix queue? None of them will be delivered. This cannot be undone."
+msgstr "Удалить ВСЕ письма из очереди Postfix? Ни одно из них не будет доставлено. Отменить нельзя."
+
+msgid "Delete all messages"
+msgstr "Удалить все письма"
+
+msgid "Delete selected"
+msgstr "Удалить выбранные"
+
+msgid "Delete the selected messages from the queue? They will not be delivered. This cannot be undone."
+msgstr "Удалить выбранные письма из очереди? Они не будут доставлены. Отменить нельзя."
+
+msgid "Delete the selected messages? They cannot be released afterwards."
+msgstr "Удалить выбранные письма? Выпустить их после этого будет нельзя."
+
+msgid "Delete this account? Its sessions end at once."
+msgstr "Удалить учётную запись? Её сессии сразу завершатся."
+
+msgid "Delete this group?"
+msgstr "Удалить группу?"
+
+msgid "Delete this message? It cannot be released afterwards."
+msgstr "Удалить письмо? Выпустить его после этого будет нельзя."
+
+msgid "Delete this rule? Its history stays in the audit log."
+msgstr "Удалить правило? Его история останется в журнале аудита."
+
+msgid "Deleted"
+msgstr "Удалено"
+
+msgid "Deleted."
+msgstr "Удалено."
+
+msgid "Delivered"
+msgstr "Доставлено"
+
+msgid "Delivered (recipients)"
+msgstr "Доставлено (получатели)"
+
+msgid "Description"
+msgstr "Описание"
+
+msgid "Detail"
+msgstr "Подробности"
+
+msgid "Direction"
+msgstr "Направление"
+
+msgid "Domain"
+msgstr "Домен"
+
+msgid "Download now"
+msgstr "Выкачать сейчас"
+
+msgid "Email address"
+msgstr "Адрес электронной почты"
+
+msgid "English"
+msgstr "English"
+
+msgid "Expired"
+msgstr "Истёк срок"
+
+msgid "Export (YAML)"
+msgstr "Экспорт (YAML)"
+
+msgid "Final action"
+msgstr "Финальное действие"
+
+msgid "Final. Delivers the message to this recipient."
+msgstr "Финальное. Доставляет письмо этому получателю."
+
+msgid "Final. Keeps the message, encrypted, in the spam, virus or attachment quarantine."
+msgstr "Финальное. Сохраняет письмо в зашифрованном виде в карантине спама, вирусов или вложений."
+
+msgid ""
+"Final. The recipient does not get the message; a non-delivery report only if the setting \"Notify sender on"
+" block\" is on."
+msgstr ""
+"Финальное. Получатель не получает письмо; отчёт о недоставке — только если включена настройка «Уведомлять "
+"отправителя о блокировке»."
+
+msgid "Flush queue (retry now)"
+msgstr "Протолкнуть очередь (повторить сейчас)"
+
+msgid "Forward to the system resolvers"
+msgstr "Пересылать системным DNS-серверам"
+
+msgid "Fri"
+msgstr "Пт"
+
+msgid "From"
+msgstr "От кого"
+
+msgid "From (time)"
+msgstr "С (время)"
+
+msgid "Gateway"
+msgstr "Шлюз"
+
+msgid "Group"
+msgstr "Группа"
+
+msgid "Groups added"
+msgstr "Добавлено групп"
+
+msgid "Groups changed"
+msgstr "Изменено групп"
+
+msgid "Groups removed"
+msgstr "Удалено групп"
+
+msgid "HH:MM in the rule time zone. When the end is earlier than the start, the frame goes over midnight."
+msgstr "ЧЧ:ММ в часовом поясе правил. Если конец раньше начала, интервал переходит через полночь."
+
+msgid "Header matches"
+msgstr "Заголовок совпадает"
+
+msgid "Header name"
+msgstr "Имя заголовка"
+
+msgid "Headers"
+msgstr "Заголовки"
+
+msgid "Held"
+msgstr "Задержано"
+
+msgid "Helpdesk"
+msgstr "Поддержка"
+
+msgid "Hold selected"
+msgstr "Задержать выбранные"
+
+msgid "Host"
+msgstr "Хост"
+
+msgid "Hourly Distribution"
+msgstr "Распределение по часам"
+
+msgid "I understand these messages contain a virus and release them anyway"
+msgstr "Я понимаю, что в этих письмах вирус, и всё равно выпускаю их"
+
+msgid "I understand this message contains a virus and release it anyway"
+msgstr "Я понимаю, что в письме вирус, и всё равно выпускаю его"
+
+msgid "IP network (senders only)"
+msgstr "IP-сеть (только для отправителей)"
+
+msgid "Import preview: nothing has been changed yet"
+msgstr "Предпросмотр импорта: пока ничего не изменено"
+
+msgid "Import rules (YAML)"
+msgstr "Импорт правил (YAML)"
+
+msgid "In progress"
+msgstr "В обработке"
+
+msgid "Inbound"
+msgstr "Входящие"
+
+msgid "Inbound (from the internet)"
+msgstr "Входящие (из интернета)"
+
+msgid "Inbound: domains of senders. Outbound: domains of recipients."
+msgstr "Входящие: домены отправителей. Исходящие: домены получателей."
+
+msgid ""
+"Inbound: messages received on port 25 (from the internet). Outbound: port 26 (from our mail server). An "
+"inbound rule never sees outbound mail and vice versa."
+msgstr ""
+"Входящие: письма, принятые на порт 25 (из интернета). Исходящие: порт 26 (от нашего почтового сервера). "
+"Правило для входящих никогда не видит исходящие письма, и наоборот."
+
+msgid "Issuer"
+msgstr "Издатель"
+
+msgid "Keep the original in the attachment quarantine"
+msgstr "Сохранить оригинал в карантине вложений"
+
+msgid "Kept until"
+msgstr "Хранится до"
+
+msgid "Key"
+msgstr "Ключ"
+
+msgid "Kind"
+msgstr "Вид"
+
+msgid "LDAP / Active Directory"
+msgstr "LDAP / Active Directory"
+
+msgid "LDAPS (TLS)"
+msgstr "LDAPS (TLS)"
+
+msgid "Language"
+msgstr "Язык"
+
+msgid "Last 24 hours."
+msgstr "Последние 24 часа."
+
+msgid "Last attempt"
+msgstr "Последняя попытка"
+
+msgid "Last error"
+msgstr "Последняя ошибка"
+
+msgid "Last sign-in"
+msgstr "Последний вход"
+
+msgid "Last successful download"
+msgstr "Последняя удачная выкачка"
+
+msgid "Letters, digits, dot, dash and underscore."
+msgstr "Латинские буквы, цифры, точка, дефис и подчёркивание."
+
+msgid "Limit"
+msgstr "Не больше"
+
+msgid "Lines"
+msgstr "Строк"
+
+msgid "Local Users"
+msgstr "Локальные пользователи"
+
+msgid "MIME structure"
+msgstr "Структура MIME"
+
+msgid "Mail Filter"
+msgstr "Почтовый фильтр"
+
+msgid "Mail Proxy"
+msgstr "Почтовый прокси"
+
+msgid "Mail gateway"
+msgstr "Почтовый шлюз"
+
+msgid "Mailbox"
+msgstr "Ящик"
+
+msgid "Mailbox list from Active Directory"
+msgstr "Список ящиков из Active Directory"
+
+msgid "Mailbox owner"
+msgstr "Владелец ящика"
+
+msgid "Mailbox owner? Open your quarantine"
+msgstr "Владелец ящика? Откройте свой карантин"
+
+msgid "Mailboxes from AD"
+msgstr "Ящиков из AD"
+
+msgid "Megabytes"
+msgstr "Мегабайт"
+
+msgid "Message"
+msgstr "Письмо"
+
+msgid "Messages"
+msgstr "Письма"
+
+msgid ""
+"Messages Postfix has not delivered yet: deferred (waiting for a retry), active, held. A message is never "
+"removed without a record."
+msgstr ""
+"Письма, которые Postfix ещё не доставил: отложенные (ждут повтора), активные, задержанные. Письмо никогда "
+"не удаляется без записи."
+
+msgid "Messages by SpamAssassin score."
+msgstr "Письма по счёту SpamAssassin."
+
+msgid "Messages per day"
+msgstr "Писем в день"
+
+msgid "Messages per hour"
+msgstr "Писем в час"
+
+msgid "Mon"
+msgstr "Пн"
+
+msgid "My blocklist"
+msgstr "Мой чёрный список"
+
+msgid "My welcomelist"
+msgstr "Мой белый список"
+
+msgid "Name"
+msgstr "Имя"
+
+msgid "Names"
+msgstr "Имена"
+
+msgid "Networks"
+msgstr "Сети"
+
+msgid "New account"
+msgstr "Новая учётная запись"
+
+msgid "New group"
+msgstr "Новая группа"
+
+msgid "New password"
+msgstr "Новый пароль"
+
+msgid "New password (empty: keep)"
+msgstr "Новый пароль (пусто — не менять)"
+
+msgid "New rule"
+msgstr "Новое правило"
+
+msgid "No certificate found."
+msgstr "Сертификат не найден."
+
+msgid "No data for this period."
+msgstr "Нет данных за период."
+
+msgid "No file chosen"
+msgstr "Файл не выбран"
+
+msgid "No groups yet."
+msgstr "Групп пока нет."
+
+msgid "No lines (or the journal is not readable)."
+msgstr "Строк нет (или журнал недоступен для чтения)."
+
+msgid ""
+"No rules. Without rules a message with a virus or broken MIME is held in the Postfix queue (stage 2 "
+"behaviour)."
+msgstr "Правил нет. Без правил письмо с вирусом или битым MIME задерживается в очереди Postfix (поведение этапа 2)."
+
+msgid "No tasks yet."
+msgstr "Задач пока нет."
+
+msgid "None (continue with the next rule)"
+msgstr "Нет (перейти к следующему правилу)"
+
+msgid "None (plain LDAP)"
+msgstr "Нет (обычный LDAP)"
+
+msgid "Not allowed"
+msgstr "Нет доступа"
+
+msgid "Nothing found."
+msgstr "Ничего не найдено."
+
+msgid "Nothing selected:"
+msgstr "Ничего не выбрано:"
+
+msgid "Nothing was saved: correct the marked fields."
+msgstr "Ничего не сохранено: исправьте отмеченные поля."
+
+msgid "Now"
+msgstr "Сейчас"
+
+msgid "Object"
+msgstr "Объект"
+
+msgid "Objects"
+msgstr "Объекты"
+
+msgid "Off"
+msgstr "Выключено"
+
+msgid "On"
+msgstr "Включено"
+
+msgid "Only mark (header)"
+msgstr "Только пометить (заголовок)"
+
+msgid "Open"
+msgstr "Открыть"
+
+msgid "Optional. Headers starting with X-MKMG- belong to the gateway."
+msgstr "Необязательно. Заголовки, начинающиеся с X-MKMG-, принадлежат шлюзу."
+
+msgid "Options"
+msgstr "Параметры"
+
+msgid "Outbound"
+msgstr "Исходящие"
+
+msgid "Outbound (from our mail server)"
+msgstr "Исходящие (от нашего почтового сервера)"
+
+msgid "Output"
+msgstr "Вывод"
+
+msgid "Own recursive resolver"
+msgstr "Свой рекурсивный DNS"
+
+msgid ""
+"PEM certificate (with the chain) and its unencrypted PEM key. They are checked to match, then the console "
+"restarts with them."
+msgstr ""
+"Сертификат PEM (с цепочкой) и его незашифрованный ключ PEM. Проверяется, что они подходят друг другу, затем"
+" консоль перезапускается с ними."
+
+msgid "Password"
+msgstr "Пароль"
+
+msgid "Password changed."
+msgstr "Пароль изменён."
+
+msgid "Password of the bind account"
+msgstr "Пароль учётной записи привязки"
+
+msgid "Period"
+msgstr "Период"
+
+msgid "Ports"
+msgstr "Порты"
+
+msgid "Postfix log"
+msgstr "Журнал Postfix"
+
+msgid "Postfix queue"
+msgstr "Очередь Postfix"
+
+msgid "Postfix queue id"
+msgstr "Идентификатор в очереди Postfix"
+
+msgid "Priority"
+msgstr "Приоритет"
+
+msgid "Quarantine"
+msgstr "Карантин"
+
+msgid "Quarantine Manager"
+msgstr "Менеджер карантина"
+
+msgid "Quarantine of your mailbox"
+msgstr "Карантин вашего ящика"
+
+msgid "Quarantined"
+msgstr "В карантине"
+
+msgid "Quarantined (recipients)"
+msgstr "В карантине (получатели)"
+
+msgid "Queue"
+msgstr "Очередь"
+
+msgid "Queue id"
+msgstr "Идентификатор в очереди"
+
+msgid "Queues"
+msgstr "Очереди"
+
+msgid "Received"
+msgstr "Получено"
+
+msgid "Receiver"
+msgstr "Получатель"
+
+msgid "Recipient"
+msgstr "Получатель"
+
+msgid "Recipients"
+msgstr "Получатели"
+
+msgid "Recipients and reason"
+msgstr "Получатели и причина"
+
+msgid ""
+"Recipients: the envelope recipient (RCPT TO), not the To: header. The decision is made for every recipient "
+"separately."
+msgstr ""
+"Получатели: получатель конверта (RCPT TO), не заголовок To:. Решение принимается для каждого получателя "
+"отдельно."
+
+msgid "Regular expression"
+msgstr "Регулярное выражение"
+
+msgid "Regular expression (whole address)"
+msgstr "Регулярное выражение (весь адрес)"
+
+msgid "Reject"
+msgstr "Отклонять"
+
+msgid "Relay Domains"
+msgstr "Домены пересылки"
+
+msgid "Relaying"
+msgstr "Пересылка"
+
+msgid "Release"
+msgstr "Выпустить"
+
+msgid "Release a message with a virus to its recipient?"
+msgstr "Выпустить письмо с вирусом получателю?"
+
+msgid "Release selected"
+msgstr "Выпустить выбранные"
+
+msgid "Release selected from hold"
+msgstr "Снять задержку с выбранных"
+
+msgid "Released"
+msgstr "Выпущено"
+
+msgid "Released."
+msgstr "Выпущено."
+
+msgid "Remove"
+msgstr "Убрать"
+
+msgid "Remove attachments"
+msgstr "Снять вложения"
+
+msgid "Remove attachments selected by the What groups (file type, name, dangerous extension)"
+msgstr "Снять вложения, выбранные группами «Что» (тип файла, имя, опасное расширение)"
+
+msgid "Remove this object from the group?"
+msgstr "Убрать объект из группы?"
+
+msgid "Remove this sender from the list?"
+msgstr "Убрать отправителя из списка?"
+
+msgid "Renaming carries the new name into every rule that uses the group."
+msgstr "При переименовании новое имя попадает во все правила, где используется группа."
+
+msgid "Request sent. The result appears under Administration → Tasks."
+msgstr "Запрос отправлен. Результат — в «Администрирование → Задачи»."
+
+msgid "Requeue selected"
+msgstr "Поставить выбранные в очередь заново"
+
+msgid "Restart"
+msgstr "Перезапустить"
+
+msgid "Restart this service? Mail waits in the queue meanwhile."
+msgstr "Перезапустить службу? Почта тем временем ждёт в очереди."
+
+msgid "Result"
+msgstr "Результат"
+
+msgid "Role"
+msgstr "Роль"
+
+msgid "Roles: Administrator — everything; Quarantine Manager — quarantines and personal"
+" lists; Auditor — reads everything, changes nothing; Helpdesk — Auditor plus quarantines."
+msgstr "Роли: Администратор — всё; Менеджер карантина — карантины и личные списки; "
+"Аудитор — читает всё, ничего не меняет; Поддержка — Аудитор плюс карантины."
+
+msgid "Rule"
+msgstr "Правило"
+
+msgid "Rule is on"
+msgstr "Правило включено"
+
+msgid "Rules added"
+msgstr "Добавлено правил"
+
+msgid "Rules changed"
+msgstr "Изменено правил"
+
+msgid "Rules imported."
+msgstr "Правила импортированы."
+
+msgid "Rules removed"
+msgstr "Удалено правил"
+
+msgid ""
+"Rules run by priority, the higher number first. A final action (accept, block, quarantine) stops the rules "
+"for that recipient. The decision is made for every recipient separately; an empty field means any."
+msgstr ""
+"Правила выполняются по приоритету, большее число — раньше. Финальное действие (принять, заблокировать, в "
+"карантин) останавливает правила для этого получателя. Решение принимается для каждого получателя отдельно; "
+"пустое поле означает «любой»."
+
+msgid "Rules that matched"
+msgstr "Сработавшие правила"
+
+msgid "SPF result"
+msgstr "Результат SPF"
+
+msgid "Sat"
+msgstr "Сб"
+
+msgid "Save"
+msgstr "Сохранить"
+
+msgid "Save password"
+msgstr "Сохранить пароль"
+
+msgid "Saved."
+msgstr "Сохранено."
+
+msgid "Saving also applies the mail service configuration (a root task)."
+msgstr "Сохранение также применяет конфигурацию почтовых служб (задача root)."
+
+msgid "Score"
+msgstr "Счёт"
+
+msgid "Search"
+msgstr "Найти"
+
+msgid "Select all"
+msgstr "Выбрать все"
+
+msgid "Sender"
+msgstr "Отправитель"
+
+msgid "Senders on a personal blocklist get +100 to the spam score, for that mailbox only."
+msgstr "Отправители из личного чёрного списка получают +100 к спам-счёту — только для этого ящика."
+
+msgid ""
+"Senders on a personal welcomelist get −100 to the spam score, for that mailbox only. Viruses and dangerous "
+"attachments are still caught."
+msgstr ""
+"Отправители из личного белого списка получают −100 к спам-счёту — только для этого ящика. Вирусы и опасные "
+"вложения по-прежнему ловятся."
+
+msgid "Senders: the envelope sender (MAIL FROM), not the From: header. Groups are Who Objects; any of them matches."
+msgstr ""
+"Отправители: отправитель конверта (MAIL FROM), не заголовок From:. Группы — объекты «Кто»; достаточно любой"
+" из них."
+
+msgid "Service"
+msgstr "Служба"
+
+msgid "Services"
+msgstr "Службы"
+
+msgid "Show"
+msgstr "Показать"
+
+msgid "Sign in"
+msgstr "Войти"
+
+msgid "Sign in to the console"
+msgstr "Вход в консоль"
+
+msgid "Sign out"
+msgstr "Выйти"
+
+msgid "Size"
+msgstr "Размер"
+
+msgid "Some messages could not be handled now; they stay in the quarantine."
+msgstr "Часть писем сейчас обработать не удалось; они остаются в карантине."
+
+msgid "Spam"
+msgstr "Спам"
+
+msgid "Spam Detector"
+msgstr "Детектор спама"
+
+msgid "Spam Quarantine"
+msgstr "Карантин спама"
+
+msgid "Spam Scores"
+msgstr "Спам-счёт"
+
+msgid "Spam quarantine"
+msgstr "Карантин спама"
+
+msgid "Spam score"
+msgstr "Спам-счёт"
+
+msgid "Spam score at least"
+msgstr "Спам-счёт не ниже"
+
+msgid "Split by recipient"
+msgstr "Разделено по получателям"
+
+msgid "StartTLS"
+msgstr "StartTLS"
+
+msgid "State"
+msgstr "Состояние"
+
+msgid "Statistics"
+msgstr "Статистика"
+
+msgid "Stored only in a root-owned file on the gateway, never in the database or shown again."
+msgstr "Хранится только в файле root на шлюзе — не в базе и больше нигде не показывается."
+
+msgid "Subject"
+msgstr "Тема"
+
+msgid "Sun"
+msgstr "Вс"
+
+msgid "TLS"
+msgstr "TLS"
+
+msgid "Task"
+msgstr "Задача"
+
+msgid "Text"
+msgstr "Текст"
+
+msgid ""
+"The direction of a message is decided by the port it arrives on, never by its addresses. The ports are "
+"fixed."
+msgstr "Направление письма определяется портом приёма, а не адресами. Порты фиксированы."
+
+msgid "The file matches the current rules."
+msgstr "Файл совпадает с текущими правилами."
+
+msgid "The file replaces the whole rule set. First you see what would change; nothing is saved until you apply."
+msgstr "Файл заменяет весь набор правил. Сначала показывается, что изменится; до применения ничего не сохраняется."
+
+msgid "The list is empty."
+msgstr "Список пуст."
+
+msgid "The message cannot be shown now."
+msgstr "Письмо сейчас нельзя показать."
+
+msgid "The message could not be handled now. It stays in the quarantine; try again later."
+msgstr "Сейчас не получилось. Письмо остаётся в карантине; попробуйте позже."
+
+msgid "The quarantine is empty."
+msgstr "Карантин пуст."
+
+msgid "The queue could not be read:"
+msgstr "Не удалось прочитать очередь:"
+
+msgid "The queue is empty."
+msgstr "Очередь пуста."
+
+msgid "The rule set will be replaced by the file: rules and groups not in the file are removed. Continue?"
+msgstr "Набор правил будет заменён файлом: правила и группы, которых нет в файле, будут удалены. Продолжить?"
+
+msgid "The text is cut off here."
+msgstr "Дальше текст обрезан."
+
+msgid "Thu"
+msgstr "Чт"
+
+msgid "Time frame"
+msgstr "Интервал времени"
+
+msgid "Time of receipt. Groups are When Objects."
+msgstr "Время приёма письма. Группы — объекты «Когда»."
+
+msgid "Times are in the console time zone (Configuration → Options)."
+msgstr "Время — в часовом поясе консоли («Конфигурация → Параметры»)."
+
+msgid "To"
+msgstr "Кому"
+
+msgid "To (time)"
+msgstr "По (время)"
+
+msgid "Top receivers"
+msgstr "Чаще всего получают"
+
+msgid "Top senders"
+msgstr "Чаще всего отправляют"
+
+msgid "Tracking Center"
+msgstr "Центр отслеживания"
+
+msgid "Tue"
+msgstr "Вт"
+
+msgid "Turn off"
+msgstr "Выключить"
+
+msgid "Turn on"
+msgstr "Включить"
+
+msgid "Type"
+msgstr "Тип"
+
+msgid "Upload"
+msgstr "Загрузить"
+
+msgid "Upload a PEM certificate and its unencrypted PEM key."
+msgstr "Загрузите сертификат PEM и его незашифрованный ключ PEM."
+
+msgid "Upload a certificate"
+msgstr "Загрузить сертификат"
+
+msgid "Used by rules"
+msgstr "Используется в правилах"
+
+msgid "Used by rules:"
+msgstr "Используется в правилах:"
+
+msgid "Used when the final action is Quarantine."
+msgstr "Используется, если финальное действие — «Карантин»."
+
+msgid "User"
+msgstr "Пользователь"
+
+msgid "User Blocklist"
+msgstr "Чёрный список пользователей"
+
+msgid "User Management"
+msgstr "Управление пользователями"
+
+msgid "User Welcomelist"
+msgstr "Белый список пользователей"
+
+msgid "User name"
+msgstr "Имя пользователя"
+
+msgid "Valid until"
+msgstr "Действует до"
+
+msgid "Value"
+msgstr "Значение"
+
+msgid "Value; __SCORE__ and __SUBJECT__ are replaced"
+msgstr "Значение; __SCORE__ и __SUBJECT__ подставляются"
+
+msgid "Version"
+msgstr "Версия"
+
+msgid "Versions"
+msgstr "Версии"
+
+msgid "Virus"
+msgstr "Вирус"
+
+msgid "Virus Charts"
+msgstr "Вирусы"
+
+msgid "Virus Detector"
+msgstr "Детектор вирусов"
+
+msgid "Virus Quarantine"
+msgstr "Карантин вирусов"
+
+msgid "Virus found"
+msgstr "Найден вирус"
+
+msgid "Virus quarantine"
+msgstr "Карантин вирусов"
+
+msgid "Viruses"
+msgstr "Вирусы"
+
+msgid "Viruses found, by name."
+msgstr "Найденные вирусы по названию."
+
+msgid "Was"
+msgstr "Было"
+
+msgid "Wed"
+msgstr "Ср"
+
+msgid "What"
+msgstr "Что"
+
+msgid "What Objects"
+msgstr "Объекты «Что»"
+
+msgid "What it does"
+msgstr "Что делает"
+
+msgid "When"
+msgstr "Когда"
+
+msgid "When Objects"
+msgstr "Объекты «Когда»"
+
+msgid "Who"
+msgstr "Кто"
+
+msgid "Who Objects"
+msgstr "Объекты «Кто»"
+
+msgid "Windows (domain) account"
+msgstr "Учётная запись Windows (домена)"
+
+msgid "Write the Postfix, SpamAssassin, ClamAV and DNS files from the settings and reload them?"
+msgstr "Записать файлы Postfix, SpamAssassin, ClamAV и DNS из настроек и перечитать их?"
+
+msgid "Your role can view rules but not change them."
+msgstr "Ваша роль может просматривать правила, но не менять их."
+
+msgid "Your role can view the configuration but not change it."
+msgstr "Ваша роль может просматривать конфигурацию, но не менять её."
+
+msgid "Your role does not allow this page or action."
+msgstr "Ваша роль не даёт доступа к этой странице или действию."
+
+msgid "any content"
+msgstr "любое содержимое"
+
+msgid "any recipient"
+msgstr "любой получатель"
+
+msgid "any sender"
+msgstr "любой отправитель"
+
+msgid "any time"
+msgstr "в любое время"
+
+msgid "bytes"
+msgstr "байт"
+
+msgid "done"
+msgstr "выполнено"
+
+msgid "downloaded"
+msgstr "выкачано"
+
+msgid "empty: matches nothing"
+msgstr "пусто: ничему не соответствует"
+
+msgid "expired"
+msgstr "истёк"
+
+msgid "failed"
+msgstr "ошибка"
+
+msgid "not set"
+msgstr "не задан"
+
+msgid "port"
+msgstr "порт"
+
+msgid "self-signed"
+msgstr "самоподписанный"
+
+msgid "shown as plain text: links and images are not opened"
+msgstr "показан как простой текст: ссылки и картинки не открываются"
+
+msgid "the number above"
+msgstr "число выше"
+
+msgid "waiting"
+msgstr "ожидает"
+
+msgid "Русский"
+msgstr "Русский"
+
+msgid "Added to a personal blocklist"
+msgstr "Добавлено в личный чёрный список"
+
+msgid "Added to a personal welcomelist"
+msgstr "Добавлено в личный белый список"
+
+msgid "Apply the configuration"
+msgstr "Применить конфигурацию"
+
+msgid "Being delivered"
+msgstr "Доставляется"
+
+msgid "Change the AD password"
+msgstr "Сменить пароль AD"
+
+msgid "Console account added"
+msgstr "Учётная запись консоли добавлена"
+
+msgid "Console account changed"
+msgstr "Учётная запись консоли изменена"
+
+msgid "Console account deleted"
+msgstr "Учётная запись консоли удалена"
+
+msgid "Console account locked after failed sign-ins"
+msgstr "Учётная запись консоли заблокирована после неудачных входов"
+
+msgid "Deferred (will retry)"
+msgstr "Отложено (будет повтор)"
+
+msgid "Delete queued messages"
+msgstr "Удалить письма из очереди"
+
+msgid "Download the mailbox list from AD"
+msgstr "Скачать список ящиков из AD"
+
+msgid "Flush the queue"
+msgstr "Повторить доставку очереди"
+
+msgid "Hold queued messages"
+msgstr "Задержать письма в очереди"
+
+msgid ""
+"How the gateway's own resolver (used by blocklists, SPF and the spam check) finds answers. Own recursive "
+"resolver asks the internet directly (recommended, many blocklists refuse public resolvers). "
+"Forward to the system resolvers is for networks that intercept DNS."
+msgstr ""
+"Как собственный резолвер шлюза (для чёрных списков DNS, SPF и проверки на спам) получает ответы. "
+"«Собственный рекурсивный резолвер» спрашивает интернет напрямую (рекомендуется, многие чёрные "
+"списки не отвечают публичным резолверам). «Пересылка на системные резолверы» — для сетей, где DNS "
+"перехватывается."
+
+msgid "Incoming"
+msgstr "Входящая"
+
+msgid "Install a certificate"
+msgstr "Установить сертификат"
+
+msgid "Local submission"
+msgstr "Локальная отправка"
+
+msgid "Message ID"
+msgstr "Идентификатор письма"
+
+msgid "Object group deleted"
+msgstr "Группа объектов удалена"
+
+msgid "Object group saved"
+msgstr "Группа объектов сохранена"
+
+msgid "On hold"
+msgstr "Задержано"
+
+msgid "Page out of date"
+msgstr "Страница устарела"
+
+msgid "Release held messages"
+msgstr "Отпустить задержанные письма"
+
+msgid "Removed from a personal blocklist"
+msgstr "Удалено из личного чёрного списка"
+
+msgid "Removed from a personal welcomelist"
+msgstr "Удалено из личного белого списка"
+
+msgid "Requeue messages"
+msgstr "Поставить письма в очередь заново"
+
+msgid "Restart a service"
+msgstr "Перезапустить службу"
+
+msgid "Rule deleted"
+msgstr "Правило удалено"
+
+msgid "Rule saved"
+msgstr "Правило сохранено"
+
+msgid ""
+"Scan every message with ClamAV. What happens to a message with a virus is decided by the rules (starter "
+"set: virus quarantine). Content above the scanner's size limits is marked as only partly scanned, never as "
+"clean."
+msgstr ""
+"Проверять каждое письмо ClamAV. Что делать с письмом с вирусом, решают правила (стартовый набор: вирусный "
+"карантин). Содержимое сверх лимитов сканера помечается как проверенное частично, но никогда как чистое."
+
+msgid "Server task"
+msgstr "Задача на сервере"
+
+msgid "Setting changed"
+msgstr "Настройка изменена"
+
+msgid "Status"
+msgstr "Состояние"
+
+msgid "Syslog"
+msgstr "Системный журнал"
+
+msgid "Tasks"
+msgstr "Задачи"
+
+msgid "This form is out of date or was opened in another sign-in. Reload the page and try again."
+msgstr "Форма устарела или открыта в другом сеансе входа. Обновите страницу и повторите."
+
+msgid "broken (structure)"
+msgstr "битая (структура)"
+
+msgid "correct"
+msgstr "корректная"
+
+msgid "fail"
+msgstr "не пройдена"
+
+msgid "minor defects"
+msgstr "мелкие дефекты"
+
+msgid "neutral"
+msgstr "нейтрально"
+
+msgid "no record"
+msgstr "нет записи"
+
+msgid "pass"
+msgstr "пройдена"
+
+msgid "permanent error"
+msgstr "постоянная ошибка"
+
+msgid "soft fail"
+msgstr "мягкий отказ"
+
+msgid "temporary error"
+msgstr "временная ошибка"
+
+msgid "A message with a virus is released only by an administrator who ticks the confirmation box"
+msgstr "Письмо с вирусом выпускает только администратор, отметив галочку подтверждения"
+
+#, python-brace-format
+msgid "A user named {name} already exists"
+msgstr "Пользователь {name} уже есть"
+
+msgid "Any"
+msgstr "Любой"
+
+#, python-brace-format
+msgid "At least {min}"
+msgstr "Не меньше {min}"
+
+#, python-brace-format
+msgid "At most {max}"
+msgstr "Не больше {max}"
+
+msgid "Choose a role from the list"
+msgstr "Выберите роль из списка"
+
+msgid "Choose one of the offered values"
+msgstr "Выберите одно из предложенных значений"
+
+msgid "Enter a number"
+msgstr "Введите число"
+
+msgid "Invalid value"
+msgstr "Недопустимое значение"
+
+#, python-brace-format
+msgid "Keep the order: {order}"
+msgstr "Соблюдайте порядок: {order}"
+
+msgid "Line breaks are not allowed"
+msgstr "Переводы строк не допускаются"
+
+#, python-brace-format
+msgid "No user named {name}"
+msgstr "Нет пользователя {name}"
+
+msgid "Not saved"
+msgstr "Не сохранено"
+
+msgid "Select"
+msgstr "Выбрать"
+
+msgid "The last enabled administrator cannot be removed, disabled or demoted"
+msgstr "Последнего включённого администратора нельзя удалить, выключить или понизить"
+
+#, python-brace-format
+msgid "The password must be at least {n} characters long"
+msgstr "Пароль должен быть не короче {n} символов"
+
+msgid "User name: letters, digits, dot, dash and underscore; up to 64 characters"
+msgstr "Имя пользователя: буквы, цифры, точка, дефис и подчёркивание; до 64 символов"
+
+msgid "Wrong user name or password, or the account is locked for a while after failed attempts."
+msgstr "Неверное имя пользователя или пароль, либо учётная запись временно заблокирована после неудачных попыток."
+
+msgid "a rule may have only one final action (accept, block or quarantine)"
+msgstr "у правила может быть только одно финальное действие (принять, заблокировать или в карантин)"
+
+msgid "a rule needs at least one action"
+msgstr "правилу нужно хотя бы одно действие"
+
+msgid "choose a result"
+msgstr "выберите результат"
+
+msgid "choose an object type"
+msgstr "выберите тип объекта"
+
+msgid "command line"
+msgstr "командная строка"
+
+msgid "expected a mapping with 'groups' and 'rules'"
+msgstr "ожидается словарь с разделами 'groups' и 'rules'"
+
+msgid "header needs field and value"
+msgstr "для заголовка нужны имя поля и значение"
+
+msgid "header: X-MKMG-* headers belong to the gateway"
+msgstr "заголовок: заголовки X-MKMG-* принадлежат шлюзу"
+
+msgid "no such group"
+msgstr "нет такой группы"
+
+msgid "no such rule"
+msgstr "нет такого правила"
+
+msgid "priority must be a number 0..100"
+msgstr "приоритет — число от 0 до 100"
+
+msgid "quarantine needs a kind"
+msgstr "для карантина нужен его тип"
+
+msgid "quarantine portal"
+msgstr "портал карантина"
+
+msgid "spam score: a number or a threshold setting"
+msgstr "спам-счёт: число или настройка порога"
+
+msgid "the kind of a group (who / what / when) cannot change"
+msgstr "тип группы (кто / что / когда) менять нельзя"
+
+msgid "unknown final action"
+msgstr "неизвестное финальное действие"
+
+msgid "OK"
+msgstr "ОК"
+
+#, python-brace-format
+msgid "A group named {name} already exists"
+msgstr "Группа {name} уже есть"
+
+msgid "Enter an address (user@example.org), a domain (example.org) or *.example.org"
+msgstr "Укажите адрес (user@example.org), домен (example.org) или *.example.org"
+
+msgid "Invalid value: check the format described under the field"
+msgstr "Недопустимое значение: проверьте формат по пояснению под полем"
+
+msgid "Python"
+msgstr "Python"
+
+msgid "The file is not valid YAML"
+msgstr "Файл — не корректный YAML"
+
+#, python-brace-format
+msgid "The group {name} is used by rules: {rules}"
+msgstr "Группу {name} используют правила: {rules}"
+

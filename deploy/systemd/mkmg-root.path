@@ -1,0 +1,9 @@
+[Unit]
+Description=MK MG: watch for console requests that need root
+
+[Path]
+PathExistsGlob=/var/lib/mkmg/requests/*.json
+Unit=mkmg-root.service
+
+[Install]
+WantedBy=multi-user.target

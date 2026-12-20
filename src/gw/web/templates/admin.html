@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field, tabs as tabbar, confirm_button with context %}
+{% block content %}
+{{ tabbar(tabs, tab) }}
+{% if tab == "status" %}
+<div class="cols">
+  <div class="card"><h2>{{ _("Gateway") }}</h2>
+    <table class="grid kv">
+      <tr><td>{{ _("Version") }}</td><td>{{ info.version }}</td></tr>
+      <tr><td>{{ _("Host") }}</td><td>{{ info.host }}</td></tr>
+      <tr><td>{{ _("Python") }}</td><td>{{ info.python }}</td></tr>
+    </table>
+  </div>
+  <div class="card"><h2>{{ _("Services") }}</h2>
+    <table class="grid kv">{% for name, state in services %}<tr><td>{{ name }}</td><td><span class="badge {{ 'ok' if state == 'active' else 'err' }}">{{ state }}</span></td></tr>{% endfor %}</table>
+  </div>
+</div>
+{% elif tab == "services" %}
+<div class="table-wrap">
+<table class="grid">
+  <thead><tr><th>{{ _("Service") }}</th><th>{{ _("State") }}</th><th></th></tr></thead>
+  <tbody>
+  {% for name, state in services %}
+  <tr><td>{{ name }}</td><td><span class="badge {{ 'ok' if state == 'active' else 'err' }}">{{ state }}</span></td>
+    <td>{% if can_act and name in restartable %}
+      <form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="restart"><input type="hidden" name="service" value="{{ name }}">
+        {{ confirm_button(_("Restart"), _("Restart this service? Mail waits in the queue meanwhile."), danger=False, cls="ghost small") }}</form>
+    {% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if can_act %}
+<form method="post" class="actions">{{ csrf_field() }}<input type="hidden" name="action" value="apply">
+  {{ confirm_button(_("Apply configuration"), _("Write the Postfix, SpamAssassin, ClamAV and DNS files from the settings and reload them?"), danger=False, cls="ghost") }}
+</form>
+{% endif %}
+{% elif tab == "syslog" %}
+<form method="get" class="toolbar">
+  <input type="hidden" name="tab" value="syslog">
+  <div class="field"><label for="l-unit">{{ _("Service") }}</label>
+    <select id="l-unit" name="unit">{% for u in units %}<option value="{{ u }}"{% if u == unit %} selected{% endif %}>{{ u }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="l-n">{{ _("Lines") }}</label><input id="l-n" type="number" name="lines" value="{{ lines }}" min="10" max="2000"></div>
+  <button type="submit" class="ghost">{{ _("Show") }}</button>
+</form>
+<pre class="log">{% for ln in log %}{{ ln }}
+{% else %}{{ _("No lines (or the journal is not readable).") }}{% endfor %}</pre>
+{% else %}
+<p class="muted">{{ _("Actions that need root (apply configuration, queue, restarts, certificate, AD password) run as tasks of the root service.") }}</p>
+<div class="table-wrap">
+<table class="grid">
+  <thead><tr><th>{{ _("Task") }}</th><th>{{ _("Kind") }}</th><th>{{ _("Who") }}</th><th>{{ _("Result") }}</th><th>{{ _("Output") }}</th></tr></thead>
+  <tbody>
+  {% for t in tasks %}
+  <tr><td class="mono">{{ t.id }}</td><td>{{ task_label(t.kind or "") }}</td><td>{{ t.actor or "" }}</td>
+    <td>{% if t.state == "pending" %}<span class="badge">{{ _("waiting") }}</span>{% elif t.rc == 0 %}<span class="badge ok">{{ _("done") }}</span>{% else %}<span class="badge err">{{ _("failed") }} ({{ t.rc }})</span>{% endif %}</td>
+    <td><pre class="mono">{{ t.output or "" }}</pre></td></tr>
+  {% else %}<tr><td colspan="5" class="muted">{{ _("No tasks yet.") }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

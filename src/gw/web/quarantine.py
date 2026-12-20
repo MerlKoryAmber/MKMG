@@ -18,27 +18,47 @@ from gw.quarantine import store as qstore
 from gw.settings import SettingsService
 
 T = {
-    "en": {"title": "Quarantined message", "from": "From", "subject": "Subject", "to": "To",
-           "release": "Release to my mailbox", "delete": "Delete", "released": "The message was released.",
-           "deleted": "The message was deleted.", "gone": "This link is not valid any more.",
-           "virus": "A message with a virus cannot be released here. Contact your administrator.",
-           "state": "This message was already handled ({state}).",
-           "failed": "The message could not be handled now. It stays in the quarantine; try again later."},
-    "ru": {"title": "Письмо в карантине", "from": "От", "subject": "Тема", "to": "Кому",
-           "release": "Доставить в мой ящик", "delete": "Удалить", "released": "Письмо доставлено.",
-           "deleted": "Письмо удалено.", "gone": "Ссылка больше не действует.",
-           "virus": "Письмо с вирусом нельзя выпустить здесь. Обратитесь к администратору.",
-           "state": "С этим письмом уже работали ({state}).",
-           "failed": "Сейчас не получилось. Письмо остаётся в карантине; попробуйте позже."},
+    "en": {
+        "title": "Quarantined message",
+        "from": "From",
+        "subject": "Subject",
+        "to": "To",
+        "release": "Release to my mailbox",
+        "delete": "Delete",
+        "released": "The message was released.",
+        "deleted": "The message was deleted.",
+        "gone": "This link is not valid any more.",
+        "virus": "A message with a virus cannot be released here. Contact your administrator.",
+        "state": "This message was already handled ({state}).",
+        "failed": "The message could not be handled now. It stays in the quarantine; try again later.",
+    },
+    "ru": {
+        "title": "Письмо в карантине",
+        "from": "От",
+        "subject": "Тема",
+        "to": "Кому",
+        "release": "Доставить в мой ящик",
+        "delete": "Удалить",
+        "released": "Письмо доставлено.",
+        "deleted": "Письмо удалено.",
+        "gone": "Ссылка больше не действует.",
+        "virus": "Письмо с вирусом нельзя выпустить здесь. Обратитесь к администратору.",
+        "state": "С этим письмом уже работали ({state}).",
+        "failed": "Сейчас не получилось. Письмо остаётся в карантине; попробуйте позже.",
+    },
 }
 
 
 def _page(lang: str, body: str, status: int = 200) -> HTMLResponse:
     title = html.escape(T[lang]["title"])
-    return HTMLResponse(f"<!doctype html><html lang=\"{lang}\"><head><meta charset=\"utf-8\">"
-                        f"<meta name=\"robots\" content=\"noindex\"><title>{title}</title></head>"
-                        f"<body style=\"font-family:sans-serif;max-width:40em;margin:2em auto\">"
-                        f"<h1>{title}</h1>{body}</body></html>", status_code=status)
+    return HTMLResponse(
+        f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">'
+        f'<meta name="robots" content="noindex"><title>{title}</title>'
+        f'<link rel="stylesheet" href="/static/style.css"></head>'
+        f'<body><main class="content narrow"><div class="card">'
+        f"<h1>{title}</h1>{body}</div></main></body></html>",
+        status_code=status,
+    )
 
 
 def router(session_factory, vault: Callable[[], qstore.Vault]) -> APIRouter:
@@ -64,14 +84,18 @@ def router(session_factory, vault: Callable[[], qstore.Vault]) -> APIRouter:
             if item is None:
                 return _page(lang, f"<p>{html.escape(problem)}</p>", 404)
             t, e = T[lang], html.escape
-            fields = ((t["from"], item.sender or "<>"), (t["to"], item.recipient),
-                      (t["subject"], item.subject or "-"))
+            fields = (
+                (t["from"], item.sender or "<>"),
+                (t["to"], item.recipient),
+                (t["subject"], item.subject or "-"),
+            )
             rows = "".join(f"<tr><th align=left>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in fields)
             forms = "".join(
-                f"<form method=post action=\"/quarantine/{e(token)}\" "
-                f"style=\"display:inline;margin-right:1em\">"
+                f'<form method=post action="/quarantine/{e(token)}" '
+                f'class="inline">'
                 f"<input type=hidden name=action value={a}><button type=submit>{e(t[a])}</button></form>"
-                for a in ("release", "delete"))
+                for a in ("release", "delete")
+            )
             return _page(lang, f"<table>{rows}</table><p>{forms}</p>")
 
     @r.post("/quarantine/{token}")

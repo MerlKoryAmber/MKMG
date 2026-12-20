@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field, confirm_button with context %}
+{% block content %}
+{% if qerr %}<div class="flash err">{{ _("The queue could not be read:") }} {{ qerr }}</div>{% endif %}
+<p class="muted">{{ _("Messages Postfix has not delivered yet: deferred (waiting for a retry), active, held. A message is never removed without a record.") }}</p>
+<form method="post">
+  {{ csrf_field() }}
+  {% if can_act %}
+  <div class="actions">
+    <button type="submit" name="action" value="flush" class="ghost">{{ _("Flush queue (retry now)") }}</button>
+    <button type="submit" name="action" value="requeue" class="ghost">{{ _("Requeue selected") }}</button>
+    <button type="submit" name="action" value="hold" class="ghost">{{ _("Hold selected") }}</button>
+    <button type="submit" name="action" value="release" class="ghost">{{ _("Release selected from hold") }}</button>
+    {{ confirm_button(_("Delete selected"), _("Delete the selected messages from the queue? They will not be delivered. This cannot be undone."), name="action", value="delete") }}
+    {{ confirm_button(_("Delete all messages"), _("Delete ALL messages from the Postfix queue? None of them will be delivered. This cannot be undone."), name="action", value="delete_all") }}
+  </div>
+  {% endif %}
+  <div class="table-wrap">
+  <table class="grid">
+    <thead><tr>{% if can_act %}<th><input type="checkbox" data-select-all="ids[]" aria-label="{{ _('Select all') }}"></th>{% endif %}
+      <th>{{ _("Queue") }}</th><th>{{ _("Queue id") }}</th><th>{{ _("Arrived") }}</th><th>{{ _("Size") }}</th><th>{{ _("Sender") }}</th><th>{{ _("Recipients and reason") }}</th></tr></thead>
+    <tbody>
+    {% for m in items %}
+    <tr>{% if can_act %}<td><input type="checkbox" name="ids[]" value="{{ m.queue_id }}" aria-label="{{ m.queue_id }}"></td>{% endif %}
+      <td>{{ queue_label(m.queue) }}</td><td class="mono">{{ m.queue_id }}</td><td>{{ when(m.arrived, True) }}</td><td>{{ m.size }}</td><td>{{ m.sender or "<>" }}</td>
+      <td>{% for a, why in m.recipients %}{{ a }}{% if why %} — <span class="muted">{{ why }}</span>{% endif %}<br>{% endfor %}</td></tr>
+    {% else %}<tr><td colspan="7" class="muted">{{ _("The queue is empty.") }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+</form>
+{% endblock %}

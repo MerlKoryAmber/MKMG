@@ -1,0 +1,239 @@
+"""Sign-in and sign-out: console accounts and the quarantine portal (AD password, ADR-0013 п. 5–6)."""
+
+from __future__ import annotations
+
+import secrets
+import threading
+import time
+
+from fastapi import APIRouter, Request
+from fastapi.responses import RedirectResponse
+
+from gw.i18n import LANGUAGES, tr
+from gw.mail import ad
+from gw.settings import SettingsService
+from gw.web import auth, nav
+from gw.web.core import COOKIE, back, form, need, principal, render, web
+
+
+class _Throttle:
+    """Failed portal sign-ins per name (in memory, one console process): the console's limits apply."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._fails: dict[str, tuple[int, float]] = {}
+
+    def locked(self, name: str) -> bool:
+        with self._lock:
+            _n, until = self._fails.get(name.strip().lower(), (0, 0.0))
+            return until > time.monotonic()
+
+    def record(self, name: str, ok: bool, max_failures: int, minutes: int) -> None:
+        key = name.strip().lower()
+        with self._lock:
+            if ok:
+                self._fails.pop(key, None)
+                return
+            n, _until = self._fails.get(key, (0, 0.0))
+            n += 1
+            self._fails[key] = (0, time.monotonic() + minutes * 60) if n >= max_failures else (n, 0.0)
+            if len(self._fails) > LIMIT:  # bounded memory under a spray of names: never drop a running lock
+                now = time.monotonic()
+                for k in [k for k, (_n, until) in self._fails.items() if until <= now]:
+                    if len(self._fails) <= LIMIT // 2:
+                        break
+                    del self._fails[k]
+
+
+LIMIT = 10000
+PORTAL_THROTTLE = _Throttle()
+router = APIRouter()
+
+
+def _safe_next(value: str, default: str) -> str:
+    # only paths of this site (no //host, no scheme)
+    return value if value.startswith("/") and not value.startswith("//") and "\\" not in value else default
+
+
+def _set_cookie(resp, request: Request, token: str, lang: str) -> None:
+    secure = web(request).secure_cookies
+    resp.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=secure, path="/")
+    resp.set_cookie("mkmg_lang", lang, samesite="strict", secure=secure, path="/", max_age=365 * 86400)
+
+
+@router.get("/")
+def root(request: Request):
+    p = principal(request)
+    if p is None:
+        return RedirectResponse("/login", status_code=303)
+    return RedirectResponse("/portal" if p.kind == "portal" else nav.first_page(p.can), status_code=303)
+
+
+@router.get("/login")
+def login_page(request: Request, next: str = ""):
+    from gw.web.core import _lang_of
+
+    lang = _lang_of(request, web(request))
+    return render(
+        request,
+        "login.html",
+        None,
+        tr("Sign in to the console", lang),
+        action="/login",
+        next=next,
+        name="",
+        label_name=tr("User name", lang),
+        other_href="/portal/login",
+        other_label=tr("Mailbox owner? Open your quarantine", lang),
+    )
+
+
+@router.post("/login")
+async def login(request: Request):
+    data = await request.form()
+    name, password = str(data.get("name", "")), str(data.get("password", ""))
+    lang = str(data.get("lang", "en"))
+    lang = lang if lang in LANGUAGES else "en"
+    with web(request).factory() as session:
+        user = auth.login_console(session, name, password)
+        if isinstance(user, str):
+            # one text for a wrong password and a lock: the answer does not confirm that an account exists
+            text = tr("Wrong user name or password, or the account is locked for a while after "
+                      "failed attempts.", lang)
+            request.state.principal = None
+            return render(
+                request,
+                "login.html",
+                None,
+                tr("Sign in to the console", lang),
+                status=401,
+                action="/login",
+                next=str(data.get("next", "")),
+                name=name,
+                error=text,
+                label_name=tr("User name", lang),
+                other_href="/portal/login",
+                other_label=tr("Mailbox owner? Open your quarantine", lang),
+            )
+        lang = user.language or lang
+        token = auth.new_session(session, "console", user.name, user.role, lang)
+        can = auth.Principal("console", user.name, user.role, lang, "").can
+    resp = RedirectResponse(_safe_next(str(data.get("next", "")), nav.first_page(can)), status_code=303)
+    _set_cookie(resp, request, token, lang)
+    return resp
+
+
+@router.post("/logout")
+async def logout(request: Request):
+    p = principal(request)
+    if p is not None:
+        await form(request, p)
+        with web(request).factory() as session:
+            auth.end_session(session, request.cookies.get(COOKIE))
+    resp = RedirectResponse("/login", status_code=303)
+    resp.delete_cookie(COOKIE, path="/")
+    return resp
+
+
+@router.post("/lang")
+async def set_lang(request: Request):
+    p = principal(request)
+    if p is None:
+        return RedirectResponse("/login", status_code=303)
+    data = await form(request, p)
+    lang = data.get("lang") if data.get("lang") in LANGUAGES else "en"
+    with web(request).factory() as session:
+        auth.set_language(session, request.cookies.get(COOKIE), lang)
+    resp = RedirectResponse(
+        request.headers.get("referer", "/") if _same_site(request) else "/", status_code=303
+    )
+    resp.set_cookie(
+        "mkmg_lang",
+        lang,
+        samesite="strict",
+        secure=web(request).secure_cookies,
+        path="/",
+        max_age=365 * 86400,
+    )
+    return resp
+
+
+def _same_site(request: Request) -> bool:
+    ref = request.headers.get("referer", "")
+    return ref.startswith(str(request.base_url))
+
+
+# --- portal -------------------------------------------------------------------------------------------------
+@router.get("/portal/login")
+def portal_login_page(request: Request):
+    from gw.web.core import _lang_of
+
+    lang = _lang_of(request, web(request))
+    return render(
+        request,
+        "login.html",
+        None,
+        tr("Quarantine of your mailbox", lang),
+        action="/portal/login",
+        next="",
+        name="",
+        label_name=tr("Windows (domain) account", lang),
+        other_href="/login",
+        other_label=tr("Console for administrators", lang),
+    )
+
+
+@router.post("/portal/login")
+async def portal_login(request: Request):
+    data = await request.form()
+    name, password = str(data.get("name", "")).strip(), str(data.get("password", ""))
+    lang = str(data.get("lang", "en"))
+    lang = lang if lang in LANGUAGES else "en"
+    w = web(request)
+    with w.factory() as session:
+        s = SettingsService(session)
+        owner = auth.portal_owner(session, name) if s.get("web.portal") == "on" else None
+        ok = False
+        # one counter per account: its SAM and UPN lead to the same key (sign-in by AD login, ADR-0013 п. 6)
+        key = owner.dn if owner is not None else name
+        if not PORTAL_THROTTLE.locked(key):
+            bind = w.extra.get("ad_bind") or ad.user_bind
+            servers = tuple(x.strip() for x in s.get("ad.servers").replace(";", ",").split(",") if x.strip())
+            # an unknown name costs the same AD round trip (a name that cannot exist): no timing hint
+            upn = (owner.upn if owner is not None and owner.upn
+                   else f"mkmg-no-such-user-{secrets.token_hex(8)}@invalid")
+            ok = bind(servers, s.get("ad.security"), s.get("ad.timeout_seconds"), upn, password)
+            ok = ok and owner is not None and bool(owner.upn)
+            PORTAL_THROTTLE.record(key, ok, s.get("web.login_max_failures"), s.get("web.lockout_minutes"))
+        if not ok:
+            request.state.principal = None
+            return render(
+                request,
+                "login.html",
+                None,
+                tr("Quarantine of your mailbox", lang),
+                status=401,
+                action="/portal/login",
+                next="",
+                name=name,
+                error=tr("Wrong user name or password, or the account is locked for a while after "
+                         "failed attempts.", lang),
+                label_name=tr("Windows (domain) account", lang),
+                other_href="/login",
+                other_label=tr("Console for administrators", lang),
+            )
+        token = auth.new_session(session, "portal", owner.upn, "user", lang, owner_dn=owner.dn)
+    resp = RedirectResponse("/portal", status_code=303)
+    _set_cookie(resp, request, token, lang)
+    return resp
+
+
+@router.post("/portal/logout")
+async def portal_logout(request: Request):
+    p = need(request, "portal")
+    await form(request, p)
+    with web(request).factory() as session:
+        auth.end_session(session, request.cookies.get(COOKIE))
+    resp = back("/portal/login")
+    resp.delete_cookie(COOKIE, path="/")
+    return resp

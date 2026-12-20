@@ -1,0 +1,174 @@
+"""Console plumbing: templates with gettext (Babel catalog), sign-in check, rights, CSRF, time in МСК."""
+
+from __future__ import annotations
+
+import hmac
+import subprocess
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from functools import lru_cache
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from fastapi import Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from jinja2 import Environment, PackageLoader, select_autoescape
+from sqlalchemy.orm import Session, sessionmaker
+
+from gw import __version__
+from gw.i18n import LANGUAGES, Translations, tr
+from gw.settings import SettingsService
+from gw.web import auth, nav
+
+COOKIE = "mkmg_session"
+# messages after a redirect: ?ok=<key>; only these keys are shown (no text from the URL reaches the page)
+FLASH = {
+    "saved": "Saved.",
+    "deleted": "Deleted.",
+    "released": "Released.",
+    "requested": "Request sent. The result appears under Administration → Tasks.",
+    "imported": "Rules imported.",
+    "added": "Added.",
+    "password": "Password changed.",
+}
+
+
+class LoginRequired(Exception):
+    def __init__(self, portal: bool = False) -> None:
+        self.portal = portal
+
+
+class StaleForm(Exception):
+    """The form's CSRF token does not match the session (an old page or another sign-in)."""
+
+
+class Forbidden(Exception):
+    pass
+
+
+@dataclass
+class Web:
+    factory: sessionmaker[Session]
+    vault: Callable[[], Any] | None
+    data_dir: str
+    secure_cookies: bool = False
+    run: Callable[..., Any] = subprocess.run  # postqueue, systemctl, journalctl (tests replace it)
+    sendmail: str = "/usr/sbin/sendmail"
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+def web(request: Request) -> Web:
+    return request.app.state.web
+
+
+@lru_cache(maxsize=4)
+def _env(lang: str) -> Environment:
+    env = Environment(
+        loader=PackageLoader("gw.web", "templates"),
+        autoescape=select_autoescape(["html"]),
+        extensions=["jinja2.ext.i18n"],
+        trim_blocks=True,
+        lstrip_blocks=True,
+    )
+    env.install_gettext_translations(Translations(lang), newstyle=True)
+    from gw.web import labels
+
+    env.globals.update(
+        audit_label=lambda code: labels.audit_action(code, lang),
+        task_label=lambda kind: labels.task(kind, lang),
+        queue_label=lambda name: labels.queue(name, lang),
+        audit_value=labels.value,
+        setting_label=lambda key: labels.setting(key, lang),
+        who=lambda raw: labels.actor(raw, lang),
+        result_label=lambda code: labels.result(code, lang),
+    )
+    return env
+
+
+def fmt_time(value: datetime | None, tz: ZoneInfo, lang: str, seconds: bool = False) -> str:
+    if value is None:
+        return "—"
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    local = value.astimezone(tz)
+    pattern = ("%d.%m.%Y %H:%M" if lang == "ru" else "%Y-%m-%d %H:%M") + (":%S" if seconds else "")
+    # no line breaks inside a date in narrow table columns: non-breaking space and hyphen
+    return local.strftime(pattern).replace(" ", "\u00a0").replace("-", "\u2011")
+
+
+def render(
+    request: Request, template: str, p: auth.Principal | None, title: str = "", status: int = 200, **ctx: Any
+) -> HTMLResponse:
+    w = web(request)
+    lang = p.language if p is not None else _lang_of(request, w)
+    with w.factory() as session:
+        tz = ZoneInfo(SettingsService(session).get("rules.timezone"))
+    path = request.url.path
+    top, child = nav.find(path)
+    data = {
+        "p": p,
+        "lang": lang,
+        "languages": LANGUAGES,
+        "title": title,
+        "path": path,
+        "version": __version__,
+        "tree": nav.visible(p.can) if p is not None and p.kind == "console" else [],
+        "nav_top": top,
+        "nav_child": child,
+        "csrf": p.csrf if p is not None else "",
+        "flash_ok": tr(FLASH[k], lang) if (k := request.query_params.get("ok")) in FLASH else "",
+        "t": lambda s: tr(s, lang),
+        "when": lambda d, s=False: fmt_time(d, tz, lang, s),
+        "role_label": lambda r: tr(auth.ROLE_LABELS.get(r, r), lang),
+        **ctx,
+    }
+    return HTMLResponse(_env(lang).get_template(template).render(**data), status_code=status)
+
+
+def _lang_of(request: Request, w: Web) -> str:
+    lang = request.query_params.get("lang") or request.cookies.get("mkmg_lang")
+    if lang in LANGUAGES:
+        return lang
+    with w.factory() as session:
+        return SettingsService(session).get("ui.default_language")
+
+
+def principal(request: Request) -> auth.Principal | None:
+    cached = getattr(request.state, "principal", "unset")
+    if cached != "unset":
+        return cached
+    with web(request).factory() as session:
+        p = auth.find_session(session, request.cookies.get(COOKIE))
+    request.state.principal = p
+    return p
+
+
+def need(request: Request, perm: str) -> auth.Principal:
+    p = principal(request)
+    if p is None or (p.kind == "portal") != (perm == "portal"):
+        raise LoginRequired(portal=perm == "portal")
+    if not p.can(perm):
+        raise Forbidden()
+    return p
+
+
+async def form(request: Request, p: auth.Principal) -> dict[str, Any]:
+    """The posted form after the CSRF check (every change in the console goes through here)."""
+    data = await request.form()
+    token = str(data.get("csrf", ""))
+    if not token or not hmac.compare_digest(token, p.csrf):
+        raise StaleForm()
+    out: dict[str, Any] = {}
+    for key in data:
+        values = data.getlist(key)
+        out[key] = values if len(values) > 1 or key.endswith("[]") else values[0]
+    return out
+
+
+def back(path: str, ok: str | None = None) -> RedirectResponse:
+    return RedirectResponse(path + (f"?ok={ok}" if ok else ""), status_code=303)
+
+
+def actor(p: auth.Principal) -> str:
+    return f"web:{p.name}" if p.kind == "console" else f"portal:{p.name}"

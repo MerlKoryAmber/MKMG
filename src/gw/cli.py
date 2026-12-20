@@ -6,7 +6,7 @@
     mkmg settings set KEY VALUE [--actor NAME]
     mkmg health
     mkmg web
-    (mail commands: see gw.cli_mail)
+    (mail commands: see gw.cli_mail; rules and quarantine: gw.cli_rules; console: gw.cli_console)
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import sys
 import urllib.error
 import urllib.request
 
-from gw import __version__, cli_mail, cli_rules, config
+from gw import __version__, cli_console, cli_mail, cli_rules, config
 from gw.db import make_engine, make_session_factory, upgrade_to_head
 from gw.i18n import LANGUAGES, tr
 from gw.quarantine.store import QuarantineError
@@ -118,11 +118,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("web", help="run the web service").set_defaults(func=cmd_web)
     cli_mail.add_parsers(sub)
     cli_rules.add_parsers(sub)
+    cli_console.add_parsers(sub)
     return p
 
 
 # Commands that only touch the database: as root they are re-run as the service user (peer auth).
-DB_COMMANDS = ("settings", "db", "ad", "rules", "quarantine")
+DB_COMMANDS = ("settings", "db", "ad", "rules", "quarantine", "users")
 
 
 def _reexec_as_service_user(argv: list[str], args: argparse.Namespace) -> int:

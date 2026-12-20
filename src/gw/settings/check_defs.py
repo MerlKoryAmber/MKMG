@@ -11,7 +11,7 @@ CHECK_DEFS = [
         label="Antivirus check",
         hint="Scan every message with ClamAV. What happens to a message with a virus is decided by the "
              "rules (starter set: virus quarantine). Content above the scanner's size limits is marked "
-             "partial, not clean.",
+             "as only partly scanned, never as clean.",
         type=str, default="on", choices=("on", "off"),
     ),
     SettingDef(
@@ -44,9 +44,9 @@ CHECK_DEFS = [
     SettingDef(
         key="dns.mode",
         label="Resolver for checks",
-        hint="How the gateway's own resolver (used by blocklists, SPF and the spam check) finds answers: "
-             "recursive asks the internet directly (recommended, many blocklists refuse public "
-             "resolvers); forward sends queries to the host's resolvers, for networks that intercept DNS.",
+        hint="How the gateway's own resolver (used by blocklists, SPF and the spam check) finds answers. "
+             "Own recursive resolver asks the internet directly (recommended, many blocklists "
+             "refuse public resolvers). Forward to the system resolvers is for networks that intercept DNS.",
         type=str, default="recursive", choices=("recursive", "forward"),
     ),
     SettingDef(

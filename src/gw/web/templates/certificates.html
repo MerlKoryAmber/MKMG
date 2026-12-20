@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field, file_pick with context %}
+{% block content %}
+<div class="card">
+  <h2>{{ _("Console certificate (HTTPS)") }}</h2>
+  {% if info %}
+  <table class="grid kv">
+    <tr><td>{{ _("Subject") }}</td><td>{{ info.subject }}</td></tr>
+    <tr><td>{{ _("Names") }}</td><td>{{ info.names or "—" }}</td></tr>
+    <tr><td>{{ _("Issuer") }}</td><td>{{ info.issuer }}{% if info.self_signed %} <span class="badge warn">{{ _("self-signed") }}</span>{% endif %}</td></tr>
+    <tr><td>{{ _("Valid until") }}</td><td>{{ when(info.not_after) }}{% if info.expired %} <span class="badge err">{{ _("expired") }}</span>{% endif %}</td></tr>
+  </table>
+  {% else %}<p class="muted">{{ _("No certificate found.") }}</p>{% endif %}
+</div>
+{% if editable %}
+<form method="post" enctype="multipart/form-data" class="card">
+  {{ csrf_field() }}
+  <h2>{{ _("Upload a certificate") }}</h2>
+  <p class="field-hint">{{ _("PEM certificate (with the chain) and its unencrypted PEM key. They are checked to match, then the console restarts with them.") }}</p>
+  <div class="field"><label>{{ _("Certificate") }}</label>{{ file_pick("cert", ".pem,.crt,.cer") }}</div>
+  <div class="field"><label>{{ _("Key") }}</label>{{ file_pick("key", ".pem,.key") }}</div>
+  <button type="submit">{{ _("Upload") }}</button>
+</form>
+{% endif %}
+{% endblock %}

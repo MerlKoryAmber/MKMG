@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <p>{{ text }}</p>
+  {% if href %}<p><a href="{{ href }}">{{ link_label }}</a></p>{% endif %}
+</div>
+{% endblock %}

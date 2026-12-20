@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field, tabs as tabbar, setting, confirm_button with context %}
+{% block content %}
+{{ tabbar(tabs, tab) }}
+{% if tab == "local" %}
+<p class="muted">{{ _("Roles: Administrator — everything; Quarantine Manager — quarantines and personal lists; Auditor — reads everything, changes nothing; Helpdesk — Auditor plus quarantines.") }}</p>
+<div class="table-wrap">
+<table class="grid">
+  <thead><tr><th>{{ _("User") }}</th><th>{{ _("Role") }}</th><th>{{ _("State") }}</th><th>{{ _("Comment") }}</th><th>{{ _("Last sign-in") }}</th>{% if editable %}<th>{{ _("Change") }}</th>{% endif %}</tr></thead>
+  <tbody>
+  {% for u in users %}
+  <tr>
+    <td>{{ u.name }}</td><td>{{ role_label(u.role) }}</td>
+    <td>{% if u.enabled %}<span class="badge ok">{{ _("On") }}</span>{% else %}<span class="badge">{{ _("Off") }}</span>{% endif %}</td>
+    <td>{{ u.comment }}</td><td>{{ when(u.last_login_at) }}</td>
+    {% if editable %}
+    <td>
+      <form method="post" class="toolbar">
+        {{ csrf_field() }}<input type="hidden" name="action" value="update"><input type="hidden" name="name" value="{{ u.name }}">
+        <select name="role" aria-label="{{ _('Role') }}">{% for r in roles %}<option value="{{ r }}"{% if r == u.role %} selected{% endif %}>{{ role_label(r) }}</option>{% endfor %}</select>
+        <label class="check-row"><input type="checkbox" name="enabled" value="1"{% if u.enabled %} checked{% endif %}> {{ _("On") }}</label>
+        <input type="text" name="comment" value="{{ u.comment }}" placeholder="{{ _('Comment') }}" aria-label="{{ _('Comment') }}">
+        <input type="password" name="password" placeholder="{{ _('New password (empty: keep)') }}" autocomplete="new-password" aria-label="{{ _('New password') }}">
+        <button type="submit" class="small">{{ _("Save") }}</button>
+      </form>
+      {% if u.name != p.name %}
+      <form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{ u.name }}">
+        {{ confirm_button(_("Delete"), _("Delete this account? Its sessions end at once."), cls="small") }}</form>
+      {% endif %}
+    </td>
+    {% endif %}
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if editable %}
+<form method="post" class="card spaced">
+  {{ csrf_field() }}<input type="hidden" name="action" value="add">
+  <h2>{{ _("New account") }}</h2>
+  <div class="field"><label for="u-name">{{ _("User name") }}</label><input id="u-name" type="text" name="name" required maxlength="64">
+    <div class="field-hint">{{ _("Letters, digits, dot, dash and underscore.") }}</div></div>
+  <div class="field"><label for="u-role">{{ _("Role") }}</label><select id="u-role" name="role">{% for r in roles %}<option value="{{ r }}">{{ role_label(r) }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="u-pw">{{ _("Password") }}</label><input id="u-pw" type="password" name="password" required autocomplete="new-password">
+    <div class="field-hint">{{ _("At least the minimum length from Configuration → Options.") }}</div></div>
+  <div class="field"><label for="u-c">{{ _("Comment") }}</label><input id="u-c" type="text" name="comment"></div>
+  <button type="submit">{{ _("Add account") }}</button>
+</form>
+{% endif %}
+{% else %}
+<div class="card">
+  <h2>{{ _("Mailbox list from Active Directory") }}</h2>
+  <table class="grid kv">
+    <tr><td>{{ _("Addresses") }}</td><td>{{ count }}</td></tr>
+    <tr><td>{{ _("Last successful download") }}</td><td>{{ when(state.last_ok_at) }}</td></tr>
+    <tr><td>{{ _("Last attempt") }}</td><td>{{ when(state.last_attempt_at) }}</td></tr>
+    <tr><td>{{ _("Last error") }}</td><td>{{ state.last_error or "—" }}</td></tr>
+  </table>
+  {% if edit_config %}
+  <form method="post" action="/config/users?tab=ldap" class="actions">{{ csrf_field() }}<input type="hidden" name="action" value="ad_sync">
+    <button type="submit" class="ghost">{{ _("Download now") }}</button></form>
+  {% endif %}
+</div>
+<form method="post" action="/config/users?tab=ldap">
+  {{ csrf_field() }}<input type="hidden" name="action" value="ad_save">
+  <fieldset class="settings-section"><legend>{{ _("Connection and download") }}</legend>
+    {% for f in fields %}{{ setting(f, edit_config) }}{% endfor %}
+  </fieldset>
+  {% if edit_config %}<div class="actions"><button type="submit">{{ _("Save") }}</button></div>{% endif %}
+</form>
+{% if edit_config %}
+<form method="post" action="/config/users?tab=ldap" class="card">
+  {{ csrf_field() }}<input type="hidden" name="action" value="ad_secret">
+  <h2>{{ _("Bind password") }}</h2>
+  <div class="field"><label for="ad-pw">{{ _("Password of the bind account") }}</label>
+    <input id="ad-pw" type="password" name="password" autocomplete="new-password" placeholder="{% if secret_set %}•••••••• {{ _('(set; empty: keep)') }}{% else %}{{ _('not set') }}{% endif %}">
+    <div class="field-hint">{{ _("Stored only in a root-owned file on the gateway, never in the database or shown again.") }}</div></div>
+  <button type="submit">{{ _("Save password") }}</button>
+</form>
+{% endif %}
+{% endif %}
+{% endblock %}

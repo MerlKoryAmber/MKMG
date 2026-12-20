@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} — MK MG</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="login-page">
+  <form class="login-box" method="post" action="{{ action }}">
+    <div class="brand-title">MK <span>MG</span></div>
+    <p class="muted">{{ title }}</p>
+    {% if error %}<div class="flash err">{{ error }}</div>{% endif %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <div class="field">
+      <label for="login-name">{{ label_name }}</label>
+      <input id="login-name" type="text" name="name" autocomplete="username" autofocus required value="{{ name }}">
+    </div>
+    <div class="field">
+      <label for="login-pw">{{ _("Password") }}</label>
+      <input id="login-pw" type="password" name="password" autocomplete="current-password" required>
+    </div>
+    <div class="field">
+      <label for="login-lang">{{ _("Language") }}</label>
+      <select id="login-lang" name="lang">
+        <option value="en"{% if lang == 'en' %} selected{% endif %}>English</option>
+        <option value="ru"{% if lang == 'ru' %} selected{% endif %}>Русский</option>
+      </select>
+    </div>
+    <button type="submit">{{ _("Sign in") }}</button>
+    {% if other_href %}<p class="muted"><a href="{{ other_href }}">{{ other_label }}</a></p>{% endif %}
+  </form>
+</div>
+</body>
+</html>

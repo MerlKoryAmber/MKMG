@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="muted">{{ _("Last 24 hours.") }}</p>
+<div class="tiles">
+  <div class="tile"><div class="v">{{ day.messages }}</div><div class="l">{{ _("Messages") }}</div></div>
+  <div class="tile"><div class="v">{{ day.in }}</div><div class="l">{{ _("Inbound") }}</div></div>
+  <div class="tile"><div class="v">{{ day.out }}</div><div class="l">{{ _("Outbound") }}</div></div>
+  <div class="tile"><div class="v">{{ day.delivered }}</div><div class="l">{{ _("Delivered (recipients)") }}</div></div>
+  <div class="tile"><div class="v">{{ day.blocked }}</div><div class="l">{{ _("Blocked (recipients)") }}</div></div>
+  <div class="tile"><div class="v">{{ day.quarantined }}</div><div class="l">{{ _("Quarantined (recipients)") }}</div></div>
+  <div class="tile"><div class="v">{{ day.spam }}</div><div class="l">{{ _("Spam") }}</div></div>
+  <div class="tile"><div class="v">{{ day.virus }}</div><div class="l">{{ _("Viruses") }}</div></div>
+</div>
+<div class="cols">
+  <div class="card">
+    <h2>{{ _("Messages per hour") }}</h2>
+    <div class="legend"><span><i class="leg-in"></i>{{ _("Inbound") }}</span><span><i class="leg-out"></i>{{ _("Outbound") }}</span></div>
+    <div class="bars">
+      {% for h in hours %}
+      <span class="muted">{{ h.hour }}</span>
+      <span title="{{ h.hour }}:00 — {{ _('Inbound') }} {{ h.in }}, {{ _('Outbound') }} {{ h.out }}"><span class="bar w{{ ((h.in * 100) // peak) }}"></span><span class="bar b2 w{{ ((h.out * 100) // peak) }}"></span></span>
+      <span>{{ h.total }}</span>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="card">
+    <h2>{{ _("Now") }}</h2>
+    <table class="grid kv">
+      <tr><td>{{ _("Spam quarantine") }}</td><td>{{ held.get("spam", 0) }}</td></tr>
+      <tr><td>{{ _("Virus quarantine") }}</td><td>{{ held.get("virus", 0) }}</td></tr>
+      <tr><td>{{ _("Attachment quarantine") }}</td><td>{{ held.get("attachment", 0) }}</td></tr>
+      {% if p.can("view_queue") %}<tr><td>{{ _("Postfix queue") }}</td><td>{{ queued }}{% if qerr %} <span class="badge err">{{ qerr }}</span>{% endif %}</td></tr>{% endif %}
+      <tr><td>{{ _("Mailboxes from AD") }}</td><td>{{ ad_count }} <span class="muted">({{ _("downloaded") }} {{ when(ad_state.last_ok_at) }})</span>{% if ad_state.last_error %} <span class="badge err">{{ ad_state.last_error }}</span>{% endif %}</td></tr>
+    </table>
+    {% if services %}
+    <h2 class="spaced">{{ _("Services") }}</h2>
+    <table class="grid kv">{% for name, state in services %}<tr><td>{{ name }}</td><td><span class="badge {{ 'ok' if state == 'active' else 'err' }}">{{ state }}</span></td></tr>{% endfor %}</table>
+    {% endif %}
+  </div>
+  {% if top_s %}
+  <div class="card"><h2>{{ _("Top senders") }}</h2><table class="grid">{% for a, n in top_s %}<tr><td>{{ a }}</td><td>{{ n }}</td></tr>{% endfor %}</table></div>
+  <div class="card"><h2>{{ _("Top receivers") }}</h2><table class="grid">{% for a, n in top_r %}<tr><td>{{ a }}</td><td>{{ n }}</td></tr>{% endfor %}</table></div>
+  {% endif %}
+</div>
+{% endblock %}

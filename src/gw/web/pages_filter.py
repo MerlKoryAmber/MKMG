@@ -1,0 +1,320 @@
+"""Mail Filter: the rule list and the rule editor.
+
+Fields as in PLAN.md §5.1: Direction / From / To / What / When / Actions.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Request
+from fastapi.responses import PlainTextResponse
+from sqlalchemy import select
+
+from gw.db.models_rules import ObjectGroup, Rule
+from gw.i18n import tr
+from gw.rules import edit, store
+from gw.rules.engine import QUARANTINE_KINDS, RuleError
+from gw.web import labels
+from gw.web.core import actor, back, form, need, render, web
+
+router = APIRouter()
+FINALS = ("none", "accept", "block", "quarantine")
+QKIND_LABELS = {"spam": "Spam", "virus": "Virus", "attachment": "Attachment"}
+
+
+def groups_by_kind(session) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {"who": [], "what": [], "when": []}
+    for g in session.scalars(select(ObjectGroup).order_by(ObjectGroup.name)):
+        out.setdefault(g.kind, []).append(g.name)
+    return out
+
+
+def describe_actions(actions: list[dict[str, Any]], lang: str) -> list[str]:
+    out = []
+    for a in actions:
+        t = a.get("type")
+        if t == "accept":
+            out.append(tr("Accept (deliver)", lang))
+        elif t == "block":
+            out.append(tr("Block", lang))
+        elif t == "quarantine":
+            out.append(
+                tr("Quarantine", lang)
+                + ": "
+                + tr(QKIND_LABELS.get(a.get("kind"), "?"), lang)
+            )
+        elif t == "remove_attachments":
+            out.append(
+                tr("Remove attachments", lang)
+                + (" " + tr("(original kept in quarantine)", lang) if a.get("quarantine", True) else "")
+            )
+        elif t == "header":
+            out.append(tr("Add header", lang) + f": {a.get('field')}: {a.get('value')}")
+        else:
+            out.append(str(t))
+    return out
+
+
+def rule_view(r: Rule, lang: str) -> dict[str, Any]:
+    body = r.body or {}
+    return {
+        "id": r.id,
+        "name": r.name,
+        "direction": r.direction,
+        "priority": r.priority,
+        "enabled": r.enabled,
+        "version": r.version,
+        "from": body.get("from") or [],
+        "to": body.get("to") or [],
+        "what": body.get("what") or [],
+        "when": body.get("when") or [],
+        "actions": describe_actions(body.get("actions") or [], lang),
+    }
+
+
+@router.get("/rules")
+def rules_page(request: Request):
+    p = need(request, "view_rules")
+    with web(request).factory() as session:
+        rows = [
+            rule_view(r, p.language)
+            for r in session.scalars(select(Rule).order_by(Rule.priority.desc(), Rule.name))
+        ]
+    return render(
+        request, "rules.html", p, tr("Mail Filter", p.language), rules=rows, editable=p.can("edit_rules")
+    )
+
+
+@router.post("/rules")
+async def rules_action(request: Request):
+    p = need(request, "edit_rules")
+    data = await form(request, p)
+    with web(request).factory() as session:
+        try:
+            if data.get("action") == "toggle":
+                edit.set_enabled(session, int(data["id"]), data.get("enabled") == "1", actor(p))
+                return back("/rules", "saved")
+            if data.get("action") == "delete":
+                edit.delete_rule(session, int(data["id"]), actor(p))
+                return back("/rules", "deleted")
+        except (RuleError, ValueError, KeyError) as exc:
+            rows = [
+                rule_view(r, p.language)
+                for r in session.scalars(select(Rule).order_by(Rule.priority.desc(), Rule.name))
+            ]
+            return render(
+                request,
+                "rules.html",
+                p,
+                tr("Mail Filter", p.language),
+                status=400,
+                rules=rows,
+                editable=True,
+                error=labels.error(exc, p.language),
+            )
+    return back("/rules")
+
+
+def _rule_form(r: Rule | None) -> dict[str, Any]:
+    body = (r.body if r is not None else None) or {}
+    actions = body.get("actions") or []
+    final = next((a for a in actions if a.get("type") in ("accept", "block", "quarantine")), None)
+    header = next((a for a in actions if a.get("type") == "header"), None)
+    ra = next((a for a in actions if a.get("type") == "remove_attachments"), None)
+    return {
+        "id": r.id if r else None,
+        "name": r.name if r else "",
+        "direction": r.direction if r else "in",
+        "priority": r.priority if r else 50,
+        "enabled": r.enabled if r else True,
+        "from": body.get("from") or [],
+        "to": body.get("to") or [],
+        "what": body.get("what") or [],
+        "when": body.get("when") or [],
+        "final": final["type"] if final else "none",
+        "qkind": (final or {}).get("kind", "spam"),
+        "remove": ra is not None,
+        "remove_quarantine": bool(ra.get("quarantine", True)) if ra else True,
+        "header_field": (header or {}).get("field", ""),
+        "header_value": (header or {}).get("value", ""),
+        "version": r.version if r else 0,
+    }
+
+
+def parse_rule(data: dict[str, Any]) -> dict[str, Any]:
+    def names(key: str) -> list[str]:
+        v = data.get(key + "[]", [])
+        return [v] if isinstance(v, str) else list(v)
+
+    actions: list[dict[str, Any]] = []
+    if str(data.get("header_field", "")).strip():
+        actions.append(
+            {
+                "type": "header",
+                "field": str(data["header_field"]).strip(),
+                "value": str(data.get("header_value", "")),
+            }
+        )
+    if data.get("remove") == "1":
+        actions.append({"type": "remove_attachments", "quarantine": data.get("remove_quarantine") == "1"})
+    final = data.get("final", "none")
+    if final not in FINALS:
+        raise RuleError("unknown final action")
+    if final == "quarantine":
+        kind = data.get("qkind")
+        if kind not in QUARANTINE_KINDS:
+            raise RuleError("quarantine needs a kind")
+        actions.append({"type": "quarantine", "kind": kind})
+    elif final != "none":
+        actions.append({"type": final})
+    try:
+        priority = int(str(data.get("priority", "")).strip())
+    except ValueError as exc:
+        raise RuleError("priority must be a number 0..100") from exc
+    if not 0 <= priority <= 100:
+        raise RuleError("priority must be a number 0..100")
+    return {
+        "name": str(data.get("name", "")).strip(),
+        "direction": data.get("direction"),
+        "priority": priority,
+        "enabled": data.get("enabled") == "1",
+        "from": names("from"),
+        "to": names("to"),
+        "what": names("what"),
+        "when": names("when"),
+        "actions": actions,
+    }
+
+
+def _editor(
+    request: Request,
+    p,
+    r: Rule | None,
+    values: dict[str, Any] | None = None,
+    error: str = "",
+    status: int = 200,
+):
+    with web(request).factory() as session:
+        groups = groups_by_kind(session)
+        versions = []
+        if r is not None:
+            from gw.db.models_rules import RuleVersion
+
+            versions = list(
+                session.scalars(
+                    select(RuleVersion)
+                    .where(RuleVersion.rule_id == r.id)
+                    .order_by(RuleVersion.version.desc())
+                    .limit(20)
+                )
+            )
+    title = tr("New rule", p.language) if r is None else r.name
+    return render(
+        request,
+        "rule_edit.html",
+        p,
+        title,
+        status=status,
+        f=values or _rule_form(r),
+        groups=groups,
+        editable=p.can("edit_rules"),
+        versions=versions,
+        error=error,
+        kinds=QUARANTINE_KINDS,
+    )
+
+
+@router.get("/rules/new")
+def rule_new(request: Request):
+    p = need(request, "edit_rules")
+    return _editor(request, p, None)
+
+
+@router.get("/rules/{rule_id}")
+def rule_page(request: Request, rule_id: int):
+    p = need(request, "view_rules")
+    with web(request).factory() as session:
+        r = session.get(Rule, rule_id)
+    if r is None:
+        return back("/rules")
+    return _editor(request, p, r)
+
+
+@router.post("/rules/save")
+async def rule_save(request: Request):
+    p = need(request, "edit_rules")
+    data = await form(request, p)
+    rule_id = int(data["id"]) if str(data.get("id", "")).isdigit() else None
+    with web(request).factory() as session:
+        current = session.get(Rule, rule_id) if rule_id else None
+        try:
+            parsed = parse_rule(data)
+            edit.save_rule(session, parsed, actor(p), rule_id)
+        except RuleError as exc:
+            values = (
+                {**_rule_form(current), **{k: v for k, v in parsed.items() if k != "actions"}}
+                if "parsed" in locals()
+                else _rule_form(current)
+            )
+            return _editor(request, p, current, values, error=labels.error(exc, p.language), status=400)
+    return back("/rules", "saved")
+
+
+@router.get("/rules-export.yaml")
+def rules_export(request: Request):
+    need(request, "view_rules")
+    with web(request).factory() as session:
+        text = store.export_rules(session)
+    return PlainTextResponse(
+        text,
+        media_type="application/yaml",
+        headers={"Content-Disposition": 'attachment; filename="mkmg-rules.yaml"'},
+    )
+
+
+@router.post("/rules-import")
+async def rules_import(request: Request):
+    p = need(request, "edit_rules")
+    data = await form(request, p)
+    upload = data.get("file")
+    text = (
+        (await upload.read()).decode("utf-8", "replace")
+        if hasattr(upload, "read")
+        else str(data.get("text", ""))
+    )
+    apply = data.get("apply") == "1"
+    with web(request).factory() as session:
+        try:
+            rep = store.import_rules(session, text, actor(p), apply=apply)
+        except RuleError as exc:
+            rows = [
+                rule_view(r, p.language)
+                for r in session.scalars(select(Rule).order_by(Rule.priority.desc(), Rule.name))
+            ]
+            return render(
+                request,
+                "rules.html",
+                p,
+                tr("Mail Filter", p.language),
+                status=400,
+                rules=rows,
+                editable=True,
+                error=labels.error(exc, p.language),
+            )
+        if apply:
+            return back("/rules", "imported")
+        rows = [
+            rule_view(r, p.language)
+            for r in session.scalars(select(Rule).order_by(Rule.priority.desc(), Rule.name))
+        ]
+    return render(
+        request,
+        "rules.html",
+        p,
+        tr("Mail Filter", p.language),
+        rules=rows,
+        editable=True,
+        preview=rep,
+        preview_text=text,
+    )

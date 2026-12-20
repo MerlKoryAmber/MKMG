@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field, confirm_button, status, qkind with context %}
+{% block content %}
+<p><a href="{{ base }}">← {{ _("Back") }}</a></p>
+<div class="card">
+  <table class="grid kv">
+    <tr><td>{{ _("Quarantine") }}</td><td>{{ qkind(item.kind) }}</td></tr>
+    <tr><td>{{ _("Recipient") }}</td><td>{{ item.recipient }}</td></tr>
+    <tr><td>{{ _("Sender") }}</td><td>{{ item.sender or "<>" }}</td></tr>
+    <tr><td>{{ _("Received") }}</td><td>{{ when(item.created_at, True) }}</td></tr>
+    {% if item.score is not none %}<tr><td>{{ _("Spam score") }}</td><td>{{ "%.1f"|format(item.score) }}</td></tr>{% endif %}
+    <tr><td>{{ _("State") }}</td><td>{{ status(item.state) }}</td></tr>
+    <tr><td>{{ _("Kept until") }}</td><td>{{ when(item.expires_at) }}</td></tr>
+    {% if not portal %}<tr><td>{{ _("Message ID") }}</td><td class="mono">{% if p.can("view_tracking") %}<a href="/tracking/{{ item.gw_id }}">{{ item.gw_id }}</a>{% else %}{{ item.gw_id }}{% endif %}</td></tr>{% endif %}
+  </table>
+  {% if can_act and item.state == "held" %}
+  <form method="post" class="actions">
+    {{ csrf_field() }}
+    {% if item.kind != "virus" %}
+    <button type="submit" name="action" value="release">{{ _("Release") }}</button>
+    {% elif can_virus %}
+    <label class="check-row"><input type="checkbox" name="virus_confirmed" value="1" required> {{ _("I understand this message contains a virus and release it anyway") }}</label>
+    {{ confirm_button(_("Release"), _("Release a message with a virus to its recipient?"), name="action", value="release") }}
+    {% endif %}
+    {{ confirm_button(_("Delete"), _("Delete this message? It cannot be released afterwards."), name="action", value="delete") }}
+  </form>
+  {% endif %}
+</div>
+{% if problem %}<div class="flash err">{{ problem }}</div>{% endif %}
+{% if mv %}
+<div class="card">
+  <h2>{{ _("Headers") }}</h2>
+  <table class="grid kv">{% for k, v in mv.headers %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}</table>
+</div>
+{% if mv.attachments %}
+<div class="card"><h2>{{ _("Attachments") }}</h2>
+  <table class="grid">{% for n, t, s in mv.attachments %}<tr><td>{{ n or _("(no name)") }}</td><td>{{ t }}</td><td>{{ s }} {{ _("bytes") }}</td></tr>{% endfor %}</table>
+</div>
+{% endif %}
+<div class="card">
+  <h2>{{ _("Text") }} <span class="muted">({{ _("shown as plain text: links and images are not opened") }})</span></h2>
+  <pre class="mono">{{ mv.text }}</pre>
+  {% if mv.truncated %}<p class="muted">{{ _("The text is cut off here.") }}</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

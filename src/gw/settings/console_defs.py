@@ -1,0 +1,39 @@
+"""Console settings (stage 5, ADR-0013): sign-in and sessions."""
+
+from __future__ import annotations
+
+from gw.settings.registry import SettingDef
+
+CONSOLE_DEFS = [
+    SettingDef(
+        key="web.session_idle_minutes",
+        label="Session idle timeout",
+        hint="A console or quarantine portal session without activity for this long is signed out.",
+        type=int, default=60, unit="minutes", min=5, max=1440,
+    ),
+    SettingDef(
+        key="web.login_max_failures",
+        label="Failed sign-ins before lock",
+        hint="After this many wrong passwords in a row the account is locked for the lock time.",
+        type=int, default=5, min=3, max=20,
+    ),
+    SettingDef(
+        key="web.lockout_minutes",
+        label="Lock time",
+        hint="How long an account stays locked after too many wrong passwords.",
+        type=int, default=15, unit="minutes", min=1, max=1440,
+    ),
+    SettingDef(
+        key="web.password_min_length",
+        label="Minimum password length",
+        hint="Shortest password allowed for console accounts.",
+        type=int, default=12, min=8, max=128,
+    ),
+    SettingDef(
+        key="web.portal",
+        label="Quarantine portal",
+        hint="Let mailbox owners sign in with their Active Directory account to see their own quarantine "
+             "and personal welcome and block lists.",
+        type=str, default="on", choices=("off", "on"),
+    ),
+]

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="muted">{{ _("Actions are chosen in each rule. This list shows what each action does and which rules use it.") }}</p>
+<div class="table-wrap">
+<table class="grid">
+  <thead><tr><th>{{ _("Action") }}</th><th>{{ _("What it does") }}</th><th>{{ _("Used by rules") }}</th></tr></thead>
+  <tbody>{% for r in rows %}<tr><td>{{ r.label }}</td><td>{{ r.hint }}</td><td>{{ r.used|join(", ") or "—" }}</td></tr>{% endfor %}</tbody>
+</table>
+</div>
+{% endblock %}

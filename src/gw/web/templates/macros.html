@@ -1,0 +1,53 @@
+{# Shared pieces of the console pages. #}
+{% macro csrf_field() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
+
+{% macro tabs(items, current) %}
+<nav class="tabs">
+  {% for key, label, href in items %}
+  <a class="tab{% if key == current %} active{% endif %}" href="{{ href }}">{{ label }}</a>
+  {% endfor %}
+</nav>
+{% endmacro %}
+
+{# One registry setting: label, control by type, unit, hint, error. #}
+{% macro setting(f, editable) %}
+<div class="field{% if f.error %} error{% endif %}">
+  <label for="s-{{ f.key }}">{{ f.label }}</label>
+  {% if f.choices %}
+    <select id="s-{{ f.key }}" name="{{ f.key }}"{% if not editable %} disabled{% endif %}>
+      {% for value, text in f.choices %}
+      <option value="{{ value }}"{% if value == f.value %} selected{% endif %}>{{ text }}</option>
+      {% endfor %}
+    </select>
+  {% elif f.number %}
+    <input id="s-{{ f.key }}" type="number" name="{{ f.key }}" value="{{ f.value }}" step="{{ f.step }}"
+      {% if f.min is not none %}min="{{ f.min }}"{% endif %} {% if f.max is not none %}max="{{ f.max }}"{% endif %}
+      {% if not editable %}disabled{% endif %}>
+    {% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}
+  {% else %}
+    <input id="s-{{ f.key }}" type="text" name="{{ f.key }}" value="{{ f.value }}"{% if not editable %} disabled{% endif %}>
+  {% endif %}
+  <div class="field-hint">{{ f.hint }}{% if f.changed %} <span class="badge">{{ _("changed from default") }}</span>{% endif %}{% if f.invalid %} <span class="badge err">{{ _("stored value is invalid, the default is used") }}</span>{% endif %}</div>
+  {% if f.error %}<div class="err">{{ f.error }}</div>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro confirm_button(label, question, danger=True, name="", value="", cls="") %}
+<button type="submit"{% if name %} name="{{ name }}" value="{{ value }}"{% endif %} class="{{ cls }}{% if danger %} danger{% endif %}"
+  data-confirm="{{ question }}" data-confirm-label="{{ label }}" data-danger="{{ '1' if danger else '0' }}">{{ label }}</button>
+{% endmacro %}
+
+{% macro direction(d) %}{% if d == "in" %}{{ _("Inbound") }}{% elif d == "out" %}{{ _("Outbound") }}{% elif d == "both" %}{{ _("Both directions") }}{% else %}{{ d }}{% endif %}{% endmacro %}
+
+{% macro qkind(k) %}{% if k == "spam" %}{{ _("Spam") }}{% elif k == "virus" %}{{ _("Virus") }}{% elif k == "attachment" %}{{ _("Attachment") }}{% else %}{{ k }}{% endif %}{% endmacro %}
+
+{% macro status(s) %}{% if s == "delivered" %}<span class="badge ok">{{ _("Delivered") }}</span>{% elif s == "blocked" %}<span class="badge err">{{ _("Blocked") }}</span>{% elif s == "quarantined" %}<span class="badge warn">{{ _("Quarantined") }}</span>{% elif s == "held" %}<span class="badge warn">{{ _("Held") }}</span>{% elif s == "pending" %}<span class="badge">{{ _("In progress") }}</span>{% elif s == "released" %}<span class="badge ok">{{ _("Released") }}</span>{% elif s == "deleted" %}<span class="badge">{{ _("Deleted") }}</span>{% elif s == "expired" %}<span class="badge">{{ _("Expired") }}</span>{% elif s == "split" %}<span class="badge">{{ _("Split by recipient") }}</span>{% else %}<span class="badge">{{ s or "—" }}</span>{% endif %}{% endmacro %}
+
+{# File upload with the panel's own button; the browser's file input is visually hidden (DESIGN.md). #}
+{% macro file_pick(name, accept="") %}
+<label class="file-pick">
+  <input type="file" name="{{ name }}"{% if accept %} accept="{{ accept }}"{% endif %} required>
+  <span class="btn ghost">{{ _("Choose file") }}</span>
+  <span class="file-pick-name muted">{{ _("No file chosen") }}</span>
+</label>
+{% endmacro %}

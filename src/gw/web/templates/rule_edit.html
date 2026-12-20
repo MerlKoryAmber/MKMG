@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field, direction with context %}
+{% macro groups_box(field, kind, label, hint, any_text) %}
+<fieldset class="settings-section">
+  <legend>{{ label }}</legend>
+  <p class="field-hint">{{ hint }}</p>
+  {% if groups[kind] %}
+  <div class="choice-stack">
+    {% for g in groups[kind] %}
+    <label class="check-row"><input type="checkbox" name="{{ field }}[]" value="{{ g }}"{% if g in f[field] %} checked{% endif %}{% if not editable %} disabled{% endif %}> {{ g }}</label>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <p class="any">{{ _("Nothing selected:") }} {{ any_text }}</p>
+</fieldset>
+{% endmacro %}
+{% block content %}
+<form method="post" action="/rules/save">
+  {{ csrf_field() }}
+  <input type="hidden" name="id" value="{{ f.id or '' }}">
+  <fieldset class="settings-section">
+    <legend>{{ _("Rule") }}</legend>
+    <div class="field">
+      <label for="r-name">{{ _("Name") }}</label>
+      <input id="r-name" type="text" name="name" value="{{ f.name }}" required maxlength="128"{% if not editable %} disabled{% endif %}>
+    </div>
+    <div class="field">
+      <label for="r-dir">{{ _("Direction") }}</label>
+      <select id="r-dir" name="direction"{% if not editable %} disabled{% endif %}>
+        {% for d in ("in", "out", "both") %}<option value="{{ d }}"{% if f.direction == d %} selected{% endif %}>{{ direction(d) }}</option>{% endfor %}
+      </select>
+      <div class="field-hint">{{ _("Inbound: messages received on port 25 (from the internet). Outbound: port 26 (from our mail server). An inbound rule never sees outbound mail and vice versa.") }}</div>
+    </div>
+    <div class="field">
+      <label for="r-prio">{{ _("Priority") }}</label>
+      <input id="r-prio" type="number" name="priority" min="0" max="100" value="{{ f.priority }}"{% if not editable %} disabled{% endif %}>
+      <div class="field-hint">{{ _("0 to 100; a higher number runs first.") }}</div>
+    </div>
+    <label class="check-row"><input type="checkbox" name="enabled" value="1"{% if f.enabled %} checked{% endif %}{% if not editable %} disabled{% endif %}> {{ _("Rule is on") }}</label>
+  </fieldset>
+
+  {{ groups_box("from", "who", _("From"), _("Senders: the envelope sender (MAIL FROM), not the From: header. Groups are Who Objects; any of them matches."), _("any sender")) }}
+  {{ groups_box("to", "who", _("To"), _("Recipients: the envelope recipient (RCPT TO), not the To: header. The decision is made for every recipient separately."), _("any recipient")) }}
+  {{ groups_box("what", "what", _("What"), _("Content: spam score, virus, MIME, headers, attachments. Groups are What Objects; any of them matches."), _("any content")) }}
+  {{ groups_box("when", "when", _("When"), _("Time of receipt. Groups are When Objects."), _("any time")) }}
+
+  <fieldset class="settings-section">
+    <legend>{{ _("Actions") }}</legend>
+    <p class="field-hint">{{ _("Changes to the message run first, then the final action. A final action stops the rules for that recipient.") }}</p>
+    <label class="check-row"><input type="checkbox" name="remove" value="1"{% if f.remove %} checked{% endif %}{% if not editable %} disabled{% endif %}> {{ _("Remove attachments selected by the What groups (file type, name, dangerous extension)") }}</label>
+    <label class="check-row"><input type="checkbox" name="remove_quarantine" value="1"{% if f.remove_quarantine %} checked{% endif %}{% if not editable %} disabled{% endif %}> {{ _("Keep the original in the attachment quarantine") }}</label>
+    <div class="field">
+      <label for="r-hf">{{ _("Add header") }}</label>
+      <input id="r-hf" type="text" name="header_field" value="{{ f.header_field }}" placeholder="X-Example"{% if not editable %} disabled{% endif %}>
+      <input type="text" name="header_value" value="{{ f.header_value }}" placeholder="{{ _('Value; __SCORE__ and __SUBJECT__ are replaced') }}"{% if not editable %} disabled{% endif %}>
+      <div class="field-hint">{{ _("Optional. Headers starting with X-MKMG- belong to the gateway.") }}</div>
+    </div>
+    <div class="field">
+      <label for="r-final">{{ _("Final action") }}</label>
+      <select id="r-final" name="final"{% if not editable %} disabled{% endif %}>
+        <option value="none"{% if f.final == "none" %} selected{% endif %}>{{ _("None (continue with the next rule)") }}</option>
+        <option value="accept"{% if f.final == "accept" %} selected{% endif %}>{{ _("Accept (deliver)") }}</option>
+        <option value="block"{% if f.final == "block" %} selected{% endif %}>{{ _("Block") }}</option>
+        <option value="quarantine"{% if f.final == "quarantine" %} selected{% endif %}>{{ _("Quarantine") }}</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="r-qk">{{ _("Quarantine") }}</label>
+      <select id="r-qk" name="qkind"{% if not editable %} disabled{% endif %}>
+        <option value="spam"{% if f.qkind == "spam" %} selected{% endif %}>{{ _("Spam") }}</option>
+        <option value="virus"{% if f.qkind == "virus" %} selected{% endif %}>{{ _("Virus") }}</option>
+        <option value="attachment"{% if f.qkind == "attachment" %} selected{% endif %}>{{ _("Attachment") }}</option>
+      </select>
+      <div class="field-hint">{{ _("Used when the final action is Quarantine.") }}</div>
+    </div>
+  </fieldset>
+  {% if editable %}
+  <div class="actions">
+    <button type="submit">{{ _("Save") }}</button>
+    <a class="btn ghost" href="/rules">{{ _("Cancel") }}</a>
+  </div>
+  {% else %}<p class="muted">{{ _("Your role can view rules but not change them.") }}</p>{% endif %}
+</form>
+
+{% if versions %}
+<div class="card">
+  <h2>{{ _("Versions") }}</h2>
+  <table class="grid">
+    <thead><tr><th>{{ _("Version") }}</th><th>{{ _("When") }}</th><th>{{ _("Who") }}</th></tr></thead>
+    <tbody>{% for v in versions %}<tr><td>{{ v.version }}</td><td>{{ when(v.at) }}</td><td>{{ v.actor }}</td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

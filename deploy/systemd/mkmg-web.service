@@ -1,5 +1,5 @@
 [Unit]
-Description=MK MG web service (health; console from stage 5)
+Description=MK MG web service (127.0.0.1: health, quarantine links; the console is mkmg-console)
 # network.target only — never network-online.target here (see docs/STAND.md, incident 19.12.2026).
 After=network.target postgresql.service
 Wants=postgresql.service

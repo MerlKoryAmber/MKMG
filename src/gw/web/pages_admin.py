@@ -1,0 +1,275 @@
+"""Dashboard; Administration: Server Administration (Status, Services, Syslog, Tasks), Tracking Center,
+Queues,
+Audit Log."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Request
+from sqlalchemy import func, or_, select
+
+from gw import rootreq
+from gw.db.models import Audit, Message, Recipient, Verdict
+from gw.db.models_rules import ActionLog, QuarantineItem, RuleHit
+from gw.i18n import tr
+from gw.mail import ad
+from gw.settings import SettingsService
+from gw.web import stats, system
+from gw.web.core import actor, back, form, need, render, web
+
+router = APIRouter()
+
+
+@router.get("/dashboard")
+def dashboard(request: Request):
+    p = need(request, "dashboard")
+    w = web(request)
+    now = datetime.now(UTC)
+    with w.factory() as session:
+        day = stats.totals(session, now - timedelta(hours=24), now)
+        held = dict(
+            session.execute(
+                select(QuarantineItem.kind, func.count())
+                .where(QuarantineItem.state == "held")
+                .group_by(QuarantineItem.kind)
+            ).all()
+        )
+        top_s = stats.top(session, "sender", now - timedelta(hours=24), now, 5) if p.can("view_stats") else []
+        top_r = (
+            stats.top(session, "receiver", now - timedelta(hours=24), now, 5) if p.can("view_stats") else []
+        )
+        ad_state = ad.state(session)
+        ad_count = ad.count(session)
+        hours = stats.hourly(session, now - timedelta(hours=24), now)
+    queued, qerr = system.queue(w.run) if p.can("view_queue") else ([], "")
+    services = system.service_states(w.run) if p.can("view_server") else []
+    return render(
+        request,
+        "dashboard.html",
+        p,
+        tr("Dashboard", p.language),
+        day=day,
+        held=held,
+        top_s=top_s,
+        top_r=top_r,
+        ad_state=ad_state,
+        ad_count=ad_count,
+        queued=len(queued),
+        qerr=qerr,
+        services=services,
+        hours=hours,
+        peak=max([h["total"] for h in hours] or [1]) or 1,
+    )
+
+
+# --- server administration ---------------------------------------------------------------------------------
+def _admin_tabs(lang: str):
+    labels = {
+        "status": tr("Status", lang),
+        "services": tr("Services", lang),
+        "syslog": tr("Syslog", lang),
+        "tasks": tr("Tasks", lang),
+    }
+    return [(t, label, f"/admin?tab={t}") for t, label in labels.items()]
+
+
+@router.get("/admin")
+def admin_page(request: Request, tab: str = "status", unit: str = "postfix", lines: int = 300):
+    p = need(request, "view_server")
+    w = web(request)
+    ctx: dict = {}
+    if tab == "services":
+        ctx["services"] = system.service_states(w.run)
+        ctx["restartable"] = rootreq.OUR_SERVICES
+    elif tab == "syslog":
+        ctx["log"] = system.journal(w.run, unit, lines)
+        ctx["units"], ctx["unit"], ctx["lines"] = system.LOG_UNITS, unit, lines
+    elif tab == "tasks":
+        ctx["tasks"] = rootreq.recent(w.data_dir)
+    else:
+        tab = "status"
+        import platform
+
+        import gw
+
+        ctx["info"] = {
+            "version": gw.__version__,
+            "host": platform.node(),
+            "python": platform.python_version(),
+        }
+        ctx["services"] = system.service_states(w.run)
+    return render(
+        request,
+        "admin.html",
+        p,
+        tr("Administration", p.language),
+        tabs=_admin_tabs(p.language),
+        tab=tab,
+        can_act=p.can("act_server"),
+        **ctx,
+    )
+
+
+@router.post("/admin")
+async def admin_action(request: Request):
+    p = need(request, "act_server")
+    data = await form(request, p)
+    try:
+        if data.get("action") == "restart":
+            rootreq.submit(web(request).data_dir, "restart", {"service": data.get("service")}, actor(p))
+        elif data.get("action") == "apply":
+            rootreq.submit(web(request).data_dir, "apply", {}, actor(p))
+    except rootreq.RequestError:
+        return back("/admin?tab=services")
+    return back("/admin?tab=tasks&ok=requested")
+
+
+# --- tracking center ---------------------------------------------------------------------------------------
+def _parse_dt(value: str, default: datetime, tz) -> datetime:
+    """A datetime-local field: the console time zone."""
+    try:
+        dt = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return default
+    return dt if dt.tzinfo else dt.replace(tzinfo=tz)
+
+
+@router.get("/tracking")
+def tracking(
+    request: Request,
+    start: str = "",
+    end: str = "",
+    sender: str = "",
+    rcpt: str = "",
+    gw_id: str = "",
+    status: str = "",
+    limit: int = 200,
+):
+    p = need(request, "view_tracking")
+    now = datetime.now(UTC)
+    limit = min(max(limit, 10), 2000)
+    with web(request).factory() as session:
+        tz = ZoneInfo(SettingsService(session).get("rules.timezone"))
+        t0, t1 = _parse_dt(start, now - timedelta(hours=24), tz), _parse_dt(end, now, tz)
+        q = select(Message, Recipient).join(Recipient, Recipient.gw_id == Message.gw_id)
+        if gw_id.strip():
+            q = q.where(Message.gw_id == gw_id.strip())
+        else:
+            q = q.where(Message.received_at >= t0, Message.received_at <= t1)
+        if sender.strip():
+            q = q.where(func.lower(Message.env_from).contains(sender.strip().lower()))
+        if rcpt.strip():
+            q = q.where(func.lower(Recipient.address).contains(rcpt.strip().lower()))
+        if status:
+            q = q.where(Recipient.status == status)
+        rows = session.execute(q.order_by(Message.received_at.desc()).limit(limit)).all()
+    return render(
+        request,
+        "tracking.html",
+        p,
+        tr("Tracking Center", p.language),
+        rows=rows,
+        q={
+            "start": t0.astimezone(tz).strftime("%Y-%m-%dT%H:%M"),
+            "end": t1.astimezone(tz).strftime("%Y-%m-%dT%H:%M"),
+            "sender": sender,
+            "rcpt": rcpt,
+            "gw_id": gw_id,
+            "status": status,
+            "limit": limit,
+        },
+        statuses=("delivered", "blocked", "quarantined", "held", "pending"),
+    )
+
+
+@router.get("/tracking/{gw_id}")
+def tracking_detail(request: Request, gw_id: str):
+    p = need(request, "view_tracking")
+    w = web(request)
+    with w.factory() as session:
+        msg = session.get(Message, gw_id)
+        if msg is None:
+            return back("/tracking")
+        rcpts = list(msg.recipients)
+        verdicts = list(session.scalars(select(Verdict).where(Verdict.gw_id == gw_id).order_by(Verdict.id)))
+        hits = list(session.scalars(select(RuleHit).where(RuleHit.gw_id == gw_id).order_by(RuleHit.id)))
+        items = list(session.scalars(select(QuarantineItem).where(QuarantineItem.gw_id == gw_id)))
+        acts = list(session.scalars(select(ActionLog).where(ActionLog.gw_id == gw_id).order_by(ActionLog.id)))
+    log = system.journal(w.run, "postfix", 2000, gw_id) if p.can("view_server") else []
+    if msg.queue_id and p.can("view_server"):
+        log += [ln for ln in system.journal(w.run, "postfix", 2000, msg.queue_id) if ln not in log]
+    return render(
+        request,
+        "tracking_detail.html",
+        p,
+        gw_id,
+        msg=msg,
+        rcpts=rcpts,
+        verdicts=verdicts,
+        hits=hits,
+        items=items,
+        acts=acts,
+        log=sorted(log),
+    )
+
+
+# --- queues ------------------------------------------------------------------------------------------------
+@router.get("/queues")
+def queues(request: Request):
+    p = need(request, "view_queue")
+    items, err = system.queue(web(request).run)
+    return render(
+        request, "queues.html", p, tr("Queues", p.language), items=items, qerr=err, can_act=p.can("act_queue")
+    )
+
+
+@router.post("/queues")
+async def queues_action(request: Request):
+    p = need(request, "act_queue")
+    data = await form(request, p)
+    action = data.get("action")
+    ids = data.get("ids[]", [])
+    ids = [ids] if isinstance(ids, str) else list(ids)
+    kinds = {
+        "flush": "queue-flush",
+        "delete": "queue-delete",
+        "hold": "queue-hold",
+        "release": "queue-release",
+        "requeue": "queue-requeue",
+        "delete_all": "queue-delete",
+    }
+    if action not in kinds:
+        return back("/queues")
+    args = {} if action == "flush" else {"ids": "ALL" if action == "delete_all" else ids}
+    try:
+        rootreq.submit(web(request).data_dir, kinds[action], args, actor(p))
+    except rootreq.RequestError:
+        return back("/queues")
+    return back("/admin?tab=tasks&ok=requested")
+
+
+# --- audit log ---------------------------------------------------------------------------------------------
+@router.get("/audit")
+def audit(request: Request, who: str = "", what: str = "", limit: int = 300):
+    p = need(request, "view_audit")
+    limit = min(max(limit, 10), 5000)
+    with web(request).factory() as session:
+        q = select(Audit)
+        if who.strip():
+            q = q.where(func.lower(Audit.actor).contains(who.strip().lower()))
+        if what.strip():
+            text = what.strip().lower()
+            q = q.where(or_(func.lower(Audit.action).contains(text), func.lower(Audit.object).contains(text)))
+        rows = list(session.scalars(q.order_by(Audit.id.desc()).limit(limit)))
+        acts = list(session.scalars(select(ActionLog).order_by(ActionLog.id.desc()).limit(100)))
+    return render(
+        request,
+        "audit.html",
+        p,
+        tr("Audit Log", p.language),
+        rows=rows,
+        acts=acts,
+        q={"who": who, "what": what, "limit": limit},
+    )

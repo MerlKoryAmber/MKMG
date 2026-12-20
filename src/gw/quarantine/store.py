@@ -141,7 +141,8 @@ def release(session: Session, vault: Vault, item_id: int, actor: str, allow_viru
 
     item = _held(session, item_id)
     if item.kind == "virus" and not allow_virus:
-        raise QuarantineError("a virus is not released to users; an administrator must confirm it explicitly")
+        raise QuarantineError(
+            "A message with a virus is released only by an administrator who ticks the confirmation box")
     raw = vault.read(Path(item.path), item.gw_id)
     msg = session.get(Message, item.gw_id)
     sender = msg.env_from if msg is not None and msg.env_from is not None else item.sender

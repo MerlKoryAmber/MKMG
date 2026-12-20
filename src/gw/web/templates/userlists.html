@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field, confirm_button with context %}
+{% block content %}
+<p class="muted">{% if kind == "welcome" %}{{ _("Senders on a personal welcomelist get −100 to the spam score, for that mailbox only. Viruses and dangerous attachments are still caught.") }}{% else %}{{ _("Senders on a personal blocklist get +100 to the spam score, for that mailbox only.") }}{% endif %}</p>
+{% if not portal %}
+<form method="get" class="toolbar">
+  <div class="field"><label for="l-o">{{ _("Mailbox owner") }}</label><input id="l-o" type="search" name="owner" value="{{ owner }}"></div>
+  <button type="submit" class="ghost">{{ _("Search") }}</button>
+</form>
+{% endif %}
+<div class="table-wrap">
+<table class="grid">
+  <thead><tr>{% if not portal %}<th>{{ _("Mailbox owner") }}</th>{% endif %}<th>{{ _("Sender") }}</th><th>{{ _("Added by") }}</th><th>{{ _("When") }}</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr>{% if not portal %}<td class="mono">{{ r.owner }}</td>{% endif %}<td>{{ r.pattern }}</td><td>{{ who(r.created_by) }}</td><td>{{ when(r.created_at) }}</td>
+    <td>{% if editable %}<form method="post" action="{{ base }}" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ r.id }}">
+      {{ confirm_button(_("Remove"), _("Remove this sender from the list?"), cls="small") }}</form>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">{{ _("The list is empty.") }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% if editable %}
+<form method="post" action="{{ base }}" class="card spaced">
+  {{ csrf_field() }}<input type="hidden" name="action" value="add">
+  <h2>{{ _("Add sender") }}</h2>
+  {% if not portal %}
+  <div class="field"><label for="l-own">{{ _("Mailbox") }}</label><input id="l-own" type="text" name="owner" required>
+    <div class="field-hint">{{ _("An address of the mailbox; the entry applies to all its aliases.") }}</div></div>
+  {% endif %}
+  <div class="field"><label for="l-p">{{ _("Sender") }}</label><input id="l-p" type="text" name="pattern" required>
+    <div class="field-hint">{{ _("Address (user@example.org), domain (example.org) or a domain with subdomains (*.example.org).") }}</div></div>
+  <button type="submit">{{ _("Add") }}</button>
+</form>
+{% endif %}
+{% endblock %}

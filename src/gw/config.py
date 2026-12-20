@@ -18,8 +18,11 @@ DEFAULT_DATA_DIR = "/var/lib/mkmg"
 DEFAULT_POLICY_PORT = 10040  # fixed in the generated Postfix config (gw.mail.postfix.POLICY)
 DEFAULT_AD_SECRET_FILE = "/etc/mkmg/ad.secret"
 DEFAULT_MAIL_KEY_FILE = "/etc/mkmg/mail.key"  # quarantine encryption key (ADR-0012)
+# HTTPS console (stage 5, ADR-0013): all interfaces, port
+DEFAULT_CONSOLE_HOST = "0.0.0.0"  # noqa: S104 — the console is meant to be reached from the LAN
+DEFAULT_CONSOLE_PORT = 8006
 ENV_FILE = "/etc/mkmg/mkmg.env"
-# Until the console has TLS and auth (stage 5) the web service must stay on loopback (ADR-0009).
+# The plain-HTTP web service (/health, CLI) stays on loopback (ADR-0009); the console is mkmg-console.
 # IPv4 loopback only: install.sh and `mkmg health` probe 127.0.0.1 (no IPv6 URL handling needed).
 LOOPBACK_HOSTS = ("127.0.0.1",)
 
@@ -33,6 +36,8 @@ class BootstrapConfig:
     policy_port: int = DEFAULT_POLICY_PORT
     ad_secret_file: str = DEFAULT_AD_SECRET_FILE
     mail_key_file: str = DEFAULT_MAIL_KEY_FILE
+    console_host: str = DEFAULT_CONSOLE_HOST
+    console_port: int = DEFAULT_CONSOLE_PORT
 
 
 def load(env: dict[str, str] | None = None) -> BootstrapConfig:
@@ -46,7 +51,10 @@ def load(env: dict[str, str] | None = None) -> BootstrapConfig:
         raise ValueError(f"MKMG_WEB_PORT out of range: {port}")
     host = env.get("MKMG_WEB_HOST", DEFAULT_WEB_HOST)
     if host not in LOOPBACK_HOSTS:
-        raise ValueError(f"MKMG_WEB_HOST must be a loopback address until stage 5, got {host!r}")
+        raise ValueError(f"MKMG_WEB_HOST must be a loopback address (console: mkmg-console), got {host!r}")
+    cport_raw = env.get("MKMG_CONSOLE_PORT", str(DEFAULT_CONSOLE_PORT))
+    if not cport_raw.isdigit() or not 1 <= int(cport_raw) <= 65535:
+        raise ValueError(f"MKMG_CONSOLE_PORT must be a port number, got {cport_raw!r}")
     return BootstrapConfig(
         database_url=env.get("MKMG_DATABASE_URL", DEFAULT_DATABASE_URL),
         web_host=host,
@@ -54,6 +62,8 @@ def load(env: dict[str, str] | None = None) -> BootstrapConfig:
         data_dir=env.get("MKMG_DATA_DIR", DEFAULT_DATA_DIR),
         ad_secret_file=env.get("MKMG_AD_SECRET_FILE", DEFAULT_AD_SECRET_FILE),
         mail_key_file=env.get("MKMG_MAIL_KEY_FILE", DEFAULT_MAIL_KEY_FILE),
+        console_host=env.get("MKMG_CONSOLE_HOST", DEFAULT_CONSOLE_HOST),
+        console_port=int(cport_raw),
     )
 
 

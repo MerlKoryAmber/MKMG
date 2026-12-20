@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field, confirm_button, status with context %}
+{% block content %}
+<form method="get" class="toolbar">
+  <div class="field"><label for="q-st">{{ _("State") }}</label>
+    <select id="q-st" name="state">
+      <option value=""{% if not q.state %} selected{% endif %}>{{ _("Any") }}</option>
+      {% for s in ("held", "released", "deleted", "expired") %}<option value="{{ s }}"{% if q.state == s %} selected{% endif %}>{{ status(s)|striptags }}</option>{% endfor %}
+    </select></div>
+  {% if not portal %}<div class="field"><label for="q-r">{{ _("Recipient") }}</label><input id="q-r" type="search" name="rcpt" value="{{ q.rcpt }}"></div>{% endif %}
+  <div class="field"><label for="q-s">{{ _("Sender") }}</label><input id="q-s" type="search" name="sender" value="{{ q.sender }}"></div>
+  <button type="submit" class="ghost">{{ _("Search") }}</button>
+</form>
+<form method="post" action="{{ base }}">
+  {{ csrf_field() }}
+  {% if can_act %}
+  <div class="actions">
+    {% if kind != "virus" or can_virus %}
+    <button type="submit" name="action" value="release">{{ _("Release selected") }}</button>
+    {% endif %}
+    {{ confirm_button(_("Delete selected"), _("Delete the selected messages? They cannot be released afterwards."), name="action", value="delete") }}
+    {% if kind == "virus" and can_virus %}
+    <label class="check-row"><input type="checkbox" name="virus_confirmed" value="1"> {{ _("I understand these messages contain a virus and release them anyway") }}</label>
+    {% endif %}
+  </div>
+  {% endif %}
+  <div class="table-wrap">
+  <table class="grid">
+    <thead><tr>{% if can_act %}<th><input type="checkbox" data-select-all="ids[]" aria-label="{{ _('Select all') }}"></th>{% endif %}
+      <th>{{ _("Received") }}</th>{% if not portal %}<th>{{ _("Recipient") }}</th>{% endif %}<th>{{ _("Sender") }}</th><th>{{ _("Subject") }}</th>
+      {% if kind == "spam" %}<th>{{ _("Score") }}</th>{% endif %}<th>{{ _("State") }}</th><th>{{ _("Kept until") }}</th></tr></thead>
+    <tbody>
+    {% for i in items %}
+    <tr>{% if can_act %}<td>{% if i.state == "held" %}<input type="checkbox" name="ids[]" value="{{ i.id }}" aria-label="{{ _("Select") }} {{ i.subject or i.id }}">{% endif %}</td>{% endif %}
+      <td>{{ when(i.created_at) }}</td>{% if not portal %}<td>{{ i.recipient }}</td>{% endif %}<td>{{ i.sender or "<>" }}</td>
+      <td><a href="{{ base }}/{{ i.id }}">{{ i.subject or _("(no subject)") }}</a></td>
+      {% if kind == "spam" %}<td>{{ "%.1f"|format(i.score) if i.score is not none else "" }}</td>{% endif %}
+      <td>{{ status(i.state) }}</td><td>{{ when(i.expires_at) }}</td></tr>
+    {% else %}<tr><td colspan="8" class="muted">{{ _("The quarantine is empty.") }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+</form>
+{% endblock %}

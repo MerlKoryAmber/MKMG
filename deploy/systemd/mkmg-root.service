@@ -1,0 +1,9 @@
+[Unit]
+Description=MK MG root tasks requested by the console (apply configuration, queue, restarts; ADR-0013)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/mkmg/mkmg.env
+ExecStart=/opt/mkmg/current/venv/bin/mkmg root run-requests
+TimeoutStartSec=15min

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC
 
 from sqlalchemy import delete
@@ -25,7 +25,7 @@ from gw.db.models_rules import RuleHit
 from gw.mail import checks
 from gw.mail.scanners import Result
 from gw.quarantine import store as qstore
-from gw.rules import engine, modify
+from gw.rules import engine, modify, userlists
 from gw.rules import facts as F
 from gw.rules.store import DbDirectory
 from gw.settings import SettingsService
@@ -92,8 +92,16 @@ def dispatch(session: Session, gw_id: str, env, raw: bytes, results: list[Result
     received = msg.received_at if msg.received_at.tzinfo else msg.received_at.replace(tzinfo=UTC)
     facts = F.build(raw, env.direction, env.sender, env.client_ip, _verdicts(results), received_at=received)
     directory = DbDirectory(session)
-    decisions = {r.address: engine.evaluate(ruleset, facts, r.address, directory) for r in pending}
-    _store_hits(session, gw_id, decisions)
+    decisions, listed = {}, {}
+    for r in pending:
+        delta, kind = (0.0, None)
+        if env.direction == "in":  # personal lists belong to our mailboxes (inbound)
+            delta, kind = userlists.adjust(session, directory, r.address, env.sender)
+        f = replace(facts, score_adjust=delta) if delta else facts
+        decisions[r.address] = engine.evaluate(ruleset, f, r.address, directory)
+        if kind:
+            listed[r.address] = kind
+    _store_hits(session, gw_id, decisions, listed)
     ours = [("X-MKMG-ID", gw_id), *checks.headers(results, None)]
 
     # 1. quarantine: the original, encrypted, before anything leaves
@@ -131,8 +139,12 @@ def load_rules(session: Session) -> engine.RuleSet:
     return store.load(session)
 
 
-def _store_hits(session: Session, gw_id: str, decisions: dict[str, engine.Decision]) -> None:
+def _store_hits(session: Session, gw_id: str, decisions: dict[str, engine.Decision],
+                listed: dict[str, str] | None = None) -> None:
     session.execute(delete(RuleHit).where(RuleHit.gw_id == gw_id, RuleHit.recipient.in_(list(decisions))))
+    for a, kind in (listed or {}).items():
+        session.add(RuleHit(gw_id=gw_id, recipient=a, rule_id=None, rule_name=f"User {kind}list",
+                            rule_version=0, action=f"score{userlists.DELTA[kind]:+g}"))
     for a, d in decisions.items():
         for h in d.hits:
             session.add(RuleHit(gw_id=gw_id, recipient=a, rule_id=h.rule_id, rule_name=h.rule_name,
