@@ -17,7 +17,9 @@ from gw.mail import filter as mfilter
 from gw.web import auth, nav
 
 PAGES = ["/dashboard", "/rules", "/rules/new", "/objects/action", "/objects/who", "/objects/what", "/objects/when",
-         "/config", "/config/mailproxy", "/config/mailproxy?tab=relaying", "/config/mailproxy?tab=ports",
+         "/config", "/config/mailproxy",
+    "/config/mailproxy?tab=dkim",
+    "/config/mailproxy?tab=transports", "/config/mailproxy?tab=relaying", "/config/mailproxy?tab=ports",
          "/config/mailproxy?tab=options", "/config/mailproxy?tab=networks", "/config/mailproxy?tab=tls",
          "/config/spam", "/config/spam?tab=quarantine", "/config/virus", "/config/virus?tab=quarantine",
          "/config/users", "/config/users?tab=ldap", "/config/certificates", "/admin", "/admin?tab=services",

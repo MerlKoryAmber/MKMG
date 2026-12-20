@@ -137,9 +137,10 @@ class Policy:
         if instance and instance in self._seen:  # the next RCPT of a message already counted
             return DUNNO if self._seen[instance] else RATE_LIMITED.format(domain=domain)
         now = self.clock()
+        # Postfix sends ``instance`` in every smtpd policy request (since 2.2). Without it each RCPT counts:
+        # stricter, never looser (a key by client and sender would merge different messages).
+        self._forget(now)
         times = self._sent.setdefault(domain, deque())
-        while times and now - times[0] >= RATE_WINDOW:
-            times.popleft()
         allowed = len(times) < limit
         if allowed:
             times.append(now)
@@ -148,6 +149,15 @@ class Policy:
             while len(self._seen) > SEEN_KEEP:
                 self._seen.popitem(last=False)
         return DUNNO if allowed else RATE_LIMITED.format(domain=domain)
+
+    def _forget(self, now: float) -> None:
+        """Drop the times older than the window and the domains left without any (bounded memory)."""
+        for domain in list(self._sent):
+            times = self._sent[domain]
+            while times and now - times[0] >= RATE_WINDOW:
+                times.popleft()
+            if not times:
+                del self._sent[domain]
 
     def _spf(self, attrs: dict[str, str]) -> str | None:
         v = self.state.values

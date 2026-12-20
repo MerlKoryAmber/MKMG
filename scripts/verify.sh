@@ -388,9 +388,9 @@ PY
 )
   [[ "$v" == "True" ]] && ok "DKIM signature verifies (d=$OURDOM s=claude-verify)" || bad "DKIM verify: $v"
 else bad "signed message not in the sink"; fi
+r=$(smtp 25 "$S6-in@example.org" "$RCPT" "$S6-in-nosig"); f=$(sink_file "$S6-in-nosig") && ! grep -q 's=claude-verify' "$f" \
+  && ok "inbound not signed while signing is on" || bad "inbound signed or lost ($r)"
 $MKMG settings set dkim.sign off --actor claude-verify >/dev/null
-r=$(smtp 25 "$S6-in@example.org" "$RCPT" "$S6-in-nosig"); f=$(sink_file "$S6-in-nosig") && ! grep -q '^DKIM-Signature: .*s=claude-verify' "$f" \
-  && ok "inbound not signed" || bad "inbound signed or lost ($r)"
 
 # disclaimer for our senders to outside, notify the sender, through a rule set changed for the test
 /opt/mkmg/current/venv/bin/python -I - "$RULES_BAK" "$OURDOM" "$S6" > "$RULES_BAK.s6" <<'PY'

@@ -51,9 +51,19 @@ def describe_actions(actions: list[dict[str, Any]], lang: str) -> list[str]:
             )
         elif t == "header":
             out.append(tr("Add header", lang) + f": {a.get('field')}: {a.get('value')}")
+        elif t == "disclaimer":
+            out.append(tr("Disclaimer", lang))
+        elif t == "notify":
+            out.append(tr("Notify", lang) + ": " + _target(a.get("to", ""), lang))
+        elif t == "bcc":
+            out.append(tr("Send a copy to", lang) + f": {a.get('to')}")
         else:
-            out.append(str(t))
+            out.append(tr("Other action", lang))
     return out
+
+
+def _target(to: str, lang: str) -> str:
+    return {"__SENDER__": tr("The sender", lang), "__ADMIN__": tr("The administrator", lang)}.get(to, to)
 
 
 def rule_view(r: Rule, lang: str) -> dict[str, Any]:

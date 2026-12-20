@@ -205,8 +205,9 @@ def test_transports_validated_and_rendered(session):
     assert "example.local relay:[10.0.0.6]:2525" in files[postfix.TRANSPORT]
     assert "transport_maps = texthash:/etc/postfix/mkmg_transport" in files["main.cf"]
     s.set("mail.transports", "", "test")
-    assert "transport_maps =" in postfix.render(postfix.MailSettings.from_service(s), "gw.example.local")[
-        "main.cf"].replace("transport_maps = \n", "transport_maps =\n")
+    main_cf = postfix.render(postfix.MailSettings.from_service(s), "gw.example.local")["main.cf"]
+    (line,) = [x for x in main_cf.splitlines() if x.startswith("transport_maps")]
+    assert line.strip() == "transport_maps =" and "mkmg_transport" not in main_cf
 
 
 def test_rate_limit_per_sender_domain_on_port_26(session, factory):
@@ -224,6 +225,65 @@ def test_rate_limit_per_sender_domain_on_port_26(session, factory):
     assert ask("m4", sender="x@other.local") == policy.DUNNO  # another domain has its own count
     clock[0] += 61
     assert ask("m5") == policy.DUNNO  # a minute later
+
+
+def test_rate_limit_forgets_quiet_domains(session, factory):
+    SettingsService(session).set("out.rate_limit_per_domain", 2, "test")
+    clock = [1000.0]
+    pol = policy.Policy(factory, "/nonexistent", clock=lambda: clock[0])
+    for i in range(50):
+        pol.decide({"protocol_state": "RCPT", "server_port": "26", "sender": f"u@d{i}.example.local",
+                    "recipient": "x@example.org", "instance": f"i{i}"})
+    assert len(pol._sent) == 50
+    clock[0] += 120
+    pol.decide({"protocol_state": "RCPT", "server_port": "26", "sender": "u@new.example.local",
+                "recipient": "x@example.org", "instance": "fresh"})
+    assert list(pol._sent) == ["new.example.local"]
+
+
+def test_resigning_replaces_our_own_signature(tmp_path):
+    record = dkim_sign.generate("claude", 1024, tmp_path)
+
+    class S:
+        values = {"dkim.sign": "on", "dkim.sign_all": "on", "mail.relay_domains": "example.local",
+                  "dkim.selector": "claude"}
+
+        def get(self, k):
+            return self.values[k]
+
+    signer = dkim_sign.Signer.load(S(), tmp_path)
+    foreign = b"DKIM-Signature: v=1; a=rsa-sha256; d=example.local; s=other; b=abc\n"
+    twice = signer.sign(signer.sign(foreign + OUT_RAW))
+    assert twice.count(b"s=claude;") == 1 and b"s=other" in twice
+    assert dkim.verify(twice.replace(b"\n", b"\r\n"), dnsfunc=lambda name, timeout=5: record.encode())
+
+
+def test_keygen_refuses_float_bits(tmp_path):
+    from gw import rootreq
+
+    with pytest.raises(rootreq.RequestError):
+        rootreq.check("dkim-keygen", {"selector": "mkmg", "bits": 1024.0})
+    with pytest.raises(dkim_sign.DkimError):
+        dkim_sign.generate("mkmg", 1024.0, tmp_path)
+
+
+def test_disclaimer_unknown_charset_reports_no_change():
+    raw = b"Subject: s\nContent-Type: text/plain; charset=x-claude-unknown\n\nhello\n"
+    assert modify.add_disclaimer(raw, "text") == (raw, False)
+
+
+def test_rule_list_shows_no_raw_action_codes(engine, starter, vault, tmp_path):
+    from console_support import add_users, login, make_client
+
+    add_users(starter)
+    client, _ = make_client(engine, vault, tmp_path)
+    login(client, "claude-admin", lang="ru")
+    page = client.get("/rules").text
+    assert "Уведомить" in page and "Дисклеймер" in page
+    import re as _re
+
+    cells = " ".join(_re.findall(r"<td[^>]*>(.*?)</td>", page, _re.S))
+    assert not _re.search(r"(?<![\w-])(notify|disclaimer|bcc)(?![\w-])", cells)
 
 
 # --- console ---------------------------------------------------------------------------------------------------

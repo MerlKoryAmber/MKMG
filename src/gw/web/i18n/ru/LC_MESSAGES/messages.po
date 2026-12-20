@@ -2128,3 +2128,9 @@ msgstr "для уведомления и копии нужен адрес (дл�
 msgid "size: a number of megabytes"
 msgstr "размер: число мегабайт"
 
+msgid "Other action"
+msgstr "Другое действие"
+
+msgid "The administrator"
+msgstr "Администратору"
+

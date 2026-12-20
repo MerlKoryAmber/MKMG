@@ -16,6 +16,7 @@ from pathlib import Path
 from gw.rules import facts as F
 from gw.rules.objects import is_ours
 
+SELECTOR = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 DKIM_DIR = Path("/etc/mkmg/dkim")
 # RFC 6376 §5.4.1: the header fields a signature should cover (only those present are signed)
 HEADERS = (
@@ -82,6 +83,7 @@ class Signer:
             return raw
         import dkim  # dkimpy
 
+        raw = drop_own_signature(raw, self.selector, domain)
         # dkimpy wants CRLF-free input consistently; keep the message bytes as they are and prepend the header
         signature = dkim.sign(
             raw,
@@ -94,10 +96,35 @@ class Signer:
         return signature.replace(b"\r\n", b"\n") + raw
 
 
+def drop_own_signature(raw: bytes, selector: str, domain: str) -> bytes:
+    """Remove a DKIM-Signature of our selector and domain already in the message (ADR-0014 п. 1)."""
+    m = re.search(rb"(\r?\n)\r?\n", raw)
+    head, body = (raw, b"") if m is None else (raw[: m.end(1)], raw[m.end(1):])
+    fields: list[list[bytes]] = []
+    for line in re.split(rb"(?<=\n)", head):
+        if not line:
+            continue
+        if line[:1] in (b" ", b"\t") and fields:
+            fields[-1].append(line)
+        else:
+            fields.append([line])
+
+    def ours(field: list[bytes]) -> bool:
+        text = b"".join(field)
+        if not text.lower().startswith(b"dkim-signature:"):
+            return False
+        tags = {k.strip().lower(): v.strip() for k, _, v in
+                (t.partition(b"=") for t in re.sub(rb"\s+", b"", text.split(b":", 1)[1]).split(b";"))}
+        return tags.get(b"s") == selector.encode() and tags.get(b"d", b"").lower() == domain.encode()
+
+    return b"".join(b"".join(f) for f in fields if not ours(f)) + body
+
+
 def generate(selector: str, bits: int, key_dir: Path | None = None) -> str:
     """Create the private key (root, ``mkmg dkim keygen``); returns the DNS TXT value.
     An existing key is kept."""
-    if bits not in (1024, 2048, 4096) or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", selector):
+    if (not isinstance(bits, int) or isinstance(bits, bool) or bits not in (1024, 2048, 4096)
+            or not isinstance(selector, str) or not SELECTOR.fullmatch(selector)):
         raise DkimError("bad selector or key size")
     d = key_dir or DKIM_DIR
     d.mkdir(mode=0o750, parents=True, exist_ok=True)

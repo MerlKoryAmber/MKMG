@@ -100,6 +100,7 @@ def add_disclaimer(raw: bytes, text: str, separator: bool = True) -> tuple[bytes
             targets[ctype] = part
     if not targets:
         return raw, False
+    changed = False
     for ctype, part in targets.items():
         try:
             content = part.get_content()
@@ -115,7 +116,8 @@ def add_disclaimer(raw: bytes, text: str, separator: bool = True) -> tuple[bytes
             new = content[: m.start()] + block + content[m.start():] if m else content + block
         part.clear_content()
         part.set_content(new, subtype=ctype.split("/")[1], charset="utf-8", cte="quoted-printable")
-    return msg.as_bytes(), True
+        changed = True
+    return (msg.as_bytes(), True) if changed else (raw, False)
 
 
 def apply(raw: bytes, changes: tuple[Change, ...], facts: F.Facts, gw_id: str,
