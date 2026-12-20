@@ -251,8 +251,13 @@ def test_envelope_not_header_from(listed):
 
 def test_import_replaces_the_whole_set(starter):
     text = "rules: [{name: Only, direction: in, priority: 1, actions: [{type: accept}]}]"
+    from gw.db.models_rules import ObjectGroup
+
+    # 11 groups and the action objects the starter set made of its side actions (ADR-0019)
+    kinds = {g.name: g.kind for g in starter.scalars(select(ObjectGroup))}
     rep = store.import_rules(starter, text, "test", apply=True)
-    assert len(rep.rules_removed) == 12 and len(rep.groups_removed) == 11
+    assert len(rep.rules_removed) == 12 and len(rep.groups_removed) == len(kinds)
+    assert sum(k != "action" for k in kinds.values()) == 11 and "action" in kinds.values()
     assert [r.name for r in starter.scalars(select(Rule))] == ["Only"]
 
 

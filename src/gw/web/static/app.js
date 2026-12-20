@@ -148,6 +148,16 @@
       document.querySelectorAll(".modal-overlay[data-dialog]").forEach(function (d) { d.classList.add("hidden"); });
     }
   });
+  // Mail Filter: the chosen rule stays in view in the list
+  var chosenRule = document.querySelector(".rule-list tr.selected");
+  if (chosenRule) { chosenRule.scrollIntoView({block: "nearest"}); }
+  // a button with data-open="<name>" opens the window data-dialog="<name>"
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-open]");
+    if (!b) { return; }
+    var d = dialog(b.dataset.open);
+    if (d) { ev.preventDefault(); openDialog(d); }
+  });
   function selectRow(table, tr) {
     table.querySelectorAll("tbody tr.selected").forEach(function (r) { r.classList.remove("selected"); });
     tr.classList.add("selected");

@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from sqlalchemy import select
 
-from gw.db.models_rules import ObjectGroup, Rule
+from gw.db.models_rules import ObjectGroup
 from gw.i18n import tr
 from gw.rules import edit, objects
 from gw.rules.engine import RuleError
@@ -85,6 +85,8 @@ ACTIONS = (
         "Change. Delivers through a host from Mail Proxy → Routes → Delivery hosts instead of the usual "
         "next hop.",
     ),
+    ("disclaimer", "Disclaimer", "Change. Adds a text at the end of the message (plain and HTML); signed or "
+     "encrypted messages are not changed."),
     ("notify", "Notify", "Sends a notice to the sender, the administrator, each recipient or an address."),
     ("bcc", "Send a copy to", "Sends a copy of the message to an address; the decision does not change."),
     ("tag", "Tag", "Marks the message; the Tracking Center can search by the tag."),
@@ -131,21 +133,6 @@ def _groups(session, kind: str, lang: str) -> list[dict[str, Any]]:
             }
         )
     return out
-
-
-@router.get("/objects/action")
-def actions_page(request: Request):
-    p = need(request, "view_rules")
-    with web(request).factory() as session:
-        used: dict[str, list[str]] = {}
-        for r in session.scalars(select(Rule).order_by(Rule.name)):
-            for a in (r.body or {}).get("actions") or []:
-                used.setdefault(a.get("type"), []).append(r.name)
-    rows = [
-        {"label": tr(lbl, p.language), "hint": tr(h, p.language), "used": sorted(set(used.get(k, [])))}
-        for k, lbl, h in ACTIONS
-    ]
-    return render(request, "actions.html", p, tr("Action Objects", p.language), rows=rows)
 
 
 @router.get("/objects/{kind}")

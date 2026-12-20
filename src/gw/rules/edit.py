@@ -122,7 +122,7 @@ def rules_using(session: Session, group: str) -> list[str]:
     return sorted(
         r.name
         for r in session.scalars(select(Rule))
-        if any(group in (r.body or {}).get(f, []) for f in ("from", "to", "what", "when"))
+        if any(group in (r.body or {}).get(f, []) for f in ("from", "to", "what", "when", "actions"))
     )
 
 
@@ -140,14 +140,14 @@ def save_group(
         raise RuleError(f"a group named {g['name']!r} already exists",
                         N_("A group named {name} already exists"), name=g["name"])
     if row is not None and row.kind != g["kind"]:
-        raise RuleError("the kind of a group (who / what / when) cannot change")
+        raise RuleError("the kind of a group (who / what / when / action) cannot change")
     old_name = row.name if row is not None else None
     groups = _prepared_groups(session, s, replace=g, drop=old_name)
     users = rules_using(session, old_name) if old_name else []
     renamed = []
     for rule in session.scalars(select(Rule).where(Rule.name.in_(users))):
         body = {
-            f: [g["name"] if x == old_name else x for x in v] if isinstance(v, list) and f != "actions" else v
+            f: [g["name"] if x == old_name else x for x in v] if isinstance(v, list) else v
             for f, v in (rule.body or {}).items()
         }
         prepare_rule(rule.id, rule.name, 1, rule.direction, rule.priority, body, groups)
@@ -186,3 +186,55 @@ def delete_group(session: Session, group_id: int, actor: str) -> None:
     _audit(session, actor, "group.delete", row.name, _group_dict(row), None)
     session.delete(row)
     session.commit()
+
+
+# --- the rule built step by step in the console (ADR-0019) -------------------------------------
+FIELDS = ("from", "to", "what", "when", "actions")
+
+
+def _data(row: Rule) -> dict[str, Any]:
+    return {"name": row.name, "direction": row.direction, "priority": row.priority,
+            "enabled": bool(row.enabled),
+            **{f: list((row.body or {}).get(f) or []) for f in FIELDS}}
+
+
+def create_rule(session: Session, name: str, direction: str, actor: str) -> Rule:
+    """A new rule with nothing in it (it does nothing yet); it runs last until it is dragged up."""
+    row = save_rule(session, {"name": name.strip(), "direction": direction, "priority": 0, "enabled": True,
+                              "actions": []}, actor)
+    reorder(session, [r.id for r in ordered(session) if r.id != row.id] + [row.id], actor, audit=False)
+    return row
+
+
+def set_props(session: Session, rule_id: int, name: str, direction: str, enabled: bool, actor: str) -> Rule:
+    row = session.get(Rule, rule_id)
+    if row is None:
+        raise RuleError("no such rule")
+    return save_rule(session,
+                     {**_data(row), "name": name.strip(), "direction": direction, "enabled": enabled},
+                     actor, rule_id)
+
+
+def set_ref(session: Session, rule_id: int, field: str, name: str, add: bool, actor: str) -> Rule:
+    """Add an object (group or action) to a block of the rule, or take it out; saved at once (new version)."""
+    if field not in FIELDS:
+        raise RuleError("unknown part of a rule")
+    row = session.get(Rule, rule_id)
+    if row is None:
+        raise RuleError("no such rule")
+    data = _data(row)
+    names = data[field]
+    if add and name not in names:
+        names.append(name)
+    elif not add:
+        if name not in names:
+            return row
+        names.remove(name)
+    return save_rule(session, data, actor, rule_id)
+
+
+def save_action(session: Session, name: str, type_: str, params: dict[str, Any], actor: str,
+                group_id: int | None = None) -> ObjectGroup:
+    """Create or change an action object; a rename is carried into the rules that use it."""
+    return save_group(session, {"name": name.strip(), "kind": "action", "description": "",
+                                "items": [{"type": type_, "value": params}]}, actor, group_id)

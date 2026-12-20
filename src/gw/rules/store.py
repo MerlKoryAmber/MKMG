@@ -135,6 +135,7 @@ def validate(data: dict[str, Any], s: SettingsService) -> tuple[list[dict], list
     """Normalise and check everything before anything is written (one bad item rejects the file)."""
     groups = [_norm_group(g) for g in data["groups"]]
     rules = [_norm_rule(r) for r in data["rules"]]
+    _actions_to_objects(groups, rules)
     for kind, seq in (("group", groups), ("rule", rules)):
         names = [x["name"] for x in seq]
         dup = sorted({n for n in names if names.count(n) > 1})
@@ -145,6 +146,22 @@ def validate(data: dict[str, Any], s: SettingsService) -> tuple[list[dict], list
     for r in rules:
         prepare_rule(None, r["name"], 1, r["direction"], r["priority"], r["body"], prepared)
     return groups, rules
+
+
+def _actions_to_objects(groups: list[dict], rules: list[dict]) -> None:
+    """An old file names no action objects: its action descriptions become names and objects (ADR-0019)."""
+    from gw.rules import actions
+
+    objects = {g["name"]: actions.describe(g["items"][0]["type"], g["items"][0]["value"])
+               for g in groups if g["kind"] == actions.KIND and len(g["items"]) == 1}
+    before = set(objects)
+    for r in rules:
+        r["body"]["actions"] = actions.to_objects(r["body"]["actions"], objects)
+    for name in sorted(set(objects) - before):
+        desc = dict(objects[name])
+        t = desc.pop("type")
+        groups.append({"name": name, "kind": actions.KIND, "description": "",
+                       "items": [{"type": t, "value": desc}]})
 
 
 def import_rules(session: Session, text: str, actor: str, apply: bool = False) -> ImportReport:
