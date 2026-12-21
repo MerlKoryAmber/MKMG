@@ -114,7 +114,7 @@ rules:
 # --- YAML import --------------------------------------------------------------------------------------------
 def test_import_is_dry_run_by_default_and_versions(session):
     rep = store.import_rules(session, store.starter_text(), "test")
-    assert len(rep.rules_added) == 13 and not store.has_rules(session)
+    assert len(rep.rules_added) == 15 and not store.has_rules(session)
     store.import_rules(session, store.starter_text(), "test", apply=True)
     assert session.scalars(select(Rule)).all() and not store.import_rules(session, store.starter_text(), "t").changed
     changed = store.starter_text().replace("priority: 60", "priority: 61")
@@ -256,8 +256,8 @@ def test_import_replaces_the_whole_set(starter):
     # 12 groups and the action objects the starter set made of its side actions (ADR-0019)
     kinds = {g.name: g.kind for g in starter.scalars(select(ObjectGroup))}
     rep = store.import_rules(starter, text, "test", apply=True)
-    assert len(rep.rules_removed) == 13 and len(rep.groups_removed) == len(kinds)
-    assert sum(k != "action" for k in kinds.values()) == 12 and "action" in kinds.values()
+    assert len(rep.rules_removed) == 15 and len(rep.groups_removed) == len(kinds)
+    assert sum(k != "action" for k in kinds.values()) == 14 and "action" in kinds.values()
     assert [r.name for r in starter.scalars(select(Rule))] == ["Only"]
 
 
@@ -324,7 +324,7 @@ def test_add_missing_adds_switched_off_and_keeps_existing(session):
     store.import_rules(session, text, "test", apply=True)
     rep = store.add_missing(session, store.starter_text(), "test", apply=True)
     rows = {r.name: r for r in session.scalars(select(Rule))}
-    assert "Mine" in rows and len(rep.rules_added) == 13 and not rep.rules_removed
+    assert "Mine" in rows and len(rep.rules_added) == 15 and not rep.rules_removed
     assert all(not r.enabled for n, r in rows.items() if n != "Mine")
     again = store.add_missing(session, store.starter_text(), "test", apply=True)
     assert not again.changed

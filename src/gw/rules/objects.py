@@ -4,7 +4,8 @@ Who: ``email``, ``domain`` (``*.example.com`` also matches subdomains), ``regex`
 ignored), ``network`` (client address; "from" only), ``ad_user`` (sAMAccountName, UPN, DN or any of its
 addresses), ``ad_group`` (cn or DN; nested membership).
 What: ``spam_score`` ({min} or {setting}), ``virus``, ``av_partial``, ``mime`` ({result}), ``spf`` /
-``dkim`` ({result}), ``header`` ({field, regex}), ``content_type`` ({regex}), ``filename`` ({regex}),
+``dkim`` ({result}), ``dmarc`` ({results: [...]}, ADR-0021),
+``header`` ({field, regex}), ``content_type`` ({regex}), ``filename`` ({regex}),
 ``dangerous_attachment`` (extensions from the setting ``rules.dangerous_extensions``), ``model_score``
 ({min} 0..1: the model's probability of spam; present only when the model may influence mail, ADR-0018),
 ``dnsbl_score`` ({min} or {setting}: sum of the blocklist weights asked by the filter, ADR-0020; a threshold
@@ -22,10 +23,11 @@ from datetime import datetime
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
+from gw.mail.dmarc import RESULTS as DMARC_RESULTS
 from gw.rules.facts import Attachment, Facts
 
 WHO_TYPES = ("email", "domain", "regex", "network", "ad_user", "ad_group", "external", "internal")
-WHAT_TYPES = ("spam_score", "virus", "av_partial", "mime", "spf", "dkim", "header", "size_over",
+WHAT_TYPES = ("spam_score", "virus", "av_partial", "mime", "spf", "dkim", "dmarc", "header", "size_over",
               "content_type",
               "filename", "dangerous_attachment", "model_score", "dnsbl_score")
 WHEN_TYPES = ("timeframe",)
@@ -112,6 +114,11 @@ def _prepare_what(type_: str, value: Any, setting: Callable[[str], Any]) -> Item
         if not result:
             raise ObjectError(f"{type_}: expected {{result: ...}}")
         return Item(type_, value, result)
+    if type_ == "dmarc":
+        results = value.get("results")
+        if not isinstance(results, list) or not results or any(r not in DMARC_RESULTS for r in results):
+            raise ObjectError(f"dmarc: expected {{results: [...]}} with any of: {', '.join(DMARC_RESULTS)}")
+        return Item(type_, value, frozenset(results))
     if type_ == "header":
         field = str(value.get("field", "")).strip().lower()
         if not field:
@@ -208,6 +215,8 @@ def match_what(item: Item, facts: Facts) -> bool:
         return facts.result("antivirus") == "partial"
     if t in ("mime", "spf", "dkim"):
         return facts.result(t) == item.compiled
+    if t == "dmarc":
+        return facts.result(t) in item.compiled
     if t == "header":
         field, rx = item.compiled
         return any(rx.search(v) for v in facts.header_values(field))

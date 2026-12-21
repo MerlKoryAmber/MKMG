@@ -318,13 +318,6 @@ msgstr ""
 msgid "On SPF fail"
 msgstr "При провале SPF"
 
-msgid ""
-"What to do when the sender's domain says the client may not send for it (SPF fail): refuse the message, or "
-"accept it and only record the result."
-msgstr ""
-"Что делать, если домен отправителя запрещает этому клиенту слать от его имени (SPF fail): отказать или "
-"принять и только записать результат."
-
 msgid "Virus signature source"
 msgstr "Источник сигнатур вирусов"
 
@@ -3168,4 +3161,61 @@ msgstr ""
 #, python-brace-format
 msgid "A rule named {name} already exists"
 msgstr "Правило {name} уже есть"
+
+msgid "Any of these results"
+msgstr "Любой из этих результатов"
+
+msgid ""
+"Check whether SPF or DKIM confirms the domain the reader sees in From, and what its owner asks to do with "
+"other mail. Only records the result; the rules decide (What object \"DMARC result\", starter rule DMARC). "
+"The result is also a feature of the spam model. Needs the SPF check; the same networks are not checked."
+msgstr ""
+"Проверять, подтверждён ли домен, который читатель видит в поле «От» (From), с помощью SPF или DKIM, и что "
+"его владелец просит делать с остальными письмами. Только записывает результат; решают правила (объект «Что»"
+" — «Результат DMARC», стартовое правило DMARC). Результат также служит признаком модели спама. Нужна "
+"включённая проверка SPF; не проверяются те же сети."
+
+msgid "DMARC check"
+msgstr "Проверка DMARC"
+
+msgid "DMARC lookup time limit"
+msgstr "Лимит времени проверки DMARC"
+
+msgid "DMARC result"
+msgstr "Результат DMARC"
+
+msgid "From is missing or ambiguous"
+msgstr "поле «От» отсутствует или неоднозначно"
+
+msgid ""
+"How long the filter waits for all DNS answers of one message. When they do not come, the result is "
+"\"temporary error\" (neither pass nor fail) and the message goes on."
+msgstr ""
+"Сколько фильтр ждёт все ответы DNS по одному письму. Если они не пришли, результат — «временная ошибка» (не"
+" «пройдено» и не «не пройдено»), письмо идёт дальше."
+
+msgid "Mailing lists and forwarding break DMARC of honest mail too: quarantine is safer than block."
+msgstr "Списки рассылки и пересылка ломают DMARC и у честных писем: карантин безопаснее блокировки."
+
+msgid ""
+"What to do when the sender's domain says the client may not send for it (SPF fail): refuse the message, or "
+"accept it and only mark it. To quarantine such mail (people can look at it, the spam model learns from what"
+" they do): switch on the rule \"SPF fail\" first, then choose \"Only mark (header)\" here."
+msgstr ""
+"Что делать, когда домен отправителя запрещает этому клиенту отправлять от своего имени (SPF fail): "
+"отклонить письмо или принять и только пометить. Чтобы такие письма попадали в карантин (их можно "
+"посмотреть, а модель спама учится на решениях людей): сначала включите правило «SPF fail», затем выберите "
+"здесь «Только пометить (заголовок)»."
+
+msgid "choose at least one DMARC result"
+msgstr "выберите хотя бы один результат DMARC"
+
+msgid "fail, the domain asks for nothing"
+msgstr "не пройдено, домен ничего не просит"
+
+msgid "fail, the domain asks to quarantine"
+msgstr "не пройдено, домен просит карантин"
+
+msgid "fail, the domain asks to reject"
+msgstr "не пройдено, домен просит отклонить"
 

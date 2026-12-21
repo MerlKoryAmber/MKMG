@@ -160,7 +160,7 @@ def _run(session_factory, env: Envelope, raw: bytes, sendmail, emit, services, v
         with session_factory() as session:
             gw_id = record(session, env, len(raw))
             cfg = checks.CheckConfig.load(session)
-            results = checks.run_checks(raw, env.direction, env.client_ip, cfg, services)
+            results = checks.run_checks(raw, env.direction, env.client_ip, cfg, services, env.sender)
             model = shadow.verdict(session, results, len(raw), env.direction)  # shadow: never decides
             if model is not None:
                 results.append(model)

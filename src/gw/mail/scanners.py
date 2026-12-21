@@ -182,11 +182,17 @@ def _mime(msg, parts: int, depth: int, max_parts: int, max_depth: int) -> Result
     return Result("mime", "ok")
 
 
-def spf_from_header(raw: bytes) -> Result:
-    """The policy service prepends ``Received-SPF`` (topmost one is ours); turn it into a verdict."""
+def received_spf(raw: bytes) -> str | None:
+    """Value of the topmost ``Received-SPF``: the one the policy service prepends."""
     head = re.split(rb"\r?\n\r?\n", raw, maxsplit=1)[0]
     for line in head.split(b"\n"):
         if line.lower().startswith(b"received-spf:"):
-            value = line.split(b":", 1)[1].strip().decode("ascii", errors="replace")
-            return Result("spf", value.split(" ", 1)[0].lower(), detail=value[:300])
-    return Result("spf", "none", detail="no Received-SPF header")
+            return line.split(b":", 1)[1].strip().decode("ascii", errors="replace")
+    return None
+
+
+def spf_from_header(raw: bytes) -> Result:
+    value = received_spf(raw)
+    if value is None:
+        return Result("spf", "none", detail="no Received-SPF header")
+    return Result("spf", value.split(" ", 1)[0].lower(), detail=value[:300])

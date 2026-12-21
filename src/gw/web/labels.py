@@ -97,6 +97,10 @@ def result(code: str, lang: str) -> str:
         "not_checked": tr("not checked", lang),
         "error": tr("error", lang),
         "listed": tr("listed", lang),
+        "fail_none": tr("fail, the domain asks for nothing", lang),
+        "fail_quarantine": tr("fail, the domain asks to quarantine", lang),
+        "fail_reject": tr("fail, the domain asks to reject", lang),
+        "bad_from": tr("From is missing or ambiguous", lang),
     }
     return labels.get(code, code)
 

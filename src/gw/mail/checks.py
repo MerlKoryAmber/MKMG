@@ -13,13 +13,11 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from gw.db.models import Verdict
-from gw.mail import dnsbl, scanners
+from gw.mail import dmarc, dnsbl, scanners
 from gw.mail.scanners import Result
 from gw.mail.spf import in_networks
 from gw.settings import SettingsService
 from gw.settings.validators import items
-
-DMARC_NOT_CHECKED = Result("dmarc", "not_checked", detail="DMARC policy is not evaluated")
 
 
 @dataclass(frozen=True)
@@ -35,6 +33,8 @@ class CheckConfig:
     dnsbl_sites: tuple[dnsbl.Site, ...] = ()
     dnsbl_mark: int = 0  # lower threshold (ADR-0020); 0: the filter does not ask the lists
     dnsbl_timeout: float = 10.0  # all lists of one message, seconds
+    dmarc: bool = False  # ADR-0021
+    dmarc_timeout: float = 10.0  # all DNS lookups of one message, seconds
 
     @classmethod
     def load(cls, session: Session) -> CheckConfig:
@@ -50,6 +50,7 @@ class CheckConfig:
             dnsbl_sites=tuple(dnsbl.parse_sites(s.get("dnsbl.sites"))),
             dnsbl_mark=s.get("dnsbl.mark_threshold"),
             dnsbl_timeout=float(s.get("dnsbl.timeout_seconds")),
+            dmarc=s.get("dmarc.check") == "on", dmarc_timeout=float(s.get("dmarc.timeout_seconds")),
         )
 
 
@@ -60,11 +61,14 @@ class Services:
     clamav: object = None  # None: the real scanner (looked up at call time)
     spamassassin: object = None
     dns_resolve: object = None  # DNSBL lookups (name, timeout) -> A records
+    dns_txt: object = None  # DMARC lookups (name, timeout) -> TXT records
 
 
 def run_checks(raw: bytes, direction: str, client_ip: str | None, cfg: CheckConfig,
-               services: Services | None = None) -> list[Result]:
-    """All verdicts; raises ``scanners.CheckUnavailable`` when a switched-on check cannot answer."""
+               services: Services | None = None, sender: str = "") -> list[Result]:
+    """All verdicts (``sender``: envelope sender).
+
+    Raises ``scanners.CheckUnavailable`` when a switched-on check cannot answer."""
     sv = services or Services()
     clamav = sv.clamav or scanners.clamav
     spamassassin = sv.spamassassin or scanners.spamassassin
@@ -85,9 +89,19 @@ def run_checks(raw: bytes, direction: str, client_ip: str | None, cfg: CheckConf
         out.append(Result("spf", "skipped", detail="internal or welcomed network"))
     else:
         out.append(scanners.spf_from_header(raw))
-    out.append(DMARC_NOT_CHECKED)
+    out.append(_dmarc(raw, client_ip, sender, cfg, sv, out[-1]))
     out.append(_dnsbl(client_ip, cfg, sv))
     return out
+
+
+def _dmarc(raw: bytes, client_ip: str | None, sender: str, cfg: CheckConfig, sv: Services,
+           spf: Result) -> Result:
+    if not cfg.dmarc:
+        return Result("dmarc", "not_checked", detail="switched off")
+    if not client_ip or in_networks(client_ip, cfg.spf_skip):
+        return Result("dmarc", "skipped", detail="internal or welcomed network")
+    return dmarc.evaluate(raw, sender, spf.result if cfg.spf else None, scanners.received_spf(raw) or "",
+                          cfg.dmarc_timeout, sv.dns_txt)
 
 
 def _dnsbl(client_ip: str | None, cfg: CheckConfig, sv: Services) -> Result:

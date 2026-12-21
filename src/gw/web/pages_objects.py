@@ -29,6 +29,7 @@ TYPE_LABELS = {
     "mime": "MIME structure",
     "spf": "SPF result",
     "dkim": "DKIM result",
+    "dmarc": "DMARC result",
     "header": "Header matches",
     "content_type": "Attachment content type",
     "filename": "Attachment file name",
@@ -110,6 +111,9 @@ def describe(type_: str, value: Any, lang: str) -> str:
         return f"{label}: {(value or {}).get('min')}"
     if type_ in RESULTS:
         return f"{label}: {labels.result(str((value or {}).get('result')), lang)}"
+    if type_ == "dmarc":
+        names = [labels.result(str(r), lang) for r in (value or {}).get("results") or []]
+        return f"{label}: {'; '.join(names)}"
     if type_ == "header":
         return f"{label}: {(value or {}).get('field')} ~ {(value or {}).get('regex')}"
     if type_ in ("content_type", "filename"):
@@ -207,6 +211,7 @@ def _group_view(request: Request, p, g: ObjectGroup, error: str = "", status: in
         used=used,
         types=types,
         results=RESULTS,
+        dmarc_results=objects.DMARC_RESULTS,
         score_settings=SCORE_SETTINGS,
         days=DAYS,
         editable=p.can("edit_rules"),
@@ -274,6 +279,13 @@ def item_from_form(kind: str, data: dict[str, Any]) -> dict[str, Any]:
             return {"type": t, "value": {"min": float(str(data.get("score_min", "")).replace(",", "."))}}
         except ValueError as exc:
             raise RuleError("spam score: a number or a threshold setting") from exc
+    if t == "dmarc":
+        got = data.get("dmarc[]", [])
+        got = [got] if isinstance(got, str) else got
+        picked = [r for r in objects.DMARC_RESULTS if r in got]
+        if not picked:
+            raise RuleError("choose at least one DMARC result")
+        return {"type": t, "value": {"results": picked}}
     if t in RESULTS:
         res = data.get("result")
         if isinstance(res, list):  # without the page script every result list is posted
