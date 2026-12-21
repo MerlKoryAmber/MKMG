@@ -8,20 +8,26 @@ from __future__ import annotations
 
 import re
 
+import idna
+
 _HEADER = re.compile(rb"^from[ \t]*:", re.IGNORECASE)
 _END = re.compile(rb"\r?\n\r?\n")
 _LABEL = re.compile(r"^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$")
-_SPACED = re.compile(r"\s*([@.])\s*")
+_SPACES = re.compile(r"\s+")
+_SPACED = re.compile(r" ?([@.]) ?")
+_ROUTE = re.compile(r"^\s*@[^:]*:")  # <@relay:a@b>: obsolete, still an address of b
 _MAX = 20000  # characters of one From header that are looked at
 
 
 def ascii_domain(text: str) -> str | None:
     """Lower-case A-label form without the final dot; None when it is not a domain name."""
     text = text.strip()
+    if len(text) > 1000:
+        return None
     if text.endswith("."):
         text = text[:-1]
     try:
-        out = text.lower() if text.isascii() else text.encode("idna").decode("ascii").lower()
+        out = text.lower() if text.isascii() else idna.encode(text, uts46=True).decode("ascii")
     except UnicodeError:
         return None
     if not out or len(out) > 253 or not all(_LABEL.match(p) for p in out.split(".")):
@@ -46,8 +52,10 @@ def _values(raw: bytes) -> list[bytes]:
     return out
 
 
-def _parts(value: str) -> tuple[list[str], list[str]]:
-    """(texts in angle brackets, texts outside split at , ; :) without quoted strings and comments."""
+def _parts(value: str) -> tuple[list[str], list[str]] | None:
+    """None when a quote or a comment has no end or brackets are nested: clients then disagree on the address.
+
+    Otherwise (texts in angle brackets, texts outside split at , ; :) without quoted strings and comments."""
     angles: list[str] = []
     outside = [""]
     inside: str | None = None
@@ -65,7 +73,9 @@ def _parts(value: str) -> tuple[list[str], list[str]]:
             comment -= ch == ")"
         elif ch == '"':
             quoted = True
-        elif ch == "<" and inside is None:
+        elif ch == "<":
+            if inside is not None:
+                return None
             inside = ""
         elif ch == ">" and inside is not None:
             angles.append(inside)
@@ -77,6 +87,8 @@ def _parts(value: str) -> tuple[list[str], list[str]]:
             outside.append("")
         else:
             outside[-1] += ch
+    if quoted or comment:
+        return None
     if inside is not None:  # no closing bracket: clients still show the address
         angles.append(inside)
         outside.append("\0")
@@ -95,10 +107,14 @@ def author_domain(raw: bytes) -> tuple[str | None, str]:
         return None, "From is not valid UTF-8"
     if len(value) > _MAX:
         return None, "From is too long"
-    angles, outside = _parts(value)
-    found = [a.rpartition("@")[2] if "@" in a else "" for a in angles]
+    parts = _parts(value)
+    if parts is None:
+        return None, "From with an unclosed quote, comment or bracket"
+    angles, outside = parts
+    addresses = [_ROUTE.sub("", a) for a in angles]
     for part in outside:
-        found += [w.rpartition("@")[2] for w in _SPACED.sub(r"\1", part).split() if "@" in w]
+        addresses += [w for w in _SPACED.sub(r"\1", _SPACES.sub(" ", part)).split() if "@" in w]
+    found = [a.partition("@")[2] for a in addresses]  # a second "@" stays and is no domain
     if not found:
         return None, "no address in From"
     domains = {ascii_domain(d) for d in found}

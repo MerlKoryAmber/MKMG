@@ -183,11 +183,15 @@ def _mime(msg, parts: int, depth: int, max_parts: int, max_depth: int) -> Result
 
 
 def received_spf(raw: bytes) -> str | None:
-    """Value of the topmost ``Received-SPF``: the one the policy service prepends."""
+    """Value of our own ``Received-SPF``: the policy service puts it above the Received line of this gateway.
+
+    One below that line came with the message and proves nothing."""
     head = re.split(rb"\r?\n\r?\n", raw, maxsplit=1)[0]
     for line in head.split(b"\n"):
+        if line.lower().startswith(b"received:"):
+            return None
         if line.lower().startswith(b"received-spf:"):
-            return line.split(b":", 1)[1].strip().decode("ascii", errors="replace")
+            return line.split(b":", 1)[1].strip().decode("utf-8", errors="replace")
     return None
 
 

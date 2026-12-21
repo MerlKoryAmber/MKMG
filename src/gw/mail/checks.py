@@ -65,10 +65,8 @@ class Services:
 
 
 def run_checks(raw: bytes, direction: str, client_ip: str | None, cfg: CheckConfig,
-               services: Services | None = None, sender: str = "") -> list[Result]:
-    """All verdicts (``sender``: envelope sender).
-
-    Raises ``scanners.CheckUnavailable`` when a switched-on check cannot answer."""
+               services: Services | None = None) -> list[Result]:
+    """All verdicts. Raises ``scanners.CheckUnavailable`` when a switched-on check cannot answer."""
     sv = services or Services()
     clamav = sv.clamav or scanners.clamav
     spamassassin = sv.spamassassin or scanners.spamassassin
@@ -89,19 +87,20 @@ def run_checks(raw: bytes, direction: str, client_ip: str | None, cfg: CheckConf
         out.append(Result("spf", "skipped", detail="internal or welcomed network"))
     else:
         out.append(scanners.spf_from_header(raw))
-    out.append(_dmarc(raw, client_ip, sender, cfg, sv, out[-1]))
+    out.append(_dmarc(raw, client_ip, cfg, sv, out[-1]))
     out.append(_dnsbl(client_ip, cfg, sv))
     return out
 
 
-def _dmarc(raw: bytes, client_ip: str | None, sender: str, cfg: CheckConfig, sv: Services,
+def _dmarc(raw: bytes, client_ip: str | None, cfg: CheckConfig, sv: Services,
            spf: Result) -> Result:
     if not cfg.dmarc:
         return Result("dmarc", "not_checked", detail="switched off")
     if not client_ip or in_networks(client_ip, cfg.spf_skip):
         return Result("dmarc", "skipped", detail="internal or welcomed network")
-    return dmarc.evaluate(raw, sender, spf.result if cfg.spf else None, scanners.received_spf(raw) or "",
-                          cfg.dmarc_timeout, sv.dns_txt)
+    checked = scanners.received_spf(raw) if cfg.spf else None  # None: SPF was not asked about this message
+    return dmarc.evaluate(raw, spf.result if checked is not None else None, checked or "", cfg.dmarc_timeout,
+                          sv.dns_txt)
 
 
 def _dnsbl(client_ip: str | None, cfg: CheckConfig, sv: Services) -> Result:

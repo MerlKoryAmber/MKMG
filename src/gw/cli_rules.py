@@ -97,7 +97,7 @@ def cmd_rules_test(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int
     raw = _read(args.file)
     with _session(cfg) as session:
         cc = checks.CheckConfig.load(session)
-        results = checks.run_checks(raw, args.direction, args.client or None, cc, sender=args.sender)
+        results = checks.run_checks(raw, args.direction, args.client or None, cc)
         from gw.model import shadow
         from gw.settings import SettingsService
 

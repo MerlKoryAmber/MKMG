@@ -12,8 +12,10 @@ from __future__ import annotations
 from contextlib import contextmanager
 
 
-class FilterTimeout(Exception):
-    """The whole filter run took longer than ``filter.time_limit_seconds``."""
+class FilterTimeout(BaseException):
+    """The whole filter run took longer than ``filter.time_limit_seconds``.
+
+    Not an ``Exception``: libraries (dnspython, dkimpy) catch those, and the alarm comes only once."""
 
 
 _state = {"depth": 0, "pending": False}

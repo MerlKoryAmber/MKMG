@@ -319,7 +319,7 @@ rules:
             return False
 
     monkeypatch.setattr(cli_rules, "_session", lambda cfg: S())
-    monkeypatch.setattr(mchecks, "run_checks", lambda raw, d, ip, cc, sv=None, sender="": [Result("mime", "ok")])
+    monkeypatch.setattr(mchecks, "run_checks", lambda raw, d, ip, cc, sv=None: [Result("mime", "ok")])
     eml = tmp_path / "m.eml"
     eml.write_bytes(b"Subject: x\n\nhi\n")
     base = dict(file=str(eml), to=["u@example.local"], sender="", direction="in", client="")

@@ -9,8 +9,8 @@ feature.
 * ``bad_from``: no ``From``, several of them, or addresses of several domains: nothing to check;
 * ``temperror``: DNS did not answer in time. Never a pass, never a fail; the message goes on.
 
-SPF is the result of the policy service. DKIM is verified here (dkimpy), because SpamAssassin does not tell
-which domain signed. DNS goes through the gateway's own resolver, within one time limit for the whole message.
+SPF is the result of the policy service. DKIM is verified by ``dkim_check``: SpamAssassin does not tell which
+domain signed. DNS goes through the gateway's own resolver, within one time limit for the whole message.
 """
 
 from __future__ import annotations
@@ -20,62 +20,17 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-import dkim
-
+from gw.mail import dkim_check
 from gw.mail.from_domain import ascii_domain, author_domain
 from gw.mail.scanners import Result
-from gw.mail.spf import RESOLVER
+from gw.mail.txt_dns import Dns, DnsTrouble, Resolve, dns_txt
 
 POLICIES = ("none", "quarantine", "reject")
 RESULTS = ("pass", "none", "fail_none", "fail_quarantine", "fail_reject", "bad_from", "temperror")
-MAX_VERIFIED = 5  # signatures of the author's organisation that are verified
-MAX_SIGNATURES = 20  # signatures looked at
 WALK_LABELS = 8  # RFC 9989 §4.10: at most eight queries for one name
-_HELO = re.compile(r"; envelope-from=<[^>]*>; helo=([^;\s]+);\s*$")
+# the end of our own Received-SPF (gw.mail.spf.header); an address with more than one "@" does not match
+_CHECKED = re.compile(r"; envelope-from=<(?:[^<>\s\"@]+@([^<>\s\"@]+))?>; helo=([^;\s]+);\s*$")
 _URI = re.compile(r"^[a-z][a-z0-9+.\-]*:\S+$", re.IGNORECASE)
-
-Resolve = Callable[[str, float], "list[bytes] | None"]
-
-
-class DnsTrouble(Exception):
-    """No answer: a timeout or a server failure (not "there is no such record")."""
-
-
-def dns_txt(name: str, timeout: float) -> list[bytes] | None:
-    """TXT records with their strings joined; [] when there are none, None when the name does not exist."""
-    import dns.exception
-    import dns.resolver
-
-    resolver = dns.resolver.Resolver(configure=False)
-    resolver.nameservers = [RESOLVER[0]]
-    resolver.port = RESOLVER[1]
-    try:
-        answer = resolver.resolve(name, "TXT", lifetime=timeout, search=False)
-        return [b"".join(r.strings) for r in answer]
-    except dns.resolver.NXDOMAIN:
-        return None
-    except dns.resolver.NoAnswer:
-        return []
-    except dns.exception.DNSException as exc:
-        raise DnsTrouble(f"{name}: {type(exc).__name__}") from exc
-
-
-class Dns:
-    """Lookups of one message: remembered, and all of them within one time limit."""
-
-    def __init__(self, resolve: Resolve, timeout: float, clock: Callable[[], float] = time.monotonic):
-        self.resolve = resolve
-        self.clock = clock
-        self.deadline = clock() + timeout
-        self._seen: dict[str, list[bytes] | None] = {}
-
-    def txt(self, name: str) -> list[bytes] | None:
-        if name not in self._seen:
-            left = self.deadline - self.clock()
-            if left <= 0:
-                raise DnsTrouble("time limit")
-            self._seen[name] = self.resolve(name, left)
-        return self._seen[name]
 
 
 # --- policy records ----------------------------------------------------------------------------------------
@@ -182,77 +137,17 @@ class Alignment:
         return organizational(domain, tree_walk(self.dns, domain)) == self.org
 
 
-def spf_identity(sender: str, received_spf: str) -> str | None:
-    """MAIL FROM domain; the HELO name for the null sender (RFC 7208 §2.4)."""
-    if sender:
-        return ascii_domain(sender.rpartition("@")[2])
-    m = _HELO.search(received_spf)
-    return ascii_domain(m.group(1)) if m else None
+def spf_identity(received_spf: str) -> str | None:
+    """The domain the policy service asked about: MAIL FROM, or HELO for the null sender (RFC 7208 §2.4).
 
-
-def _check_dkim(raw: bytes, dns: Dns, aligned: Alignment, strict: bool) -> tuple[bool, bool, list[str]]:
-    """(an aligned signature is valid, DNS trouble on the way, what was found)."""
-    trouble = False
-    notes: list[str] = []
-
-    def key(name: bytes, timeout: float = 0) -> bytes | None:  # noqa: ARG001 — dkimpy passes its own timeout
-        nonlocal trouble
-        try:
-            found = dns.txt(name.decode("ascii").rstrip("."))
-        except UnicodeDecodeError:
-            return None
-        except DnsTrouble as exc:
-            trouble = True
-            raise dkim.DnsTimeoutError(str(exc)) from exc
-        return found[0] if found else None
-
-    try:
-        verifier = dkim.DKIM(raw)
-        signatures = [v for n, v in verifier.headers if n.lower() == b"dkim-signature"]
-    except Exception as exc:  # noqa: BLE001 — headers dkimpy cannot read: nothing is signed
-        return False, False, [f"DKIM unreadable ({type(exc).__name__})"]
-    verified = 0
-    for i, value in enumerate(signatures[:MAX_SIGNATURES]):
-        try:
-            tags = dkim.parse_tag_value(value)
-            domain = ascii_domain(tags[b"d"].decode("utf-8"))
-        except Exception:  # noqa: BLE001 — a broken signature is no signature
-            domain = None
-        if domain is None:
-            notes.append("DKIM broken signature")
-            continue
-        try:
-            if not aligned(domain, strict):
-                notes.append(f"DKIM {domain} not aligned")
-                continue
-        except DnsTrouble:
-            trouble = True
-            notes.append(f"DKIM {domain} no DNS answer")
-            continue
-        if verified == MAX_VERIFIED:
-            notes.append("more DKIM signatures not checked")
-            break
-        verified += 1
-        if tags.get(b"a", b"").lower() == b"rsa-sha1":  # RFC 8301: must not be accepted
-            notes.append(f"DKIM {domain} rsa-sha1 not accepted")
-            continue
-        if b"from" not in [h.strip().lower() for h in tags.get(b"h", b"").split(b":")]:
-            notes.append(f"DKIM {domain} does not cover From")
-            continue
-        before, trouble = trouble, False
-        try:
-            valid = verifier.verify(idx=i, dnsfunc=key)
-        except Exception:  # noqa: BLE001 — dkimpy raises on anything it cannot accept
-            valid = False
-        failed_dns, trouble = trouble, trouble or before
-        if valid:
-            return True, trouble, [*notes, f"DKIM {domain} pass"]
-        notes.append(f"DKIM {domain} " + ("no DNS answer" if failed_dns else "invalid"))
-    return False, trouble, notes or ["no DKIM signature"]
+    Never the envelope sender the filter gets: Postfix rewrites it after the SPF check (``bank!x.evil``
+    becomes ``x.evil@bank``), and pyspf takes everything after the first "@" for the domain."""
+    m = _CHECKED.search(received_spf)
+    return ascii_domain(m.group(1) or m.group(2)) if m else None
 
 
 # --- the verdict -------------------------------------------------------------------------------------------
-def evaluate(raw: bytes, sender: str, spf: str | None, received_spf: str = "", timeout: float = 10.0,
+def evaluate(raw: bytes, spf: str | None, received_spf: str = "", timeout: float = 10.0,
              resolve: Resolve | None = None, clock: Callable[[], float] = time.monotonic) -> Result:
     """``spf``: result of the SPF check, None when it was not made (then a missing DKIM proves nothing)."""
     author, why = author_domain(raw)
@@ -269,7 +164,7 @@ def evaluate(raw: bytes, sender: str, spf: str | None, received_spf: str = "", t
     aligned = Alignment(dns, author, organizational(author, records))
     head = f"{author}: policy {policy.action} at {policy.domain}"
     trouble = False
-    ident = spf_identity(sender, received_spf) if spf is not None else None
+    ident = spf_identity(received_spf) if spf is not None else None
     note = "SPF not checked" if spf is None else f"SPF {ident or '-'} {spf}"
     if spf == "pass" and ident:
         try:
@@ -279,7 +174,7 @@ def evaluate(raw: bytes, sender: str, spf: str | None, received_spf: str = "", t
         except DnsTrouble:
             trouble = True
             note += " no DNS answer"
-    ok, dkim_trouble, notes = _check_dkim(raw, dns, aligned, policy.strict_dkim)
+    ok, dkim_trouble, notes = dkim_check.check(raw, dns, aligned.org, aligned, policy.strict_dkim)
     detail = "; ".join([head, note, *notes])
     if ok:
         return Result("dmarc", "pass", detail=detail)

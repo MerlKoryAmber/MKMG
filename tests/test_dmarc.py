@@ -9,9 +9,10 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from gw.mail import dmarc
-from gw.mail.dmarc import dns_txt as real_dns_txt
+from gw.mail import checks, dkim_check, dmarc, scanners, watchdog
 from gw.mail.from_domain import ascii_domain, author_domain
+from gw.mail.spf import header as spf_header
+from gw.mail.txt_dns import dns_txt as real_dns_txt
 
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 PEM = KEY.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
@@ -45,7 +46,8 @@ def signed(raw, domain, selector="s1", **kw):
 
 
 def run(raw, zone, sender="b@bounce.example.net", spf="none", **kw):
-    return dmarc.evaluate(raw, sender, spf, resolve=zone if callable(zone) else Zone(zone), **kw)
+    head = spf_header(spf or "none", "ok", "192.0.2.1", sender, "helo.example.net", "gw").partition(":")[2].strip()
+    return dmarc.evaluate(raw, spf, kw.pop("received_spf", head), resolve=zone if callable(zone) else Zone(zone), **kw)
 
 
 # --- From ---------------------------------------------------------------------------------------------------
@@ -76,6 +78,9 @@ def test_author_domain(value, domain):
     "a@example.org;b@bank.example", "<b@bank.example> a@example.org", "undisclosed:;", "", "nobody", "<>",
     "a@[10.0.0.5]", "a@exa mple.org x@y.org", "a@-bad-.org", "=?utf-8?q?b=40bank.example?=",
     "a@" + "x" * 64 + ".org",
+    # no end of a quote or a comment, nested brackets, a second "@": clients do not agree on the address
+    'a@evil.example "<ceo@bank.example>', "a@evil.example (<ceo@bank.example>", "<ceo@bank.example <a@evil.example>",
+    "<ceo@bank.example@evil.example>", "ceo@bank.example@evil.example",
 ])
 def test_ambiguous_or_missing_from_is_bad(value):
     domain, why = author_domain(message(value))
@@ -234,7 +239,7 @@ def test_number_of_verified_signatures_is_limited():
     zone = Zone(REJECT)
     res = run(b"".join(own % i for i in range(50)) + message(), zone)
     assert res.result == "fail_reject"
-    assert len([n for n in zone.asked if "_domainkey" in n]) == dmarc.MAX_VERIFIED
+    assert len([n for n in zone.asked if "_domainkey" in n]) == dkim_check.MAX_VERIFIED
 
 
 def test_weak_or_partial_signatures_do_not_count():
@@ -265,7 +270,7 @@ def test_time_limit_covers_all_lookups():
         now[0] += 3
         return Zone(REJECT)(name, timeout)
 
-    res = dmarc.evaluate(message("a@a.b.c.d.example.org"), "", "none", timeout=10, resolve=slow, clock=lambda: now[0])
+    res = dmarc.evaluate(message("a@a.b.c.d.example.org"), "none", timeout=10, resolve=slow, clock=lambda: now[0])
     assert res.result == "temperror" and now[0] <= 12
 
 
@@ -288,3 +293,143 @@ def test_real_resolver_maps_errors(monkeypatch):
     monkeypatch.setattr(dns.resolver.Resolver, "resolve", raising(dns.resolver.NoNameservers()))
     with pytest.raises(dmarc.DnsTrouble):
         real_dns_txt("x.example", 1)
+
+
+@pytest.mark.parametrize("selector", ["x" * 64, "a..b", "", "a\\", "y." * 130 + "z"])
+def test_a_selector_that_cannot_exist_is_not_dns_trouble(selector, monkeypatch):
+    """Otherwise one header turns fail_reject into temperror."""
+    import dns.resolver
+
+    def nxdomain(*_a, **_k):
+        raise dns.resolver.NXDOMAIN()
+
+    monkeypatch.setattr(dns.resolver.Resolver, "resolve", nxdomain)
+
+    def resolve(name, timeout):
+        return Zone(REJECT)(name, timeout) if name.startswith("_dmarc") else real_dns_txt(name, timeout)
+
+    head = f"DKIM-Signature: v=1; a=rsa-sha256; d=example.org; s={selector}; h=from; bh=AAAA; b=AAAA\r\n".encode()
+    assert run(head + message(), resolve).result == "fail_reject"
+
+
+# --- what the sender controls ---------------------------------------------------------------------------------
+@pytest.mark.parametrize("sender", [
+    "bank.example!x.evil.example",  # Postfix makes x.evil.example@bank.example of it after the SPF check
+    "x@evil.example@example.org", "x%evil.example", '"a@evil.example"@example.org',
+])
+def test_spf_counts_only_for_the_domain_that_was_checked(sender):
+    table = {**REJECT, "_dmarc.bank.example": b"v=DMARC1; p=reject"}
+    assert run(message("a@bank.example"), table, sender, "pass").result == "fail_reject"
+    assert run(message(), table, sender, "pass").result == "fail_reject"
+
+
+def test_only_our_own_received_spf_is_believed():
+    line = b"Received-SPF: pass (x) client-ip=192.0.2.1; envelope-from=<a@example.org>; helo=x.example;\r\n"
+    ours = b"Received: from x by gw\r\n"
+    assert scanners.received_spf(line + ours + message()).startswith("pass")
+    assert scanners.received_spf(ours + line + message()) is None
+    cfg = checks.CheckConfig(antivirus=False, spam=False, spam_max_bytes=1, timeout=1, spf=True, spf_skip=(),
+                             dmarc=True)
+    for raw, result in ((line + ours + message(), "pass"), (ours + line + message(), "not_checked")):
+        res = checks.run_checks(raw, "in", "192.0.2.1", cfg, checks.Services(dns_txt=Zone(REJECT)))
+        assert next(r for r in res if r.source == "dmarc").result == result
+
+
+def test_idn_by_the_current_standard():
+    assert ascii_domain("straße.example") == "xn--strae-oqa.example"  # not strasse.example: another owner
+    assert ascii_domain("ПОЧТА.рф") == "xn--80a1acny.xn--p1ai" and ascii_domain("ß" * 2000) is None
+
+
+def test_an_unreadable_foreign_header_does_not_spoil_the_signature():
+    raw = signed(message(), "example.org")
+    for junk in (b"X-Foo : bar\r\n", b"X-Foo : bar\r\n folded\r\n", "Тема: x\r\n".encode(), b" lost line\r\n"):
+        assert run(b"Received: x\r\n" + junk + raw, with_key("example.org")).result == "pass", junk
+    assert run(b"From : a@example.org\r\n" + raw.replace(b"From: a@example.org\r\n", b""),
+               with_key("example.org")).result == "fail_reject"
+
+
+def test_text_added_after_the_signed_length_does_not_count():
+    raw = signed(message(), "example.org", length=True)
+    assert b"l=" in raw and run(raw, with_key("example.org")).result == "pass"
+    res = run(raw + b"added\r\n", with_key("example.org"))
+    assert res.result == "fail_reject" and "whole body" in res.detail
+
+
+def test_ed25519_signature():
+    import nacl.signing
+
+    key = nacl.signing.SigningKey(b"k" * 32)
+    raw = message()
+    raw = dkim.sign(raw, b"s1", b"example.org", base64.b64encode(bytes(key)), include_headers=[b"from"],
+                    signature_algorithm=b"ed25519-sha256") + raw
+    txt = b"v=DKIM1; k=ed25519; p=" + base64.b64encode(bytes(key.verify_key))
+    assert run(raw, {**REJECT, "s1._domainkey.example.org": txt}).result == "pass"
+    assert run(raw.replace(b"hello", b"other"), {**REJECT, "s1._domainkey.example.org": txt}).result == "fail_reject"
+
+
+def _rsa_txt(bits, exponent):
+    from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicNumbers
+
+    pub = RSAPublicNumbers(exponent, (1 << (bits - 1)) | 1).public_key()
+    return b"p=" + base64.b64encode(pub.public_bytes(serialization.Encoding.DER,
+                                                     serialization.PublicFormat.SubjectPublicKeyInfo))
+
+
+def test_expensive_keys_are_refused():
+    assert dkim_check._usable(KEY_TXT) and dkim_check._usable(_rsa_txt(4096, 65537))
+    assert not dkim_check._usable(_rsa_txt(8192, 65537))
+    assert not dkim_check._usable(_rsa_txt(3072, (1 << 40) | 1))
+    assert dkim_check._usable(b"rubbish")  # dkimpy says no itself
+
+
+def test_time_does_not_grow_with_the_square_of_the_input():
+    import time
+
+    raw = signed(message(), "example.org", canonicalize=(b"relaxed", b"relaxed"))
+    own = "DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=example.org; s=s1; bh=AAAA; "
+    slow = [
+        raw + b" " * 2_000_000 + b"x\r\n",
+        (own + "h=from; b=" + " " * 90_000 + "AAAA\r\n").encode() + message(),
+        (own + "h=from; b=" + " \t" * 3_500 + "!\r\n").encode() + message(),
+        (own + "h=" + "from:" * 1_500 + "x; b=AAAA\r\n").encode() + message(),
+        message("a@example.org" + "\u00a0" * 19_000 + "(x)"),
+    ]
+    for i, m in enumerate(slow):
+        start = time.monotonic()
+        res = run(m, with_key("example.org"))
+        assert time.monotonic() - start < 2, (i, res)
+
+
+def test_body_preparation_gives_the_same_bytes_as_dkimpy():
+    import re
+
+    for body in (b"", b"a", b"a \t", b"a \t\r\n", b" \r\n\t\r\nb  c \r\n \n \r\n", b"x\r\n  y \t"):
+        assert dkim.canonicalization.strip_trailing_whitespace(body) == re.sub(b"[\t ]+\r\n", b"\r\n", body)
+
+
+def test_the_time_limit_also_ends_the_work_on_signatures():
+    now = [0.0]
+
+    def resolve(name, timeout):
+        if "_domainkey" in name:
+            now[0] += 11  # the time went by in the first signature
+        return Zone(REJECT)(name, timeout)
+
+    own = b"DKIM-Signature: v=1; a=rsa-sha256; d=example.org; s=n%d; h=from; bh=AAAA; b=AAAA\r\n"
+    res = dmarc.evaluate(own % 1 + own % 2 + message(), "none", resolve=resolve, clock=lambda: now[0])
+    assert res.result == "fail_reject" and "more DKIM signatures not checked" in res.detail
+
+
+def test_the_filter_alarm_is_not_swallowed():
+    """The alarm comes once: caught on the way, the message would go on without any time limit."""
+    raw = signed(message(), "example.org")
+    alarm = watchdog.FilterTimeout("x")
+    assert not isinstance(alarm, Exception)  # dnspython and dkimpy catch Exception
+
+    def ring(name, timeout):
+        if "_domainkey" in name:
+            raise alarm
+        return Zone(REJECT)(name, timeout)
+
+    with pytest.raises(watchdog.FilterTimeout):
+        run(raw, ring)

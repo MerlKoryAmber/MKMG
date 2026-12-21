@@ -160,7 +160,7 @@ def _run(session_factory, env: Envelope, raw: bytes, sendmail, emit, services, v
         with session_factory() as session:
             gw_id = record(session, env, len(raw))
             cfg = checks.CheckConfig.load(session)
-            results = checks.run_checks(raw, env.direction, env.client_ip, cfg, services, env.sender)
+            results = checks.run_checks(raw, env.direction, env.client_ip, cfg, services)
             model = shadow.verdict(session, results, len(raw), env.direction)  # shadow: never decides
             if model is not None:
                 results.append(model)
@@ -169,7 +169,7 @@ def _run(session_factory, env: Envelope, raw: bytes, sendmail, emit, services, v
                                      lambda body, rcpts: reinject(body, env, sendmail, rcpts), vault,
                                      sendmail)
             set_outcome(session, gw_id, done.outcome)
-    except Exception as exc:  # noqa: BLE001 — any failure must defer, never lose the message
+    except (Exception, FilterTimeout) as exc:  # noqa: BLE001 — any failure must defer, never lose the message
         emit(f"gw_id={gw_id or '-'} queue_id={env.queue_id} direction={env.direction} result=defer "
              f"reason={type(exc).__name__}: {str(exc)[:200]}")
         if gw_id is not None:

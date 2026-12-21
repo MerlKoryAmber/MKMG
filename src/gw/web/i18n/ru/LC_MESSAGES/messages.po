@@ -3192,7 +3192,7 @@ msgid ""
 "\"temporary error\" (neither pass nor fail) and the message goes on."
 msgstr ""
 "Сколько фильтр ждёт все ответы DNS по одному письму. Если они не пришли, результат — «временная ошибка» (не"
-" «пройдено» и не «не пройдено»), письмо идёт дальше."
+" «пройдена» и не «не пройдена»), письмо идёт дальше."
 
 msgid "Mailing lists and forwarding break DMARC of honest mail too: quarantine is safer than block."
 msgstr "Списки рассылки и пересылка ломают DMARC и у честных писем: карантин безопаснее блокировки."
@@ -3211,11 +3211,11 @@ msgid "choose at least one DMARC result"
 msgstr "выберите хотя бы один результат DMARC"
 
 msgid "fail, the domain asks for nothing"
-msgstr "не пройдено, домен ничего не просит"
+msgstr "не пройдена, домен ничего не просит"
 
 msgid "fail, the domain asks to quarantine"
-msgstr "не пройдено, домен просит карантин"
+msgstr "не пройдена, домен просит карантин"
 
 msgid "fail, the domain asks to reject"
-msgstr "не пройдено, домен просит отклонить"
+msgstr "не пройдена, домен просит отклонить"
 

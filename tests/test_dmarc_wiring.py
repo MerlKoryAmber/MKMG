@@ -32,14 +32,14 @@ def cfg(**kw):
     return checks.CheckConfig(**{**base, **kw})
 
 
-def verdict(direction="in", ip="192.0.2.7", sender="b@evil.example", **kw):
-    res = checks.run_checks(RAW, direction, ip, cfg(**kw), checks.Services(dns_txt=zone), sender)
+def verdict(direction="in", ip="192.0.2.7", raw=RAW, **kw):
+    res = checks.run_checks(raw, direction, ip, cfg(**kw), checks.Services(dns_txt=zone))
     return next(r for r in res if r.source == "dmarc")
 
 
 def test_when_the_check_runs():
     assert verdict().result == "fail_reject"
-    assert verdict(sender="b@bank.example").result == "pass"
+    assert verdict(raw=RAW.replace(b"<b@evil", b"<b@bank")).result == "pass"
     assert verdict(dmarc=False).result == "not_checked"
     assert verdict(direction="out").result == "not_checked"
     assert verdict(ip="10.1.2.3").result == "skipped"
@@ -126,6 +126,12 @@ def test_starter_rules_are_off_and_work_when_switched_on(starter):
 
 def test_object_survives_export_and_import(starter):
     text = store.export_rules(starter)
+    changed = text.replace("- fail_quarantine\n", "- bad_from\n")
+    assert changed != text
+    store.import_rules(starter, changed, "test", apply=True)
+    assert "- bad_from\n" in store.export_rules(starter)
+    store.import_rules(starter, text, "test", apply=True)
+    assert store.export_rules(starter) == text
     group = next(g for g in yaml.safe_load(text)["groups"] if g["name"] == "dmarc-fail")
     assert group["items"] == [{"type": "dmarc", "value": {"results": ["fail_quarantine", "fail_reject"]}}]
 
