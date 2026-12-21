@@ -55,7 +55,8 @@ def save_rule(session: Session, data: dict[str, Any], actor: str, rule_id: int |
     )
     clash = session.scalars(select(Rule).where(Rule.name == r["name"])).first()
     if clash is not None and clash.id != rule_id:
-        raise RuleError(f"a rule named {r['name']!r} already exists")
+        raise RuleError(f"a rule named {r['name']!r} already exists",
+                        N_("A rule named {name} already exists"), name=r["name"])
     if rule_id is None:
         row, old = Rule(name=r["name"], version=0), None
         session.add(row)

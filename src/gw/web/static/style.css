@@ -243,7 +243,7 @@ table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light
 .rule-list .table-wrap { margin-top: 0; }
 /* the name column takes the room left and cuts the line of actions with an ellipsis (full text on hover) */
 .rule-order td:nth-child(2) { width: 100%; max-width: 0; }
-.rule-order td:nth-child(3), .rule-order td:first-child { white-space: nowrap; }
+.rule-order td:nth-child(3), .rule-order td.order-cell { white-space: nowrap; }
 .rule-order tr.rule-off td > a, .rule-order tr.rule-off .one-line { opacity: .6; }
 .one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rule-head .rule-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
