@@ -6,7 +6,7 @@
 <title>{{ title }} — MK MG</title>
 <script src="/static/mk-themes/theme.js"></script>
 <link rel="stylesheet" href="/static/mk-themes/themes.css">
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/style.css?v={{ static_v }}">
 </head>
 <body{% if dev_passwordless %} class="dev-on"{% endif %}>
 {% if dev_passwordless %}<div class="dev-banner" role="alert">{{ _("Development mode: sign-in without a password. Lab only — turn it off with install.sh --dev-passwordless off.") }}</div>{% endif %}
@@ -68,7 +68,7 @@
       </div>
     </header>
     <main class="content">
-      {% if flash_ok %}<div class="flash ok">{{ flash_ok }}</div>{% endif %}
+      {% if flash_ok %}<div class="toast ok" role="status" data-toast>{{ flash_ok }}</div>{% endif %}
       {% if error %}<div class="flash err">{{ error }}</div>{% endif %}
       {% block content %}{% endblock %}
     </main>
@@ -84,6 +84,6 @@
     </div>
   </div>
 </div>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v={{ static_v }}"></script>
 </body>
 </html>

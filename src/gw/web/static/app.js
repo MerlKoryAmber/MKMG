@@ -3,6 +3,16 @@
 (function () {
   "use strict";
   var overlay = null;
+  var SCROLL_KEY = "mkmg-scroll";
+
+  // a POST form brings its page back where it was (no jump to the top after each change)
+  function saveScroll(form) {
+    if ((form.method || "").toLowerCase() !== "post") { return; }
+    try {
+      sessionStorage.setItem(SCROLL_KEY,
+        JSON.stringify({path: location.pathname, y: window.scrollY, at: Date.now()}));
+    } catch (e) { /* storage off: the page simply opens at the top */ }
+  }
 
   function confirmDialog(title, message, label, danger) {
     return new Promise(function (resolve) {
@@ -37,6 +47,7 @@
       src.dataset.danger === "1").then(function (yes) {
       if (!yes) { return; }
       form.dataset.confirmed = "1";
+      saveScroll(form);
       if (btn && btn.name) {
         var h = document.createElement("input");
         h.type = "hidden"; h.name = btn.name; h.value = btn.value;
@@ -148,9 +159,28 @@
       document.querySelectorAll(".modal-overlay[data-dialog]").forEach(function (d) { d.classList.add("hidden"); });
     }
   });
+  document.addEventListener("submit", function (ev) {
+    if (!ev.defaultPrevented) { saveScroll(ev.target); }
+  });
+  var kept = null;
+  try { kept = JSON.parse(sessionStorage.getItem(SCROLL_KEY) || "null"); sessionStorage.removeItem(SCROLL_KEY); }
+  catch (e) { kept = null; }
+  // an error stays in sight: the page opens at its message, not where the form was
+  var failed = document.querySelector("main .flash.err");
+  if (failed) {
+    failed.scrollIntoView({block: "start"});
+  } else if (kept && kept.path === location.pathname && Date.now() - kept.at < 15000) {
+    window.scrollTo(0, kept.y);
+  } else { kept = null; }
   // Mail Filter: the chosen rule stays in view in the list
   var chosenRule = document.querySelector(".rule-list tr.selected");
-  if (chosenRule) { chosenRule.scrollIntoView({block: "nearest"}); }
+  if (chosenRule && !kept) { chosenRule.scrollIntoView({block: "nearest"}); }
+  // "Saved" and the like: a notice in the corner that goes away by itself (errors stay on the page)
+  document.querySelectorAll("[data-toast]").forEach(function (t) {
+    setTimeout(function () { t.classList.add("gone"); }, 3000);
+    setTimeout(function () { t.remove(); }, 3600);
+    t.addEventListener("click", function () { t.remove(); });
+  });
   // a button with data-open="<name>" opens the window data-dialog="<name>"
   document.addEventListener("click", function (ev) {
     var b = ev.target.closest("[data-open]");
