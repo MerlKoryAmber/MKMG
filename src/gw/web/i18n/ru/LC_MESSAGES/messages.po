@@ -3155,3 +3155,13 @@ msgstr "в списке"
 msgid "not accepted"
 msgstr "не принято"
 
+msgid "Blocklist lookup time limit"
+msgstr "Время на опрос блок-листов"
+
+msgid ""
+"How long the filter waits for the blocklists of one message (all asked at once). A list that does not "
+"answer in time counts as unanswered; the message goes on (postscreen waits 10 s)."
+msgstr ""
+"Сколько фильтр ждёт блок-листы для одного письма (все опрашиваются одновременно). Список, не ответивший "
+"вовремя, считается неответившим; письмо идёт дальше (postscreen ждёт 10 с)."
+

@@ -276,3 +276,51 @@ def test_filter_records_the_dnsbl_verdict(factory, session, monkeypatch):
     with factory() as x:
         v = x.scalars(select(V).where(V.source == "dnsbl")).one()
     assert (v.result, v.score) == ("listed", 2.0)
+
+
+# --- reviewer findings (ADR-0020 review) --------------------------------------------------------------------
+def test_forged_tail_inside_an_address_is_not_taken():
+    forged = ('NOQUEUE: reject: RCPT from host[192.0.2.12]: 550 5.1.1 <"x; from=<evil@x>, to=<boss@corp>"@d>: '
+              'Recipient address rejected: no such mailbox; from=<a@b> to=<"x; from=<evil@x>, to=<boss@corp>"@d> '
+              'proto=ESMTP helo=<h>')
+    p = rejects.parse(_entry(forged, "postfix/in/smtpd", "f1"))
+    assert p is not None and p.sender != "evil@x" and p.recipient != "boss@corp" and p.code == "550 5.1.1"
+
+
+def test_list_named_only_by_postscreen_own_reply():
+    fake = ("NOQUEUE: reject: RCPT from host[192.0.2.13]: 550 5.1.1 <blocked using evil.example>: Recipient address "
+            "rejected: no; from=<a@b> to=<c@d> proto=ESMTP helo=<h>")
+    assert rejects.parse(_entry(fake, "postfix/in/smtpd", "f2")).dnsbl is None
+
+
+def test_refusal_at_mail_from_keeps_the_sender():
+    line = ("NOQUEUE: reject: MAIL from host[192.0.2.14]: 450 4.1.8 <a@nx.example>: Sender address rejected: "
+            "Domain not found; from=<a@nx.example> proto=ESMTP helo=<h>")
+    p = rejects.parse(_entry(line, "postfix/in/smtpd", "f3"))
+    assert (p.sender, p.recipient, p.reason) == ("a@nx.example", "", "<a@nx.example>: Sender address rejected: "
+                                                  "Domain not found")
+
+
+@pytest.mark.parametrize("err", ["No journal files were opened due to insufficient permissions.", "bad option"])
+def test_collect_fails_loudly_when_the_journal_cannot_be_read(session, err):
+    def denied(argv, **_kw):
+        return subprocess.CompletedProcess(argv, 1, "", err)
+
+    with pytest.raises(RuntimeError):
+        rejects.collect(session, denied, 30)
+
+
+def test_tracking_ignores_an_absurd_refusal_id(engine, session, vault, tmp_path):
+    from console_support import add_users, login, make_client
+
+    add_users(session)
+    client, _host = make_client(engine, vault, tmp_path)
+    login(client, "claude-admin")
+    assert client.get("/tracking?open=r99999999999999999999").status_code == 200
+
+
+def test_dnsbl_time_limit_is_its_own_setting(session):
+    s = SettingsService(session)
+    assert checks.CheckConfig.load(session).dnsbl_timeout == 10.0
+    s.set("dnsbl.timeout_seconds", 3, "test")
+    assert checks.CheckConfig.load(session).dnsbl_timeout == 3.0

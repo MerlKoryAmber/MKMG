@@ -34,6 +34,7 @@ class CheckConfig:
     mime_max_depth: int = 20
     dnsbl_sites: tuple[dnsbl.Site, ...] = ()
     dnsbl_mark: int = 0  # lower threshold (ADR-0020); 0: the filter does not ask the lists
+    dnsbl_timeout: float = 10.0  # all lists of one message, seconds
 
     @classmethod
     def load(cls, session: Session) -> CheckConfig:
@@ -48,6 +49,7 @@ class CheckConfig:
             mime_max_parts=s.get("mime.max_parts"), mime_max_depth=s.get("mime.max_depth"),
             dnsbl_sites=tuple(dnsbl.parse_sites(s.get("dnsbl.sites"))),
             dnsbl_mark=s.get("dnsbl.mark_threshold"),
+            dnsbl_timeout=float(s.get("dnsbl.timeout_seconds")),
         )
 
 
@@ -93,7 +95,7 @@ def _dnsbl(client_ip: str | None, cfg: CheckConfig, sv: Services) -> Result:
         return Result("dnsbl", "not_checked", detail="switched off")
     if not client_ip or in_networks(client_ip, cfg.spf_skip):
         return Result("dnsbl", "skipped", detail="internal or welcomed network")
-    return dnsbl.lookup(client_ip, list(cfg.dnsbl_sites), cfg.dnsbl_mark, cfg.timeout,
+    return dnsbl.lookup(client_ip, list(cfg.dnsbl_sites), cfg.dnsbl_mark, cfg.dnsbl_timeout,
                         sv.dns_resolve or dnsbl.dns_resolve)
 
 

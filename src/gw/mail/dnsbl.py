@@ -124,7 +124,7 @@ def lookup(ip: str, sites: list[Site], mark: int, timeout: float, resolve: Resol
     pool = ThreadPoolExecutor(max_workers=min(len(sites), 16))
     try:
         futures = {pool.submit(one, s): s for s in sites}
-        done, _ = wait(futures, timeout=timeout + 1)
+        done, _ = wait(futures, timeout=timeout)
         for fut, site in futures.items():
             if fut not in done or fut.exception() is not None:
                 failed.append(site.zone)

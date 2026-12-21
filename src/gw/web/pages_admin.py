@@ -184,7 +184,9 @@ def tracking(
             rows = tracked.merge(rows, tracked.query(session, t0, t1, sender.strip(), rcpt.strip(), status,
                                                      limit), limit)
         key = open.strip()
-        refused = (session.get(Reject, int(key[1:])) if key[:1] == "r" and key[1:].isdigit() else None)
+        short_id = key[:1] == "r" and key[1:].isdigit() and len(key) <= 10  # 10 digits: no int overflow
+        refused = (session.get(Reject, int(key[1:])) if short_id
+                   else None)
         opened = session.get(Message, key) if key and refused is None else None
     w = web(request)
     log = _message_log(w, p, opened.gw_id, opened.queue_id) if opened is not None else []

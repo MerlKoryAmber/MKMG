@@ -47,7 +47,7 @@ def query(session: Session, t0: datetime, t1: datetime, sender: str, rcpt: str, 
         q = q.where(~Reject.code.startswith("4"))
     elif status == "tempfailed":
         q = q.where(Reject.code.startswith("4"))
-    return [Row(at=aware(r.at), direction=DIRECTION.get(r.service, r.service), sender=r.sender,
+    return [Row(at=aware(r.at), direction=DIRECTION.get(r.service, "in"), sender=r.sender,
                 recipient=r.recipient, status=status_of(r.code), reject_id=r.id)
             for r in session.scalars(q.order_by(Reject.at.desc()).limit(limit))]
 

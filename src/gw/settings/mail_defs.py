@@ -111,6 +111,13 @@ MAIL_DEFS = [
         type=int, default=0, min=0, max=100,
     ),
     SettingDef(
+        key="dnsbl.timeout_seconds",
+        label="Blocklist lookup time limit",
+        hint="How long the filter waits for the blocklists of one message (all asked at once). A list that "
+             "does not answer in time counts as unanswered; the message goes on (postscreen waits 10 s).",
+        type=int, default=10, unit="seconds", min=1, max=60,
+    ),
+    SettingDef(
         key="tracking.reject_days",
         label="Keep refusals on receipt for",
         hint="How long the Tracking Center keeps the messages refused before they were accepted (blocklists, "

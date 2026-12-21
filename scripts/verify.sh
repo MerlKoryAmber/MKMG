@@ -130,6 +130,8 @@ for l in sys.stdin:
     if sys.argv[1] in json.dumps(m): print(m["queue_id"])' "$NONCE" | xargs -r -n1 postsuper -d >/dev/null 2>&1
   echo "select q.path from quarantine_items q join messages m using (gw_id) where m.env_from like :'nonce';" \
     | runuser -u mkmg -- psql -qtA -d mkmg -v nonce="$NONCE%" 2>/dev/null | xargs -r rm -f
+  # refusals of this run still in the journal: read them now, so the delete below finds them (ADR-0020)
+  systemctl start mkmg-rejects.service >/dev/null 2>&1
   runuser -u mkmg -- psql -qtA -d mkmg -v ON_ERROR_STOP=1 -v nonce="$NONCE%" <<'SQL' >/dev/null
 delete from actions_log where gw_id in (select gw_id from messages where env_from like :'nonce');
 delete from labels where gw_id in (select gw_id from recipients where address like :'nonce')
@@ -688,10 +690,10 @@ PY
 )
 [[ "$r" == "250" ]] && ok "learning port: an allowed client is accepted (250)" || bad "allowed client: $r"
 $MKMG settings set learn.networks "192.0.2.1" --actor claude-verify >/dev/null; $MKMG postfix apply >/dev/null
-r=$(python3 -I - "$LEARN_PORT" <<'PY'
+r=$(python3 -I - "$LEARN_PORT" "$NONCE" <<'PY'
 import smtplib, sys
 s = smtplib.SMTP("127.0.0.1", int(sys.argv[1]), timeout=30); s.ehlo("verify.example.org")
-s.mail("x@example.org"); print(s.rcpt("y@example.org")[0]); s.quit()
+s.mail(sys.argv[2] + "-learn@example.org"); print(s.rcpt("y@example.org")[0]); s.quit()
 PY
 )
 [[ "$r" =~ ^5 ]] && ok "learning port: a client not in the list is refused ($r)" || bad "foreign client: $r"

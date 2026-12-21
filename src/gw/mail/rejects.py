@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete
+from sqlalchemy import delete, text
 from sqlalchemy.orm import Session
 
 from gw.db.models_rejects import JournalCursor, Reject
@@ -26,12 +26,17 @@ from gw.db.models_rejects import JournalCursor, Reject
 CURSOR = "postfix-rejects"
 FIRST_SINCE = "-1h"  # no cursor yet (first run, or the journal no longer has it)
 JOURNALCTL = "/usr/bin/journalctl"
-_LINE = re.compile(
-    r"NOQUEUE: reject: \S+ from [^\[\s]*\[(?P<ip>[^\]]+)\](?::\d+)?: "
-    r"(?P<code>[245]\d\d(?: [245]\.\d{1,3}\.\d{1,3})?) (?P<reason>.*?)"
-    r"(?:; from=<(?P<sender>[^>]*)>,? to=<(?P<rcpt>[^>]*)>.*)?$"
-)
-_LIST = re.compile(r"blocked using ([A-Za-z0-9.\-]{1,253})")
+_HEAD = (r"NOQUEUE: reject: \S+ from [^\[\s]*\[(?P<ip>[^\]]+)\](?::\d+)?: "
+         r"(?P<code>[245]\d\d(?: [245]\.\d{1,3}\.\d{1,3})?) ")
+# The tail Postfix adds: smtpd "from=<a> to=<b> proto=ESMTP helo=<h>", postscreen with ", ". The reply text
+# before it holds addresses the client chose, so the tail is matched whole up to the end of the line and its
+# values may not hold < or >: a forged "; from=<...> to=<...>" inside an address cannot take its place.
+_TAIL = re.compile(_HEAD + r"(?P<reason>.*?); from=<(?P<sender>[^<>]*)>(?:,? to=<(?P<rcpt>[^<>]*)>)?"
+                   r",? proto=\S+(?:,? helo=<[^<>]*>)?$")
+_BARE = re.compile(_HEAD + r"(?P<reason>.*)$")  # no tail (CONNECT) or one we do not trust: no addresses
+# only postscreen's own reply names the list (the rest of a reply is the client's text)
+_LIST = re.compile(r"^Service unavailable; client \[[^\]]+\] blocked using ([A-Za-z0-9.\-]{1,253})$")
+NO_MATCH = 1  # journalctl --grep: nothing matched (stderr empty)
 
 
 @dataclass(frozen=True)
@@ -61,18 +66,20 @@ def parse(entry: dict[str, Any]) -> Parsed | None:
         message = bytes(message).decode("utf-8", errors="replace")
     if not isinstance(message, str):
         return None
-    m = _LINE.search(message)
+    m = _TAIL.search(message) or _BARE.search(message)
     ident = str(entry.get("SYSLOG_IDENTIFIER", ""))
     if m is None or not ident.startswith("postfix"):
         return None
+    groups = m.groupdict()
     try:
         at = datetime.fromtimestamp(int(entry["__REALTIME_TIMESTAMP"]) / 1_000_000, UTC)
     except (KeyError, TypeError, ValueError):
         return None
     reason = m.group("reason")
-    found = _LIST.search(reason)
-    return Parsed(at=at, service=service_of(ident), client_ip=m.group("ip")[:64],
-                  sender=(m.group("sender") or "")[:320], recipient=(m.group("rcpt") or "")[:320],
+    service = service_of(ident)
+    found = _LIST.match(reason) if service == "postscreen" else None
+    return Parsed(at=at, service=service, client_ip=m.group("ip")[:64],
+                  sender=(groups.get("sender") or "")[:320], recipient=(groups.get("rcpt") or "")[:320],
                   code=m.group("code"), reason=reason[:1000], dnsbl=found.group(1).lower() if found else None)
 
 
@@ -91,12 +98,15 @@ def _read(run: Callable[..., Any], cursor: str | None) -> tuple[int, str, str]:
 
 
 def collect(session: Session, run: Callable[..., Any], keep_days: int, now: datetime | None = None) -> Report:
+    if session.get_bind().dialect.name == "postgresql":  # timer and a manual run: one reader at a time
+        session.execute(text("select pg_advisory_xact_lock(20020)"))
     row = session.get(JournalCursor, CURSOR)
     rc, out, err = _read(run, row.cursor if row else None)
     if rc != 0 and row is not None and "cursor" in err.lower():
         rc, out, err = _read(run, None)  # the stored cursor is gone (journal rotated): start again
-    # journalctl --grep exits 1 when nothing matched: not an error
-    if rc not in (0, 1):
+    # journalctl --grep exits 1 with nothing on stderr when nothing matched; with a message (no permission to
+    # read the system journal, bad argument) it is an error, never "0 added"
+    if rc not in (0, NO_MATCH) or (rc == NO_MATCH and err.strip()) or "insufficient permissions" in err:
         raise RuntimeError(f"journalctl exit {rc}: {err.strip()[:200]}")
     added = skipped = 0
     last = None
