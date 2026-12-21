@@ -125,7 +125,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 # Commands that only touch the database: as root they are re-run as the service user (peer auth).
-DB_COMMANDS = ("settings", "db", "ad", "rules", "quarantine", "users", "labels", "model", "metrics")
+DB_COMMANDS = ("settings", "db", "ad", "rules", "quarantine", "users", "labels", "model", "metrics",
+               "rejects")
 
 
 def _reexec_as_service_user(argv: list[str], args: argparse.Namespace) -> int:

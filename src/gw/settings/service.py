@@ -11,6 +11,7 @@ from gw.settings.registry import REGISTRY, SettingDef, SettingError, get_def
 # Settings that must keep an order among themselves: (key, key, ...) ascending.
 ORDERED_GROUPS: tuple[tuple[str, ...], ...] = (
     ("spam.threshold_low", "spam.threshold_mid", "spam.threshold_high"),
+    ("dnsbl.mark_threshold", "dnsbl.threshold"),  # ADR-0020: the lower threshold is not above the refusal
 )
 
 

@@ -6,7 +6,9 @@ addresses), ``ad_group`` (cn or DN; nested membership).
 What: ``spam_score`` ({min} or {setting}), ``virus``, ``av_partial``, ``mime`` ({result}), ``spf`` /
 ``dkim`` ({result}), ``header`` ({field, regex}), ``content_type`` ({regex}), ``filename`` ({regex}),
 ``dangerous_attachment`` (extensions from the setting ``rules.dangerous_extensions``), ``model_score``
-({min} 0..1: the model's probability of spam; present only when the model may influence mail, ADR-0018).
+({min} 0..1: the model's probability of spam; present only when the model may influence mail, ADR-0018),
+``dnsbl_score`` ({min} or {setting}: sum of the blocklist weights asked by the filter, ADR-0020; a threshold
+of 0 or less never matches).
 When: {days: [1..7] (Monday = 1), start: "HH:MM", end: "HH:MM"}; start > end wraps over midnight.
 """
 
@@ -25,7 +27,7 @@ from gw.rules.facts import Attachment, Facts
 WHO_TYPES = ("email", "domain", "regex", "network", "ad_user", "ad_group", "external", "internal")
 WHAT_TYPES = ("spam_score", "virus", "av_partial", "mime", "spf", "dkim", "header", "size_over",
               "content_type",
-              "filename", "dangerous_attachment", "model_score")
+              "filename", "dangerous_attachment", "model_score", "dnsbl_score")
 WHEN_TYPES = ("timeframe",)
 TYPES = {"who": WHO_TYPES, "what": WHAT_TYPES, "when": WHEN_TYPES}
 # what-items that describe attachments: remove_attachments removes the parts they match
@@ -90,13 +92,13 @@ def _prepare_what(type_: str, value: Any, setting: Callable[[str], Any]) -> Item
         return Item(type_, None)
     if not isinstance(value, dict) and type_ != "dangerous_attachment":
         raise ObjectError(f"{type_}: expected a mapping, got {value!r}")
-    if type_ == "spam_score":
+    if type_ in ("spam_score", "dnsbl_score"):
         if "setting" in value:
             return Item(type_, value, float(setting(value["setting"])))
         try:
             return Item(type_, value, float(value["min"]))
         except (KeyError, TypeError, ValueError) as exc:
-            raise ObjectError("spam_score: expected {min: number} or {setting: key}") from exc
+            raise ObjectError(f"{type_}: expected {{min: number}} or {{setting: key}}") from exc
     if type_ == "model_score":
         try:
             low = float(value["min"])
@@ -197,6 +199,9 @@ def match_what(item: Item, facts: Facts) -> bool:
     if t == "spam_score":
         score = facts.spam_score
         return score is not None and score >= item.compiled
+    if t == "dnsbl_score":
+        score = facts.dnsbl_score
+        return item.compiled > 0 and score is not None and score >= item.compiled
     if t == "virus":
         return facts.result("antivirus") == "virus"
     if t == "av_partial":

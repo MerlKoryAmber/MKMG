@@ -95,10 +95,27 @@ MAIL_DEFS = [
     ),
     SettingDef(
         key="dnsbl.threshold",
-        label="Blocklist score to refuse",
-        hint="A client whose combined weight reaches this value is refused before it may send. With the "
+        label="Blocklist score to refuse on connect",
+        hint="A client whose combined weight reaches this value is refused before it may send (postscreen); "
+             "the message never reaches the gateway, the refusal is shown in the Tracking Center. With the "
              "weights of the known lists, 3 is usual: Spamhaus alone, or two smaller lists together.",
         type=int, default=1, min=1, max=100,
+    ),
+    SettingDef(
+        key="dnsbl.mark_threshold",
+        label="Blocklist score for the rules",
+        hint="A client below the refusal score but at or above this one is accepted; the filter asks the "
+             "same lists and the rules decide (What object \"Blocklist score at least\", starter rule DNSBL: "
+             "spam quarantine; change it to block or a tag). The score is also a feature of the spam model. "
+             "0: the filter does not ask the lists. Not above the refusal score.",
+        type=int, default=0, min=0, max=100,
+    ),
+    SettingDef(
+        key="tracking.reject_days",
+        label="Keep refusals on receipt for",
+        hint="How long the Tracking Center keeps the messages refused before they were accepted (blocklists, "
+             "unknown recipient, SPF, limits).",
+        type=int, default=30, unit="days", min=1, max=365,
     ),
     # --- SMTP session options Mail Proxy → Options (pmg.conf, section mail) ---------------
     SettingDef(

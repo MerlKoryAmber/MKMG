@@ -13,7 +13,7 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from gw.db.models import Verdict
-from gw.mail import scanners
+from gw.mail import dnsbl, scanners
 from gw.mail.scanners import Result
 from gw.mail.spf import in_networks
 from gw.settings import SettingsService
@@ -32,6 +32,8 @@ class CheckConfig:
     spf_skip: tuple[str, ...]
     mime_max_parts: int = 500
     mime_max_depth: int = 20
+    dnsbl_sites: tuple[dnsbl.Site, ...] = ()
+    dnsbl_mark: int = 0  # lower threshold (ADR-0020); 0: the filter does not ask the lists
 
     @classmethod
     def load(cls, session: Session) -> CheckConfig:
@@ -44,6 +46,8 @@ class CheckConfig:
             spf_skip=tuple(items(s.get("mail.trusted_networks")))
             + tuple(items(s.get("dnsbl.skip_networks"))),
             mime_max_parts=s.get("mime.max_parts"), mime_max_depth=s.get("mime.max_depth"),
+            dnsbl_sites=tuple(dnsbl.parse_sites(s.get("dnsbl.sites"))),
+            dnsbl_mark=s.get("dnsbl.mark_threshold"),
         )
 
 
@@ -53,6 +57,7 @@ class Services:
 
     clamav: object = None  # None: the real scanner (looked up at call time)
     spamassassin: object = None
+    dns_resolve: object = None  # DNSBL lookups (name, timeout) -> A records
 
 
 def run_checks(raw: bytes, direction: str, client_ip: str | None, cfg: CheckConfig,
@@ -69,7 +74,7 @@ def run_checks(raw: bytes, direction: str, client_ip: str | None, cfg: CheckConf
             else Result("spam", "not_checked", detail="switched off"))
     out.append(spam)
     if direction != "in":
-        out += [Result(s, "not_checked", detail="outbound") for s in ("dkim", "spf", "dmarc")]
+        out += [Result(s, "not_checked", detail="outbound") for s in ("dkim", "spf", "dmarc", "dnsbl")]
         return out
     out.append(scanners.dkim_from_tests(spam))
     if not cfg.spf:
@@ -79,7 +84,17 @@ def run_checks(raw: bytes, direction: str, client_ip: str | None, cfg: CheckConf
     else:
         out.append(scanners.spf_from_header(raw))
     out.append(DMARC_NOT_CHECKED)
+    out.append(_dnsbl(client_ip, cfg, sv))
     return out
+
+
+def _dnsbl(client_ip: str | None, cfg: CheckConfig, sv: Services) -> Result:
+    if not cfg.dnsbl_sites or cfg.dnsbl_mark <= 0:
+        return Result("dnsbl", "not_checked", detail="switched off")
+    if not client_ip or in_networks(client_ip, cfg.spf_skip):
+        return Result("dnsbl", "skipped", detail="internal or welcomed network")
+    return dnsbl.lookup(client_ip, list(cfg.dnsbl_sites), cfg.dnsbl_mark, cfg.timeout,
+                        sv.dns_resolve or dnsbl.dns_resolve)
 
 
 def hold_reason(results: list[Result]) -> str | None:
@@ -103,6 +118,10 @@ def headers(results: list[Result], hold: str | None) -> list[tuple[str, str]]:
     for src in ("spf", "dkim", "dmarc"):
         if src in by:
             out.append((f"X-MKMG-{src.upper()}", by[src].result))
+    bl = by.get("dnsbl")
+    if bl is not None:
+        out.append(("X-MKMG-DNSBL", bl.result if bl.score is None
+                    else f"{bl.result} {bl.score:g} {bl.detail or ''}".strip()))
     model = by.get("model")
     if model is not None:  # shadow only (ADR-0015): an opinion in the header, never a decision
         out.append(("X-MKMG-Model", model.result if model.score is None

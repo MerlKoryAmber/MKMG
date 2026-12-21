@@ -37,6 +37,10 @@ groups:
     kind: what
     description: Spam score at or above the low spam threshold (Spam Detector settings).
     items: [{type: spam_score, value: {setting: spam.threshold_low}}]
+  - name: dnsbl
+    kind: what
+    description: Blocklist score at or above the score for the rules (Mail Proxy - DNSBL). Never matches while that score is 0.
+    items: [{type: dnsbl_score, value: {setting: dnsbl.mark_threshold}}]
   - name: external-recipients
     kind: who
     description: Recipients outside our domains (accepted domains in Mail Proxy settings).
@@ -65,6 +69,8 @@ rules:
     what: [dangerous-attachments]
     actions: [{type: remove_attachments, quarantine: true}]
   - {name: Welcomelist, direction: in, priority: 90, from: [welcomelist], actions: [{type: accept}]}
+  # ADR-0020: a client a blocklist knows, below the refusal score. Choose the action: quarantine, block, tag.
+  - {name: DNSBL, direction: in, priority: 85, what: [dnsbl], actions: [{type: quarantine, kind: spam}]}
   - {name: Spam high, direction: in, priority: 80, what: [spam-high], actions: [{type: block}]}
   - name: Spam medium
     direction: in

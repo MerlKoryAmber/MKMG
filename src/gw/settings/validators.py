@@ -19,6 +19,7 @@ _NEXT_HOP = re.compile(
 # postscreen_dnsbl_sites: zone[=d.d.d.d][*weight]; an octet is n or [n;n..m;...]
 # (postscreen dies on bad syntax, and postfix check does not see it)
 _DNSBL = re.compile(r"^(?P<zone>[^=*]+)(?:=(?P<codes>[^*]+))?(?:\*(?P<weight>-?\d{1,3}))?$")
+DNSBL_ENTRY = _DNSBL  # also parsed by the filter (gw.mail.dnsbl)
 # the last label is not numeric: "127.0.0.3" is a stray code, not a zone
 _ZONE = re.compile(rf"^(?:{_LABEL}\.)+[A-Za-z](?:[A-Za-z0-9-]{{0,61}}[A-Za-z0-9])?$")
 _DN = re.compile(r"^(?:[A-Za-z]+=[^,=]+)(?:,[A-Za-z]+=[^,=]+)*$")

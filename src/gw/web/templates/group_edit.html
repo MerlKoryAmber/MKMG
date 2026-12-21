@@ -55,6 +55,10 @@
   <div class="field" data-for-type="model_score"><label for="i-model">{{ _("Model probability at least") }}</label>
     <input id="i-model" type="number" step="0.01" min="0" max="1" name="model_min" placeholder="0.9">
     <div class="field-hint">{{ _("From 0 to 1. Matches only while both \"Spam model\" and \"The model may influence mail\" are on (Spam Detector → Model); otherwise never.") }}</div></div>
+  <div class="field" data-for-type="dnsbl_score"><label for="i-bl">{{ _("Blocklist score at least") }}</label>
+    <input id="i-bl" type="number" step="1" name="dnsbl_min">
+    <select name="dnsbl_setting"><option value="">{{ _("the number above") }}</option><option value="dnsbl.mark_threshold">{{ setting_label("dnsbl.mark_threshold") }}</option></select>
+    <div class="field-hint">{{ _("Sum of the weights of the DNS blocklists that list the sending server (Mail Proxy → DNSBL). Matches only while \"Blocklist score for the rules\" is above 0; clients refused on connect never get here.") }}</div></div>
   <div class="field" data-for-type="size_over"><label for="i-mb">{{ _("Size above") }}</label><input id="i-mb" type="number" step="0.1" min="0.1" name="mb"> {{ _("MB") }}
     <div class="field-hint">{{ _("The whole message as received, attachments included.") }}</div></div>
   <div class="field" data-for-type="header"><label for="i-field">{{ _("Header name") }}</label><input id="i-field" type="text" name="field"></div>

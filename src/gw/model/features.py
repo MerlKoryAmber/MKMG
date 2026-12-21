@@ -1,5 +1,8 @@
 """Features of a message for the shadow model: from the verdicts only, never from the message text
-(ADR-0015 п. 2)."""
+(ADR-0015 п. 2).
+
+DNSBL (ADR-0020) is a feature, never a label: added without a new VERSION, so earlier labels stay usable
+(a label taken before has no DNSBL features: weight 0)."""
 
 from __future__ import annotations
 
@@ -7,8 +10,11 @@ import math
 import re
 from collections.abc import Iterable
 
+from gw.mail.dnsbl import zones_of as dnsbl_zones
+
 VERSION = 1
 _TEST = re.compile(r"^[A-Z0-9_]{1,40}$")
+_ZONE = re.compile(r"^[a-z0-9.\-]{1,100}$")
 
 
 Row = tuple[str, str, float | None, str | None]
@@ -26,6 +32,13 @@ def build(verdicts: Iterable[Row], size: int, direction: str) -> dict[str, float
                 test = test.strip()
                 if _TEST.match(test):
                     f[f"sa:{test}"] = 1.0
+        elif source == "dnsbl" and result in ("listed", "clean", "error") and score is not None:
+            f["dnsbl_score"] = max(-20.0, min(float(score), 50.0)) / 10.0
+            if result == "listed":
+                f["dnsbl:listed"] = 1.0
+            for zone in dnsbl_zones(detail):
+                if _ZONE.match(zone):
+                    f[f"dnsbl:{zone}"] = 1.0
         elif source in ("mime", "antivirus", "spf", "dkim"):
             f[f"{source}:{result}"] = 1.0
     return f

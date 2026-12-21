@@ -18,14 +18,31 @@
 <table class="grid">
   <thead><tr><th>{{ _("Received") }}</th><th>{{ _("Direction") }}</th><th>{{ _("Sender") }}</th><th>{{ _("Recipient") }}</th><th>{{ _("Result") }}</th><th>{{ _("Size") }}</th><th>{{ _("Message ID") }}</th></tr></thead>
   <tbody>
-  {% for m, r in rows %}
-  <tr class="row-link{% if opened and opened.gw_id == m.gw_id %} selected{% endif %}" data-href="/tracking?{{ base_query }}{% if base_query %}&amp;{% endif %}open={{ m.gw_id }}#log"><td>{{ when(m.received_at, True) }}</td><td>{{ direction(m.direction) }}</td><td>{{ m.env_from or "<>" }}</td><td>{{ r.address }}</td>
-    <td>{{ status(r.status) }}</td><td>{{ m.size or "" }}</td><td><a class="mono" href="/tracking/{{ m.gw_id }}">{{ m.gw_id }}</a></td></tr>
+  {% for r in rows %}
+  {% set key = r.gw_id or ("r" ~ r.reject_id) %}
+  <tr class="row-link{% if (opened and opened.gw_id == r.gw_id) or (refused and r.reject_id == refused.id) %} selected{% endif %}" data-href="/tracking?{{ base_query }}{% if base_query %}&amp;{% endif %}open={{ key }}#log"><td>{{ when(r.at, True) }}</td><td>{{ direction(r.direction) }}</td><td>{{ r.sender or "<>" }}</td><td>{{ r.recipient }}</td>
+    <td>{{ status(r.status) }}</td><td>{{ r.size or "" }}</td><td>{% if r.gw_id %}<a class="mono" href="/tracking/{{ r.gw_id }}">{{ r.gw_id }}</a>{% else %}<span class="muted">{{ _("not accepted") }}</span>{% endif %}</td></tr>
   {% else %}<tr><td colspan="7" class="muted">{{ _("Nothing found.") }}</td></tr>{% endfor %}
   </tbody>
 </table>
 </div>
-<p class="muted">{{ _("Click a row to see the log of that message below; the message ID opens its card.") }}</p>
+<p class="muted">{{ _("Click a row to see the log of that message below; the message ID opens its card.") }} {{ _("Messages refused on receipt are read from the mail log every minute.") }}</p>
+{% if refused %}
+<div class="card" id="log">
+  <h2>{{ _("Refused on receipt") }}</h2>
+  <table class="grid kv">
+    <tr><td>{{ _("Received") }}</td><td>{{ when(refused.at, True) }}</td></tr>
+    <tr><td>{{ _("Refused by") }}</td><td>{% if refused.service == "postscreen" %}{{ _("Connection check (DNS blocklists, greeting)") }}{% else %}{{ _("SMTP session (recipient, SPF, limits, access)") }}{% endif %}</td></tr>
+    <tr><td>{{ _("Client") }}</td><td class="mono">{{ refused.client_ip or "—" }}</td></tr>
+    <tr><td>{{ _("Sender") }}</td><td>{{ refused.sender or "<>" }}</td></tr>
+    <tr><td>{{ _("Recipient") }}</td><td>{{ refused.recipient or "—" }}</td></tr>
+    {% if refused.dnsbl %}<tr><td>{{ _("Blocklist") }}</td><td class="mono">{{ refused.dnsbl }}</td></tr>{% endif %}
+    <tr><td>{{ _("Reply code") }}</td><td class="mono">{{ refused.code }}</td></tr>
+    <tr><td>{{ _("Reason") }}</td><td>{{ refused.reason }}</td></tr>
+  </table>
+  <p class="muted">{% if refused.code.startswith("4") %}{{ _("A temporary refusal: the sending server keeps the message and tries again later.") }}{% else %}{{ _("The message was not accepted; the sending server returns it to its sender.") }}{% endif %}</p>
+</div>
+{% endif %}
 {% if opened %}
 <div class="card" id="log">
   <h2>{{ _("Log") }}: <span class="mono">{{ opened.gw_id }}</span> · <a href="/tracking/{{ opened.gw_id }}">{{ _("Open the message card") }}</a></h2>
