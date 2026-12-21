@@ -66,6 +66,19 @@ def web(request: Request) -> Web:
     return request.app.state.web
 
 
+@lru_cache(maxsize=1)
+def static_version() -> str:
+    """Short hash of the console's own CSS and script: added to their links, so a new release is never shown
+    with the browser's cached copy of the old files."""
+    import hashlib
+    from importlib import resources
+
+    h = hashlib.sha256()
+    for name in ("style.css", "app.js"):
+        h.update((resources.files("gw.web") / "static" / name).read_bytes())
+    return h.hexdigest()[:10]
+
+
 @lru_cache(maxsize=4)
 def _env(lang: str) -> Environment:
     env = Environment(
@@ -90,6 +103,7 @@ def _env(lang: str) -> Environment:
         setting_label=lambda key: labels.setting(key, lang),
         who=lambda raw: labels.actor(raw, lang),
         result_label=lambda code: labels.result(code, lang),
+        static_v=static_version(),
     )
     return env
 

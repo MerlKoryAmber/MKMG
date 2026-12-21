@@ -148,9 +148,27 @@
       document.querySelectorAll(".modal-overlay[data-dialog]").forEach(function (d) { d.classList.add("hidden"); });
     }
   });
+  // a form sent to the same page brings it back where it was (no jump to the top after each change)
+  var SCROLL_KEY = "mkmg-scroll";
+  document.addEventListener("submit", function (ev) {
+    if (ev.defaultPrevented || (ev.target.method || "").toLowerCase() !== "post") { return; }
+    try {
+      sessionStorage.setItem(SCROLL_KEY, JSON.stringify({path: location.pathname, y: window.scrollY}));
+    } catch (e) { /* storage off: the page simply opens at the top */ }
+  });
+  var kept = null;
+  try { kept = JSON.parse(sessionStorage.getItem(SCROLL_KEY) || "null"); sessionStorage.removeItem(SCROLL_KEY); }
+  catch (e) { kept = null; }
+  if (kept && kept.path === location.pathname) { window.scrollTo(0, kept.y); }
   // Mail Filter: the chosen rule stays in view in the list
   var chosenRule = document.querySelector(".rule-list tr.selected");
-  if (chosenRule) { chosenRule.scrollIntoView({block: "nearest"}); }
+  if (chosenRule && !kept) { chosenRule.scrollIntoView({block: "nearest"}); }
+  // "Saved" and the like: a notice in the corner that goes away by itself (errors stay on the page)
+  document.querySelectorAll("[data-toast]").forEach(function (t) {
+    setTimeout(function () { t.classList.add("gone"); }, 3000);
+    setTimeout(function () { t.remove(); }, 3600);
+    t.addEventListener("click", function () { t.remove(); });
+  });
   // a button with data-open="<name>" opens the window data-dialog="<name>"
   document.addEventListener("click", function (ev) {
     var b = ev.target.closest("[data-open]");

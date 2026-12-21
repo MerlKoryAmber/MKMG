@@ -238,6 +238,29 @@ table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light
 /* Mail Filter: the rules on the left, the chosen rule on the right (ADR-0019) */
 .rule-split { display: grid; grid-template-columns: minmax(320px, 2fr) 3fr; gap: 16px; align-items: start; }
 @media (max-width: 1100px) { .rule-split { grid-template-columns: 1fr; } }
+.rule-toolbar { margin-top: 0; }
+.rule-toolbar .field-hint { margin: 0 0 0 8px; }
+.rule-list .table-wrap { margin-top: 0; }
+/* the name column takes the room left and cuts the line of actions with an ellipsis (full text on hover) */
+.rule-order td:nth-child(2) { width: 100%; max-width: 0; }
+.rule-order td:nth-child(3), .rule-order td:first-child { white-space: nowrap; }
+.rule-order tr.rule-off td > a, .rule-order tr.rule-off .one-line { opacity: .6; }
+.one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rule-head .rule-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rule-head h2 { margin: 0; }
+.rule-props { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; margin-top: 10px; }
+.rule-props .field { margin: 0; max-width: none; }
+.rule-props .rp-name { flex: 1 1 160px; }
+.rule-props .check-row { margin: 0 0 8px; }
+.rule-blocks { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.rule-blocks .rule-block.wide { grid-column: 1 / -1; }
+@media (max-width: 1500px) { .rule-blocks { grid-template-columns: 1fr; } }
+.rule-block { padding: 12px 16px; }
+.rule-block h2 { margin-bottom: 4px; }
+.toast { position: fixed; bottom: 20px; right: 20px; z-index: 1000; padding: 10px 16px; border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .35); transition: opacity .4s ease, transform .4s ease; }
+.toast.ok { background: var(--surface); border: 1px solid var(--ok); color: var(--ok); }
+.toast.gone { opacity: 0; transform: translateY(8px); pointer-events: none; }
 .rule-list tr.selected td { background: var(--surface-2); }
 .rule-block table.grid td.row-tools { width: 1%; white-space: nowrap; text-align: right; }
 .rule-add { display: flex; gap: 8px; margin-top: 8px; }

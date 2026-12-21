@@ -406,3 +406,20 @@ def test_tracking_row_opens_the_log_below(engine, starter, vault, tmp_path, monk
     r = client.get("/tracking?open=gw-claude-track1")
     assert r.status_code == 200 and "gw-claude-track1" in r.text and "claude-test line" not in r.text
     assert not any(c[0].endswith("journalctl") for c in host.calls)
+
+
+def test_saved_is_a_toast_and_static_files_carry_a_version(engine, session, vault, tmp_path):
+    """Owner 21.12.2026: "Saved." pops up in the corner instead of a strip at the top; a new release is never
+    shown with the browser's cached CSS or script."""
+    import re
+
+    from console_support import add_users, login, make_client
+
+    add_users(session)
+    client, _host = make_client(engine, vault, tmp_path)
+    login(client, "claude-admin")
+    page = client.get("/rules?ok=saved").text
+    assert 'class="toast ok" role="status" data-toast>Saved.' in page and 'class="flash ok"' not in page
+    v = re.search(r'/static/style\.css\?v=([0-9a-f]{10})"', page)
+    assert v and f"/static/app.js?v={v.group(1)}" in page
+    assert client.get(f"/static/style.css?v={v.group(1)}").status_code == 200
