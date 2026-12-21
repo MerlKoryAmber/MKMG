@@ -1,0 +1,15 @@
+[Unit]
+Description=MK MG refusals on receipt for the Tracking Center (ADR-0020)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=mkmg
+Group=mkmg
+SupplementaryGroups=systemd-journal
+EnvironmentFile=/etc/mkmg/mkmg.env
+ExecStart=/opt/mkmg/current/venv/bin/mkmg rejects collect
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes

@@ -33,7 +33,7 @@ ORIG_PUBLIC_URL=$(setting quarantine.public_url)
 ORIG_DKIM_SIGN=$(setting dkim.sign); ORIG_DKIM_SEL=$(setting dkim.selector)
 ORIG_TRANSPORTS=$(setting mail.transports); ORIG_RATE=$(setting out.rate_limit_per_domain)
 ORIG_HOSTS=$(setting mail.delivery_hosts); ORIG_SCORES=$(setting spam.custom_scores)
-ORIG_DNSBL=$(setting dnsbl.sites); ORIG_DNSBL_T=$(setting dnsbl.threshold)
+ORIG_DNSBL=$(setting dnsbl.sites); ORIG_DNSBL_T=$(setting dnsbl.threshold); ORIG_DNSBL_M=$(setting dnsbl.mark_threshold)
 ORIG_MODEL_SHADOW=$(setting model.shadow); ORIG_MODEL_PATH=$(setting model.path)
 ORIG_LEARN=$(setting learn.enabled); ORIG_LEARN_NETS=$(setting learn.networks); LEARN_PORT=$(setting learn.port)
 LEARN_MAXID=$(runuser -u mkmg -- psql -qtA -d mkmg -c "select coalesce(max(id), 0) from labels" 2>/dev/null)
@@ -84,13 +84,17 @@ cleanup() {
       $MKMG checks apply >/dev/null 2>&1
     fi
     [[ "$(setting spam.custom_scores)" == "$ORIG_SCORES" ]] || problems+=("spam.custom_scores is not '$ORIG_SCORES'")
-    if [[ "$(setting dnsbl.sites)" != "$ORIG_DNSBL" || "$(setting dnsbl.threshold)" != "$ORIG_DNSBL_T" ]]; then
+    if [[ "$(setting dnsbl.sites)" != "$ORIG_DNSBL" || "$(setting dnsbl.threshold)" != "$ORIG_DNSBL_T" \
+          || "$(setting dnsbl.mark_threshold)" != "$ORIG_DNSBL_M" ]]; then
+      $MKMG settings set dnsbl.mark_threshold 0 --actor claude-verify >/dev/null 2>&1
       $MKMG settings set dnsbl.sites "$ORIG_DNSBL" --actor claude-verify >/dev/null 2>&1
       $MKMG settings set dnsbl.threshold "$ORIG_DNSBL_T" --actor claude-verify >/dev/null 2>&1
+      $MKMG settings set dnsbl.mark_threshold "$ORIG_DNSBL_M" --actor claude-verify >/dev/null 2>&1
       $MKMG postfix apply >/dev/null 2>&1
     fi
-    [[ "$(setting dnsbl.sites)" == "$ORIG_DNSBL" && "$(setting dnsbl.threshold)" == "$ORIG_DNSBL_T" ]] \
-      || problems+=("dnsbl.sites / threshold are not '$ORIG_DNSBL' / $ORIG_DNSBL_T")
+    [[ "$(setting dnsbl.sites)" == "$ORIG_DNSBL" && "$(setting dnsbl.threshold)" == "$ORIG_DNSBL_T" \
+       && "$(setting dnsbl.mark_threshold)" == "$ORIG_DNSBL_M" ]] \
+      || problems+=("dnsbl.sites / threshold / mark_threshold are not '$ORIG_DNSBL' / $ORIG_DNSBL_T / $ORIG_DNSBL_M")
     if [[ "$(setting learn.enabled)" != "$ORIG_LEARN" || "$(setting learn.networks)" != "$ORIG_LEARN_NETS" ]]; then
       $MKMG settings set learn.networks "$ORIG_LEARN_NETS" --actor claude-verify >/dev/null 2>&1
       $MKMG settings set learn.enabled "$ORIG_LEARN" --actor claude-verify >/dev/null 2>&1
@@ -126,6 +130,8 @@ for l in sys.stdin:
     if sys.argv[1] in json.dumps(m): print(m["queue_id"])' "$NONCE" | xargs -r -n1 postsuper -d >/dev/null 2>&1
   echo "select q.path from quarantine_items q join messages m using (gw_id) where m.env_from like :'nonce';" \
     | runuser -u mkmg -- psql -qtA -d mkmg -v nonce="$NONCE%" 2>/dev/null | xargs -r rm -f
+  # refusals of this run still in the journal: read them now, so the delete below finds them (ADR-0020)
+  systemctl start mkmg-rejects.service >/dev/null 2>&1
   runuser -u mkmg -- psql -qtA -d mkmg -v ON_ERROR_STOP=1 -v nonce="$NONCE%" <<'SQL' >/dev/null
 delete from actions_log where gw_id in (select gw_id from messages where env_from like :'nonce');
 delete from labels where gw_id in (select gw_id from recipients where address like :'nonce')
@@ -133,6 +139,7 @@ delete from labels where gw_id in (select gw_id from recipients where address li
 delete from messages where gw_id in (select gw_id from recipients where address like :'nonce')
                         or env_from like :'nonce';
 delete from ad_unknown where address like :'nonce';
+delete from rejects where sender like :'nonce' or recipient like :'nonce';
 delete from rule_versions where rule_id in (select id from rules where name like :'nonce');
 delete from rules where name like :'nonce';
 delete from object_groups where name like :'nonce';
@@ -333,6 +340,39 @@ echo "== stage 2: SPF fail from an outside address → 550 during SMTP"
 IP=$(hostname -I | awk '{print $1}')
 r=$(send_file "$IP" "$NONCE@example.com" "$RCPT" "$TESTDATA/clean.eml" "$NONCE-spf"); [[ "$r" == 550* ]] && ok "SPF fail: $r" || bad "SPF fail: $r"
 
+echo "== ADR-0020: refusals on receipt reach the Tracking Center (journal → rejects, every minute)"
+systemctl is-enabled --quiet mkmg-rejects.timer && systemctl is-active --quiet mkmg-rejects.timer \
+  && ok "mkmg-rejects.timer enabled and active" || bad "mkmg-rejects.timer not active"
+n=0
+for _ in $(seq 1 15); do
+  systemctl start mkmg-rejects.service >/dev/null 2>&1
+  n=$(sqlv "select count(*) from rejects where sender = :'a' and service = 'in' and code like '550 5.7.23%';" "$NONCE@example.com")
+  ((n >= 1)) && break; sleep 2
+done
+((n == 1)) && ok "SPF refusal in the Tracking Center table (rejects: $n)" || bad "SPF refusal in rejects: $n"
+st=$(systemctl show -p Result --value mkmg-rejects.service)
+[[ "$st" == success ]] && ok "mkmg-rejects.service result: $st" || bad "mkmg-rejects.service result: $st"
+
+echo "== ADR-0020: below the refusal score the filter asks the blocklists itself (verdict dnsbl)"
+$MKMG settings set dnsbl.threshold 5 --actor claude-verify >/dev/null \
+  && $MKMG settings set dnsbl.sites 'zen.spamhaus.org=127.0.0.[2..11]*3' --actor claude-verify >/dev/null \
+  && $MKMG settings set dnsbl.mark_threshold 1 --actor claude-verify >/dev/null && $MKMG postfix apply >/dev/null \
+  || bad "DNSBL settings for the filter not set"
+r=$(send_file "$IP" "$NONCE-bl@example.invalid" "$RCPT" "$TESTDATA/clean.eml" "$NONCE-dnsbl")
+[[ "$r" == "250 250" ]] && ok "accepted below the refusal score" || bad "dnsbl message: $r"
+if f=$(sink_file "$NONCE-dnsbl"); then
+  h=$(sed -n 's/^X-MKMG-DNSBL: //p' "$f" | head -1)
+  # a LAN address is in no list: clean, or error when the list refuses this resolver (127.255.255.x)
+  [[ "$h" == clean* || "$h" == error* ]] && ok "X-MKMG-DNSBL: $h (the filter asked through its resolver)" \
+    || bad "X-MKMG-DNSBL: '$h'"
+else bad "dnsbl message not in the sink"; fi
+v=$(sqlv "select v.result from verdicts v join messages m using (gw_id) where m.env_from = :'a' and v.source = 'dnsbl';" "$NONCE-bl@example.invalid")
+[[ "$v" == clean || "$v" == error ]] && ok "verdict dnsbl stored: $v" || bad "verdict dnsbl: '$v'"
+$MKMG settings set dnsbl.mark_threshold "$ORIG_DNSBL_M" --actor claude-verify >/dev/null
+$MKMG settings set dnsbl.sites "$ORIG_DNSBL" --actor claude-verify >/dev/null
+$MKMG settings set dnsbl.threshold "$ORIG_DNSBL_T" --actor claude-verify >/dev/null
+$MKMG postfix apply >/dev/null
+
 for svc in mkmg-clamd spamassassin; do
   echo "== stage 2: $svc down → message waits in the queue, delivered after recovery"
   systemctl stop "$svc"
@@ -429,8 +469,8 @@ grep -q '"state": "rejected"' "/var/lib/mkmg/requests-done/$FRID.json" 2>/dev/nu
 rm -f "/var/lib/mkmg/requests/$FRID.json" "/var/lib/mkmg/requests-done/$FRID.json"
 rm -f "$CJ" "$CJA"
 
-echo "== count: sink 11 (1b: 4, .exe, 2 released spam, report, DKIM, 2 after recovery); blocked 1 (+1 web rule); held 3; queue 0"
-n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 11 ]] && ok "sink has 11 of 11" || bad "sink has $n of 11"
+echo "== count: sink 12 (1b: 4, .exe, 2 released spam, report, DKIM, DNSBL verdict, 2 after recovery); blocked 1 (+1 web rule); held 3; queue 0"
+n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 12 ]] && ok "sink has 12 of 12" || bad "sink has $n of 12"
 [[ $(hits "Spam high") -eq 1 ]] && ok "blocked 1" || bad "blocked $(hits "Spam high")"
 held=$(( $(q_items virus held) + $(q_items attachment held) )); [[ "$held" -eq 3 ]] && ok "quarantine held 3" || bad "quarantine held $held"
 q=$(in_queue "$NONCE"); [[ "$q" -eq 0 ]] && ok "queue: 0 test messages" || bad "queue: $q test messages"
@@ -650,10 +690,10 @@ PY
 )
 [[ "$r" == "250" ]] && ok "learning port: an allowed client is accepted (250)" || bad "allowed client: $r"
 $MKMG settings set learn.networks "192.0.2.1" --actor claude-verify >/dev/null; $MKMG postfix apply >/dev/null
-r=$(python3 -I - "$LEARN_PORT" <<'PY'
+r=$(python3 -I - "$LEARN_PORT" "$NONCE" <<'PY'
 import smtplib, sys
 s = smtplib.SMTP("127.0.0.1", int(sys.argv[1]), timeout=30); s.ehlo("verify.example.org")
-s.mail("x@example.org"); print(s.rcpt("y@example.org")[0]); s.quit()
+s.mail(sys.argv[2] + "-learn@example.org"); print(s.rcpt("y@example.org")[0]); s.quit()
 PY
 )
 [[ "$r" =~ ^5 ]] && ok "learning port: a client not in the list is refused ($r)" || bad "foreign client: $r"

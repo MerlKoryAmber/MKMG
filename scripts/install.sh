@@ -54,7 +54,7 @@ UNITS=(mkmg-web mkmg-policy mkmg-console)
 UNIT_DIR=""
 for c in "$HERE" "$HERE/../deploy/systemd"; do [[ -f "$c/mkmg-web.service" ]] && { UNIT_DIR="$c"; break; }; done
 [[ -n "$UNIT_DIR" ]] || { echo "unit files not found next to install.sh or in ../deploy/systemd" >&2; exit 2; }
-for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-root mkmg-backup mkmg-metrics; do
+for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-root mkmg-backup mkmg-metrics mkmg-rejects; do
   [[ -f "$UNIT_DIR/$u.service" ]] || { echo "$u.service missing in $UNIT_DIR" >&2; exit 2; }
 done
 CONF_DIR=""
@@ -220,7 +220,8 @@ install -m 644 "$UNIT_DIR/mkmg-freshclam.timer" /etc/systemd/system/mkmg-freshcl
 install -m 644 "$UNIT_DIR/mkmg-quarantine.service" /etc/systemd/system/mkmg-quarantine.service
 install -m 644 "$UNIT_DIR/mkmg-quarantine.timer" /etc/systemd/system/mkmg-quarantine.timer
 # stage 8 (ADR-0016): daily backup (root), queue metrics every minute (mkmg)
-for u in mkmg-backup mkmg-metrics; do
+# ADR-0020: refusals on receipt from the Postfix journal every minute (mkmg, group systemd-journal)
+for u in mkmg-backup mkmg-metrics mkmg-rejects; do
   install -m 644 "$UNIT_DIR/$u.service" "/etc/systemd/system/$u.service"
   install -m 644 "$UNIT_DIR/$u.timer" "/etc/systemd/system/$u.timer"
 done
@@ -234,7 +235,7 @@ for u in mkmg-unbound mkmg-clamd spamassassin; do systemctl enable --now "$u" >/
 for u in "${CHANGED_SVC[@]}"; do systemctl restart "$u"; done
 systemctl enable --now mkmg-freshclam.timer >/dev/null 2>&1
 systemctl enable --now mkmg-quarantine.timer >/dev/null 2>&1
-systemctl enable --now mkmg-backup.timer mkmg-metrics.timer >/dev/null 2>&1
+systemctl enable --now mkmg-backup.timer mkmg-metrics.timer mkmg-rejects.timer >/dev/null 2>&1
 systemctl enable --now mkmg-root.path >/dev/null 2>&1
 
 # --- health; roll the symlink back if the new release does not come up --------------------------

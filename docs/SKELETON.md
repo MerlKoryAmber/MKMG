@@ -11,8 +11,8 @@
 | `gwid.py` | `new_gw_id()` / `is_gw_id()` — идентификатор письма `gw-…` (время + случайная часть) |
 | `i18n.py` | английский = msgid, русский — `web/i18n/ru/LC_MESSAGES/messages.po` (Babel, без компиляции); `tr(msgid, lang)`, `Translations` для Jinja; `CODE_MSGIDS` — строки CLI |
 | `db/engine.py` | engine (pool_pre_ping), сессии, `ping()`, `upgrade_to_head()` (Alembic) |
-| `db/models.py` | таблицы: `messages` (+`queue_id`), `recipients`, `settings`, `audit`, `ad_addresses`, `ad_unknown`, `ad_sync_state`, `verdicts`; этапы 3–4 — `db/models_rules.py`: `object_groups`/`object_items`, `rules`, `rule_versions`, `rule_hits`, `quarantine_items`, `actions_log`, `ad_owners`, `ad_group_members`; этап 5 — `db/models_console.py`: `console_users`, `web_sessions`, `user_lists`; `models_model.py` — `labels` (этап 7)` |
-| `migrations/` | Alembic: `0001_initial`, `0002_queue_id`, `0003_ad_list`, `0004_verdicts`, `0005_rules_quarantine`, `0006_console`, `0007_labels`, `0008_action_objects` (данные: действия правил → имена, ADR-0019) |
+| `db/models.py` | таблицы: `messages` (+`queue_id`), `recipients`, `settings`, `audit`, `ad_addresses`, `ad_unknown`, `ad_sync_state`, `verdicts`; этапы 3–4 — `db/models_rules.py`: `object_groups`/`object_items`, `rules`, `rule_versions`, `rule_hits`, `quarantine_items`, `actions_log`, `ad_owners`, `ad_group_members`; этап 5 — `db/models_console.py`: `console_users`, `web_sessions`, `user_lists`; `models_model.py` — `labels` (этап 7); `models_rejects.py` — `rejects`, `journal_cursors` (ADR-0020)` |
+| `migrations/` | Alembic: `0001_initial`, `0002_queue_id`, `0003_ad_list`, `0004_verdicts`, `0005_rules_quarantine`, `0006_console`, `0007_labels`, `0008_action_objects` (данные: действия правил → имена, ADR-0019), `0009_rejects` (ADR-0020) |
 | `settings/registry.py` | реестр настроек `SettingDef` (подпись/пояснение msgid, тип, единицы, мин/макс, выбор, дефолт) |
 | `settings/service.py` | `SettingsService.get/set/all/is_default/stored_invalid`; set → проверка диапазона и порядка (`ORDERED_GROUPS`: пороги спама low ≤ mid ≤ high) + аудит |
 | `web/app.py` | FastAPI: `GET /health` → 200 / 503 (БД); страницы карантина по подписанной ссылке; `console=True` — консоль (роутеры, CSP и заголовки безопасности) |
@@ -30,7 +30,7 @@
 | `backup.py` | бэкап: pg_dump + архивы данных и ключей, MANIFEST с sha256, проверка, чистка (ADR-0016) |
 | `metrics.py` | метрики очереди и исходов в формате Prometheus |
 | `doctor.py` | проверка владельцев и прав секретов |
-| `cli_ops.py` | `mkmg backup run/check`, `mkmg metrics`, `mkmg doctor` |
+| `cli_ops.py` | `mkmg backup run/check`, `mkmg metrics`, `mkmg doctor`, `mkmg rejects collect` (ADR-0020) |
 | `model/labels.py` | метки из действий людей над спам-карантином (ADR-0015) |
 | `model/features.py` | признаки из вердиктов, без текста письма |
 | `model/logistic.py` | логистическая регрессия на чистом Python, отчёт на отложенной выборке по времени |
@@ -48,6 +48,9 @@
 | `mail/filter.py` | фильтр после очереди: gw_id, запись в БД, проверки (этап 2), правила (`dispatch`); ошибка, недоступная проверка или сломанное правило → 75 |
 | `mail/dispatch.py` | этапы 3–4, 6: побочные действия notify/bcc (шаг 0, один раз), решение по получателю, карантин → доставки по группам изменений → блокировки (block — NDR по настройке, bounce — всегда, drop — никогда); другой получатель (redirect) и узел доставки (route → X-MKMG-Route, ADR-0017); готовые получатели не повторяются при ретрае; без правил — поведение этапа 2; исходящие подписываются DKIM перед следующим узлом |
 | `rules/facts.py`, `rules/objects.py`, `rules/engine.py` | факты письма (вердикты, заголовки, вложения), объекты кто/что/когда, движок (приоритет, ИЛИ внутри поля, И между полями, финальное действие) |
+| `mail/dnsbl.py` | DNSBL в фильтре (ADR-0020): разбор `dnsbl.sites`, параллельный опрос через Unbound, вердикт `dnsbl` |
+| `mail/rejects.py` | отказы при приёме из журнала Postfix (`NOQUEUE: reject`) → `rejects`, курсор, срок хранения |
+| `web/tracking_rejects.py` | строки отказов в Центре отслеживания рядом с принятыми письмами |
 | `mail/dnsbl_catalog.py` | каталог открытых блок-листов DNS (зона, коды, вес, примечание) для вкладки DNSBL |
 | `rules/actions.py` | объекты действий (ADR-0019): встроенные финальные `BUILTIN`, `to_objects` (старые описания → имена, для миграции 0008 и импорта YAML), `resolve` (имена → описания для движка) |
 | `rules/modify.py` | правки письма: заголовок (поставить / удалить), метка темы, снятие вложений (уведомление вместо части), дисклеймер |
@@ -72,7 +75,7 @@
 
 ## Настройки (реестр)
 
-Почта (1b): `mail.hostname`, `mail.relay_domains`, `mail.trusted_networks` (127.0.0.0/8), `mail.inbound_next_hop`/`outbound_next_hop` (пусто = очередь), `mail.message_size_limit_mb` 50, `smtp.conn_count_limit` 50 / `conn_rate_limit` 60 / `message_rate_limit` 0, `dnsbl.sites` (пусто) / `dnsbl.threshold` 1, `ad.recipient_check` on, `ad.servers`, `ad.security` ldaps, `ad.base_dn`, `ad.bind_user`, `ad.sync_filter`, `ad.timeout_seconds` 30, `ad.sync_interval_minutes` 15, `ad.max_list_age_hours` 24, `ad.sync_max_drop_percent` 50. Как в прежнем шлюзе: `smtp.banner`, `smtp.helo_checks`, `smtp.reject_unknown_client`, `smtp.reject_unknown_sender_domain`, `smtp.smtputf8`, `smtp.max_processes_in/out`, `tls.received_header`, `tls.log`, `queue.delay_warning_hours` 4, `queue.lifetime_days` 5, `dnsbl.skip_networks`.
+Почта (1b): `mail.hostname`, `mail.relay_domains`, `mail.trusted_networks` (127.0.0.0/8), `mail.inbound_next_hop`/`outbound_next_hop` (пусто = очередь), `mail.message_size_limit_mb` 50, `smtp.conn_count_limit` 50 / `conn_rate_limit` 60 / `message_rate_limit` 0, `dnsbl.sites` (пусто) / `dnsbl.threshold` 1 / `dnsbl.mark_threshold` 0 / `dnsbl.timeout_seconds` 10 (ADR-0020), `tracking.reject_days` 30, `ad.recipient_check` on, `ad.servers`, `ad.security` ldaps, `ad.base_dn`, `ad.bind_user`, `ad.sync_filter`, `ad.timeout_seconds` 30, `ad.sync_interval_minutes` 15, `ad.max_list_age_hours` 24, `ad.sync_max_drop_percent` 50. Как в прежнем шлюзе: `smtp.banner`, `smtp.helo_checks`, `smtp.reject_unknown_client`, `smtp.reject_unknown_sender_domain`, `smtp.smtputf8`, `smtp.max_processes_in/out`, `tls.received_header`, `tls.log`, `queue.delay_warning_hours` 4, `queue.lifetime_days` 5, `dnsbl.skip_networks`.
 
 Проверки (2): `checks.antivirus` on, `checks.spam` on, `spam.max_size_kb` 1024, `spf.check` on, `spf.fail_action` reject/tag, `dns.mode` recursive/forward, `av.update_mirror` (зеркало Microsoft), `spam.custom_scores` (`ПРАВИЛО=балл`, −100…100, консоль → Детектор спама → Свои баллы). MIME: структурные дефекты и два `Content-Type`/`Content-Transfer-Encoding` в одной части → `broken` (hold), все прочие дефекты (base64 без `=`, нет закрывающей границы, неизвестная кодировка и т.п.) → `defects` (доставляется). Антивирус: сверх лимитов clamd (`AlertExceedsMax`) → `partial`, доставляется, решают правила.
 

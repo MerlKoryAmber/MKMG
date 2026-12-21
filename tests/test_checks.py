@@ -256,7 +256,7 @@ def test_filter_retry_replaces_verdicts(factory, monkeypatch):
     monkeypatch.setattr(mfilter.subprocess, "run", fake_sendmail(sent))
     mfilter.run(factory, env(), b"Subject: x\n\nbody\n", emit=lambda _: None, services=services())
     with factory() as s:
-        assert len(s.scalars(select(Verdict)).all()) == 6  # one set, not two
+        assert len(s.scalars(select(Verdict)).all()) == 7  # one set, not two
 
 
 def test_antivirus_switch(factory, monkeypatch, session):
@@ -423,7 +423,7 @@ def test_trace_record_includes_verdicts(factory, monkeypatch):
     gw_id = sent[0].split(b"X-MKMG-ID: ", 1)[1].split(b"\n", 1)[0].decode()
     monkeypatch.setattr(cli_mail, "_factory", lambda cfg: factory)
     rec = cli_mail._db_record(None, gw_id)
-    assert [v["check"] for v in rec["verdicts"]] == ["mime", "antivirus", "spam", "dkim", "spf", "dmarc"]
+    assert [v["check"] for v in rec["verdicts"]] == ["mime", "antivirus", "spam", "dkim", "spf", "dmarc", "dnsbl"]
 
 
 def test_mime_duplicate_cte_is_broken():

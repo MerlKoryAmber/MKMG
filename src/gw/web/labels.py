@@ -96,6 +96,7 @@ def result(code: str, lang: str) -> str:
         "skipped": tr("skipped", lang),
         "not_checked": tr("not checked", lang),
         "error": tr("error", lang),
+        "listed": tr("listed", lang),
     }
     return labels.get(code, code)
 
@@ -110,6 +111,7 @@ def check(source: str, lang: str) -> str:
         "dkim": "DKIM",
         "dmarc": "DMARC",
         "model": tr("Learning model (shadow mode)", lang),
+        "dnsbl": tr("DNS blocklists", lang),
     }
     return labels.get(source, source)
 

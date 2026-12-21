@@ -13,11 +13,13 @@ from sqlalchemy import func, or_, select
 
 from gw import rootreq
 from gw.db.models import Audit, Message, Recipient, Verdict
+from gw.db.models_rejects import Reject
 from gw.db.models_rules import ActionLog, QuarantineItem, RuleHit
 from gw.i18n import tr
 from gw.mail import ad
 from gw.settings import SettingsService
 from gw.web import stats, system
+from gw.web import tracking_rejects as tracked
 from gw.web.core import actor, back, form, need, render, web
 
 router = APIRouter()
@@ -168,13 +170,24 @@ def tracking(
             q = q.where(func.lower(Message.env_from).contains(sender.strip().lower()))
         if rcpt.strip():
             q = q.where(func.lower(Recipient.address).contains(rcpt.strip().lower()))
-        if status:
+        if status and status not in tracked.STATUSES:
             q = q.where(Recipient.status == status)
         if tag.strip():  # rule action "tag", kept with the rule hit
             q = q.where(Message.gw_id.in_(select(RuleHit.gw_id).where(
                 func.lower(RuleHit.action) == f"tag:{tag.strip().lower()}")))
-        rows = session.execute(q.order_by(Message.received_at.desc()).limit(limit)).all()
-        opened = session.get(Message, open.strip()) if open.strip() else None
+        rows = [] if status in tracked.STATUSES else [
+            tracked.Row(at=tracked.aware(m.received_at), direction=m.direction, sender=m.env_from or "",
+                        recipient=r.address, status=r.status, size=m.size, gw_id=m.gw_id)
+            for m, r in session.execute(q.order_by(Message.received_at.desc()).limit(limit)).all()]
+        # ADR-0020: refused before acceptance; a message ID, a tag or an accepted-mail outcome excludes them
+        if not gw_id.strip() and not tag.strip() and (not status or status in tracked.STATUSES):
+            rows = tracked.merge(rows, tracked.query(session, t0, t1, sender.strip(), rcpt.strip(), status,
+                                                     limit), limit)
+        key = open.strip()
+        short_id = key[:1] == "r" and key[1:].isdigit() and len(key) <= 10  # 10 digits: no int overflow
+        refused = (session.get(Reject, int(key[1:])) if short_id
+                   else None)
+        opened = session.get(Message, key) if key and refused is None else None
     w = web(request)
     log = _message_log(w, p, opened.gw_id, opened.queue_id) if opened is not None else []
     query = {"start": start, "end": end, "sender": sender, "rcpt": rcpt, "gw_id": gw_id, "status": status,
@@ -195,8 +208,10 @@ def tracking(
             "tag": tag,
             "limit": limit,
         },
-        statuses=("delivered", "passed", "blocked", "quarantined", "held", "pending", "split"),
+        statuses=("delivered", "passed", "blocked", "quarantined", "held", "pending", "split",
+                  *tracked.STATUSES),
         opened=opened,
+        refused=refused,
         log=log,
         can_log=p.can("view_server"),
         base_query=urlencode({k: v for k, v in query.items() if v not in ("", None)}),

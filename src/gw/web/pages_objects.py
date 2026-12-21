@@ -37,6 +37,7 @@ TYPE_LABELS = {
     "internal": "In our domains",
     "size_over": "Message larger than",
     "model_score": "Model probability of spam at least",
+    "dnsbl_score": "Blocklist score at least",
     "timeframe": "Time frame",
 }
 RESULTS = {
@@ -103,7 +104,7 @@ def describe(type_: str, value: Any, lang: str) -> str:
         return f"{label} {(value or {}).get('min')}"
     if type_ in objects.WHO_TYPES:
         return f"{label}: {value}"
-    if type_ == "spam_score":
+    if type_ in ("spam_score", "dnsbl_score"):
         if isinstance(value, dict) and "setting" in value:
             return f"{label}: {labels.setting(value['setting'], lang)}"
         return f"{label}: {(value or {}).get('min')}"
@@ -259,6 +260,13 @@ def item_from_form(kind: str, data: dict[str, Any]) -> dict[str, Any]:
         if not 0 <= low <= 1:
             raise RuleError("model probability: a number from 0 to 1")
         return {"type": t, "value": {"min": low}}
+    if t == "dnsbl_score":
+        if data.get("dnsbl_setting") == "dnsbl.mark_threshold":
+            return {"type": t, "value": {"setting": "dnsbl.mark_threshold"}}
+        try:
+            return {"type": t, "value": {"min": int(str(data.get("dnsbl_min", "")).strip())}}
+        except ValueError as exc:
+            raise RuleError("blocklist score: a whole number or the threshold setting") from exc
     if t == "spam_score":
         if data.get("score_setting") in SCORE_SETTINGS:
             return {"type": t, "value": {"setting": data["score_setting"]}}

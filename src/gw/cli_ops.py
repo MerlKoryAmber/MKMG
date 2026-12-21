@@ -1,4 +1,5 @@
-"""CLI of stage 8 (ADR-0016): ``mkmg backup run|check``, ``mkmg metrics``, ``mkmg doctor``."""
+"""CLI of stage 8 (ADR-0016): ``mkmg backup run|check``, ``mkmg metrics``, ``mkmg doctor``;
+``mkmg rejects collect`` (ADR-0020)."""
 
 from __future__ import annotations
 
@@ -73,6 +74,19 @@ def cmd_metrics(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_rejects_collect(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
+    import subprocess
+
+    from gw.db import make_engine, make_session_factory
+    from gw.mail import rejects
+    from gw.settings import SettingsService
+
+    with make_session_factory(make_engine(cfg.database_url))() as s:
+        rep = rejects.collect(s, subprocess.run, SettingsService(s).get("tracking.reject_days"))
+    print(f"rejects: added {rep.added}, not understood {rep.skipped}, deleted as expired {rep.purged}")
+    return 0
+
+
 def cmd_doctor(_cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
     from gw import doctor
 
@@ -97,4 +111,8 @@ def add_parsers(sub) -> None:
     m.add_argument("--write", action="store_true", help="write the textfile for node_exporter")
     m.add_argument("--path")
     m.set_defaults(func=cmd_metrics)
+    rj = sub.add_parser("rejects", help="refusals on receipt for the Tracking Center (ADR-0020)")
+    rjs = rj.add_subparsers(dest="rj_cmd", required=True)
+    rjs.add_parser("collect", help="read new refusals from the Postfix journal").set_defaults(
+        func=cmd_rejects_collect)
     sub.add_parser("doctor", help="check owners and modes of secret files").set_defaults(func=cmd_doctor)

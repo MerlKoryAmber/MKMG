@@ -45,6 +45,14 @@ class Facts:
             return None
         return v.score + self.score_adjust
 
+    @property
+    def dnsbl_score(self) -> float | None:
+        """Sum of the blocklist weights (ADR-0020); None when the filter did not ask the lists."""
+        v = self.verdicts.get("dnsbl")
+        if v is None or v.result not in ("listed", "clean", "error") or v.score is None:
+            return None
+        return v.score
+
     def result(self, source: str) -> str | None:
         v = self.verdicts.get(source)
         return v.result if v is not None else None

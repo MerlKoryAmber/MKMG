@@ -20,6 +20,7 @@ STATUS_UNITS = (
     *OUR_SERVICES,
     "mkmg-root.path",
     "mkmg-quarantine.timer",
+    "mkmg-rejects.timer",
     "mkmg-freshclam.timer",
     "postgresql",
 )
@@ -34,6 +35,7 @@ LOG_UNITS = (
     "mkmg-unbound",
     "mkmg-quarantine",
     "mkmg-freshclam",
+    "mkmg-rejects",
 )
 _SAFE_TEXT = re.compile(r"^[A-Za-z0-9@._+\-]{1,320}$")
 
