@@ -16,7 +16,8 @@
   {% if can_act %}
   <div class="actions">
     {% if kind != "virus" or can_virus %}
-    <button type="submit" name="action" value="release">{{ _("Release selected") }}</button>
+    {% if kind == "attachment" %}{{ confirm_button(_("Release selected"), _("The recipients get the selected messages with the attachments as they were received. Continue?"), danger=False, name="action", value="release") }}
+    {% else %}<button type="submit" name="action" value="release">{{ _("Release selected") }}</button>{% endif %}
     {% endif %}
     {{ confirm_button(_("Delete selected"), _("Delete the selected messages? They cannot be released afterwards."), name="action", value="delete") }}
     {% if kind == "virus" and can_virus %}
@@ -36,7 +37,7 @@
       <td><a href="{{ base }}/{{ i.id }}">{{ i.subject or _("(no subject)") }}</a></td>
       {% if kind == "spam" %}<td>{{ "%.1f"|format(i.score) if i.score is not none else "" }}</td>{% endif %}
       <td>{{ status(i.state) }}</td><td>{{ when(i.expires_at) }}</td></tr>
-    {% else %}<tr><td colspan="8" class="muted">{{ _("The quarantine is empty.") }}</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="8" class="muted">{% if q.rcpt or q.sender or q.state not in ("", "held") %}{{ _("Nothing found.") }}{% elif q.state %}{{ _("No held messages. Released, deleted and expired ones: choose another state above.") }}{% else %}{{ _("The quarantine is empty.") }}{% endif %}</td></tr>{% endfor %}
     </tbody>
   </table>
   </div>

@@ -26,7 +26,7 @@
       </form>
       {% if u.name != p.name %}
       <form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{ u.name }}">
-        {{ confirm_button(_("Delete"), _("Delete this account? Its sessions end at once."), cls="small") }}</form>
+        {{ confirm_button(_("Delete"), _("Delete the account %(name)s? Its sessions end at once.", name=u.name), cls="small") }}</form>
       {% endif %}
     </td>
     {% endif %}
@@ -41,9 +41,9 @@
   <h2>{{ _("New account") }}</h2>
   <div class="field"><label for="u-name">{{ _("User name") }}</label><input id="u-name" type="text" name="name" required maxlength="64">
     <div class="field-hint">{{ _("Letters, digits, dot, dash and underscore.") }}</div></div>
-  <div class="field"><label for="u-role">{{ _("Role") }}</label><select id="u-role" name="role">{% for r in roles %}<option value="{{ r }}">{{ role_label(r) }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="u-role">{{ _("Role") }}</label><select id="u-role" name="role" required><option value="">{{ _("Choose a role") }}</option>{% for r in roles %}<option value="{{ r }}">{{ role_label(r) }}</option>{% endfor %}</select></div>
   <div class="field"><label for="u-pw">{{ _("Password") }}</label><input id="u-pw" type="password" name="password" required autocomplete="new-password">
-    <div class="field-hint">{{ _("At least the minimum length from Configuration → Options.") }}</div></div>
+    <div class="field-hint">{{ _("At least %(num)d characters (Configuration → Options).", num=min_password) }}</div></div>
   <div class="field"><label for="u-c">{{ _("Comment") }}</label><input id="u-c" type="text" name="comment"></div>
   <button type="submit">{{ _("Add account") }}</button>
 </form>

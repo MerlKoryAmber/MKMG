@@ -10,6 +10,9 @@
     <tr><td>{{ _("Received") }}</td><td>{{ when(item.created_at, True) }}</td></tr>
     {% if item.score is not none %}<tr><td>{{ _("Spam score") }}</td><td>{{ "%.1f"|format(item.score) }}</td></tr>{% endif %}
     <tr><td>{{ _("State") }}</td><td>{{ status(item.state) }}</td></tr>
+    {% for a in acts or [] %}<tr><td>{{ audit_label(a.action) }}</td><td>{{ when(a.at, True) }}, {{ who(a.actor) }}</td></tr>{% endfor %}
+    {% if caught %}<tr><td>{{ _("Rule") }}</td><td>{{ caught|join(", ") }}</td></tr>{% endif %}
+    {% if virus %}<tr><td>{{ _("Virus") }}</td><td>{{ virus }}</td></tr>{% endif %}
     <tr><td>{{ _("Kept until") }}</td><td>{{ when(item.expires_at) }}</td></tr>
     {% if not portal %}<tr><td>{{ _("Message ID") }}</td><td class="mono">{% if p.can("view_tracking") %}<a href="/tracking/{{ item.gw_id }}">{{ item.gw_id }}</a>{% else %}{{ item.gw_id }}{% endif %}</td></tr>{% endif %}
   </table>
@@ -17,7 +20,8 @@
   <form method="post" class="actions">
     {{ csrf_field() }}
     {% if item.kind != "virus" %}
-    <button type="submit" name="action" value="release">{{ _("Release") }}</button>
+    {% if item.kind == "attachment" %}{{ confirm_button(_("Release"), _("The recipient gets the message with the attachments as they were received. Continue?"), danger=False, name="action", value="release") }}
+    {% else %}<button type="submit" name="action" value="release">{{ _("Release") }}</button>{% endif %}
     {% elif can_virus %}
     <label class="check-row"><input type="checkbox" name="virus_confirmed" value="1" required> {{ _("I understand this message contains a virus and release it anyway") }}</label>
     {{ confirm_button(_("Release"), _("Release a message with a virus to its recipient?"), name="action", value="release") }}

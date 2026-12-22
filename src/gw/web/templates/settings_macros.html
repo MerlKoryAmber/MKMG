@@ -37,7 +37,7 @@
 {% endmacro %}
 
 {% macro props(fields, editable, action, hidden={}) %}
-{% if editable %}<div class="grid-toolbar"><button type="button" class="ghost small" data-prop-edit disabled>{{ _("Edit") }}</button></div>{% endif %}
+{% if editable %}<div class="grid-toolbar"><button type="button" class="ghost small" data-prop-edit disabled>{{ _("Edit") }}</button> <span class="field-hint">{{ _("Choose a row first, or double-click it.") }}</span></div>{% endif %}
 <div class="table-wrap">
 <table class="grid props" data-props>
   <thead><tr><th>{{ _("Name") }}</th><th>{{ _("Value") }}</th></tr></thead>

@@ -15,8 +15,8 @@
     <td>{% if editable and not g.used_by %}
       <form method="post" action="/objects/{{ kind }}" class="inline">{{ csrf_field() }}
         <input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ g.id }}">
-        {{ confirm_button(_("Delete"), _("Delete this group?"), cls="small") }}
-      </form>{% endif %}</td>
+        {{ confirm_button(_("Delete"), _("Delete the group %(name)s?", name=g.name), cls="small") }}
+      </form>{% elif editable %}<span class="muted">{{ _("in use") }}</span>{% endif %}</td>
   </tr>
   {% else %}<tr><td colspan="5" class="muted">{{ _("No groups yet.") }}</td></tr>{% endfor %}
   </tbody>

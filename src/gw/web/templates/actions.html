@@ -64,8 +64,8 @@
   {% for a in own %}
   <tr><td class="mono">{{ a.name }}</td><td>{{ a.type_label }}</td><td>{{ a.summary }}</td><td>{{ a.used|join(", ") or "—" }}</td>
     <td>{% if editable %}<button type="button" class="ghost small" data-open="action-{{ a.id }}">{{ _("Edit") }}</button>
-      <form method="post" action="/objects/action" class="inline">{{ csrf_field() }}<input type="hidden" name="id" value="{{ a.id }}"><input type="hidden" name="op" value="delete">
-        {{ confirm_button(_("Delete"), _("Delete this action object?"), cls="small") }}</form>{% endif %}</td></tr>
+      {% if a.used %}<span class="muted">{{ _("in use") }}</span>{% else %}<form method="post" action="/objects/action" class="inline">{{ csrf_field() }}<input type="hidden" name="id" value="{{ a.id }}"><input type="hidden" name="op" value="delete">
+        {{ confirm_button(_("Delete"), _("Delete the action object %(name)s?", name=a.name), cls="small") }}</form>{% endif %}{% endif %}</td></tr>
   {% else %}
   <tr class="empty"><td colspan="5" class="muted">{{ _("No own action objects yet.") }}</td></tr>
   {% endfor %}

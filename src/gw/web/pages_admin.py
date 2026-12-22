@@ -4,6 +4,7 @@ Audit Log."""
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
@@ -22,6 +23,8 @@ from gw.web import labels, reject_stats, stats, system
 from gw.web import tracking_rejects as tracked
 from gw.web.core import actor, back, form, need, render, web
 
+# the checked message goes on under a queue id of its own; its cleanup line names our message ID
+_NEXT_QUEUE_ID = re.compile(r"/cleanup\[\d+\]: ([0-9A-Za-z]{6,20}): info: header X-MKMG-ID: (\S+) from ")
 router = APIRouter()
 
 
@@ -46,6 +49,8 @@ def dashboard(request: Request):
         ad_state = ad.state(session)
         ad_count = ad.count(session)
         hours = stats.hourly(session, now - timedelta(hours=24), now)
+        refusals = session.scalar(select(func.count()).select_from(Reject).where(
+            Reject.at >= now - timedelta(hours=24), Reject.service.in_(reject_stats.SERVICES["in"])))
         alert_at = SettingsService(session).get("queue.alert_deferred")
     queued, qerr = system.queue(w.run) if p.can("view_queue") else ([], "")
     services = system.service_states(w.run) if p.can("view_server") else []
@@ -55,6 +60,7 @@ def dashboard(request: Request):
         p,
         tr("Dashboard", p.language),
         day=day,
+        refusals=refusals,
         held=held,
         top_s=top_s,
         top_r=top_r,
@@ -81,6 +87,13 @@ def _admin_tabs(lang: str):
     return [(t, label, f"/admin?tab={t}") for t, label in labels.items()]
 
 
+def _task_time(task_id: str) -> datetime | None:
+    try:
+        return datetime.strptime(task_id[:14], "%Y%m%d%H%M%S").replace(tzinfo=UTC)
+    except ValueError:
+        return None
+
+
 @router.get("/admin")
 def admin_page(request: Request, tab: str = "status", unit: str = "postfix", lines: int = 300):
     p = need(request, "view_server")
@@ -93,7 +106,7 @@ def admin_page(request: Request, tab: str = "status", unit: str = "postfix", lin
         ctx["log"] = system.journal(w.run, unit, lines)
         ctx["units"], ctx["unit"], ctx["lines"] = system.LOG_UNITS, unit, lines
     elif tab == "tasks":
-        ctx["tasks"] = rootreq.recent(w.data_dir)
+        ctx["tasks"] = [{**t, "at": _task_time(str(t.get("id", "")))} for t in rootreq.recent(w.data_dir)]
     else:
         tab = "status"
         import platform
@@ -185,10 +198,16 @@ def tracking(
         if tag.strip():  # rule action "tag", kept with the rule hit
             q = q.where(Message.gw_id.in_(select(RuleHit.gw_id).where(
                 func.lower(RuleHit.action) == f"tag:{tag.strip().lower()}")))
-        rows = [] if reason or status in tracked.STATUSES else [
+        found = [] if reason or status in tracked.STATUSES else session.execute(
+            q.order_by(Message.received_at.desc()).limit(limit)).all()
+        ids = {m.gw_id for m, _r in found}
+        cut = {(g, a) for g, a in session.execute(select(RuleHit.gw_id, RuleHit.recipient).where(
+            RuleHit.action == "remove_attachments", RuleHit.gw_id.in_(ids)))} if ids else set()
+        rows = [
             tracked.Row(at=tracked.aware(m.received_at), direction=m.direction, sender=m.env_from or "",
-                        recipient=r.address, status=r.status, size=m.size, gw_id=m.gw_id)
-            for m, r in session.execute(q.order_by(Message.received_at.desc()).limit(limit)).all()]
+                        recipient=r.address, status=r.status, size=m.size, gw_id=m.gw_id,
+                        stripped=(m.gw_id, r.address) in cut)
+            for m, r in found]
         # ADR-0020: refused before acceptance; a message ID, a tag or an accepted-mail outcome excludes them
         if not gw_id.strip() and not tag.strip() and (not status or status in tracked.STATUSES):
             rows = tracked.merge(rows, tracked.query(session, t0, t1, sender.strip(), rcpt.strip(), status,
@@ -234,12 +253,15 @@ def tracking(
 
 
 def _message_log(w, p, gw_id: str, queue_id: str | None) -> list[str]:
-    """Postfix journal lines of one message (gw_id and its queue id), for roles that read the server log."""
+    """Postfix journal lines of one message (gw_id, its queue ids before and after the checks),
+    for roles that read the server log."""
     if not p.can("view_server"):
         return []
     log = system.journal(w.run, "postfix", 2000, gw_id)
-    if queue_id:
-        log += [ln for ln in system.journal(w.run, "postfix", 2000, queue_id) if ln not in log]
+    ids = dict.fromkeys(([queue_id] if queue_id else [])
+                        + [m[1] for ln in log if (m := _NEXT_QUEUE_ID.search(ln)) and m[2] == gw_id])
+    if ids:
+        log += [ln for ln in system.journal(w.run, "postfix", 2000, tuple(ids)[:50]) if ln not in log]
     return sorted(log)
 
 

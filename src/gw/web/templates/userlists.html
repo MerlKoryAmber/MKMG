@@ -2,6 +2,7 @@
 {% from "macros.html" import csrf_field, confirm_button with context %}
 {% block content %}
 <p class="muted">{% if kind == "welcome" %}{{ _("Senders on a personal welcomelist get −100 to the spam score, for that mailbox only. Viruses and dangerous attachments are still caught.") }}{% else %}{{ _("Senders on a personal blocklist get +100 to the spam score, for that mailbox only.") }}{% endif %}</p>
+{% if not portal and p.can("view_rules") %}<p class="muted">{{ _("For all mailboxes at once, use the groups of senders in the Mail Filter rules:") }} <a href="/objects/who">{{ _("Who Objects") }}</a>, <a href="/rules">{{ _("Mail Filter") }}</a>.</p>{% endif %}
 {% if not portal %}
 <form method="get" class="toolbar">
   <div class="field"><label for="l-o">{{ _("Mailbox owner") }}</label><input id="l-o" type="search" name="owner" value="{{ owner }}"></div>

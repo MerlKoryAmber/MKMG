@@ -21,6 +21,9 @@ from gw.web.core import actor, back, form, need, render, web
 
 router = APIRouter()
 QKIND_LABELS = {"spam": "Spam", "virus": "Virus", "attachment": "Attachment"}
+ANY = "*any*"  # the first choice of a block's list: no objects, matches any
+ANY_LABELS = {"from": N_("Any sender"), "to": N_("Any recipient"), "what": N_("Any content"),
+              "when": N_("Any time")}
 BLOCKS = (("from", "who", N_("From")), ("to", "who", N_("To")), ("what", "what", N_("What")),
           ("when", "when", N_("When")), ("actions", actions.KIND, N_("Action")))
 
@@ -117,6 +120,7 @@ def _detail(session, r: Rule, objects: dict[str, dict[str, Any]], lang: str) -> 
                      if n in groups else "", "final": False} for n in have]
             pool = [(n, n, "") for n, g in groups.items() if g.kind == kind]
         blocks.append({"field": field, "kind": kind, "title": tr(title, lang), "rows": rows,
+                       "any": tr(ANY_LABELS[field], lang) if field in ANY_LABELS else "",
                        "pool": [(n, label, grp) for n, label, grp in pool if n not in have]})
     versions = [{"version": v.version, "at": v.at, "actor": labels.actor(v.actor, lang)}
                 for v in session.scalars(select(RuleVersion).where(RuleVersion.rule_id == r.id)
@@ -139,7 +143,7 @@ def _page(request: Request, p, rule_id: int | None = None, status: int = 200, er
         detail = _detail(session, chosen, objects, p.language) if chosen is not None else None
     return render(request, "rules.html", p, tr("Mail Filter", p.language), status=status, rules=rows,
                   detail=detail, chosen=rule_id if detail else None, editable=p.can("edit_rules"),
-                  error=error, preview=preview, preview_text=preview_text, open_new=open_new)
+                  any_value=ANY, error=error, preview=preview, preview_text=preview_text, open_new=open_new)
 
 
 @router.get("/rules")
@@ -189,6 +193,11 @@ async def rules_action(request: Request):
                 edit.set_props(session, rid, str(data.get("name", "")), str(data.get("direction", "")),
                                data.get("enabled") == "1", actor(p))
                 return back(f"/rules?id={rid}", "saved")
+            if act == "add" and data.get("name") == ANY:
+                before = session.get(Rule, rid)
+                version = before.version if before is not None else 0
+                row = edit.clear_block(session, rid, str(data.get("field", "")), actor(p))
+                return back(f"/rules?id={rid}", "saved" if row.version != version else None)
             if act in ("add", "remove"):
                 edit.set_ref(session, rid, str(data.get("field", "")), str(data.get("name", "")),
                              act == "add", actor(p))

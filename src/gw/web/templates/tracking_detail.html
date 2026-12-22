@@ -20,7 +20,7 @@
   </div>
   <div class="card"><h2>{{ _("Checks") }}</h2>
     <table class="grid"><thead><tr><th>{{ _("Check") }}</th><th>{{ _("Result") }}</th><th>{{ _("Score") }}</th><th>{{ _("Detail") }}</th></tr></thead>
-    {% for v in verdicts %}<tr><td>{{ check_label(v.source) }}</td><td>{{ result_label(v.result) }}</td><td>{{ v.score if v.score is not none else "" }}</td><td class="detail">{{ v.detail or "" }}</td></tr>{% else %}<tr><td colspan="4" class="muted">—</td></tr>{% endfor %}</table>
+    {% for v in verdicts %}<tr><td>{{ check_label(v.source) }}</td><td>{% if v.source == "archive" and v.result == "clean" %}{{ _("opened in full") }}{% else %}{{ result_label(v.result) }}{% endif %}</td><td>{{ v.score if v.score is not none else "" }}</td><td class="detail">{{ t(v.detail) if v.detail else "" }}</td></tr>{% else %}<tr><td colspan="4" class="muted">—</td></tr>{% endfor %}</table>
   </div>
   <div class="card"><h2>{{ _("Rules that matched") }}</h2>
     <table class="grid"><thead><tr><th>{{ _("Recipient") }}</th><th>{{ _("Rule") }}</th><th>{{ _("Action") }}</th></tr></thead>

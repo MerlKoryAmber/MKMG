@@ -27,6 +27,7 @@ FLASH = {
     "saved": "Saved.",
     "deleted": "Deleted.",
     "released": "Released.",
+    "added_unknown": "Added. This mailbox is not in the list from Active Directory: check the address.",
     "requested": "Request sent. The result appears under Administration → Tasks.",
     "imported": "Rules imported.",
     "added": "Added.",
@@ -96,6 +97,8 @@ def _env(lang: str) -> Environment:
         task_label=lambda kind: labels.task(kind, lang),
         queue_label=lambda name: labels.queue(name, lang),
         audit_value=lambda raw, action="": labels.audit_value(action, raw, lang),
+        audit_pair=lambda action, old, new: labels.audit_pair(action, old, new, lang),
+        action_detail=lambda raw: labels.action_detail(raw, lang),
         audit_object=lambda action, obj: labels.audit_object(action, obj, lang),
         check_label=lambda source: labels.check(source, lang),
         rule_action_label=lambda code: labels.rule_action(code, lang),
@@ -151,7 +154,9 @@ def render(
         "nav_top": top,
         "nav_child": child,
         "csrf": p.csrf if p is not None else "",
-        "flash_ok": tr(FLASH[k], lang) if (k := request.query_params.get("ok")) in FLASH else "",
+        # the address may still carry ok= of the previous step: never "Saved." next to an error
+        "flash_ok": tr(FLASH[k], lang) if status < 400 and (k := request.query_params.get("ok")) in FLASH
+        else "",
         "t": lambda s: tr(s, lang),
         "when": lambda d, s=False: fmt_time(d, tz, lang, s),
         "role_label": lambda r: tr(auth.ROLE_LABELS.get(r, r), lang),

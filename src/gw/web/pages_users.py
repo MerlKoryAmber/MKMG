@@ -40,6 +40,7 @@ def _users_page(request: Request, p, tab: str, error: str = "", status: int = 20
         ]
         state = ad.state(session)
         count = ad.count(session)
+        min_password = svc.get("web.password_min_length")
     secret_set = Path(w.extra.get("ad_secret_file", "/etc/mkmg/ad.secret")).exists()
     return render(
         request,
@@ -56,6 +57,7 @@ def _users_page(request: Request, p, tab: str, error: str = "", status: int = 20
         edit_config=p.can("edit_config"),
         state=state,
         count=count,
+        min_password=min_password,
         secret_set=secret_set,
         error=error,
     )

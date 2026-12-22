@@ -19,7 +19,7 @@
   <div class="field"><label for="t-l">{{ _("Limit") }}</label><input id="t-l" type="number" name="limit" value="{{ q.limit }}" min="10" max="2000"></div>
   <button type="submit">{{ _("Search") }}</button>
 </form>
-<p class="muted">{{ _("Times are in the console time zone (Configuration → Options).") }}</p>
+<p class="muted">{{ _("Times are in the console time zone (Configuration → Options → Time zone for rules).") }}</p>
 <div class="table-wrap">
 <table class="grid">
   <thead><tr><th>{{ _("Received") }}</th><th>{{ _("Direction") }}</th><th>{{ _("Sender") }}</th><th>{{ _("Recipient") }}</th><th>{{ _("Result") }}</th><th>{{ _("Size") }}</th><th>{{ _("Message ID") }}</th></tr></thead>
@@ -27,7 +27,7 @@
   {% for r in rows %}
   {% set key = r.gw_id or ("r" ~ r.reject_id) %}
   <tr class="row-link{% if (opened and opened.gw_id == r.gw_id) or (refused and r.reject_id == refused.id) %} selected{% endif %}" data-href="/tracking?{{ base_query }}{% if base_query %}&amp;{% endif %}open={{ key }}#log"><td>{{ when(r.at, True) }}</td><td>{{ direction(r.direction) }}</td><td>{{ r.sender or ("<>" if r.recipient else "—") }}</td><td>{{ r.recipient }}</td>
-    <td class="result">{{ status(r.status) }}{% if r.kind %}<div class="muted">{{ why[r.kind] }}</div>{% endif %}</td><td>{{ r.size or "" }}</td><td>{% if r.gw_id %}<a class="mono" href="/tracking/{{ r.gw_id }}">{{ r.gw_id }}</a>{% else %}<span class="muted">{{ _("not accepted") }}</span>{% endif %}</td></tr>
+    <td class="result">{{ status(r.status) }}{% if r.kind %}<div class="muted">{{ why[r.kind] }}</div>{% endif %}{% if r.stripped %}<div class="muted">{{ _("attachments removed by a rule") }}</div>{% endif %}</td><td>{{ r.size or "" }}</td><td>{% if r.gw_id %}<a class="mono" href="/tracking/{{ r.gw_id }}">{{ r.gw_id }}</a>{% else %}<span class="muted">{{ _("not accepted") }}</span>{% endif %}</td></tr>
   {% else %}<tr><td colspan="7" class="muted">{{ _("Nothing found.") }}</td></tr>{% endfor %}
   </tbody>
 </table>

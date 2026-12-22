@@ -167,8 +167,10 @@ table.kv td:first-child { color: var(--muted); width: 220px; }
 .flash.err { background: color-mix(in srgb, var(--err) 16%, transparent); color: var(--err); white-space: pre-wrap; }
 
 /* --- dashboard and charts --- */
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.flash.err { scroll-margin-top: calc(var(--topbar-h) + 48px); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+a.tile { display: block; text-decoration: none; }
 .tile .v { font-size: 24px; font-weight: 700; color: var(--heading); }
 .tile .l { color: var(--muted); font-size: 12.5px; }
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
@@ -267,5 +269,7 @@ table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light
 .rule-block table.grid td.row-tools { width: 1%; white-space: nowrap; text-align: right; }
 .rule-add { display: flex; gap: 8px; margin-top: 8px; }
 .rule-add select { flex: 1; min-width: 0; }
+[data-unsaved] { align-self: center; white-space: nowrap; }
+.rule-block tr.empty td.any { font-weight: 600; }
 .rule-props .field { max-width: 520px; }
 .field select + input { margin-top: 6px; }

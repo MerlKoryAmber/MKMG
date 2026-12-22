@@ -13,7 +13,7 @@
   <tbody>
   {% for a in rows %}
   <tr><td>{{ when(a.at, True) }}</td><td>{{ who(a.actor) }}</td><td>{{ audit_label(a.action) }}</td><td>{{ audit_object(a.action, a.object) }}</td>
-    {% for v in (a.old_value, a.new_value) %}{% set short, full = audit_value(v, a.action) %}
+    {% for short, full in audit_pair(a.action, a.old_value, a.new_value) %}
     <td class="small">{% if full and full != short %}<details><summary>{{ short }}</summary><pre class="mono wrap">{{ full }}</pre></details>{% else %}{{ short }}{% endif %}</td>{% endfor %}</tr>
   {% else %}<tr><td colspan="6" class="muted">—</td></tr>{% endfor %}
   </tbody>
@@ -25,7 +25,7 @@
   <thead><tr><th>{{ _("When") }}</th><th>{{ _("Who") }}</th><th>{{ _("Action") }}</th><th>{{ _("Message ID") }}</th><th>{{ _("Recipient") }}</th><th>{{ _("Detail") }}</th></tr></thead>
   <tbody>
   {% for a in acts %}
-  <tr><td>{{ when(a.at, True) }}</td><td>{{ who(a.actor) }}</td><td>{{ audit_label(a.action) }}</td><td class="mono">{% if a.gw_id %}<a href="/tracking/{{ a.gw_id }}">{{ a.gw_id }}</a>{% endif %}</td><td>{{ a.recipient or "" }}</td><td>{{ a.detail or "" }}</td></tr>
+  <tr><td>{{ when(a.at, True) }}</td><td>{{ who(a.actor) }}</td><td>{{ audit_label(a.action) }}</td><td class="mono">{% if a.gw_id %}<a href="/tracking/{{ a.gw_id }}">{{ a.gw_id }}</a>{% endif %}</td><td>{{ a.recipient or "" }}</td><td>{{ action_detail(a.detail) }}</td></tr>
   {% else %}<tr><td colspan="6" class="muted">—</td></tr>{% endfor %}
   </tbody>
 </table>
