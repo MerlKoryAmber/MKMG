@@ -7,6 +7,7 @@
   <div class="field"><label for="t-end">{{ _("To (time)") }}</label><input id="t-end" type="datetime-local" name="end" value="{{ q.end }}"></div>
   <div class="field"><label for="t-s">{{ _("Sender") }}</label><input id="t-s" type="search" name="sender" value="{{ q.sender }}" placeholder="{{ _('part, or <whole address>') }}"></div>
   <div class="field"><label for="t-r">{{ _("Recipient") }}</label><input id="t-r" type="search" name="rcpt" value="{{ q.rcpt }}" placeholder="{{ _('part, or <whole address>') }}"></div>
+  <div class="field"><label for="t-subj">{{ _("Subject") }}</label><input id="t-subj" type="search" name="subject" value="{{ q.subject }}" placeholder="{{ _('part of the subject') }}"></div>
   <div class="field"><label for="t-id">{{ _("Message ID") }}</label><input id="t-id" type="search" name="gw_id" value="{{ q.gw_id }}"></div>
   <div class="field"><label for="t-st">{{ _("Result") }}</label>
     <select id="t-st" name="status"><option value="">{{ _("Any") }}</option>{% for s in statuses %}<option value="{{ s }}"{% if s == q.status %} selected{% endif %}>{{ status(s)|striptags }}</option>{% endfor %}</select></div>
@@ -20,15 +21,16 @@
   <button type="submit">{{ _("Search") }}</button>
 </form>
 <p class="muted">{{ _("Times are in the console time zone (Configuration → Options → Time zone for rules).") }}</p>
+{% if q.subject %}<p class="muted">{% if subject_days %}{{ _("Subjects are kept for %(num)d days (Configuration → Options). Messages refused on receipt have no subject.", num=subject_days) }}{% else %}{{ _("Subjects are not kept: turn on Configuration → Options → Keep message subjects.") }}{% endif %}</p>{% endif %}
 <div class="table-wrap">
 <table class="grid">
-  <thead><tr><th>{{ _("Received") }}</th><th>{{ _("Direction") }}</th><th>{{ _("Sender") }}</th><th>{{ _("Recipient") }}</th><th>{{ _("Result") }}</th><th>{{ _("Size") }}</th><th>{{ _("Message ID") }}</th></tr></thead>
+  <thead><tr><th>{{ _("Received") }}</th><th>{{ _("Direction") }}</th><th>{{ _("Sender") }}</th><th>{{ _("Recipient") }}</th><th>{{ _("Subject") }}</th><th>{{ _("Result") }}</th><th>{{ _("Size") }}</th><th>{{ _("Message ID") }}</th></tr></thead>
   <tbody>
   {% for r in rows %}
   {% set key = r.gw_id or ("r" ~ r.reject_id) %}
-  <tr class="row-link{% if (opened and opened.gw_id == r.gw_id) or (refused and r.reject_id == refused.id) %} selected{% endif %}" data-href="/tracking?{{ base_query }}{% if base_query %}&amp;{% endif %}open={{ key }}#log"><td>{{ when(r.at, True) }}</td><td>{{ direction(r.direction) }}</td><td>{{ r.sender or ("<>" if r.recipient else "—") }}</td><td>{{ r.recipient }}</td>
+  <tr class="row-link{% if (opened and opened.gw_id == r.gw_id) or (refused and r.reject_id == refused.id) %} selected{% endif %}" data-href="/tracking?{{ base_query }}{% if base_query %}&amp;{% endif %}open={{ key }}#log"><td>{{ when(r.at, True) }}</td><td>{{ direction(r.direction) }}</td><td>{{ r.sender or ("<>" if r.recipient else "—") }}</td><td>{{ r.recipient }}</td><td class="detail">{% if r.subject %}{{ r.subject }}{% elif r.subject is not none %}<span class="muted">{{ _("(no subject)") }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
     <td class="result">{{ status(r.status) }}{% if r.kind %}<div class="muted">{{ why[r.kind] }}</div>{% endif %}{% if r.stripped %}<div class="muted">{{ _("attachments removed by a rule") }}</div>{% endif %}</td><td>{{ r.size or "" }}</td><td>{% if r.gw_id %}<a class="mono" href="/tracking/{{ r.gw_id }}">{{ r.gw_id }}</a>{% else %}<span class="muted">{{ _("not accepted") }}</span>{% endif %}</td></tr>
-  {% else %}<tr><td colspan="7" class="muted">{{ _("Nothing found.") }}</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="8" class="muted">{{ _("Nothing found.") }}</td></tr>{% endfor %}
   </tbody>
 </table>
 </div>

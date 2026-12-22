@@ -36,6 +36,8 @@ class Message(Base):
     # Postfix queue id of the filter run (stage 1b): a retry of the same queue file keeps its gw_id.
     queue_id: Mapped[str | None] = mapped_column(String(32), index=True)
     outcome: Mapped[str | None] = mapped_column(String(32))
+    # ADR-0025: as received, before the rules; None: not kept or erased, "": the message has none.
+    subject: Mapped[str | None] = mapped_column(Text)
 
     recipients: Mapped[list[Recipient]] = relationship(back_populates="message", cascade="all, delete-orphan")
 

@@ -162,6 +162,7 @@ def tracking(
     end: str = "",
     sender: str = "",
     rcpt: str = "",
+    subject: str = "",
     gw_id: str = "",
     status: str = "",
     tag: str = "",
@@ -177,8 +178,12 @@ def tracking(
     ip = ip.strip()
     reason = reason if reason in (tracked.ANY, *reject_stats.KINDS) else ""
     direction = direction if direction in reject_stats.SERVICES else ""
+    subject = subject.replace("\0", "").strip()
     with web(request).factory() as session:
-        tz = ZoneInfo(SettingsService(session).get("rules.timezone"))
+        settings = SettingsService(session)
+        tz = ZoneInfo(settings.get("rules.timezone"))
+        keeps = settings.get("tracking.subject") == "on"
+        subject_days = settings.get("tracking.subject_days") if keeps else 0
         t0, t1 = _parse_dt(start, now - timedelta(hours=24), tz), _parse_dt(end, now, tz)
         q = select(Message, Recipient).join(Recipient, Recipient.gw_id == Message.gw_id)
         if gw_id.strip():
@@ -189,6 +194,8 @@ def tracking(
             q = q.where(tracked.by_address(Message.env_from, sender.strip()))
         if rcpt.strip():
             q = q.where(tracked.by_address(Recipient.address, rcpt.strip()))
+        if subject:
+            q = q.where(tracked.by_subject(Message.subject, subject))
         if ip:
             q = q.where(tracked.by_ip(Message.client_ip, ip))
         if direction:
@@ -206,10 +213,12 @@ def tracking(
         rows = [
             tracked.Row(at=tracked.aware(m.received_at), direction=m.direction, sender=m.env_from or "",
                         recipient=r.address, status=r.status, size=m.size, gw_id=m.gw_id,
-                        stripped=(m.gw_id, r.address) in cut)
+                        subject=m.subject, stripped=(m.gw_id, r.address) in cut)
             for m, r in found]
-        # ADR-0020: refused before acceptance; a message ID, a tag or an accepted-mail outcome excludes them
-        if not gw_id.strip() and not tag.strip() and (not status or status in tracked.STATUSES):
+        # ADR-0020: refused before acceptance; a message ID, a subject, a tag or an
+        # accepted-mail outcome excludes them
+        accepted_only = gw_id.strip() or subject or tag.strip()
+        if not accepted_only and (not status or status in tracked.STATUSES):
             rows = tracked.merge(rows, tracked.query(session, t0, t1, sender.strip(), rcpt.strip(), status,
                                                      limit, ip, reason, direction), limit)
         key = open.strip()
@@ -219,8 +228,9 @@ def tracking(
         opened = session.get(Message, key) if key and refused is None else None
     w = web(request)
     log = _message_log(w, p, opened.gw_id, opened.queue_id) if opened is not None else []
-    query = {"start": start, "end": end, "sender": sender, "rcpt": rcpt, "gw_id": gw_id, "status": status,
-             "tag": tag, "ip": ip, "reason": reason, "direction": direction, "limit": limit}
+    query = {"start": start, "end": end, "sender": sender, "rcpt": rcpt, "subject": subject,
+             "gw_id": gw_id, "status": status, "tag": tag, "ip": ip, "reason": reason,
+             "direction": direction, "limit": limit}
     return render(
         request,
         "tracking.html",
@@ -232,6 +242,7 @@ def tracking(
             "end": t1.astimezone(tz).strftime("%Y-%m-%dT%H:%M"),
             "sender": sender,
             "rcpt": rcpt,
+            "subject": subject,
             "gw_id": gw_id,
             "status": status,
             "tag": tag,
@@ -241,6 +252,7 @@ def tracking(
             "limit": limit,
         },
         more=len(rows) >= limit,
+        subject_days=subject_days,
         reasons=[(k, labels.reject_kind(k, p.language)) for k in reject_stats.KINDS],
         statuses=("delivered", "passed", "blocked", "quarantined", "held", "pending", "split",
                   *tracked.STATUSES),

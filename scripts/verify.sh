@@ -667,6 +667,11 @@ if f=$(sink_file "$RA-route"); then
   g=$(gw_of "$f")
   n=$(runuser -u mkmg -- psql -qtA -d mkmg -v g="$g" <<<"select count(*) from rule_hits where gw_id = :'g' and action = 'tag:claude-verify';")
   [[ "$n" == "1" ]] && ok "tag kept for the Tracking Center ($g)" || bad "tag rows: $n"
+  # ADR-0025: the subject as received (no tag of the rule)
+  n=$(runuser -u mkmg -- psql -qtA -d mkmg -v g="$g" <<<"select subject from messages where gw_id = :'g';")
+  [[ "$n" == "$RA-route" ]] && ok "subject kept as received" || bad "subject in the database: '$n'"
+  n=$(runuser -u mkmg -- psql -qtA -d mkmg <<<"select lower('СЧЁТ') = 'счёт';")
+  [[ "$n" == t ]] && ok "the search by subject ignores case in Russian" || bad "lower() of the database leaves Cyrillic as it is"
 else bad "deliver via: message not in the sink ($r)"; fi
 r=$(smtp 25 "$RA-drop@example.org" "$RCPT" "$RA-drop"); sleep 8
 st=$(runuser -u mkmg -- psql -qtA -d mkmg -v s="$RA-drop@example.org" <<<"select string_agg(r.status, ',') from recipients r join messages m using (gw_id) where m.env_from = :'s';")

@@ -10,6 +10,7 @@
       <tr><td>{{ _("Direction") }}</td><td>{{ direction(msg.direction) }} ({{ _("port") }} {{ msg.port }})</td></tr>
       <tr><td>{{ _("Client") }}</td><td>{{ msg.client_ip or "—" }}</td></tr>
       <tr><td>{{ _("Sender") }}</td><td>{{ msg.env_from or "<>" }}</td></tr>
+      <tr><td>{{ _("Subject") }}</td><td>{% if msg.subject %}{{ msg.subject }}{% elif msg.subject is not none %}<span class="muted">{{ _("(no subject)") }}</span>{% else %}<span class="muted">{{ _("not kept") }}</span>{% endif %}</td></tr>
       <tr><td>{{ _("Size") }}</td><td>{{ msg.size or "—" }}</td></tr>
       <tr><td>{{ _("Postfix queue id") }}</td><td class="mono">{{ msg.queue_id or "—" }}</td></tr>
       <tr><td>{{ _("Result") }}</td><td>{{ status(msg.outcome) }}</td></tr>

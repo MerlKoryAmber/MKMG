@@ -35,6 +35,8 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                     "notify.language",
                     "notify.admin_address",
                     "check.timeout_seconds",
+                    "tracking.subject",
+                    "tracking.subject_days",
                     "backup.dir",
                     "backup.keep_days",
                     "queue.alert_deferred",

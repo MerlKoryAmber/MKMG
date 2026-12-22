@@ -125,6 +125,22 @@ MAIL_DEFS = [
              "unknown recipient, SPF, limits).",
         type=int, default=30, unit="days", min=1, max=365,
     ),
+    SettingDef(
+        key="tracking.subject",
+        label="Keep message subjects",
+        hint="The Tracking Center shows the subject of every message and finds messages by it. Everyone who "
+             "may open the Tracking Center sees the subjects. Off: new subjects are not kept, those already "
+             "kept are erased within a day.",
+        type=str, default="on", choices=("on", "off"),
+    ),
+    SettingDef(
+        key="tracking.subject_days",
+        label="Keep subjects for",
+        hint="Then the subject is erased once a day; the record of the message stays. Also applies to "
+             "messages that have left the quarantine. Backups keep subjects until the backup itself is "
+             "deleted.",
+        type=int, default=30, unit="days", min=1, max=365,
+    ),
     # --- SMTP session options Mail Proxy → Options (pmg.conf, section mail) ---------------
     SettingDef(
         key="smtp.greeting_name_in",

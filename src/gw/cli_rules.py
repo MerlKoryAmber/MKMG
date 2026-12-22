@@ -185,9 +185,17 @@ def cmd_q_delete(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
 
 def cmd_q_daily(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
     """Timer job: expire old items, then send the daily reports."""
+    from gw.mail import subject
     from gw.quarantine import report
     from gw.quarantine import store as q
 
+    erased = True
+    try:  # first: a report that cannot be sent never keeps subjects past their time
+        with _session(cfg) as session:
+            print(f"subjects erased {subject.purge(session)}")
+    except Exception as exc:  # noqa: BLE001
+        erased = False
+        print(f"subjects: not erased: {type(exc).__name__}")
     with _session(cfg) as session:
         expired = q.purge(session)
         sent = report.send_daily(session, _vault(cfg).key)
@@ -199,7 +207,7 @@ def cmd_q_daily(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
             print(manage.scheduled(session))
     except Exception as exc:  # noqa: BLE001
         print(f"model: training failed: {type(exc).__name__}: {exc}")
-    return 0
+    return 0 if erased else 1
 
 
 def add_parsers(sub) -> None:

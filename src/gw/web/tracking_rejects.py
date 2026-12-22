@@ -30,6 +30,7 @@ class Row:
     gw_id: str | None = None
     reject_id: int | None = None
     stripped: bool = False  # a rule removed attachments before the delivery
+    subject: str | None = None  # ADR-0025; None: not kept, erased, or refused before it came
     kind: str = ""  # why it was refused, reject_stats.KINDS
 
 
@@ -58,7 +59,12 @@ def by_address(column, value: str):
     """Part of an address, or in angle brackets the whole of it (<> is the empty sender)."""
     if value.startswith("<") and value.endswith(">"):
         return func.lower(func.coalesce(column, "")) == value[1:-1].lower()
-    return func.lower(column).contains(value.lower())
+    return func.lower(column).contains(value.lower(), autoescape=True)
+
+
+def by_subject(column, value: str):
+    """Part of the subject; spaces as they are kept (one between words)."""
+    return func.lower(column).contains(" ".join(value.split()).lower(), autoescape=True)
 
 
 def query(session: Session, t0: datetime, t1: datetime, sender: str, rcpt: str, status: str,
