@@ -22,7 +22,8 @@
   <tbody>
   {% for name, state in services %}
   <tr><td>{{ name }}</td><td><span class="badge {{ 'ok' if state == 'active' else ('' if state == 'off' else 'err') }}">{{ service_label(state) }}</span></td>
-    <td>{% if can_act and name in restartable %}
+    <td>{% if state == "off" %}<span class="muted">{{ _("turned on together with KAM rules (Spam Detector → KAM)") }}</span>
+      {% elif can_act and name in restartable %}
       <form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="restart"><input type="hidden" name="service" value="{{ name }}">
         {{ confirm_button(_("Restart"), _("Restart this service? Mail waits in the queue meanwhile."), danger=False, cls="ghost small") }}</form>
     {% endif %}</td></tr>
@@ -49,13 +50,13 @@
 <p class="muted">{{ _("Actions that need root (apply configuration, queue, restarts, certificate, AD password) run as tasks of the root service.") }}</p>
 <div class="table-wrap">
 <table class="grid">
-  <thead><tr><th>{{ _("Task") }}</th><th>{{ _("Kind") }}</th><th>{{ _("Who") }}</th><th>{{ _("Result") }}</th><th>{{ _("Output") }}</th></tr></thead>
+  <thead><tr><th>{{ _("When") }}</th><th>{{ _("Task") }}</th><th>{{ _("Kind") }}</th><th>{{ _("Who") }}</th><th>{{ _("Result") }}</th><th>{{ _("Output") }}</th></tr></thead>
   <tbody>
   {% for t in tasks %}
-  <tr><td class="mono">{{ t.id }}</td><td>{{ task_label(t.kind or "") }}</td><td>{{ t.actor or "" }}</td>
+  <tr><td>{{ when(t.at, True) if t.at else "" }}</td><td class="mono">{{ t.id }}</td><td>{{ task_label(t.kind or "") }}</td><td>{{ t.actor or "" }}</td>
     <td>{% if t.state == "pending" %}<span class="badge">{{ _("waiting") }}</span>{% elif t.rc == 0 %}<span class="badge ok">{{ _("done") }}</span>{% else %}<span class="badge err">{{ _("failed") }} ({{ t.rc }})</span>{% endif %}</td>
     <td><pre class="mono">{{ t.output or "" }}</pre></td></tr>
-  {% else %}<tr><td colspan="5" class="muted">{{ _("No tasks yet.") }}</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="6" class="muted">{{ _("No tasks yet.") }}</td></tr>{% endfor %}
   </tbody>
 </table>
 </div>

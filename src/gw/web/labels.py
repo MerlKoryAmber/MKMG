@@ -3,8 +3,18 @@
 from __future__ import annotations
 
 import json
+import re
 
-from gw.i18n import tr
+from gw.i18n import N_, tr
+
+# details the checks write in English (the filter has no language); shown translated in the message card
+CHECK_DETAILS = (N_("internal or welcomed network"), N_("switched off"),
+                 N_("an archive could not be checked in full"))
+# fields of a rule or a group in an audit line
+AUDIT_KEYS = {"name": N_("Name"), "direction": N_("Direction"), "priority": N_("Priority"),
+              "enabled": N_("Rule is on"), "from": N_("From"), "to": N_("To"), "what": N_("What"),
+              "when": N_("When"), "actions": N_("Action"), "description": N_("Description"),
+              "items": N_("Objects"), "kind": N_("Kind")}
 
 
 def audit_action(code: str, lang: str) -> str:
@@ -222,6 +232,34 @@ def audit_value(action: str, raw: str | None, lang: str) -> tuple[str, str]:
     return value(raw)
 
 
+def audit_pair(action: str, old: str | None, new: str | None, lang: str) -> list[tuple[str, str]]:
+    """Was / became of an audit line. A changed rule or group shows only the lines that differ."""
+    if action in ("rule.set", "group.set"):
+        was, now = _lines(old, lang), _lines(new, lang)
+        if was and now:
+            only = [ln for ln in was if ln not in now], [ln for ln in now if ln not in was]
+            if any(only):
+                was, now = only
+        if now:
+            return [_short(was), _short(now)]
+    return [audit_value(action, v, lang) for v in (old, new)]
+
+
+def _short(lines: list[str]) -> tuple[str, str]:
+    if len(lines) <= 1:
+        return (lines[0] if lines else ""), ""
+    return lines[0][:120] + " …", "\n".join(lines[1:])
+
+
+def action_detail(raw: str | None, lang: str) -> str:
+    """Detail of an action on a message: "attachment; item 448" in words."""
+    m = re.match(r"(spam|virus|attachment); item (\d+)(.*)", raw or "", re.S)
+    if m is None:
+        return raw or ""
+    kind = {"spam": tr("Spam", lang), "virus": tr("Virus", lang), "attachment": tr("Attachment", lang)}[m[1]]
+    return f"{kind}, {tr('quarantine item', lang)} {m[2]}{m[3]}"
+
+
 def setting_error(exc, lang: str) -> str:
     """Console text of a SettingError: translated, with field labels instead of setting keys."""
     if exc is None:
@@ -275,19 +313,33 @@ def value(raw: str | None) -> tuple[str, str]:
         return raw[:120], raw
     if not isinstance(data, dict):
         return raw[:120], raw
+    return _short(_flat(data))
+
+
+def _flat(data: dict, lang: str = "") -> list[str]:
+    """One "key: value" line per value; with ``lang`` the fields of rules and groups are named in words."""
     lines: list[str] = []
 
     def walk(prefix: str, obj: dict) -> None:
         for k, v in obj.items():
+            name = tr(AUDIT_KEYS[k], lang) if lang and k in AUDIT_KEYS else k
             if isinstance(v, dict):
-                walk(f"{prefix}{k} → ", v)
+                walk(prefix if lang and k == "body" else f"{prefix}{name} → ", v)
             else:
-                lines.append(f"{prefix}{k}: {_plain(v)}")
+                yes_no = lang and isinstance(v, bool)
+                shown = (tr("Yes", lang) if v else tr("No", lang)) if yes_no else _plain(v)
+                lines.append(f"{prefix}{name}: {shown}")
 
     walk("", data)
-    if len(lines) <= 1:
-        return (lines[0] if lines else ""), ""
-    return lines[0][:120] + " …", "\n".join(lines[1:])
+    return lines
+
+
+def _lines(raw: str | None, lang: str) -> list[str]:
+    try:
+        data = json.loads(raw or "")
+    except ValueError:
+        return []
+    return _flat(data, lang) if isinstance(data, dict) else []
 
 
 def _plain(v: object) -> str:

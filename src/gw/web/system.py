@@ -63,7 +63,8 @@ def service_states(run: Callable[..., Any]) -> list[tuple[str, str]]:
             for n, st in zip(STATUS_UNITS, states, strict=False)]
 
 
-def journal(run: Callable[..., Any], unit: str, lines: int = 300, grep: str = "") -> list[str]:
+def journal(run: Callable[..., Any], unit: str, lines: int = 300,
+            grep: str | tuple[str, ...] = "") -> list[str]:
     if unit not in LOG_UNITS:
         return []
     argv = [
@@ -77,9 +78,10 @@ def journal(run: Callable[..., Any], unit: str, lines: int = 300, grep: str = ""
         unit,
     ]
     if grep:
-        if not _SAFE_TEXT.match(grep):
+        words = (grep,) if isinstance(grep, str) else grep
+        if not all(_SAFE_TEXT.match(w) for w in words):
             return []
-        argv += ["--grep", re.escape(grep)]
+        argv += ["--grep", "|".join(re.escape(w) for w in words)]
     try:
         done = run(argv, capture_output=True, text=True, timeout=30, check=False)
     except (OSError, ValueError):

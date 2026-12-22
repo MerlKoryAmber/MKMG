@@ -10,6 +10,8 @@
   <div class="tile"><div class="v">{{ day.quarantined }}</div><div class="l">{{ _("Quarantined (recipients)") }}</div></div>
   <div class="tile"><div class="v">{{ day.spam }}</div><div class="l">{{ _("Spam") }}</div></div>
   <div class="tile"><div class="v">{{ day.virus }}</div><div class="l">{{ _("Viruses") }}</div></div>
+  {% if p.can("view_stats") %}<a class="tile" href="/stats/rejects?days=1"><div class="v">{{ refusals }}</div><div class="l">{{ _("Refused on receipt") }}</div></a>
+  {% else %}<div class="tile"><div class="v">{{ refusals }}</div><div class="l">{{ _("Refused on receipt") }}</div></div>{% endif %}
 </div>
 <div class="cols">
   <div class="card">

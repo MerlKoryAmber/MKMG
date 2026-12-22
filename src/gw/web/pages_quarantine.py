@@ -12,8 +12,10 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Request
 from sqlalchemy import func, select
 
-from gw.db.models_rules import QuarantineItem
+from gw.db.models import Verdict
+from gw.db.models_rules import ActionLog, QuarantineItem, RuleHit
 from gw.i18n import tr
+from gw.mail import ad
 from gw.quarantine import store as qstore
 from gw.quarantine.view import view
 from gw.rules import userlists
@@ -134,6 +136,14 @@ def quarantine_item(request: Request, kind: str, item_id: int):
         item = session.get(QuarantineItem, item_id)
         if item is None or item.kind != kind:
             return back(f"/quarantines/{kind}" if kind in TITLES else "/dashboard")
+        mine = (ActionLog.gw_id == item.gw_id, ActionLog.recipient == item.recipient)
+        acts = [a for a in session.scalars(select(ActionLog).where(*mine).order_by(ActionLog.id))
+                if f"{a.detail};".startswith(f"{item.kind}; item {item.id};")]
+        caught = list(dict.fromkeys(session.scalars(select(RuleHit.rule_name).where(
+            RuleHit.gw_id == item.gw_id, RuleHit.recipient == item.recipient,
+            RuleHit.action.in_(("quarantine", "remove_attachments"))).order_by(RuleHit.id))))
+        virus = session.scalars(select(Verdict.detail).where(
+            Verdict.gw_id == item.gw_id, Verdict.source == "antivirus", Verdict.result == "virus")).first()
         mv, problem = None, ""
         if item.state == "held":
             try:
@@ -147,6 +157,9 @@ def quarantine_item(request: Request, kind: str, item_id: int):
         item.subject or tr("(no subject)", p.language),
         item=item,
         mv=mv,
+        acts=acts,
+        caught=caught,
+        virus=virus,
         problem=problem,
         can_act=p.can("act_quarantine"),
         can_virus=p.can("release_virus"),
@@ -212,7 +225,9 @@ async def userlists_action(request: Request, kind: str):
             owner = str(data.get("owner", "")).strip().lower()
             from gw.rules.store import DbDirectory
 
-            owner = DbDirectory(session).owner(owner) or owner  # an address of a known mailbox → its owner
+            known = DbDirectory(session).owner(owner)
+            owner = known or owner  # an address of a known mailbox → its owner
+            unknown = not known and ad.count(session) > 0
             userlists.add(session, owner, kind, str(data.get("pattern", "")), actor(p))
         except (userlists.ListError, ValueError) as exc:
             rows = userlists.entries(session, kind)
@@ -230,4 +245,4 @@ async def userlists_action(request: Request, kind: str):
                 portal=False,
                 error=labels.error(exc, p.language),
             )
-    return back(f"/userlists/{kind}", "added")
+    return back(f"/userlists/{kind}", "added_unknown" if unknown else "added")

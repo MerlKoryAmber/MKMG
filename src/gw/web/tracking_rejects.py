@@ -29,6 +29,7 @@ class Row:
     size: int | None = None
     gw_id: str | None = None
     reject_id: int | None = None
+    stripped: bool = False  # a rule removed attachments before the delivery
     kind: str = ""  # why it was refused, reject_stats.KINDS
 
 

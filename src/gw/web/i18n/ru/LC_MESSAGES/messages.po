@@ -213,10 +213,10 @@ msgstr ""
 "неверного фильтра или неполного ответа)."
 
 msgid "minutes"
-msgstr "минуты"
+msgstr "мин."
 
 msgid "hours"
-msgstr "часы"
+msgstr "ч"
 
 msgid "%"
 msgstr "%"
@@ -387,13 +387,13 @@ msgid "Language of the daily report, removed-attachment notices and non-delivery
 msgstr "Язык ежедневной сводки, уведомлений о снятых вложениях и отчётов о недоставке."
 
 msgid "seconds"
-msgstr "секунды"
+msgstr "сек."
 
 msgid "days"
-msgstr "дни"
+msgstr "дн."
 
 msgid "points"
-msgstr "баллы"
+msgstr "балл."
 
 msgid "Session idle timeout"
 msgstr "Тайм-аут бездействия сессии"
@@ -550,8 +550,9 @@ msgstr "Применить импорт"
 msgid "Arrived"
 msgstr "Поступило"
 
-msgid "At least the minimum length from Configuration → Options."
-msgstr "Не короче минимальной длины из «Конфигурация → Параметры»."
+#, python-format
+msgid "At least %(num)d characters (Configuration → Options)."
+msgstr "Не короче %(num)d символов («Конфигурация → Параметры»)."
 
 msgid "Attachment"
 msgstr "Вложение"
@@ -686,17 +687,20 @@ msgstr "Удалить выбранные письма из очереди? Он
 msgid "Delete the selected messages? They cannot be released afterwards."
 msgstr "Удалить выбранные письма? Выпустить их после этого будет нельзя."
 
-msgid "Delete this account? Its sessions end at once."
-msgstr "Удалить учётную запись? Её сессии сразу завершатся."
+#, python-format
+msgid "Delete the account %(name)s? Its sessions end at once."
+msgstr "Удалить учётную запись %(name)s? Её сессии сразу завершатся."
 
-msgid "Delete this group?"
-msgstr "Удалить группу?"
+#, python-format
+msgid "Delete the group %(name)s?"
+msgstr "Удалить группу %(name)s?"
 
 msgid "Delete this message? It cannot be released afterwards."
 msgstr "Удалить письмо? Выпустить его после этого будет нельзя."
 
-msgid "Delete this rule? Its history stays in the audit log."
-msgstr "Удалить правило? Его история останется в журнале аудита."
+#, python-format
+msgid "Delete the rule %(name)s? Its history stays in the audit log."
+msgstr "Удалить правило %(name)s? Его история останется в журнале аудита."
 
 msgid "Deleted"
 msgstr "Удалено"
@@ -751,7 +755,7 @@ msgstr ""
 "отправителя о блокировке»."
 
 msgid "Flush queue (retry now)"
-msgstr "Протолкнуть очередь (повторить сейчас)"
+msgstr "Повторить доставку всей очереди сейчас"
 
 msgid "Forward to the system resolvers"
 msgstr "Пересылать системным DNS-серверам"
@@ -972,7 +976,7 @@ msgid "New password"
 msgstr "Новый пароль"
 
 msgid "New password (empty: keep)"
-msgstr "Новый пароль (пусто — не менять)"
+msgstr "Новый пароль"
 
 msgid "No certificate found."
 msgstr "Сертификат не найден."
@@ -1360,8 +1364,8 @@ msgstr "Чт"
 msgid "Time frame"
 msgstr "Интервал времени"
 
-msgid "Times are in the console time zone (Configuration → Options)."
-msgstr "Время — в часовом поясе консоли («Конфигурация → Параметры»)."
+msgid "Times are in the console time zone (Configuration → Options → Time zone for rules)."
+msgstr "Время — в часовом поясе консоли («Конфигурация → Параметры → Часовой пояс правил»)."
 
 msgid "To"
 msgstr "Кому"
@@ -1493,7 +1497,7 @@ msgid "done"
 msgstr "выполнено"
 
 msgid "downloaded"
-msgstr "выкачано"
+msgstr "загружено"
 
 msgid "empty: matches nothing"
 msgstr "пусто: ничему не соответствует"
@@ -1649,13 +1653,13 @@ msgid "This form is out of date or was opened in another sign-in. Reload the pag
 msgstr "Форма устарела или открыта в другом сеансе входа. Обновите страницу и повторите."
 
 msgid "broken (structure)"
-msgstr "битая (структура)"
+msgstr "повреждена (структура)"
 
 msgid "correct"
 msgstr "корректная"
 
 msgid "fail"
-msgstr "не пройдена"
+msgstr "проверка не пройдена"
 
 msgid "minor defects"
 msgstr "мелкие дефекты"
@@ -1667,7 +1671,7 @@ msgid "no record"
 msgstr "нет записи"
 
 msgid "pass"
-msgstr "пройдена"
+msgstr "проверка пройдена"
 
 msgid "permanent error"
 msgstr "постоянная ошибка"
@@ -1686,7 +1690,7 @@ msgid "A user named {name} already exists"
 msgstr "Пользователь {name} уже есть"
 
 msgid "Any"
-msgstr "Любой"
+msgstr "Все"
 
 #, python-brace-format
 msgid "At least {min}"
@@ -1990,7 +1994,7 @@ msgid "parts"
 msgstr "частей"
 
 msgid "processes"
-msgstr "процессов"
+msgstr "проц."
 
 msgid "deferred"
 msgstr "отложено"
@@ -2181,7 +2185,7 @@ msgid "Colour theme of the console for users who have not chosen one in their me
 msgstr "Цветовая тема консоли для пользователей, которые не выбрали свою в меню (как в MK 2FA)."
 
 msgid "Standard"
-msgstr "Standard"
+msgstr "Стандартная"
 
 msgid "Forest"
 msgstr "Forest"
@@ -2900,8 +2904,9 @@ msgstr ""
 msgid "Delete rule"
 msgstr "Удалить правило"
 
-msgid "Delete this action object?"
-msgstr "Удалить этот объект действия?"
+#, python-format
+msgid "Delete the action object %(name)s?"
+msgstr "Удалить объект действия %(name)s?"
 
 msgid "Final actions (built in)"
 msgstr "Финальные действия (встроенные)"
@@ -3583,7 +3588,7 @@ msgid "Refusals only"
 msgstr "Только отказы"
 
 msgid "part, or <whole address>"
-msgstr "часть или <адрес целиком>"
+msgstr "часть или <адрес>"
 
 #, python-format
 msgid "Only the newest %(num)d are shown: narrow the search or raise the limit."
@@ -3594,3 +3599,74 @@ msgstr "Слишком много подключений или писем"
 
 msgid "Wrong HELO name"
 msgstr "Неверное имя в HELO"
+
+msgid "Added. This mailbox is not in the list from Active Directory: check the address."
+msgstr "Добавлено. Такого ящика нет в списке из Active Directory: проверьте адрес."
+
+msgid "Not saved yet"
+msgstr "Ещё не сохранено"
+
+msgid "Not added yet"
+msgstr "Ещё не добавлено"
+
+#, python-format
+msgid "The rule is on. Without this object the block means: %(any)s. Continue?"
+msgstr "Правило включено. Без этого объекта блок означает: %(any)s. Продолжить?"
+
+#, python-format
+msgid "The rule is on. All objects of the block will be removed, it will mean: %(any)s. Continue?"
+msgstr "Правило включено. Все объекты блока будут убраны, он будет означать: %(any)s. Продолжить?"
+
+msgid "An address has the form user@example.org; for a whole domain choose the type Domain"
+msgstr "Адрес пишется как user@example.org; для целого домена выберите тип «Домен»"
+
+msgid "A domain is written without @, for example example.org"
+msgstr "Домен пишется без @, например example.org"
+
+msgid "A network is an IP address or a range, for example 10.0.0.5 or 10.0.0.0/8"
+msgstr "Сеть — это IP-адрес или диапазон, например 10.0.0.5 или 10.0.0.0/8"
+
+msgid "in use"
+msgstr "используется"
+
+msgid "attachments removed by a rule"
+msgstr "вложения сняты правилом"
+
+msgid "opened in full"
+msgstr "раскрыты полностью"
+
+msgid "turned on together with KAM rules (Spam Detector → KAM)"
+msgstr "включается вместе с правилами KAM («Спам-детектор → KAM»)"
+
+msgid "internal or welcomed network"
+msgstr "внутренняя или доверенная сеть"
+
+msgid "switched off"
+msgstr "выключено"
+
+msgid "an archive could not be checked in full"
+msgstr "архив проверен не полностью"
+
+msgid "Priority"
+msgstr "Приоритет"
+
+msgid "quarantine item"
+msgstr "запись карантина"
+
+msgid "The recipients get the selected messages with the attachments as they were received. Continue?"
+msgstr "Получатели получат выбранные письма с вложениями в исходном виде. Продолжить?"
+
+msgid "The recipient gets the message with the attachments as they were received. Continue?"
+msgstr "Получатель получит письмо с вложениями в исходном виде. Продолжить?"
+
+msgid "No held messages. Released, deleted and expired ones: choose another state above."
+msgstr "Задержанных писем нет. Выпущенные, удалённые и просроченные: выберите выше другое состояние."
+
+msgid "For all mailboxes at once, use the groups of senders in the Mail Filter rules:"
+msgstr "Для всех ящиков сразу — группы отправителей в правилах почтового фильтра:"
+
+msgid "Choose a role"
+msgstr "Выберите роль"
+
+msgid "Choose a row first, or double-click it."
+msgstr "Сначала выберите строку или щёлкните её дважды."

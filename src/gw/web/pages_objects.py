@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ipaddress
+import re
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -130,6 +132,15 @@ def describe(type_: str, value: Any, lang: str) -> str:
     return label
 
 
+def _readable(text: str, lang: str) -> str:
+    """Descriptions of the starter set name settings by key: the console shows their labels."""
+    def label(m: re.Match) -> str:
+        name = labels.setting(m[0], lang)
+        return f'"{name}"' if name != m[0] else m[0]
+
+    return re.sub(r"\b[a-z]+\.[a-z_]+\b", label, text)
+
+
 def _groups(session, kind: str, lang: str) -> list[dict[str, Any]]:
     out = []
     for g in session.scalars(select(ObjectGroup).where(ObjectGroup.kind == kind).order_by(ObjectGroup.name)):
@@ -137,7 +148,7 @@ def _groups(session, kind: str, lang: str) -> list[dict[str, Any]]:
             {
                 "id": g.id,
                 "name": g.name,
-                "description": g.description,
+                "description": _readable(g.description or "", lang),
                 "objects": [describe(i.type, i.value, lang) for i in g.items],
                 "used_by": edit.rules_using(session, g.name),
             }
@@ -200,7 +211,7 @@ async def objects_add(request: Request, kind: str):
             )
 
 
-def _group_view(request: Request, p, g: ObjectGroup, error: str = "", status: int = 200):
+def _group_view(request: Request, p, g: ObjectGroup, error: str = "", status: int = 200, typed=None):
     items = [{"type": i.type, "text": describe(i.type, i.value, p.language)} for i in g.items]
     with web(request).factory() as session:
         used = edit.rules_using(session, g.name)
@@ -222,6 +233,7 @@ def _group_view(request: Request, p, g: ObjectGroup, error: str = "", status: in
         editable=p.can("edit_rules"),
         kind_label=tr(KINDS[g.kind], p.language),
         error=error,
+        typed={k: v for k, v in (typed or {}).items() if isinstance(v, str)},
     )
 
 
@@ -243,7 +255,19 @@ def item_from_form(kind: str, data: dict[str, Any]) -> dict[str, Any]:
     if t in ("external", "internal"):
         return {"type": t, "value": None}
     if kind == "who":
-        return {"type": t, "value": str(data.get("value", "")).strip()}
+        value = str(data.get("value", "")).strip()
+        if t == "email" and "@" not in value:
+            raise RuleError(
+                "An address has the form user@example.org; for a whole domain choose the type Domain")
+        if t == "domain" and "@" in value:
+            raise RuleError("A domain is written without @, for example example.org")
+        if t == "network":
+            try:
+                ipaddress.ip_network(value, strict=False)
+            except ValueError as exc:
+                raise RuleError(
+                    "A network is an IP address or a range, for example 10.0.0.5 or 10.0.0.0/8") from exc
+        return {"type": t, "value": value}
     if kind == "when":
         days = data.get("days[]", [])
         days = [int(d) for d in ([days] if isinstance(days, str) else days) if str(d).isdigit()]
@@ -343,5 +367,6 @@ async def group_save(request: Request, kind: str, group_id: int):
             session.rollback()
             g = session.get(ObjectGroup, group_id)
             g.items  # noqa: B018
-            return _group_view(request, p, g, error=labels.error(exc, p.language), status=400)
+            return _group_view(request, p, g, error=labels.error(exc, p.language), status=400,
+                               typed=data if data.get("action") == "add_item" else None)
     return back(f"/objects/{kind}/{group_id}", "saved")

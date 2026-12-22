@@ -57,6 +57,8 @@ class SettingsService:
         row = self.session.get(Setting, key)
         old = row.value if row is not None else None
         new = json.dumps(value)
+        if old == new:  # nothing changed: no "on" → "on" in the audit log
+            return value
         if row is None:
             self.session.add(Setting(key=key, value=new, updated_by=actor, updated_at=utcnow()))
         else:

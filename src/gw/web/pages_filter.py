@@ -194,8 +194,10 @@ async def rules_action(request: Request):
                                data.get("enabled") == "1", actor(p))
                 return back(f"/rules?id={rid}", "saved")
             if act == "add" and data.get("name") == ANY:
-                edit.clear_block(session, rid, str(data.get("field", "")), actor(p))
-                return back(f"/rules?id={rid}", "saved")
+                before = session.get(Rule, rid)
+                version = before.version if before is not None else 0
+                row = edit.clear_block(session, rid, str(data.get("field", "")), actor(p))
+                return back(f"/rules?id={rid}", "saved" if row.version != version else None)
             if act in ("add", "remove"):
                 edit.set_ref(session, rid, str(data.get("field", "")), str(data.get("name", "")),
                              act == "add", actor(p))
