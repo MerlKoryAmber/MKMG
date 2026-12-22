@@ -5,6 +5,7 @@ Personal data: it goes to the database only, never to the journal, the audit or 
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import datetime, timedelta
 
 from sqlalchemy import update
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from gw.db.models import Message, utcnow
 from gw.db.models_rules import QuarantineItem
-from gw.mail.safe_mime import parse
+from gw.mail.safe_mime import parse_headers
 from gw.settings import SettingsService
 
 MAX_CHARS = 500
@@ -25,7 +26,12 @@ def clean(text: str) -> str:
     """One line that any UTF-8 database takes."""
     errors = "surrogateescape" if _bytes_only(text) else "replace"
     text = text.encode("utf-8", errors).decode("utf-8", "replace")
-    return " ".join(_CONTROL.sub(" ", text).split())[:MAX_CHARS]
+    return one_line(_CONTROL.sub(" ", text))[:MAX_CHARS]
+
+
+def one_line(text: str) -> str:
+    """The same letters written in two ways (й as one sign or as и with a mark) are one text."""
+    return " ".join(unicodedata.normalize("NFC", text).split())
 
 
 def _bytes_only(text: str) -> bool:
@@ -36,7 +42,7 @@ def _bytes_only(text: str) -> bool:
 def read(raw: bytes) -> str:
     """The first Subject, decoded; "" when there is none."""
     end = _END.search(raw)
-    msg = parse(raw if end is None else raw[: end.end()])
+    msg = parse_headers(raw if end is None else raw[: end.end()])
     for name, value in msg.raw_items():
         if name.lower() != "subject":
             continue

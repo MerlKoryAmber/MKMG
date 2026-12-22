@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from gw.db.models_rejects import Reject
+from gw.mail.subject import one_line
 from gw.web import reject_stats
 
 ANY = "any"  # refusals only, whatever the reason
@@ -64,7 +65,7 @@ def by_address(column, value: str):
 
 def by_subject(column, value: str):
     """Part of the subject; spaces as they are kept (one between words)."""
-    return func.lower(column).contains(" ".join(value.split()).lower(), autoescape=True)
+    return func.lower(column).contains(one_line(value).lower(), autoescape=True)
 
 
 def query(session: Session, t0: datetime, t1: datetime, sender: str, rcpt: str, status: str,

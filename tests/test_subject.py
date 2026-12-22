@@ -8,15 +8,17 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, event, select, text
+from sqlalchemy.exc import OperationalError
 
 from console_support import add_users, login, make_client
+from gw.db.engine import make_engine, storable
 from gw.db.models import Message, Recipient
 from gw.db.models_rejects import Reject
 from gw.db.models_rules import QuarantineItem
-from gw.mail import subject
+from gw.mail import subject, watchdog
 from gw.settings import SettingsService
-from rules_support import env, run
+from rules_support import EICAR, env, run
 
 NOW = datetime.now(UTC)
 
@@ -38,6 +40,7 @@ def word(value: str, charset: str) -> bytes:
     (raw(b"two\r\n  lines\tand  spaces"), "two lines and spaces"),
     (raw(b"=?utf-8?B?AEEAQg==?="), "A B"),  # NUL inside: PostgreSQL would refuse the row
     (raw(b"x" * 9000), "x" * 500),
+    (raw("и\u0306од".encode()), "йод"),
     (raw(b""), ""),
     (b"From: a@example.org\r\n\r\nSubject: in the body\r\n", ""),
     (b"Subject: first\nSubject: second\n\nx", "first"),
@@ -52,6 +55,92 @@ def test_a_broken_subject_is_text_the_database_takes(value):
     got = subject.read(raw(value))
     got.encode("utf-8")
     assert "\0" not in got and len(got) <= 500
+
+
+def test_a_huge_header_is_cut_before_it_is_parsed():
+    assert len(subject.clean_raw("x" * 100_000)) == subject.MAX_RAW
+
+
+def like_postgres(engine):
+    """PostgreSQL refuses a NUL in text; SQLite takes it."""
+    def refuse(_c, _cur, _sql, params, _ctx, _many):
+        rows = params if params and not isinstance(params, dict) and isinstance(params[0], (dict, tuple)) else [params]
+        for row in rows:
+            if any(isinstance(v, str) and "\0" in v for v in (row.values() if isinstance(row, dict) else row)):
+                raise ValueError("PostgreSQL text fields cannot contain NUL (0x00) bytes")
+    event.listen(engine, "before_cursor_execute", refuse)
+
+
+NUL = (b"Subject: =?utf-8?B?AEEAQg==?=\r\nMIME-Version: 1.0\r\nContent-Type: application/octet-stream\r\n"
+       b"Content-Disposition: attachment; filename*=utf-8''a%00b.exe\r\n\r\n" + EICAR + b"\r\n")
+
+
+def test_a_nul_in_the_subject_does_not_keep_the_message_out_of_the_quarantine(
+        engine, factory, session, monkeypatch, vault, starter):
+    like_postgres(engine)  # without the guard of make_engine: the subject is clean by itself
+    rc, sm = run(factory, monkeypatch, vault, raw(b"=?utf-8?B?AEEAQg==?="), env(), av="virus")
+    assert rc == 0 and not sm.calls
+    assert session.scalars(select(QuarantineItem.subject)).all() == ["A B"] == kept(session)
+
+
+def test_no_text_of_a_stranger_is_refused_by_the_database(tmp_path, monkeypatch, vault):
+    from gw.db import make_session_factory
+    from gw.db.models import Base
+    from gw.rules import store
+
+    engine = make_engine(f"sqlite:///{tmp_path / 'nul.db'}")
+    like_postgres(engine)  # after the guard: sees what the database would get
+    Base.metadata.create_all(engine)
+    factory = make_session_factory(engine)
+    with factory() as s:
+        store.import_rules(s, store.starter_text(), "test", apply=True)
+    rc, _sm = run(factory, monkeypatch, vault, NUL, env(sender="a\0b@example.org"), av="virus")
+    with factory() as s:
+        assert rc == 0 and s.scalars(select(QuarantineItem.state)).all() == ["held"]
+    engine.dispose()
+
+
+def test_storable_changes_only_what_the_database_refuses():
+    assert [storable(v) for v in ("a\0b", "\ud800x", "Счёт", "", 5, None, b"\0")] == [
+        "ab", "?x", "Счёт", "", 5, None, b"\0"]
+
+
+def test_rows_of_every_shape_are_made_storable(tmp_path):
+    engine = make_engine(f"sqlite:///{tmp_path / 'r.db'}")
+    like_postgres(engine)
+    with engine.begin() as conn:
+        conn.execute(text("create table t (v text)"))
+        conn.execute(text("insert into t values (:v)"), {"v": "a\0"})
+        conn.execute(text("insert into t values (:v)"), [{"v": "b\0"}, {"v": "c\0"}])
+        conn.exec_driver_sql("insert into t values (?)", ("d\0",))
+        assert conn.execute(text("select v from t order by v")).scalars().all() == ["a", "b", "c", "d"]
+    engine.dispose()
+
+
+def test_an_error_of_the_database_does_not_quote_the_values(tmp_path):
+    engine = make_engine(f"sqlite:///{tmp_path / 'e.db'}")
+    with engine.connect() as conn, pytest.raises(OperationalError) as e:
+        conn.execute(text("select * from nowhere where subject = :s"), {"s": "claude-secret"})
+    assert "claude-secret" not in str(e.value)
+    engine.dispose()
+
+
+def test_the_time_limit_works_while_the_subject_is_read(factory, session, monkeypatch, vault, starter):
+    def late(_raw):
+        raise watchdog.FilterTimeout
+
+    monkeypatch.setattr(subject, "read", late)
+    rc, sm = run(factory, monkeypatch, vault, raw(b"Invoice"), env())
+    assert rc == 75 and not sm.calls
+
+
+def test_a_failure_leaves_the_session_usable(session, monkeypatch):
+    """PostgreSQL refuses every statement after a failed one until the rollback; SQLite does not."""
+    done = []
+    monkeypatch.setattr(subject, "read", lambda _raw: 1 / 0)
+    monkeypatch.setattr(session, "rollback", lambda: done.append(1))
+    subject.keep(session, "gw-a", b"")
+    assert done == [1]
 
 
 def kept(session):
@@ -208,6 +297,19 @@ def test_an_erased_subject_of_a_released_item_is_a_dash(client, session):
     message(session, "gw-a", "", 0, "released")
     page = client.get("/quarantines/spam", params={"state": "released"}).text
     assert ">—</a>" in page and "(no subject)" not in page
+    item = session.scalars(select(QuarantineItem.id)).one()
+    card = client.get(f"/quarantines/spam/{item}")
+    assert card.status_code == 200 and "(no subject)" not in card.text
+
+
+def test_the_search_finds_a_letter_written_in_two_signs(client, session):
+    message(session, "gw-a", "йод")
+    assert 'href="/tracking/gw-a"' in client.get("/tracking", params={"subject": "и\u0306од"}).text
+
+
+def test_the_schema_is_upgraded_before_the_release_is_switched():
+    text_ = (Path(__file__).parents[1] / "scripts" / "install.sh").read_text(encoding="utf-8")
+    assert text_.index("mkmg' db upgrade") < text_.index('ln -sfn "$REL" "$PREFIX/current"')
 
 
 def test_migration_0010_adds_and_removes_the_column(tmp_path):

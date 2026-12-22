@@ -130,7 +130,7 @@ MAIL_DEFS = [
         label="Keep message subjects",
         hint="The Tracking Center shows the subject of every message and finds messages by it. Everyone who "
              "may open the Tracking Center sees the subjects. Off: new subjects are not kept, those already "
-             "kept are erased within a day.",
+             "kept are erased within a day; a message held in the quarantine keeps its subject.",
         type=str, default="on", choices=("on", "off"),
     ),
     SettingDef(

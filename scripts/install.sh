@@ -204,11 +204,13 @@ chmod -R u=rwX,go=rX "$REL"
 # Previous release = target of an existing symlink only (readlink -f would invent a path on first install).
 PREV=""
 [[ -L "$PREFIX/current" ]] && PREV="$(readlink "$PREFIX/current")"
-ln -sfn "$REL" "$PREFIX/current"
 
 # --- schema --------------------------------------------------------------------------------------
+# Before the switch: the running release works with a newer schema, the new one not with the old schema (the
+# filter would defer all mail). A failed upgrade stops here and leaves the running release in place.
 log "db upgrade"
-runuser -u mkmg -- bash -c "set -a; . '$ENVFILE'; set +a; exec '$PREFIX/current/venv/bin/mkmg' db upgrade"
+runuser -u mkmg -- bash -c "set -a; . '$ENVFILE'; set +a; exec '$REL/venv/bin/mkmg' db upgrade"
+ln -sfn "$REL" "$PREFIX/current"
 
 # --- service -------------------------------------------------------------------------------------
 for u in "${UNITS[@]}"; do install -m 644 "$UNIT_DIR/$u.service" "/etc/systemd/system/$u.service"; done

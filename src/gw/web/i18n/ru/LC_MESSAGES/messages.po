@@ -3720,8 +3720,8 @@ msgstr "Темы не сохраняются: включите «Конфигу�
 msgid "Keep message subjects"
 msgstr "Сохранять темы писем"
 
-msgid "The Tracking Center shows the subject of every message and finds messages by it. Everyone who may open the Tracking Center sees the subjects. Off: new subjects are not kept, those already kept are erased within a day."
-msgstr "Центр отслеживания показывает тему каждого письма и ищет по ней. Темы видят все, кому открыт Центр отслеживания. Выключено: новые темы не сохраняются, накопленные стираются в течение суток."
+msgid "The Tracking Center shows the subject of every message and finds messages by it. Everyone who may open the Tracking Center sees the subjects. Off: new subjects are not kept, those already kept are erased within a day; a message held in the quarantine keeps its subject."
+msgstr "Центр отслеживания показывает тему каждого письма и ищет по ней. Темы видят все, кому открыт Центр отслеживания. Выключено: новые темы не сохраняются, накопленные стираются в течение суток; у письма, удерживаемого в карантине, тема остаётся."
 
 msgid "Keep subjects for"
 msgstr "Хранить темы"

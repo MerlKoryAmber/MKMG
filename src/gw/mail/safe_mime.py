@@ -10,6 +10,7 @@ from __future__ import annotations
 import email
 import re
 from email.message import EmailMessage
+from email.parser import BytesHeaderParser
 from email.policy import EmailPolicy
 from urllib.parse import unquote
 
@@ -58,6 +59,11 @@ POLICY = _Policy()
 
 def parse(raw: bytes) -> EmailMessage:
     return email.message_from_bytes(raw, policy=POLICY)
+
+
+def parse_headers(raw: bytes) -> EmailMessage:
+    """The header section only: the body and its structure are not looked at."""
+    return BytesHeaderParser(policy=POLICY).parsebytes(raw)
 
 
 def filename(part: EmailMessage) -> str:
