@@ -170,7 +170,6 @@ def tracking(
     reason: str = "",
     direction: str = "",
     limit: int = 200,
-    open: str = "",  # noqa: A002 — the message whose log is shown under the list
 ):
     p = need(request, "view_tracking")
     now = datetime.now(UTC)
@@ -221,16 +220,12 @@ def tracking(
         if not accepted_only and (not status or status in tracked.STATUSES):
             rows = tracked.merge(rows, tracked.query(session, t0, t1, sender.strip(), rcpt.strip(), status,
                                                      limit, ip, reason, direction), limit)
-        key = open.strip()
-        short_id = key[:1] == "r" and key[1:].isdigit() and len(key) <= 10  # 10 digits: no int overflow
-        refused = (session.get(Reject, int(key[1:])) if short_id
-                   else None)
-        opened = session.get(Message, key) if key and refused is None else None
-    w = web(request)
-    log = _message_log(w, p, opened.gw_id, opened.queue_id) if opened is not None else []
-    query = {"start": start, "end": end, "sender": sender, "rcpt": rcpt, "subject": subject,
-             "gw_id": gw_id, "status": status, "tag": tag, "ip": ip, "reason": reason,
-             "direction": direction, "limit": limit}
+    # filters without a field on the page (owner 22.12.2026): links open the list with them, e.g. from the
+    # refusal summary; each is shown above the table and can be taken off
+    query = {k: v for k, v in request.query_params.items() if v}
+    hidden = {"gw_id": gw_id.strip(), "status": status, "reason": reason, "tag": tag.strip()}
+    extra = [(k, v, "/tracking?" + urlencode({a: b for a, b in query.items() if a != k}))
+             for k, v in hidden.items() if v]
     return render(
         request,
         "tracking.html",
@@ -254,14 +249,24 @@ def tracking(
         more=len(rows) >= limit,
         subject_days=subject_days,
         reasons=[(k, labels.reject_kind(k, p.language)) for k in reject_stats.KINDS],
-        statuses=("delivered", "passed", "blocked", "quarantined", "held", "pending", "split",
-                  *tracked.STATUSES),
-        opened=opened,
-        refused=refused,
-        log=log,
-        can_log=p.can("view_server"),
-        base_query=urlencode({k: v for k, v in query.items() if v not in ("", None)}),
+        extra=extra,
     )
+
+
+@router.get("/tracking/{key}/log")
+def tracking_log(request: Request, key: str):
+    """The log of one row, shown under it. ``key``: a message ID or ``r<number>`` of a refusal."""
+    p = need(request, "view_tracking")
+    w = web(request)
+    refused = msg = None
+    with w.factory() as session:
+        if key[:1] == "r" and key[1:].isdecimal() and len(key) <= 10:  # 10 digits: no int overflow
+            refused = session.get(Reject, int(key[1:]))
+        else:
+            msg = session.get(Message, key)
+    return render(request, "tracking_log.html", p, "", status=200 if msg or refused else 404, refused=refused,
+                  msg=msg, can_log=p.can("view_server"),
+                  log=_message_log(w, p, msg.gw_id, msg.queue_id) if msg else [])
 
 
 def _message_log(w, p, gw_id: str, queue_id: str | None) -> list[str]:

@@ -184,6 +184,27 @@ table.grid td.result { min-width: 190px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
 pre.log { background: var(--ir-primary-dark); color: var(--fg); border: 1px solid var(--border); padding: 12px; border-radius: 8px; overflow: auto; max-height: 65vh; font-size: 12px; }
 
+/* Tracking Center: one pixel smaller than the other pages (owner 22.12.2026), the filter in one row */
+.tracking, .tracking input, .tracking select, .tracking button { font-size: 13px; }
+.tracking table.grid th { font-size: 12px; }
+.tracking .mono { font-size: 11.5px; }
+.tracking .badge { font-size: 11px; }
+.tracking .toolbar { gap: 8px; }
+.tracking .toolbar .field:has(input[type=search]) { flex: 1 1 110px; max-width: 220px; }
+.tracking .toolbar input[type=search] { width: 100%; }
+.tracking .toolbar input[type=number] { width: 72px; }
+.filter-on a { margin-left: 4px; text-decoration: none; font-weight: 700; }
+/* Tracking Center: the log of a message under its row */
+.expand-cell { width: 1%; padding-right: 0 !important; }
+.expand-btn { padding: 0; width: 18px; height: 18px; line-height: 15px; border-radius: 3px; background: transparent;
+  color: var(--fg); border: 1px solid var(--border); font-weight: 600; }
+.expand-btn::before { content: "+"; }
+.expand-btn[aria-expanded="true"]::before { content: "\2212"; }
+tr.row-log > td { background: var(--bg); }
+tr.row-log > td > div { contain: inline-size; }  /* long lines scroll in the box, the table keeps its width */
+pre.logs { margin: 4px; padding: 6px 8px; white-space: pre; overflow: auto; max-height: 50vh; font-size: 11px;
+  border: 1px solid var(--border); border-radius: 4px; }
+
 /* --- login --- */
 .login-page { min-height: 100vh; display: flex; align-items: center; justify-content: center;
   background: var(--mk-login-img, none) 65% center / cover no-repeat, var(--mk-login-bg, var(--ir-primary)); }

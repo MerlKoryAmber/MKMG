@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import html
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -295,7 +294,6 @@ def test_tracking_shows_and_finds_the_subject(client, session):
     assert got == {"gw-a"} and "refused@example.local" not in page and "30 days" in page
     assert found("100%")[0] == {"gw-a"} and found("L%h")[0] == set() and found("L_nch")[0] == set()
     assert found("\0")[0] == {"gw-a", "gw-b", "gw-c", "gw-d"}
-    assert "subject=Lunch" in html.unescape(found("Lunch")[1])  # an opened row keeps the search
     assert "Lunch" in client.get("/tracking/gw-b").text
     assert "not kept" in client.get("/tracking/gw-c").text
 

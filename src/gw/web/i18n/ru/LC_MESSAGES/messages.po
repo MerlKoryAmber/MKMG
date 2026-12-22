@@ -2080,14 +2080,8 @@ msgstr "Текст после имени хоста в приветствии SM
 msgid "Text after the host name in the SMTP greeting on port 26."
 msgstr "Текст после имени хоста в приветствии SMTP на порту 26."
 
-msgid "Click a row to see the log of that message below; the message ID opens its card."
-msgstr "Щёлкните по строке — ниже появится журнал этого письма; идентификатор письма открывает его карточку."
-
 msgid "Log"
 msgstr "Журнал"
-
-msgid "Open the message card"
-msgstr "Открыть карточку письма"
 
 msgid "Your role cannot read the server log."
 msgstr "Вашей роли журнал сервера недоступен."
@@ -2388,9 +2382,6 @@ msgstr "для смены получателя нужен адрес"
 
 msgid "route needs a delivery host from the list"
 msgstr "нужен узел доставки из списка"
-
-msgid "set by a rule"
-msgstr "ставит правило"
 
 msgid "subject_tag needs a tag of one line, at most 64 characters"
 msgstr "метка темы — одна строка, не длиннее 64 символов"
@@ -3135,9 +3126,6 @@ msgstr "Отказы при приёме читаются из почтовог�
 msgid "Reason"
 msgstr "Причина"
 
-msgid "Refused by"
-msgstr "Кто отказал"
-
 msgid "Refused on receipt"
 msgstr "Отказано при приёме"
 
@@ -3581,9 +3569,6 @@ msgstr "Отправители"
 msgid "Gateway out of resources (receiving processes or disk space)"
 msgstr "Шлюзу не хватает ресурсов (процессы приёма или место на диске)"
 
-msgid "Refusals only"
-msgstr "Только отказы"
-
 msgid "part, or <whole address>"
 msgstr "часть или <адрес>"
 
@@ -3755,3 +3740,18 @@ msgstr "Сохранить и удалить"
 #, python-format
 msgid "Records of messages are kept for %(num)d days, older ones are not in the numbers."
 msgstr "Записи о письмах хранятся (дней): %(num)d. Более старых в числах нет."
+
+msgid "Click a row or its + to see the log of that message under the row; the message ID opens its card."
+msgstr "Нажмите на строку или на её «+», чтобы раскрыть под ней журнал этого письма; ID письма открывает его карточку."
+
+msgid "Loading…"
+msgstr "Загрузка…"
+
+msgid "The log could not be loaded. Close the row and open it again."
+msgstr "Не удалось загрузить журнал. Закройте строку и откройте снова."
+
+msgid "Remove this filter"
+msgstr "Убрать этот отбор"
+
+msgid "Refusals only"
+msgstr "Только отказы"

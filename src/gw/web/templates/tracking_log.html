@@ -1,0 +1,12 @@
+{% if refused %}<pre class="logs">{{ when(refused.at, True) }}  {% if refused.service == "postscreen" %}{{ _("Connection check (DNS blocklists, greeting)") }}{% else %}{{ _("SMTP session (recipient, SPF, limits, access)") }}{% endif %}
+
+{{ _("Client") }}: {{ refused.client_ip or "—" }}
+{{ _("Reply code") }}: {{ refused.code }}
+{{ _("Reason") }}: {{ refused.reason }}{% if refused.dnsbl %}
+
+{{ _("Blocklist") }}: {{ refused.dnsbl }}{% endif %}</pre>
+<p class="muted">{% if refused.code.startswith("4") %}{{ _("A temporary refusal: the sending server keeps the message and tries again later.") }}{% else %}{{ _("The message was not accepted; the sending server returns it to its sender.") }}{% endif %}</p>
+{% elif not msg %}<p class="muted">{{ _("Nothing found.") }}</p>
+{% elif not can_log %}<p class="muted">{{ _("Your role cannot read the server log.") }}</p>
+{% elif log %}<pre class="logs">{{ log|join("\n") }}</pre>
+{% else %}<p class="muted">{{ _("No log lines for this message (the journal may have been rotated).") }}</p>{% endif %}
