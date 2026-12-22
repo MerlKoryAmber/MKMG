@@ -31,6 +31,8 @@ PROFILES = Path("/etc/NetworkManager/system-connections")
 HOSTNAME_FILE = Path("/etc/hostname")
 LOCK = Path("/run/mkmg-net.lock")
 TIMER = "mkmg-net-settle"
+RETRY_SECONDS = 30  # a return that did not succeed is tried again until it does
+BACK = N_("The previous settings are back.")
 NM = ("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager")
 
 Audit = Callable[[str, str, Any, Any], None]  # actor, action, old, new
@@ -181,10 +183,11 @@ class Net:
             # the timer first: whatever stops this process later, the change does not wait for ever
             self._stop_timer()
             self._do(["/usr/bin/systemd-run", "--quiet", "--collect", f"--unit={TIMER}",
-                      f"--on-active={wait + 5}", "--timer-property=AccuracySec=1s",
-                      self.mkmg, "net", "settle", "--id", p["id"]])
+                      f"--on-active={wait + 5}", f"--on-unit-inactive={RETRY_SECONDS}",
+                      "--timer-property=AccuracySec=1s", self.mkmg, "net", "settle", "--id", p["id"]])
             self._json(PENDING, p, 0o600)
             try:
+                self._public(p, "pending")  # known to the console before anything is touched
                 if conns:  # no device would mean "all devices"
                     out = self._nm("CheckpointCreate", "aouu", str(len(conns)), *(c["path"] for c in conns),
                                    str(wait), "0")
@@ -196,11 +199,11 @@ class Net:
                     self._bring_up(c)
                 if hostname:
                     self._do(["/usr/bin/hostnamectl", "set-hostname", hostname])
-                self._public(p, "pending")
             except (Failed, OSError, ValueError, KeyError, IndexError) as exc:
                 self._return(p, "failed")
                 self._stop_timer()
-                raise Failed(f"{exc}\nThe previous settings are back.") from exc
+                self._report_return(p, actor, "failed")
+                raise Failed(f"{exc}\n{BACK}") from exc
             was, now = self._texts(p, "old"), self._texts(p, "new")
         self._tell(actor, "network.set", was, now)
         return "\n".join(now) + f"\nin force for {wait} s, waits for confirmation"
@@ -227,9 +230,9 @@ class Net:
                     late = True
                     self._return(p, "timeout")
             if not late:
-                self._done()
-                self._stop_timer()
                 self._public(p, "kept")
+                self._done()
+            self._stop_timer()
         if late:
             self._report_return(p, "root", "timeout")
             raise NetError(N_("Too late: the previous settings are already back."))
@@ -251,8 +254,11 @@ class Net:
         with self._lock():
             p = self.pending()
             if p is None or p["id"] != change_id:
+                if p is None:
+                    self._stop_timer()
                 return "nothing waits"
             self._return(p, "timeout")
+            self._stop_timer()
         self._report_return(p, "root", "timeout")
         return "not confirmed in time: the previous settings are back"
 
@@ -284,10 +290,15 @@ class Net:
                 self._do(["/usr/bin/hostnamectl", "set-hostname", p["hostname"]["old"]])
             except Failed as exc:
                 errors.append(str(exc))
-        if errors:  # pending.json stays: "Return now" can be pressed again, a reboot puts the files back
+        if errors:  # pending.json stays: the timer and "Return now" try again, a reboot puts the files back
+            if not p.get("told"):  # one line, not one for every try
+                p["told"] = True
+                with contextlib.suppress(OSError):
+                    self._json(PENDING, p, 0o600)
+                self._tell(p["actor"], "network.return.error", None, errors)
             raise Failed("the previous settings are not fully back: " + "; ".join(errors))
-        self._done()
         self._public(p, "returned", reason)
+        self._done()
 
     def _address_back(self, c: dict[str, Any]) -> bool:
         if c["v4"]["method"] != "static":
@@ -312,8 +323,8 @@ class Net:
                 with contextlib.suppress(Failed):  # a new file: give it its own SELinux type
                     self._do(["/usr/sbin/restorecon", str(self.hostname_file)])
             self._json(UNAUDITED, p, 0o600)
-            self._done()
             self._public(p, "returned", "reboot")
+            self._done()
             return True
 
     def audit_boot(self) -> str:

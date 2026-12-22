@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 
 from gw import terminal
 from gw.i18n import N_, tr
@@ -33,6 +34,7 @@ TICKET_SECONDS = 30
 MAX_WINDOWS = 2
 MAX_OPENINGS = 6  # a minute: each window gives a few password attempts
 CHECK_EVERY = 5  # seconds between looks at the session and the setting
+DB_PATIENCE = 60  # seconds without the database (say, restarted from this very window) before closing
 # page policy: xterm.js sets its styles from the script; scripts stay our own files only
 CSP = ("default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; "
        "form-action 'self'; frame-ancestors 'none'")
@@ -40,6 +42,7 @@ REASONS = {
     "idle": N_("Closed: nothing was typed for too long."),
     "signout": N_("Closed: the console session has ended."),
     "off": N_("Closed: the server console was turned off."),
+    "window": N_("The window was closed."),
     "ended": N_("The session has ended."),
     "busy": N_("Two windows are open already."),
     "often": N_("Too many windows in a minute. Wait a little."),
@@ -142,6 +145,17 @@ def _record(w, who: str, action: str, host: str, new: Any = None) -> None:
         session.commit()
 
 
+async def _closed(w, who: str, host: str, new: dict[str, Any]) -> None:
+    """The line about the end is written even when the database is away for a while."""
+    for left in range(6, -1, -1):
+        try:
+            return await run_in_threadpool(_record, w, who, "terminal.close", host, new)
+        except SQLAlchemyError:
+            if not left:
+                raise
+            await asyncio.sleep(w.extra.get("terminal_check", CHECK_EVERY))
+
+
 async def _first(ws: WebSocket) -> dict[str, Any]:
     """The opening message: the ticket and the size of the window."""
     try:
@@ -190,8 +204,8 @@ async def terminal_ws(ws: WebSocket):
             reason = await _run(ws, w, token, reader, writer)
         finally:
             minutes = round((time.monotonic() - started) / 60, 1)
-            await asyncio.shield(run_in_threadpool(_record, w, actor(p), "terminal.close", host,
-                                                   {"reason": reason or "window", "minutes": minutes}))
+            await asyncio.shield(_closed(w, actor(p), host,
+                                         {"reason": reason or "window", "minutes": minutes}))
         await _finish(ws, reason)
     finally:
         state.open -= 1
@@ -250,10 +264,18 @@ async def _run(ws: WebSocket, w, token: str | None, reader, writer) -> str:
                 return "window"
 
     async def guard() -> str:
+        answered = time.monotonic()
         while True:
             await asyncio.sleep(w.extra.get("terminal_check", CHECK_EVERY))
             typed, last["seen"] = last["seen"], False
-            _p, reason, idle = await run_in_threadpool(_look, w, token, typed)
+            try:
+                _p, reason, idle = await run_in_threadpool(_look, w, token, typed)
+            except SQLAlchemyError:
+                last["seen"] = last["seen"] or typed
+                if time.monotonic() - answered > w.extra.get("terminal_patience", DB_PATIENCE):
+                    return "signout"
+                continue
+            answered = time.monotonic()
             if reason:
                 return reason
             if time.monotonic() - last["typed"] > idle:

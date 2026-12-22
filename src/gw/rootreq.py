@@ -2,6 +2,7 @@
 
 The web service (user ``mkmg``) writes a request file into ``<data_dir>/requests/``; the path unit
 ``mkmg-root.path`` starts ``mkmg-root.service`` (root, oneshot), which runs ``mkmg root run-requests``.
+Requests of the network (ADR-0029) go the same way through ``requests-net/`` and ``mkmg-net.path``.
 Every request is checked here before anything runs: a known kind, arguments of the exact shape,
 fixed commands (no shell). The result goes to ``<data_dir>/requests-done/<id>.json`` and ``audit``.
 """
@@ -56,6 +57,7 @@ KINDS = (
     "net-audit",
     "timezone",
 )
+NET_KINDS = ("net-apply", "net-keep", "net-revert", "net-audit", "timezone")
 MAX_SIZE = 256 * 1024
 SELECTOR = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 REQ_ID = re.compile(r"^[0-9]{14}-[0-9a-f]{8}$")
@@ -65,8 +67,9 @@ class RequestError(ValueError):
     pass
 
 
-def dirs(data_dir: str) -> tuple[Path, Path]:
-    return Path(data_dir) / "requests", Path(data_dir) / "requests-done"
+def dirs(data_dir: str, net: bool = False) -> tuple[Path, Path]:
+    """(requests, results). The network has its own queue and service: it must not wait for long tasks."""
+    return Path(data_dir) / ("requests-net" if net else "requests"), Path(data_dir) / "requests-done"
 
 
 def check(kind: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -126,7 +129,7 @@ def check(kind: str, args: dict[str, Any]) -> dict[str, Any]:
 def submit(data_dir: str, kind: str, args: dict[str, Any], actor: str) -> str:
     """Write a request (atomically); returns its id. Runs as the web service user."""
     args = check(kind, args)
-    todo, _ = dirs(data_dir)
+    todo, _ = dirs(data_dir, kind in NET_KINDS)
     todo.mkdir(mode=0o700, parents=True, exist_ok=True)
     rid = f"{datetime.now(UTC):%Y%m%d%H%M%S}-{secrets.token_hex(4)}"
     tmp = todo / f".{rid}.tmp"
@@ -135,6 +138,13 @@ def submit(data_dir: str, kind: str, args: dict[str, Any], actor: str) -> str:
     os.chmod(tmp, 0o600)
     os.replace(tmp, todo / f"{rid}.json")
     return rid
+
+
+def withdraw(data_dir: str, rid: str) -> None:
+    """Take back a request nobody has started yet."""
+    if REQ_ID.match(rid):
+        for net in (False, True):
+            (dirs(data_dir, net)[0] / f"{rid}.json").unlink(missing_ok=True)
 
 
 def result(data_dir: str, rid: str) -> dict[str, Any] | None:
@@ -155,7 +165,7 @@ def recent(data_dir: str, limit: int = 50) -> list[dict[str, Any]]:
             out.append(json.loads(path.read_text(encoding="utf-8")))
         except (OSError, ValueError):
             continue
-    pending = sorted(p.stem for p in todo.glob("*.json")) if todo.is_dir() else []
+    pending = sorted(p.stem for d in (todo, dirs(data_dir, True)[0]) for p in d.glob("*.json"))
     return [{"id": p, "state": "pending"} for p in pending] + out
 
 
@@ -243,7 +253,7 @@ def submit_root(data_dir: str, kind: str) -> None:
     """A request of root itself (at boot), written without following what the service user could plant."""
     rid = f"{datetime.now(UTC):%Y%m%d%H%M%S}-{secrets.token_hex(4)}"
     line = json.dumps({"id": rid, "kind": kind, "args": {}, "actor": "root"}).encode("utf-8")
-    with SafeDir(dirs(data_dir)[0]) as todo:
+    with SafeDir(dirs(data_dir, kind in NET_KINDS)[0]) as todo:
         todo.write(f"{rid}.json", line, 0o600, owner=todo.stat)
 
 
@@ -283,9 +293,10 @@ def run_all(
     run: Callable = subprocess.run,
     special: dict[str, Callable[[dict[str, Any]], tuple[int, str]]] | None = None,
     audit: Callable[[str, str, str, str], None] | None = None,
+    net: bool = False,
 ) -> int:
-    """Process every pending request once (root). Returns how many were processed."""
-    todo_path, done_path = dirs(data_dir)
+    """Process every pending request of one queue once (root). Returns how many were processed."""
+    todo_path, done_path = dirs(data_dir, net)
     if not todo_path.exists():
         return 0
     n = 0
@@ -306,6 +317,8 @@ def run_all(
                     raise RequestError("bad request id")
                 kind = req.get("kind", "")
                 args = check(kind, req.get("args") or {})
+                if (kind in NET_KINDS) is not net:
+                    raise RequestError("a request of the other queue")
                 if special and kind in special:
                     rc, text = special[kind]({**args, "actor": str(req.get("actor") or "")[:128]})
                 else:

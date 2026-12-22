@@ -258,6 +258,9 @@ def test_modify_args(host):
         "ipv4.dns", "10.0.0.9", "ipv4.dns-search", "a,b", "ipv4.ignore-auto-dns", "yes",
         "ipv6.dns", "2001:db8::1", "ipv6.dns-search", "a,b", "ipv6.ignore-auto-dns", "yes"]
     assert netconf.modify_args(U2, change(), st) == []
+    off = {"ifaces": {U1: {"v6": {"method": "off", "address": "", "gateway": ""}}}}
+    assert netconf.modify_args(U1, off, st)[-8:] == [
+        "ipv6.method", "disabled", "ipv6.dns", "", "ipv6.dns-search", "", "ipv6.ignore-auto-dns", "no"]
 
 
 # --- apply, keep, return -----------------------------------------------------------------------------------
@@ -333,7 +336,71 @@ def test_failure_in_the_middle_returns_everything(net, host, word):
             net.apply({**change(), "hostname": "mail.example.local"}, "a")
         assert netconf.public_state(net.dir)["reason"] == "failed"
     assert host.cons[U1][2] == host.old and host.live[U1] == "10.0.0.5/24" and host.host == "gw"
-    assert net.pending() is None and net.lines == []
+    assert net.pending() is None
+    assert [x[:2] for x in net.lines] == [("a", "network.return.failed")]
+
+
+def test_return_that_fails_inside_apply_is_known_to_the_console(net, host):
+    """The new settings are half in force and cannot be taken back yet: the banner and the timer stay."""
+    host.fail = {"reapply", "connection up", "CheckpointRollback", "connection load"}
+    with pytest.raises(Failed, match="not fully back"):
+        net.apply(change(), "a")
+    assert netconf.public_state(net.dir)["phase"] == "pending" and net.pending() is not None
+    assert not any("stop" in c for c in host.calls[host.calls.index(timer_call(host)):])
+    host.fail = set()
+    net.settle(net.pending()["id"])
+    assert host.live[U1] == "10.0.0.5/24"
+
+
+def timer_call(host):
+    return next(c for c in host.calls if c[0].endswith("systemd-run"))
+
+
+def test_timer_repeats_until_the_return_succeeds(net, host):
+    net.apply(change(), "a")
+    assert "--on-unit-inactive=30" in timer_call(host)
+    host.checkpoint, host.fail = None, {"connection load"}
+    change_id = net.pending()["id"]
+    n = len(host.calls)
+    for _ in range(3):
+        with pytest.raises(Failed):
+            net.settle(change_id)
+    assert not any("stop" in c for c in host.calls[n:])
+    assert [x[1] for x in net.lines] == ["network.set", "network.return.error"]  # one line for all tries
+    host.fail = set()
+    net.settle(change_id)
+    assert "stop" in host.calls[-1]
+    assert net.lines[-1][1] == "network.return.timeout"
+
+
+@pytest.mark.parametrize("act", ["keep", "revert"])
+def test_stop_between_the_two_files_leaves_no_dead_banner(net, act, monkeypatch):
+    net.apply(change(), "a")
+
+    def stop():
+        raise OSError("claude: power cut")
+
+    monkeypatch.setattr(net, "_done", stop)
+    with pytest.raises(OSError):
+        getattr(net, act)("a")
+    assert netconf.public_state(net.dir)["phase"] != "pending"
+    monkeypatch.undo()
+    assert net.settle(net.pending()["id"]) and net.pending() is None
+
+
+def test_change_is_known_before_anything_is_touched(net, host):
+    """A process killed in the middle: root and the console both know that a change waits."""
+    seen = []
+    real = host.__call__
+
+    def watch(argv, **kw):
+        if "CheckpointCreate" in argv:
+            seen.append((net.pending() is not None, netconf.public_state(net.dir).get("phase")))
+        return real(argv, **kw)
+
+    net.run = watch
+    net.apply(change(), "a")
+    assert seen == [(True, "pending")]
 
 
 def test_a_return_that_fails_keeps_waiting(net, host):
@@ -399,7 +466,7 @@ def test_root_handlers_and_requests(net, host, tmp_path):
     rid = rootreq.submit(data, "net-apply", change(), "web:claude-admin")
     late = rootreq.submit(data, "timezone", {"zone": "Europe/Moscow"}, "web:claude-admin")
     rootreq.submit_root(data, "net-audit")
-    assert rootreq.run_all(data, "/opt/mkmg", run=host, special=cli_net.handlers(lambda: net)) == 3
+    assert rootreq.run_all(data, "/opt/mkmg", run=host, special=cli_net.handlers(data, lambda: net), net=True) == 3
     assert rootreq.result(data, rid)["rc"] == 0 and rootreq.result(data, late)["rc"] == 0
     assert host.zone == "Europe/Moscow"
     assert {x[0] for x in net.lines} == {"web:claude-admin"}
@@ -419,7 +486,7 @@ def console(engine, session, vault, tmp_path, net, host):
 
     def root():
         return rootreq.run_all(str(tmp_path / "data"), "/opt/mkmg", run=host,
-                               special=cli_net.handlers(lambda: net))
+                               special=cli_net.handlers(str(tmp_path / "data"), lambda: net), net=True)
 
     client.act, client.root = post, root
     return client
@@ -456,7 +523,62 @@ def test_draft_apply_keep(console, host):
     console.act(action="keep")
     console.root()
     page = console.get("/config/network").text
-    assert "data-net-pending" not in page and "confirmed, in force" in page and "10.0.0.7/24" in page
+    assert "data-net-pending" not in page and "confirmed, in force" in page and "nothing to apply" not in page and "10.0.0.7/24" in page
+
+
+@pytest.mark.parametrize("action, address", [("keep", "10.0.0.7/24"), ("revert", "10.0.0.5/24")])
+def test_first_press_on_another_page_counts(console, host, action, address):
+    """The network page was not opened after the change: its answer is still unread."""
+    console.act(**iface())
+    console.act(action="apply")
+    console.root()
+    assert "data-net-pending" in console.get("/dashboard").text
+    console.act(action=action)
+    assert console.root() == 1
+    assert host.live[U1] == address and "data-net-pending" not in console.get("/dashboard").text
+
+
+def test_discard_takes_back_a_request_nobody_started(console, host, monkeypatch):
+    from gw.web import pages_network
+
+    console.act(**iface())
+    console.act(action="apply")
+    monkeypatch.setattr(pages_network, "SLOW_ANSWER", -1)
+    console.act(action="discard")
+    assert console.root() == 0 and host.live[U1] == "10.0.0.5/24"
+
+
+def test_network_has_its_own_queue(tmp_path, net, host):
+    data = str(tmp_path / "data")
+    rootreq.submit(data, "model-train", {}, "a")
+    rid = rootreq.submit(data, "net-apply", {**change(), "hostname": "mail.example.local"}, "a")
+    special = cli_net.handlers(data, lambda: net)
+    assert rootreq.run_all(data, "/opt/mkmg", run=host, special=special, net=True) == 1
+    assert rootreq.result(data, rid)["rc"] == 0
+    rootreq.submit(data, "net-keep", {}, "a")
+    rootreq.run_all(data, "/opt/mkmg", run=host, special=special, net=True)
+    kinds = [json.loads(p.read_text())["kind"] for p in (tmp_path / "data" / "requests").glob("*.json")]
+    assert sorted(kinds) == ["apply", "model-train"]  # the mail services follow in the other queue
+    wrong = rootreq.dirs(data)[0] / f"{rid}.json"
+    wrong.write_text(json.dumps({"id": rid, "kind": "net-revert", "args": {}}))
+    rootreq.run_all(data, "/opt/mkmg", run=host, special=special)
+    assert rootreq.result(data, rid)["state"] == "rejected"
+
+
+def test_unexpected_error_does_not_stop_the_queue(tmp_path, net, host):
+    net.boot, net.audit = None, None
+    (net.dir / netapply.UNAUDITED).write_text(json.dumps({"rows": []}))
+
+    def down(*_a):
+        raise RuntimeError("claude: no database")
+
+    net.audit = down
+    data = str(tmp_path / "data")
+    (tmp_path / "data" / "requests-net").mkdir(parents=True)
+    rootreq.submit_root(data, "net-audit")
+    assert rootreq.run_all(data, "/opt/mkmg", run=host, special=cli_net.handlers(data, lambda: net), net=True) == 1
+    assert not list((tmp_path / "data" / "requests-net").glob("*.json"))
+    assert (net.dir / netapply.UNAUDITED).exists()  # still owed
 
 
 def test_draft_can_be_dropped_and_same_value_leaves_it(console):
@@ -501,7 +623,7 @@ def test_refusal_of_root_is_shown_and_the_draft_stays(console, host):
 
     assert refusal("The address 10.0.0.7 is already used by another machine.", "ru") == \
         "Адрес 10.0.0.7 уже занят другой машиной."
-    assert refusal("nmcli said no\n", "ru") == "nmcli said no"
+    assert refusal("nmcli said no\n" + netapply.BACK, "ru") == "nmcli said no\nПрежние настройки возвращены."
 
 
 def test_time_zone(console, host):

@@ -43,6 +43,8 @@ def audit_action(code: str, lang: str) -> str:
         "network.keep": tr("Network change confirmed", lang),
         "network.return.timeout": tr("Previous network returned: no confirmation in time", lang),
         "network.return.reboot": tr("Previous network returned: restart before the confirmation", lang),
+        "network.return.failed": tr("Network change failed, previous network returned", lang),
+        "network.return.error": tr("Previous network could not be returned, trying again", lang),
         "network.return.manual": tr("Previous network returned by hand", lang),
         "terminal.open": tr("Server console opened", lang),
         "terminal.close": tr("Server console closed", lang),
@@ -246,6 +248,12 @@ def audit_value(action: str, raw: str | None, lang: str) -> tuple[str, str]:
             else:
                 words.append(part)
         return ", ".join(words), ""
+    if action == "terminal.close" and raw:
+        from gw.web.pages_terminal import REASONS
+
+        got = json.loads(raw)
+        return (tr(REASONS.get(got["reason"], got["reason"]), lang) + " "
+                + tr("Open for %(num)s min.", lang) % {"num": got["minutes"]}), ""
     return value(raw)
 
 

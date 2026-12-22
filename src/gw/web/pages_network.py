@@ -19,7 +19,7 @@ from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
-from gw import netconf, rootreq
+from gw import netapply, netconf, rootreq
 from gw.i18n import N_, tr
 from gw.netconf import NetError
 from gw.settings import SettingsService
@@ -37,6 +37,13 @@ ROOT_REFUSALS = (
     N_("Too late: the previous settings are already back."),
     N_("The address %(value)s is already used by another machine."),
     N_("There is nothing to apply."),
+    netapply.BACK,
+    N_("There is no such interface."),
+    N_("NetworkManager does not answer: the network cannot be read or changed here."),
+    N_("Only one interface may have a gateway: now %(names)s."),
+    N_("Two interfaces have the same address."),
+    N_("Set at least one DNS server: without DHCP there is nowhere to take it from."),
+    N_("IPv6 is off: the DNS servers must have IPv4 addresses."),
 )
 
 
@@ -88,7 +95,11 @@ class Draft:
 
 
 def refusal(text: str, lang: str) -> str:
-    """A refusal of the root service in the reader's language; other text (a command's error) as it is."""
+    """The answer of the root service in the reader's language; a line of a command's error as it is."""
+    return "\n".join(_refusal(line, lang) for line in text.strip().splitlines())
+
+
+def _refusal(text: str, lang: str) -> str:
     for msg in ROOT_REFUSALS:
         names = re.findall(r"%\((\w+)\)s", msg)
         rx = re.sub(r"%\\\(\w+\\\)s", "(.+)", re.escape(msg))
@@ -316,16 +327,18 @@ async def network_post(request: Request):
 def _post(request: Request, p, data: dict[str, Any]):
     w, action = web(request), str(data.get("action", ""))
     draft = Draft(w.data_dir)
-    phase = draft.answer()[0]
-    if phase == "done":
-        return _page(request, p)  # the answer first; what was pressed is asked again on the fresh page
     if action in ("keep", "revert"):  # never blocked by anything else on the page
+        draft.args = {}  # these edits are the change being decided
         draft.rid = rootreq.submit(w.data_dir, f"net-{action}", {}, actor(p))
         draft.save()
         return back(PATH)
+    phase = draft.answer()[0]
+    if phase == "done":
+        return _page(request, p)  # the answer first; what was pressed is asked again on the fresh page
     if phase == "wait" or pending(_net_dir(request)):
         return back(PATH)
     if action == "discard":
+        rootreq.withdraw(w.data_dir, draft.rid)
         draft.args, draft.rid = {}, ""
         draft.save()
         return back(PATH)

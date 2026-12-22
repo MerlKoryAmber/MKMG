@@ -1,0 +1,9 @@
+[Unit]
+Description=MK MG: watch for requests of the console about the network (ADR-0029)
+
+[Path]
+PathExistsGlob=/var/lib/mkmg/requests-net/*.json
+Unit=mkmg-net.service
+
+[Install]
+WantedBy=multi-user.target

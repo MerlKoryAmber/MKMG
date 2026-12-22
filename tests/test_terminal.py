@@ -246,6 +246,48 @@ def test_idle_window_is_closed_typing_keeps_it(client, monkeypatch):
         assert reason(s) == "idle"
 
 
+def test_short_absence_of_the_database_keeps_the_window(client, monkeypatch):
+    from sqlalchemy.exc import OperationalError
+
+    look, down = pages_terminal._look, []
+
+    def flaky(*a):
+        if down:
+            raise OperationalError("claude", {}, Exception())
+        return look(*a)
+
+    monkeypatch.setattr(pages_terminal, "_look", flaky)
+    with ws(client) as s:
+        hello(s, ticket(client))
+        assert s.receive_bytes() == b"login: "
+        down.append(1)
+        time.sleep(0.4)
+        s.send_text(json.dumps({"d": "x"}))
+        assert s.receive_bytes() == b"x"
+        client.app.state.web.extra["terminal_patience"] = 0.1
+        assert reason(s) == "signout"
+
+
+def test_close_is_recorded_once_the_database_is_back(client, session, monkeypatch):
+    from sqlalchemy.exc import OperationalError
+
+    record, fails = pages_terminal._record, [1, 1]
+
+    def flaky(w, who, action, *a):
+        if action == "terminal.close" and fails:
+            fails.pop()
+            raise OperationalError("claude", {}, Exception())
+        record(w, who, action, *a)
+
+    monkeypatch.setattr(pages_terminal, "_record", flaky)
+    with ws(client) as s:
+        hello(s, ticket(client))
+        s.receive_bytes()
+        s.send_text(json.dumps({"d": "exit"}))
+        assert reason(s) == "ended"
+    assert "The session has ended. Open for 0.0 min." in client.get("/audit").text
+
+
 def test_only_typing_keeps_the_console_session_alive(engine, session):
     from datetime import timedelta
 
@@ -308,3 +350,26 @@ def test_real_pty(tmp_path, monkeypatch):
         out += a.recv(1000)
     t.join(10)
     assert b"-h 10.0.0.9" in out and not t.is_alive()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="pseudo-terminals are POSIX; the lab gate runs the real login")
+def test_terminal_closed_for_a_moment_and_a_program_left_behind(tmp_path, monkeypatch):
+    """login closes its terminal and opens it again; a detached program does not hold the window."""
+    prog = tmp_path / "login"
+    prog.write_text('#!/bin/sh\nt=$(tty)\nexec <&- >&- 2>&-\nsleep 0.5\nexec <"$t" >"$t" 2>&1\n'
+                    'echo again\nread x\n(trap "" HUP; sleep 30) &\n')
+    prog.chmod(0o755)
+    monkeypatch.setattr(terminal, "LOGIN", str(prog))
+    a, b = socket.socketpair()
+    t = threading.Thread(target=terminal.serve, args=(b,))
+    t.start()
+    a.sendall(b'{"host":"10.0.0.9","rows":31,"cols":99}\n')
+    a.settimeout(10)
+    out = b""
+    while b"again" not in out:
+        got = a.recv(1000)
+        assert got, "closed while login reopened the terminal"
+        out += got
+    a.sendall(terminal.frame(b"d", b"x\n"))
+    t.join(10)
+    assert not t.is_alive()

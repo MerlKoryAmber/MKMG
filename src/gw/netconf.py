@@ -354,6 +354,8 @@ def modify_args(uuid: str, args: dict[str, Any], state: dict[str, Any]) -> list[
         if v6 != "off":
             out += ["ipv6.dns", ",".join(six), "ipv6.dns-search", search if six else "",
                     "ipv6.ignore-auto-dns", own]
+    if fam.get("v6", {}).get("method") == "off":  # nothing of IPv6 stays in a profile without it
+        out += ["ipv6.dns", "", "ipv6.dns-search", "", "ipv6.ignore-auto-dns", "no"]
     return out
 
 

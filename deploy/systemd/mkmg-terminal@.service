@@ -9,6 +9,7 @@ StandardInput=socket
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=mkmg-terminal
-# whatever the window started ends with it
+IgnoreSIGPIPE=no
+# the programs of the window get SIGHUP; what the user detached lives in the session of the system, as with SSH
 KillMode=control-group
 TimeoutStopSec=5

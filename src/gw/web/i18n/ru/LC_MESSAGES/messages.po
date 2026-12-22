@@ -4273,3 +4273,19 @@ msgstr "Консоль сервера открыта"
 
 msgid "Server console closed"
 msgstr "Консоль сервера закрыта"
+
+msgid "The previous settings are back."
+msgstr "Прежние настройки возвращены."
+
+msgid "The window was closed."
+msgstr "Окно закрыли."
+
+#, python-format
+msgid "Open for %(num)s min."
+msgstr "Было открыто %(num)s мин."
+
+msgid "Network change failed, previous network returned"
+msgstr "Сеть изменить не удалось, прежняя сеть возвращена"
+
+msgid "Previous network could not be returned, trying again"
+msgstr "Вернуть прежнюю сеть не удалось, попытки продолжаются"

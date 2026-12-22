@@ -82,20 +82,29 @@ def _header_line(sock: socket.socket) -> bytes:
     return line
 
 
-def _relay(sock: socket.socket, fd: int) -> None:
+def _ended(pid: int) -> bool:
+    """Has the login ended (left unreaped: its number stays ours until _end)."""
+    return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+
+
+def _relay(sock: socket.socket, fd: int, pid: int) -> None:
     os.set_blocking(fd, False)
     got, waiting = bytearray(), bytearray()
     while True:
-        readable, writable, _ = select.select([sock, fd], [fd] if waiting else [], [])
+        readable, writable, _ = select.select([sock, fd], [fd] if waiting else [], [], 1)
+        if not readable and _ended(pid):  # a program left behind may hold the terminal open
+            return
         if fd in readable:
             try:
                 data = os.read(fd, 65536)
             except BlockingIOError:
                 data = None
-            except OSError:  # EIO: the login or the shell has ended
-                return
+            except OSError:  # EIO: nobody holds the terminal
+                data = b""
             if data == b"":
-                return
+                if _ended(pid):
+                    return
+                time.sleep(0.05)  # login closes the terminal for a moment and opens it again (vhangup)
             if data:
                 sock.sendall(data)
         if sock in readable:
@@ -143,12 +152,13 @@ def serve(sock: socket.socket) -> None:
     pid, fd = pty.fork()
     if pid == 0:
         try:
+            signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # Python ignores it, programs must not inherit that
             os.execve(LOGIN, [LOGIN, "-h", host], ENV)
         finally:
             os._exit(127)
     try:
         _resize(fd, rows, cols)
-        _relay(sock, fd)
+        _relay(sock, fd, pid)
     finally:
         _end(pid, fd)
 

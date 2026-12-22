@@ -1,0 +1,9 @@
+[Unit]
+Description=MK MG: network of the server, requested by the console (apply, keep, return; ADR-0029)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/mkmg/mkmg.env
+ExecStart=/opt/mkmg/current/venv/bin/mkmg root run-requests --net
+TimeoutStartSec=15min
