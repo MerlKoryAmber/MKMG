@@ -74,6 +74,45 @@ def test_scores_and_viruses(mail):
     assert stats.viruses(mail, T0, T1) == [("?", 1), ("Eicar", 1)]
 
 
+def test_the_ends_of_the_period_belong_to_it(session):
+    for i, at in enumerate((T0 - timedelta(microseconds=1), T0, T1, T1 + timedelta(microseconds=1))):
+        add(session, f"gw-{i}", at)
+    assert stats.totals(session, T0, T1)["messages"] == 2
+
+
+def test_a_quarter_of_an_hour_zone_and_the_change_of_clocks(session):
+    s = SettingsService(session)
+    s.set("rules.timezone", "Asia/Kathmandu", "test")  # +5:45
+    add(session, "gw-1", datetime(2026, 12, 21, 18, 14, 59, tzinfo=UTC))
+    add(session, "gw-2", datetime(2026, 12, 21, 18, 15, tzinfo=UTC))
+    assert {h["hour"]: h["total"] for h in stats.hourly(session, T0, T1) if h["total"]} == {"23": 1, "00": 1}
+    s.set("rules.timezone", "America/New_York", "test")  # 1 November 2026: 01:30 comes twice
+    add(session, "gw-3", datetime(2026, 11, 1, 5, 30, tzinfo=UTC))
+    add(session, "gw-4", datetime(2026, 11, 1, 6, 30, tzinfo=UTC))
+    a, b = datetime(2026, 11, 1, 4, tzinfo=UTC), datetime(2026, 11, 2, 4, 59, tzinfo=UTC)
+    assert {h["hour"]: h["total"] for h in stats.hourly(session, a, b) if h["total"]} == {"01": 2}
+    assert [d["total"] for d in stats.daily(session, a, b)] == [2]
+
+
+def test_only_a_score_that_was_given_is_in_the_distribution(session):
+    add(session, "gw-1", verdicts=[("spam", "not_checked", 5.0, None)])
+    assert sum(n for _k, n in stats.spam_scores(session, T0, T1)) == 0
+
+
+def test_exactly_at_the_threshold_and_older_than_the_period(session):
+    now = datetime.now(UTC)
+    s = SettingsService(session)
+    low, mid = s.get("spam.threshold_low"), s.get("spam.threshold_mid")
+    for name, at, sa, kam, says in (("up", now, mid - 2, 2.0, "ham"), ("down", now, mid, -1.0, "spam"),
+                                    ("low", now, low, 0.0, "ham"), ("old", now - timedelta(days=8), 9.0, 9.0, "spam")):
+        add(session, f"gw-{name}", at, verdicts=[
+            ("spam", "scored", sa, None), ("kam", "scored", kam, None), ("model", says, 0.5, None)])
+    k, m = pages_kam.compare(session, 7), pages_model.compare(session, 7)
+    assert (k["total"], k["over"], k["added"], k["removed"]) == (3, 1, 1, 1)
+    assert {r["gw_id"]: r["kind"] for r in k["recent"]} == {"gw-up": "added", "gw-down": "removed"}
+    assert (m["total"], m["both"], m["sa_only"]) == (3, 1, 2)
+
+
 def test_every_row_is_counted(session):
     n = 200_005
     seq = f"with recursive i(n) as (select 1 union all select n + 1 from i where n < {n}) "

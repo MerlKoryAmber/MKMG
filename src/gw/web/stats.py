@@ -103,7 +103,7 @@ def top(
             if direction in (None, d):
                 q = (select(column, count).select_from(Recipient)
                      .join(Message, Message.gw_id == Recipient.gw_id)
-                     .where(_period(t0, t1), Message.direction == d).group_by(column))
+                     .where(_period(t0, t1), Message.direction == d).group_by("k"))
                 for address, c in session.execute(q):
                     out[address.rpartition("@")[2] or "<>"] += c
         return sorted(out.items(), key=lambda x: (-x[1], x[0]))[:n]
