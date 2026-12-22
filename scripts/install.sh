@@ -317,7 +317,7 @@ journalctl -u mkmg-web -u mkmg-policy -n 30 --no-pager >&2 || true
 if [[ -n "$PREV" && "$PREV" != "$REL" && -x "$PREV/venv/bin/mkmg" ]]; then
   log "rolling back to $PREV"; ln -sfn "$PREV" "$PREFIX/current"; systemctl restart mkmg-web
   if ! "$PREV/venv/bin/mkmg" spamrules --help >/dev/null 2>&1; then  # that release leaves the rules to the package
-    systemctl disable --now mkmg-spamrules.timer >/dev/null 2>&1 || true
+    systemctl disable --now mkmg-spamrules.timer mkmg-spamrules-recover.service >/dev/null 2>&1 || true
     if [[ -f /etc/mkmg/sa-update-timer-masked ]]; then
       systemctl unmask sa-update.timer >/dev/null 2>&1 || true
       if [[ "$(cat /etc/mkmg/sa-update-timer-masked)" == enabled ]]; then systemctl enable --now sa-update.timer >/dev/null 2>&1 || true; fi

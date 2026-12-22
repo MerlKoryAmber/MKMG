@@ -256,6 +256,14 @@ class Store:
             raise RulesError(f"cannot list the rules: {done.stderr[-300:]}")
         return out
 
+    def _versions(self) -> list[str | None]:
+        return [version_of(self.current(ch), ch) for ch in CHANNELS]
+
+    def follow_index(self) -> None:
+        """The rule list matches the files in place, also after an interruption or a gateway update."""
+        if _index(self.root).get("of") != self._versions():
+            self._refresh("stock")
+
     def build_index(self) -> int:
         """Every KAM rule and every stock rule whose score KAM changes, as SpamAssassin itself sees them."""
         with tempfile.TemporaryDirectory(prefix="mkmg-sa-") as tmp:
@@ -265,7 +273,8 @@ class Store:
         rules = [{"name": n, "score": s, "stock": stock[n][0] if n in stock else None,
                   "text": text or (stock[n][1] if n in stock else "")}
                  for n, (s, text) in kam.items() if n not in stock or stock[n][0] != s]
-        _write(self.root / "index.json", json.dumps({"built_at": _now(), "rules": rules, "stock": plain},
+        _write(self.root / "index.json", json.dumps({"built_at": _now(), "rules": rules, "stock": plain,
+                                                     "of": self._versions()},
                                                     ensure_ascii=False))
         return len(rules)
 
@@ -330,7 +339,8 @@ class Store:
              activate: Callable[[], None], held: str | None = None, blame: bool = True) -> None:
         """``blame``: a version that does not work is not installed by itself again."""
         shutil.rmtree(self.keep(channel), ignore_errors=True)
-        self.note(channel, pending={"version": version, "before": before})
+        self.note("kam", running=None)  # it reads the stock rules too
+        self.note(channel, pending={"version": version, "before": before}, running=None)
         try:
             self._swap(channel, incoming)
             self._refresh(channel)
@@ -434,11 +444,11 @@ def score_in_use(rule: dict[str, Any], own: dict[str, float], both: dict[str, fl
 
 
 def tables(own: dict[str, float], both: dict[str, float],
-           root: Path = BASE / "mkmg") -> tuple[dict[str, float], set[str]]:
-    """For the filter: scores of the main instance, and its rules that have another score in the KAM one."""
+           root: Path = BASE / "mkmg") -> tuple[dict[str, float], dict[str, float]]:
+    """For the filter: scores of the main instance; and the KAM scores of rules where they differ."""
     got = _index(root)
     main = {**got.get("stock", {}), **both}
-    changed = {r["name"] for r in got.get("rules", [])
+    changed = {r["name"]: score_in_use(r, own, both) for r in got.get("rules", [])
                if r["stock"] is not None and score_in_use(r, own, both) != main.get(r["name"], r["stock"])}
     return main, changed
 

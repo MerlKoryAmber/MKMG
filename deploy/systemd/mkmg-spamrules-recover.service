@@ -1,6 +1,6 @@
 [Unit]
 Description=MK MG: undo a change of the spam rules that a reboot cut short, before SpamAssassin starts
-Before=spamassassin.service mkmg-spamd-kam.service
+Before=spamassassin.service mkmg-spamd-kam.service mkmg-spamrules.service mkmg-root.service
 ConditionPathExists=/var/lib/spamassassin/mkmg/state.json
 
 [Service]

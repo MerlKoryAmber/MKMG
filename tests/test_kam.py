@@ -7,7 +7,9 @@ import contextlib
 import json
 import os
 import shutil
+import socket
 import subprocess
+import threading
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -34,9 +36,9 @@ MAIN = Result("spam", "scored", 3.0, "A,B")
 
 # --- the second scan ---------------------------------------------------------------------------------------
 def test_kam_score_is_the_difference_and_only_new_tests_are_named():
-    def ask(score, tests):
+    def ask(score, tests, **off):
         got = kam.ask(RAW, 5, 1000, lambda r, t, m: Result("spam", "scored", score, tests),
-                      lambda: ({"A": 1.0, "B": -5.0}, {"B", "C"}))(MAIN)
+                      lambda: ({"A": 1.0, "B": -5.0}, {**{"B": -3.0, "C": 2.0}, **off}))(MAIN)
         return got.source, got.result, got.score, got.detail
 
     assert ask(5.5, "A,B,KAM_X,KAM_Y") == ("kam", "scored", 2.5, "KAM_X,KAM_Y,B*")
@@ -44,6 +46,12 @@ def test_kam_score_is_the_difference_and_only_new_tests_are_named():
     # main 3.0 = A 1, B -5, C 7 …: a list that did not answer the second time neither adds nor lowers
     assert ask(8.0, "A") == ("kam", "scored", 0.0, "-B")
     assert ask(10.0, "A,KAM_X") == ("kam", "scored", 2.0, "KAM_X,-B")
+
+
+def test_a_stock_rule_switched_off_for_kam_changes_the_score():
+    got = kam.ask(RAW, 5, 1000, lambda r, t, m: Result("spam", "scored", 8.0, "A"),
+                  lambda: ({"A": 1.0, "B": -5.0}, {"B": 0.0}))(MAIN)
+    assert (got.score, got.detail) == (5.0, "B*")
 
 
 def test_a_lost_rule_with_an_unknown_score_lowers_nothing():
@@ -54,9 +62,9 @@ def test_a_lost_rule_with_an_unknown_score_lowers_nothing():
 def test_tables_of_the_filter(tmp_path):
     (tmp_path / "index.json").write_text(json.dumps({"rules": INDEX, "stock": {"FH_FROM_CASH": 1.5, "A": 1.0}}))
     main, changed = sa_rules.tables({}, {"A": 3.0}, tmp_path)
-    assert main == {"FH_FROM_CASH": 1.5, "A": 3.0} and changed == {"FH_FROM_CASH"}  # DMARC_PASS: as without KAM
-    assert sa_rules.tables({"DMARC_PASS": 1.0}, {"FH_FROM_CASH": 4.0}, tmp_path)[1] == {"DMARC_PASS"}
-    assert sa_rules.tables({}, {}, tmp_path / "none") == ({}, set())
+    assert main == {"FH_FROM_CASH": 1.5, "A": 3.0} and changed == {"FH_FROM_CASH": 2.0}  # DMARC_PASS: as without KAM
+    assert sa_rules.tables({"DMARC_PASS": 1.0}, {"FH_FROM_CASH": 4.0}, tmp_path)[1] == {"DMARC_PASS": 1.0}
+    assert sa_rules.tables({}, {}, tmp_path / "none") == ({}, {})
 
 
 def test_kam_failure_or_silence_is_a_verdict_never_an_exception():
@@ -395,7 +403,7 @@ def host(store, monkeypatch):
             h.on.discard(a[-1])
         return 0
 
-    def probe(addr, name, wait=60):
+    def probe(addr, name):
         h.log.append(f"probe {name}")
         if name in h.bad:
             raise sa_rules.RulesError(f"{name} does not answer")
@@ -418,6 +426,7 @@ def host(store, monkeypatch):
     h.restarts = lambda unit: h.log.count(f"restart {unit}")
     monkeypatch.setattr(cli_spamrules, "_systemctl", systemctl)
     monkeypatch.setattr(cli_spamrules, "_probe", probe)
+    monkeypatch.setattr(cli_spamrules, "_ping", probe)
     monkeypatch.setattr(cli_spamrules, "lock", contextlib.nullcontext)
     monkeypatch.setattr(cli_spamrules, "_need_root", lambda: True)
     monkeypatch.setattr(cli_mail, "_render_checks", files)
@@ -508,7 +517,50 @@ def test_stock_rules_that_do_not_answer_go_back_and_the_service_is_started_again
     host.store.run.new["stock"] = "300"
     host.bad = {"spamassassin"}
     assert host.update() == 1 and versions(host.store, "stock") == ("100", None)
-    assert host.log.count("restart spamassassin") == 2 and host.log.count("reset-failed spamassassin") == 2
+    # new rules, the old ones back, and one more try before giving up until the next run
+    assert host.log.count("restart spamassassin") == host.log.count("reset-failed spamassassin") == 3
+
+
+def test_update_without_network_still_starts_the_service(host, monkeypatch):
+    host.apply()
+    host.on.clear()
+    monkeypatch.setattr(host.store, "_download", lambda *a: (_ for _ in ()).throw(sa_rules.RulesError("no network")))
+    assert host.update(auto=True) == 1 and host.on == {"spamassassin", cli_spamrules.UNIT}
+    assert "no network" in host.store.state()["stock"]["error"]
+
+
+def test_first_kam_set_that_does_not_work_leaves_no_service_behind(host):
+    host.bad = {cli_spamrules.UNIT}
+    assert host.update() == 1 and cli_spamrules.UNIT not in host.on
+
+
+def test_the_rule_list_follows_the_files(host):
+    host.apply()
+    path = host.store.root / "index.json"
+    path.write_text(json.dumps({"rules": []}))  # written by the gateway before this one, or left by a killed update
+    host.apply()
+    assert json.loads(path.read_text())["of"] == ["100", "200"]
+
+
+def test_ping():
+    srv = socket.create_server(("127.0.0.1", 0))
+    addr = srv.getsockname()
+
+    def serve(answer):
+        c, _a = srv.accept()
+        c.recv(100)
+        c.sendall(answer)
+        c.close()
+
+    for answer, good in ((b"SPAMD/1.5 0 PONG\r\n", True), (b"HTTP/1.1 400\r\n", False)):
+        t = threading.Thread(target=serve, args=(answer,))
+        t.start()
+        with contextlib.nullcontext() if good else pytest.raises(sa_rules.RulesError):
+            cli_spamrules._ping(addr, "x")
+        t.join()
+    srv.close()
+    with pytest.raises(sa_rules.RulesError):
+        cli_spamrules._ping(addr, "x")
 
 
 def test_the_timer_obeys_the_setting_and_the_held_version(host):

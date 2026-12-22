@@ -19,11 +19,11 @@ from gw.mail.scanners import Result
 ADDR = ("127.0.0.1", 10027)  # mkmg-spamd-kam
 
 
-Tables = tuple[dict[str, float], set[str]]  # sa_rules.tables
+Tables = tuple[dict[str, float], dict[str, float]]  # sa_rules.tables
 
 
 def ask(raw: bytes, timeout: float, max_size: int, scan: Callable | None = None,
-        tables: Callable[[], Tables] = lambda: ({}, set())) -> Callable[[Result], Result]:
+        tables: Callable[[], Tables] = lambda: ({}, {})) -> Callable[[Result], Result]:
     """Start the second scan; the returned function waits for it and compares it with the main result."""
     scan = scan or (lambda r, t, m: scanners.spamassassin(r, t, m, ADDR))
     got: list[Result | Exception] = []
@@ -51,13 +51,15 @@ def ask(raw: bytes, timeout: float, max_size: int, scan: Callable | None = None,
             return Result("kam", "not_checked", detail=second.detail)
         first = [x for x in (main.detail or "").split(",") if x]
         both = [x for x in (second.detail or "").split(",") if x]
-        lost = [x for x in first if x not in both]
         scores, changed = tables()
+        off = [x for x in first if x not in both and changed.get(x) == 0]  # switched off for KAM: not lost
+        lost = [x for x in first if x not in both and x not in off]
         score = second.score - main.score + sum(scores.get(x, 0.0) for x in lost)
         if score < 0 and any(x not in scores for x in lost):  # not known: at least do not gain by it
             score = 0.0
         score = round(score, 3) + 0.0
         names = ([x for x in both if x not in first] + [f"{x}*" for x in both if x in first and x in changed]
+                 + [f"{x}*" for x in off]
                  + [f"-{x}" for x in lost])
         return Result("kam", "scored", score=score, detail=",".join(names))
 

@@ -36,19 +36,35 @@ def lock():
         yield
 
 
-def _probe(addr: tuple[str, int], name: str, wait: int = PROBE_WAIT) -> None:
+def _probe(addr: tuple[str, int], name: str) -> None:
     """The service must score a sample message, otherwise the change of the rules is undone."""
     from gw.mail import sa_rules, scanners
 
-    until, last = time.monotonic() + wait, ""
+    until, last = time.monotonic() + PROBE_WAIT, ""
     while time.monotonic() < until:
         try:
-            if scanners.spamassassin(sa_rules.SAMPLE, min(wait, 30), 1 << 20, addr).result == "scored":
+            if scanners.spamassassin(sa_rules.SAMPLE, 30, 1 << 20, addr).result == "scored":
                 return
         except scanners.CheckUnavailable as exc:
             last = str(exc)
         time.sleep(1)
     raise sa_rules.RulesError(f"{name} does not answer: {last[:200]}")
+
+
+def _ping(addr: tuple[str, int], name: str) -> None:
+    """Does a running service answer? No scan: slow DNS lists must not look like a hanging service."""
+    import socket
+
+    from gw.mail.sa_rules import RulesError
+
+    try:
+        with socket.create_connection(addr, timeout=30) as s:
+            s.sendall(b"PING SPAMC/1.2\r\n\r\n")
+            answer = s.recv(200)
+    except OSError as exc:
+        raise RulesError(f"{name} does not answer: {exc}") from exc
+    if b"PONG" not in answer:
+        raise RulesError(f"{name} does not answer: {answer[:80]!r}")
 
 
 def _systemctl(*args: str) -> int:
@@ -77,7 +93,7 @@ def _follow(store, channel: str) -> None:
     if (store.state().get(channel, {}).get("running") == sign
             and _systemctl("is-active", "--quiet", unit) == 0):
         try:
-            _probe(addr, unit, 10)
+            _ping(addr, unit)
             return
         except sa_rules.RulesError:  # it hangs
             pass
@@ -123,6 +139,7 @@ def _recover(store) -> None:
         text = store.recover(ch)
         if text:
             print(text, file=sys.stderr)
+    store.follow_index()
 
 
 def apply_checks(cfg: config.BootstrapConfig) -> tuple[bool, str]:
@@ -211,11 +228,19 @@ def cmd_update(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
             except sa_rules.RulesError as exc:
                 print(f"{ch}: NOT updated: {exc}", file=sys.stderr)
                 rc = 1
-                continue
+                if store.state().get(ch, {}).get("pending"):
+                    continue
+                if sa_rules.version_of(store.current(ch), ch) is None:  # the set that did not work is gone
+                    if ch == "kam":
+                        _systemctl("disable", "--now", UNIT)
+                    continue
+                error = str(exc)
+            else:
+                error = None
             try:  # nothing newer is not enough: the service must run with it (no restart if it does)
                 _follow(store, ch)
             except Exception as exc:  # noqa: BLE001 — shown in the console
-                store.note(ch, error=str(exc)[:600])
+                store.note(ch, error=f"{error or ''} {exc}".strip()[:600])
                 print(f"{ch}: NOT running: {exc}", file=sys.stderr)
                 rc = 1
     return rc
