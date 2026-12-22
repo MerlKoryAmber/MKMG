@@ -39,8 +39,8 @@ def count(session: Session, key: str, days: int, now: datetime | None = None) ->
 
 def purge(session: Session, now: datetime | None = None) -> dict[str, int]:
     """Delete what is past its time, in small transactions. Recipients, verdicts, rule hits and quarantine
-    rows go with their message (foreign keys). First the labels are taken from what people did with the messages:
-    if that fails, nothing is deleted."""
+    rows go with their message (foreign keys). First the labels are taken from what people did with the
+    messages: if that fails, nothing is deleted."""
     from gw.model import labels
 
     now = now or utcnow()

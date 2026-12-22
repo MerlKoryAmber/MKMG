@@ -200,7 +200,12 @@ def test_a_shorter_term_is_asked_about(client, session, key):
 
 def test_nothing_to_ask(client, session):
     add(session, "gw-1", 60)
+    add(session, "gw-very-old", 500)
     key = retention.MESSAGES
+    assert save(client, key, "499", confirmed="").status_code == 303  # longer, though an old one will go
+    session.query(Message).filter_by(gw_id="gw-very-old").delete()
+    session.commit()
+    assert save(client, key, "90").status_code == 303
     assert save(client, key, "61").status_code == 303  # shorter, but nothing is that old
     assert save(client, key, "400").status_code == 303  # longer
     assert save(client, key, "3").status_code == 400  # below the range: an error, not a question
