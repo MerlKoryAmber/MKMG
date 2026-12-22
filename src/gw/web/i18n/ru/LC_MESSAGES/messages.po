@@ -2334,8 +2334,8 @@ msgstr ""
 "через»): имя, узел и порт (пусто — 25). Если узел недоступен, письмо "
 "ждёт в очереди."
 
-msgid "Marks the message; the Tracking Center can search by the tag."
-msgstr "Помечает письмо; в Центре отслеживания можно искать по метке."
+msgid "Marks the message: its card in the Tracking Center shows the tag, a click on it lists the messages with the same tag."
+msgstr "Помечает письмо: метка видна в его карточке в Центре отслеживания, щелчок по ней показывает письма с той же меткой."
 
 msgid "Notification sent"
 msgstr "Уведомление отправлено"

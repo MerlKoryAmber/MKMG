@@ -98,7 +98,8 @@ ACTIONS = (
      "encrypted messages are not changed."),
     ("notify", "Notify", "Sends a notice to the sender, the administrator, each recipient or an address."),
     ("bcc", "Send a copy to", "Sends a copy of the message to an address; the decision does not change."),
-    ("tag", "Tag", "Marks the message; the Tracking Center can search by the tag."),
+    ("tag", "Tag", "Marks the message: its card in the Tracking Center shows the tag, "
+                   "a click on it lists the messages with the same tag."),
 )
 
 

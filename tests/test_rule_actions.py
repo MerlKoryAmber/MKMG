@@ -178,6 +178,7 @@ def test_tag_is_searchable_in_the_tracking_center(engine, session, factory, monk
     with factory() as s:
         (gw_id,) = s.scalars(select(RuleHit.gw_id).where(RuleHit.action == "tag:claude-finance")).all()
     assert gw_id in client.get("/tracking?tag=claude-finance").text
+    assert '<a href="/tracking?tag=claude-finance">' in client.get(f"/tracking/{gw_id}").text
     assert gw_id not in client.get("/tracking?tag=claude-other").text
     card = client.get(f"/tracking/{gw_id}").text
     assert "Метка: claude-finance" in card or "Tag: claude-finance" in card
