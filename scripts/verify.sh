@@ -26,7 +26,8 @@ bad()  { echo "FAIL  $*"; FAIL=$((FAIL+1)); }
 setting() { $MKMG settings get "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin))'; }
 
 # Whatever happens (failure, Ctrl-C, kill): PostgreSQL up, ad.servers and spam thresholds back,
-# synthetic mail removed (sink, queue, database, quarantine files).
+# synthetic mail removed (sink, queue, database). What is in the quarantine stays there with its records until
+# its term ends (owner 22.12.2026).
 ORIG_AD_SERVERS=$(setting ad.servers)
 ORIG_LOW=$(setting spam.threshold_low); ORIG_MID=$(setting spam.threshold_mid)
 ORIG_PUBLIC_URL=$(setting quarantine.public_url)
@@ -143,16 +144,17 @@ cleanup() {
 for l in sys.stdin:
     m = json.loads(l)
     if sys.argv[1] in json.dumps(m): print(m["queue_id"])' "$NONCE" | xargs -r -n1 postsuper -d >/dev/null 2>&1
-  echo "select q.path from quarantine_items q join messages m using (gw_id) where m.env_from like :'nonce';" \
-    | runuser -u mkmg -- psql -qtA -d mkmg -v nonce="$NONCE%" 2>/dev/null | xargs -r rm -f
   # refusals of this run still in the journal: read them now, so the delete below finds them (ADR-0020)
   systemctl start mkmg-rejects.service >/dev/null 2>&1
   runuser -u mkmg -- psql -qtA -d mkmg -v ON_ERROR_STOP=1 -v nonce="$NONCE%" <<'SQL' >/dev/null
-delete from actions_log where gw_id in (select gw_id from messages where env_from like :'nonce');
+-- an item without a file, made by this script, is not a message
+delete from messages where gw_id in (select gw_id from quarantine_items where path like '%/claude-verify-none');
+delete from actions_log where gw_id in (select gw_id from messages where env_from like :'nonce')
+  and gw_id not in (select gw_id from quarantine_items);
 delete from labels where gw_id in (select gw_id from recipients where address like :'nonce')
                       or gw_id in (select gw_id from messages where env_from like :'nonce');
-delete from messages where gw_id in (select gw_id from recipients where address like :'nonce')
-                        or env_from like :'nonce';
+delete from messages where (gw_id in (select gw_id from recipients where address like :'nonce')
+                        or env_from like :'nonce') and gw_id not in (select gw_id from quarantine_items);
 delete from ad_unknown where address like :'nonce';
 delete from rejects where sender like :'nonce' or recipient like :'nonce';
 delete from rule_versions where rule_id in (select id from rules where name like :'nonce');
@@ -505,26 +507,26 @@ T=$(csrf_of "$CJ" /objects/who)
 loc=$(curl -sk -b "$CJ" -o /dev/null -w '%{redirect_url}' -d "csrf=$T" --data-urlencode "name=$NONCE-who" "$CB/objects/who")
 gid=$(sed -n 's#.*/objects/who/\([0-9]*\).*#\1#p' <<<"$loc")
 curl -sk -b "$CJ" -o /dev/null -d "csrf=$T" -d action=add_item -d type=email --data-urlencode "value=$NONCE-web@example.org" "$CB/objects/who/$gid"
-# ADR-0019: the rule is created empty and built block by block, each step saved at once
+# ADR-0019, ADR-0028: the rule is created empty and off; its blocks are saved together by one Save
 loc=$(curl -sk -b "$CJ" -o /dev/null -w '%{redirect_url}' -d "csrf=$T" -d action=create --data-urlencode "name=$NONCE-rule" \
   -d direction=in "$CB/rules")
 rid=$(sed -n 's#.*[?&]id=\([0-9]*\).*#\1#p' <<<"$loc")
 [[ -n "$rid" ]] && ok "rule created in the web (empty)" || bad "rule create: '$loc'"
-c1=$(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d action=add -d "id=$rid" -d field=from \
-  --data-urlencode "name=$NONCE-who" "$CB/rules")
-c2=skip; [[ "$c1" == 303 && -n "$gid" ]] && \
-  c2=$(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d action=add -d "id=$rid" -d field=actions -d name=block "$CB/rules")
-c3=$(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d action=add -d "id=$rid" -d field=actions -d name=drop "$CB/rules")
-[[ "$c1 $c2 $c3" == "303 303 400" ]] && ok "From and the final action added; a second final action refused" || bad "rule blocks: $c1 $c2 $c3"
+rule_save() {  # version, then more fields
+  local ver=$1; shift
+  curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d action=save -d "id=$rid" -d "version=$ver" \
+    --data-urlencode "name=$NONCE-rule" -d direction=in --data-urlencode "from[]=$NONCE-who" "$@" "$CB/rules"
+}
+c1=$(rule_save 1 -d "actions[]=block"); c2=$(rule_save 1 -d enabled=1 -d "actions[]=accept"); c3=$(rule_save 2 -d "actions[]=block" -d "actions[]=drop")
+[[ "$c1 $c2 $c3" == "303 400 400" ]] && ok "From and the final action saved in one step; a stale page and a second final action refused" || bad "rule save: $c1 $c2 $c3"
 order=(-d "order[]=$rid"); for i in $(sqlv "select id from rules where id <> $rid order by priority desc, name;"); do order+=(-d "order[]=$i"); done
 c4=$(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d action=order "${order[@]}" "$CB/rules")
-c5=$(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d action=props -d "id=$rid" --data-urlencode "name=$NONCE-rule" \
-  -d direction=in -d enabled=1 "$CB/rules")
+c5=$(rule_save 2 -d enabled=1 -d "actions[]=block")
 [[ "$c5" == 303 && $(sqlv "select enabled from rules where id = $rid;") == t ]] && ok "new rule was off, turned on" || bad "rule on: $c5"
 [[ "$c4" == 303 && $(sqlv "select name from rules order by priority desc, name limit 1;") == "$NONCE-rule" ]] && ok "rule dragged to the top" || bad "rule order: $c4"
 body=$(sqlv "select body::text from rules where id = $rid;")
-grep -q "$NONCE-who" <<<"$body" && grep -q '"block"' <<<"$body" && [[ $(sqlv "select version from rules where id = $rid;") == 4 ]] \
-  && ok "rule keeps From and the action by name, version 4" || bad "rule body: $body"
+grep -q "$NONCE-who" <<<"$body" && grep -q '"block"' <<<"$body" && [[ $(sqlv "select version from rules where id = $rid;") == 3 ]] \
+  && ok "rule keeps From and the action by name, version 3" || bad "rule body: $body"
 [[ $(c_login "$CJA" claude-verify-audit "$CPW") == 303 ]] && ok "auditor signs in" || bad "auditor sign-in"
 TA=$(csrf_of "$CJA" /rules)
 code=$(curl -sk -b "$CJA" -o /dev/null -w '%{http_code}' -d "csrf=$TA" -d action=create --data-urlencode "name=$NONCE-audit" -d direction=in "$CB/rules")
@@ -1017,9 +1019,13 @@ labels=$(stat -c %C /var/lib/postfix /var/lib/postfix/postscreen_cache.lmdb | cu
 
 echo "== cleanup"
 cleanup && ok "stand restored" || bad "stand NOT restored (see above)"
-left=$(echo "select count(*) from messages m where env_from like :'nonce' or exists (select 1 from recipients r where r.gw_id = m.gw_id and r.address like :'nonce');" \
+left=$(echo "select count(*) from messages m where (env_from like :'nonce' or exists (select 1 from recipients r where r.gw_id = m.gw_id and r.address like :'nonce')) and not exists (select 1 from quarantine_items q where q.gw_id = m.gw_id);" \
   | runuser -u mkmg -- psql -qtA -d mkmg -v nonce="$NONCE%" 2>&1)
 [[ "$left" == 0 ]] && ok "test rows removed" || bad "test rows left: $left"
+kept=$(echo "select q.path from quarantine_items q join messages m using (gw_id) where m.env_from like :'nonce' and q.state = 'held';" \
+  | runuser -u mkmg -- psql -qtA -d mkmg -v nonce="$NONCE%")
+gone=$(while read -r f; do [[ -z "$f" || -f "$f" ]] || echo "$f"; done <<<"$kept" | wc -l)
+[[ -n "$kept" && "$gone" == 0 ]] && ok "the quarantine is kept: $(wc -l <<<"$kept") held messages of this run" || bad "quarantine after the run: files missing $gone"
 [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] && ok "ad.servers as before" || bad "ad.servers changed"
 echo "== result: $PASS passed, $FAIL failed"
 ((FAIL == 0))

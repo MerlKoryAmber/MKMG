@@ -46,17 +46,21 @@ def _write_rule(session: Session, row: Rule, r: dict[str, Any], actor: str, old:
     _audit(session, actor, "rule.set", r["name"], old, r)
 
 
-def save_rule(session: Session, data: dict[str, Any], actor: str, rule_id: int | None = None) -> Rule:
-    """Create (``rule_id`` None) or change a rule; renaming is allowed, names stay unique."""
+def check(session: Session, data: dict[str, Any], rule_id: int | None) -> dict[str, Any]:
+    """The rule in its stored form, or ``RuleError`` when the filter could not load it."""
     r = _norm_rule(data)
-    s = SettingsService(session)
-    prepare_rule(
-        rule_id, r["name"], 1, r["direction"], r["priority"], r["body"], _prepared_groups(session, s)
-    )
+    prepare_rule(rule_id, r["name"], 1, r["direction"], r["priority"], r["body"],
+                 _prepared_groups(session, SettingsService(session)))
     clash = session.scalars(select(Rule).where(Rule.name == r["name"])).first()
     if clash is not None and clash.id != rule_id:
         raise RuleError(f"a rule named {r['name']!r} already exists",
                         N_("A rule named {name} already exists"), name=r["name"])
+    return r
+
+
+def save_rule(session: Session, data: dict[str, Any], actor: str, rule_id: int | None = None) -> Rule:
+    """Create (``rule_id`` None) or change a rule; renaming is allowed, names stay unique."""
+    r = check(session, data, rule_id)
     if rule_id is None:
         row, old = Rule(name=r["name"], version=0), None
         session.add(row)
@@ -98,15 +102,6 @@ def reorder(session: Session, ids: list[int], actor: str, audit: bool = True) ->
     if audit and after != before:
         _audit(session, actor, "rule.order", N_("Order of rules"), {"order": before}, {"order": after})
     session.commit()
-
-
-def set_enabled(session: Session, rule_id: int, enabled: bool, actor: str) -> Rule:
-    row = session.get(Rule, rule_id)
-    if row is None:
-        raise RuleError("no such rule")
-    data = {**_rule_dict(row), **row.body, "enabled": enabled}
-    data.pop("body", None)
-    return save_rule(session, data, actor, rule_id)
 
 
 def delete_rule(session: Session, rule_id: int, actor: str) -> None:
@@ -208,41 +203,40 @@ def create_rule(session: Session, name: str, direction: str, actor: str) -> Rule
     return row
 
 
-def set_props(session: Session, rule_id: int, name: str, direction: str, enabled: bool, actor: str) -> Rule:
-    row = session.get(Rule, rule_id)
+def draft(row: Rule, name: str, direction: str, enabled: bool,
+          blocks: dict[str, list[str]]) -> dict[str, Any]:
+    """The rule as the page wants it. An action that is not a name (an old import) cannot be shown as an
+    object, so it is kept."""
+    old = _data(row)
+    out = {**old, "name": name.strip(), "direction": direction, "enabled": enabled,
+           **{f: list(dict.fromkeys(blocks.get(f) or [])) for f in FIELDS}}
+    out["actions"] = [a for a in old["actions"] if not isinstance(a, str)] + out["actions"]
+    return out
+
+
+def widening(row: Rule, new: dict[str, Any]) -> list[str]:
+    """What to ask before saving: the blocks of a rule that is on that turn into "any", or ``["all"]`` when
+    the rule would act on all mail of its direction. Empty: nothing to ask."""
+    old = _data(row)
+    if not (new["enabled"] and new["actions"]):
+        return []
+    blocks = FIELDS[:4]
+    if not any(new[f] for f in blocks):
+        return ["all"] if {**new, "name": ""} != {**old, "name": ""} else []
+    return [f for f in blocks if old["enabled"] and old[f] and not new[f]]
+
+
+def save_draft(session: Session, rule_id: int, version: int, new: dict[str, Any], actor: str) -> Rule:
+    """The whole rule in one step: one version, one audit line (owner 22.12.2026). ``version`` is the one the
+    page was opened with: what somebody else saved meanwhile is never overwritten."""
+    row = session.get(Rule, rule_id, with_for_update=True, populate_existing=True)
     if row is None:
         raise RuleError("no such rule")
-    return save_rule(session,
-                     {**_data(row), "name": name.strip(), "direction": direction, "enabled": enabled},
-                     actor, rule_id)
-
-
-def set_ref(session: Session, rule_id: int, field: str, name: str, add: bool, actor: str) -> Rule:
-    """Add an object (group or action) to a block of the rule, or take it out; saved at once (new version)."""
-    if field not in FIELDS:
-        raise RuleError("unknown part of a rule")
-    row = session.get(Rule, rule_id)
-    if row is None:
-        raise RuleError("no such rule")
-    data = _data(row)
-    names = data[field]
-    if add and name not in names:
-        names.append(name)
-    elif not add:
-        if name not in names:
-            return row
-        names.remove(name)
-    return save_rule(session, data, actor, rule_id)
-
-
-def clear_block(session: Session, rule_id: int, field: str, actor: str) -> Rule:
-    """"Any": take every object out of From, To, What or When in one step (one new version)."""
-    if field not in FIELDS[:4]:
-        raise RuleError("unknown part of a rule")
-    row = session.get(Rule, rule_id)
-    if row is None:
-        raise RuleError("no such rule")
-    return save_rule(session, {**_data(row), field: []}, actor, rule_id)
+    if row.version != version:
+        raise RuleError(f"rule {row.name!r} was changed meanwhile",
+                        N_("The rule was changed by someone else meanwhile. Nothing is saved: press Cancel "
+                           "to see the rule as it is now."))
+    return save_rule(session, new, actor, rule_id)
 
 
 def save_action(session: Session, name: str, type_: str, params: dict[str, Any], actor: str,

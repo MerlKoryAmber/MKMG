@@ -1,7 +1,7 @@
 """Mail Filter (ADR-0019): the rules on the left, the chosen rule on the right.
 
-The rule is built from objects: From / To (Who), What, When and Action objects. Every add or remove is
-saved at once (a new rule version and an audit line); the order is changed by dragging.
+The rule is built from objects: From / To (Who), What, When and Action objects. What is changed on the page
+waits for Save, which writes the whole rule at once; the order is changed by dragging.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from gw.web.core import actor, back, form, need, render, web
 
 router = APIRouter()
 QKIND_LABELS = {"spam": "Spam", "virus": "Virus", "attachment": "Attachment"}
-ANY = "*any*"  # the first choice of a block's list: no objects, matches any
+ANY = "*any*"  # a choice of a block's list: no objects, matches any
 ANY_LABELS = {"from": N_("Any sender"), "to": N_("Any recipient"), "what": N_("Any content"),
               "when": N_("Any time")}
 BLOCKS = (("from", "who", N_("From")), ("to", "who", N_("To")), ("what", "what", N_("What")),
@@ -98,31 +98,35 @@ def rule_view(r: Rule, objects: dict[str, dict[str, Any]], lang: str) -> dict[st
             "actions": [action_label(a, objects, lang) for a in body.get("actions") or []]}
 
 
-def _detail(session, r: Rule, objects: dict[str, dict[str, Any]], lang: str) -> dict[str, Any]:
-    """The blocks of the chosen rule: what it has, and what can still be added."""
+def _detail(session, r: Rule, objects: dict[str, dict[str, Any]], lang: str,
+            draft: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The blocks of the chosen rule: every object that is in it or can be added. ``draft``: what was sent and
+    not saved (an error or a question), shown instead of the saved rule."""
     from gw.web.pages_objects import describe
 
     groups = {g.name: g for g in session.scalars(select(ObjectGroup).order_by(ObjectGroup.name))}
-    body = r.body or {}
+    body = draft if draft is not None else r.body or {}
     blocks = []
-    has_final = any(_is_final(a, objects) for a in body.get("actions") or [])
     for field, kind, title in BLOCKS:
-        have = body.get(field) or []
+        have = list(body.get(field) or [])
         if field == "actions":
-            rows = [{"name": a if isinstance(a, str) else "", "text": action_label(a, objects, lang),
-                     "final": _is_final(a, objects),
-                     "builtin": not isinstance(a, str) or a in actions.BUILTIN}
-                    for a in have]
-            pool = [(n, tr(lbl, lang), "final") for n, (_d, lbl) in actions.BUILTIN.items() if not has_final]
-            pool += [(n, action_label(n, objects, lang), "object") for n in sorted(objects)]
+            names = have + [n for n in (*actions.BUILTIN, *sorted(objects)) if n not in have]
+            rows = [{"name": a if isinstance(a, str) else "", "label": action_label(a, objects, lang),
+                     "text": action_label(a, objects, lang), "final": _is_final(a, objects),
+                     "builtin": not isinstance(a, str) or a in actions.BUILTIN, "on": a in have}
+                    for a in names]
         else:
-            rows = [{"name": n, "text": "; ".join(describe(i.type, i.value, lang) for i in groups[n].items)
-                     if n in groups else "", "final": False} for n in have]
-            pool = [(n, n, "") for n, g in groups.items() if g.kind == kind]
+            names = [*have, *(n for n, g in groups.items() if g.kind == kind and n not in have)]
+            text = {n: "; ".join(describe(i.type, i.value, lang) for i in g.items) for n, g in groups.items()}
+            rows = [{"name": n, "label": n, "text": text.get(n, ""), "final": False, "builtin": False,
+                     "on": n in have} for n in names]
         blocks.append({"field": field, "kind": kind, "title": tr(title, lang), "rows": rows,
-                       "any": tr(ANY_LABELS[field], lang) if field in ANY_LABELS else "",
-                       "pool": [(n, label, grp) for n, label, grp in pool if n not in have]})
-    return {"rule": rule_view(r, objects, lang), "blocks": blocks}
+                       "count": len(have),
+                       "has_final": any(x["on"] and x["final"] for x in rows),
+                       "any": tr(ANY_LABELS[field], lang) if field in ANY_LABELS else ""})
+    form = {"name": r.name, "direction": r.direction, "enabled": r.enabled, "version": r.version,
+            **(draft or {})}
+    return {"rule": rule_view(r, objects, lang), "form": form, "blocks": blocks, "dirty": draft is not None}
 
 
 def _is_final(a: Any, objects: dict[str, dict[str, Any]]) -> bool:
@@ -132,15 +136,18 @@ def _is_final(a: Any, objects: dict[str, dict[str, Any]]) -> bool:
 
 
 def _page(request: Request, p, rule_id: int | None = None, status: int = 200, error: str = "",
-          preview=None, preview_text: str = "", open_new: bool = False):
+          preview=None, preview_text: str = "", open_new: bool = False,
+          draft: dict[str, Any] | None = None,
+          ask: dict[str, str] | None = None):
     with web(request).factory() as session:
         objects = _action_objects(session)
         rows = [rule_view(r, objects, p.language) for r in edit.ordered(session)]
         chosen = session.get(Rule, rule_id) if rule_id else None
-        detail = _detail(session, chosen, objects, p.language) if chosen is not None else None
+        detail = _detail(session, chosen, objects, p.language, draft) if chosen is not None else None
     return render(request, "rules.html", p, tr("Mail Filter", p.language), status=status, rules=rows,
                   detail=detail, chosen=rule_id if detail else None, editable=p.can("edit_rules"),
-                  any_value=ANY, error=error, preview=preview, preview_text=preview_text, open_new=open_new)
+                  any_value=ANY, error=error, preview=preview, preview_text=preview_text,
+                  open_new=open_new, ask=ask)
 
 
 @router.get("/rules")
@@ -161,11 +168,22 @@ def rule_page(request: Request, rule_id: int):
     return back(f"/rules?id={rule_id}")
 
 
+def _question(wide: list[str], lang: str) -> dict[str, str]:
+    if wide == ["all"]:
+        text = tr("Every block is set to any: the rule will work on all mail of its direction. Continue?",
+                  lang)
+    else:
+        text = tr("The rule is on. The blocks left without objects will mean: %(any)s. Continue?", lang) % {
+            "any": ", ".join(tr(ANY_LABELS[f], lang) for f in wide)}
+    return {"text": text, "token": ",".join(wide)}
+
+
 @router.post("/rules")
 async def rules_action(request: Request):
     p = need(request, "edit_rules")
     data = await form(request, p)
     rid = int(data["id"]) if str(data.get("id", "")).isdigit() else None
+    draft = None
     with web(request).factory() as session:
         try:
             act = data.get("action")
@@ -180,30 +198,29 @@ async def rules_action(request: Request):
                 return back(f"/rules?id={row.id}", "added")
             if rid is None:
                 raise RuleError("no such rule")
-            if act == "toggle":
-                edit.set_enabled(session, rid, data.get("enabled") == "1", actor(p))
-                return back(f"/rules?id={rid}", "saved")
             if act == "delete":
                 edit.delete_rule(session, rid, actor(p))
                 return back("/rules", "deleted")
-            if act == "props":
-                edit.set_props(session, rid, str(data.get("name", "")), str(data.get("direction", "")),
-                               data.get("enabled") == "1", actor(p))
-                return back(f"/rules?id={rid}", "saved")
-            if act == "add" and data.get("name") == ANY:
-                before = session.get(Rule, rid)
-                version = before.version if before is not None else 0
-                row = edit.clear_block(session, rid, str(data.get("field", "")), actor(p))
-                return back(f"/rules?id={rid}", "saved" if row.version != version else None)
-            if act in ("add", "remove"):
-                edit.set_ref(session, rid, str(data.get("field", "")), str(data.get("name", "")),
-                             act == "add", actor(p))
-                return back(f"/rules?id={rid}", "saved")
+            if act == "save":
+                row = session.get(Rule, rid)
+                if row is None or not str(data.get("version", "")).isdigit():
+                    raise RuleError("no such rule")
+                new = edit.draft(row, str(data.get("name", "")), str(data.get("direction", "")),
+                                 data.get("enabled") == "1",
+                                 {f: [str(x) for x in data.get(f"{f}[]", [])] for f in edit.FIELDS})
+                version = int(data["version"])
+                draft = {**new, "version": version}
+                wide = edit.widening(row, new)
+                if wide and row.version == version and data.get("confirmed") != ",".join(wide):
+                    edit.check(session, new, rid)  # an error first, the question after it
+                    return _page(request, p, rid, status=409, draft=draft, ask=_question(wide, p.language))
+                saved = edit.save_draft(session, rid, version, new, actor(p))
+                return back(f"/rules?id={rid}", "saved" if saved.version != version else None)
             raise RuleError("unknown request")
         except (RuleError, ValueError, KeyError) as exc:
             session.rollback()
             err = labels.error(exc, p.language)
-    return _page(request, p, rid, status=400, error=err)
+    return _page(request, p, rid, status=400, error=err, draft=draft)
 
 
 @router.get("/rules-export.yaml")

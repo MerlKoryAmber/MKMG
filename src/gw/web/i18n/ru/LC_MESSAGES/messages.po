@@ -3025,17 +3025,11 @@ msgstr "действий пока нет"
 msgid "the kind of a group (who / what / when / action) cannot change"
 msgstr "вид группы (кто / что / когда / действие) менять нельзя"
 
-msgid "unknown part of a rule"
-msgstr "неизвестная часть правила"
-
 msgid "unknown request"
 msgstr "неизвестный запрос"
 
 msgid "Action objects"
 msgstr "Объекты действий"
-
-msgid "Nothing more to add."
-msgstr "Добавить больше нечего."
 
 msgid "Create objects"
 msgstr "Создать объекты"
@@ -3600,20 +3594,6 @@ msgstr "Неверное имя в HELO"
 msgid "Added. This mailbox is not in the list from Active Directory: check the address."
 msgstr "Добавлено. Такого ящика нет в списке из Active Directory: проверьте адрес."
 
-msgid "Not saved yet"
-msgstr "Ещё не сохранено"
-
-msgid "Not added yet"
-msgstr "Ещё не добавлено"
-
-#, python-format
-msgid "The rule is on. Without this object the block means: %(any)s. Continue?"
-msgstr "Правило включено. Без этого объекта блок означает: %(any)s. Продолжить?"
-
-#, python-format
-msgid "The rule is on. All objects of the block will be removed, it will mean: %(any)s. Continue?"
-msgstr "Правило включено. Все объекты блока будут убраны, он будет означать: %(any)s. Продолжить?"
-
 msgid "An address has the form user@example.org; for a whole domain choose the type Domain"
 msgstr "Адрес пишется как user@example.org; для целого домена выберите тип «Домен»"
 
@@ -3698,9 +3678,6 @@ msgstr "изменились только порядок или повторы"
 msgid "Every block is set to any: the rule will work on all mail of its direction. Continue?"
 msgstr "Во всех блоках «любой»: правило будет действовать на всю почту своего направления. Продолжить?"
 
-msgid "The rule is on and every block is set to any: the action will work on all mail of its direction. Continue?"
-msgstr "Правило включено, во всех блоках «любой»: действие будет применяться ко всей почте своего направления. Продолжить?"
-
 msgid "part of the subject"
 msgstr "часть темы"
 
@@ -3755,3 +3732,25 @@ msgstr "Сохранить и удалить"
 #, python-format
 msgid "Records of messages are kept for %(num)d days, older ones are not in the numbers."
 msgstr "Записи о письмах хранятся (дней): %(num)d. Более старых в числах нет."
+
+msgid "Changes of the name, direction and blocks start to work after Save."
+msgstr "Изменения имени, направления и блоков начнут действовать после «Сохранить»."
+
+msgid "Not saved yet: mail is checked by the rule as it was"
+msgstr "Ещё не сохранено: почта проверяется по прежнему правилу"
+
+msgid "Save anyway"
+msgstr "Всё равно сохранить"
+
+msgid "Discard the changes"
+msgstr "Отбросить изменения"
+
+msgid "The changes of this rule are not saved and will be lost. Continue?"
+msgstr "Изменения правила не сохранены и пропадут. Продолжить?"
+
+#, python-format
+msgid "The rule is on. The blocks left without objects will mean: %(any)s. Continue?"
+msgstr "Правило включено. Блоки, оставшиеся без объектов, будут означать: %(any)s. Продолжить?"
+
+msgid "The rule was changed by someone else meanwhile. Nothing is saved: press Cancel to see the rule as it is now."
+msgstr "Правило тем временем изменил кто-то другой. Ничего не сохранено: нажмите «Отмена», чтобы увидеть правило, каким оно стало."

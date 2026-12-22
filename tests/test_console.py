@@ -9,7 +9,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import select
 
-from console_support import PASSWORD, add_users, csrf, login, make_client
+from console_support import PASSWORD, add_users, csrf, login, make_client, save_rule
 from gw.db.models import Audit, utcnow
 from gw.db.models_console import ConsoleUser, WebSession
 from gw.db.models_rules import Rule
@@ -154,11 +154,11 @@ def test_auditor_cannot_save_a_rule(app, session):
     assert r.status_code == 403
     assert session.scalars(select(Rule).where(Rule.name == "claude-x")).first() is None
     rid = session.scalars(select(Rule.id)).first()
-    r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": "actions",
-                                    "name": "drop"})
+    r = client.post("/rules", data={"csrf": token, "action": "save", "id": str(rid), "version": "1",
+                                    "name": "claude-x", "direction": "in", "actions[]": ["drop"]})
     assert r.status_code == 403
     page = client.get(f"/rules?id={rid}").text
-    assert 'value="add"' not in page and 'value="props"' not in page and "data-open=\"rule-new\"" not in page
+    assert 'id="rule-form"' not in page and "data-add" not in page and "data-take-out" not in page and "data-open=\"rule-new\"" not in page
 
 
 def test_rule_from_the_web_keeps_from_to_and_changes_mail(app, factory, session, monkeypatch, vault):
@@ -180,16 +180,12 @@ def test_rule_from_the_web_keeps_from_to_and_changes_mail(app, factory, session,
                                     "direction": "in"}, follow_redirects=False)
     assert r.status_code == 303
     rid = int(r.headers["location"].split("id=")[1].split("&")[0])
-    # an empty rule does nothing; it is built block by block, each step saved
-    for field, name in (("from", "claude-senders"), ("to", "claude-rcpts"), ("actions", "block")):
-        r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": field,
-                                        "name": name}, follow_redirects=False)
-        assert r.status_code == 303, r.text[:300]
+    # an empty rule does nothing; its blocks are filled on the page and saved in one step
+    r = save_rule(client, rid, add=[("from", "claude-senders"), ("to", "claude-rcpts"), ("actions", "block")])
+    assert r.status_code == 303 and "ok=saved" in r.headers["location"], r.text[:300]
     session.expire_all()
     assert session.get(Rule, rid).enabled is False  # a draft never touches mail
-    r = client.post("/rules", data={"csrf": token, "action": "props", "id": str(rid), "name": "claude-web-block",
-                                    "direction": "in", "enabled": "1"}, follow_redirects=False)
-    assert r.status_code == 303
+    assert save_rule(client, rid, enabled="1").status_code == 303
     # the new rule runs last: move it to the top
     from gw.rules import edit
 
@@ -199,24 +195,20 @@ def test_rule_from_the_web_keeps_from_to_and_changes_mail(app, factory, session,
     session.expire_all()
     rule = session.get(Rule, rid)
     assert rule.body["from"] == ["claude-senders"] and rule.body["to"] == ["claude-rcpts"]
-    assert rule.body["actions"] == ["block"] and rule.version == 5 and rule.enabled
+    assert rule.body["actions"] == ["block"] and rule.version == 3 and rule.enabled
     page = client.get(f"/rules?id={rid}").text
-    assert "claude-senders" in page and 'value="remove"' in page
+    assert "claude-senders" in page and "data-take-out" in page
     # the rule decides for the listed recipient only
     rc, sm = run(factory, monkeypatch, vault, b"Subject: s\n\nx\n",
                  env("u@example.local", "other@example.local", sender="x@bad.example"))
     assert rc == 0
     assert sm.rcpts() == [["other@example.local"]]
-    # remove: saved at once, a new version
-    client.post("/rules", data={"csrf": token, "action": "remove", "id": str(rid), "field": "from",
-                                "name": "claude-senders"})
+    assert save_rule(client, rid, remove=[("to", "claude-rcpts")], confirmed="to").status_code == 303
     session.expire_all()
-    assert session.get(Rule, rid).body["from"] == [] and session.get(Rule, rid).version == 6
+    assert session.get(Rule, rid).body["to"] == [] and session.get(Rule, rid).version == 4
     # a who group is not an action; an action object is not a sender
     for field, name in (("actions", "claude-senders"), ("from", "notify-admin")):
-        r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": field,
-                                        "name": name})
-        assert r.status_code == 400, (field, name)
+        assert save_rule(client, rid, add=[(field, name)]).status_code == 400, (field, name)
     # Action Objects deletes action objects only
     r = client.post("/objects/action", data={"csrf": token, "id": str(gid), "op": "delete"})
     assert r.status_code == 400
@@ -240,31 +232,28 @@ def test_any_is_a_choice_in_every_block(app, session):
         page = client.get(f"/rules?id={rid}").text
         out = {}
         for field in ("from", "to", "what", "when", "actions"):
-            block = page.split(f'id="block-{field}"')[1].split("</form>\n")
-            m = re.search(r'<select name="name" required.*?</select>', "".join(block).split('id="block-')[0], re.S)
-            out[field] = re.findall(r'<option value="([^"]*)">([^<]*)', m[0])[:2] if m else []
+            block = page.split(f'id="block-{field}"')[1].split("</select>")[0]
+            out[field] = re.findall(r'<option value="([^"]*)"( selected)?[^>]*>([^<]*)', block)[:2]
         return page, out
 
     page, got = lists()
-    assert got["to"][0] == ("*any*", "Any recipient") and got["what"][0] == ("*any*", "Any content")
-    assert got["from"] == [("", "Choose an object"), ("*any*", "Any sender (removes all objects from the block)")]
-    assert got["actions"][0] == ("", "Choose an action")
-    assert "Any time" in page and "Nothing: matches any" not in page
+    assert got["to"] == [("", "", "Choose an object"), ("*any*", " selected", "Any recipient")]
+    assert got["what"][1] == ("*any*", " selected", "Any content")
+    assert got["from"][1] == ("*any*", "", "Any sender (removes all objects from the block)")
+    assert got["actions"][0] == ("", "", "Choose an action") and got["actions"][1][0] != "*any*"
+    assert "Any time" in page
     warning = "the rule works on all mail"
-    # an empty choice changes nothing; "any" of an empty block neither
-    r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": "from", "name": ""})
-    assert r.status_code == 400
-    for field in ("to", "actions"):
-        r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": field,
-                                        "name": "*any*"}, follow_redirects=False)
-        assert r.status_code == (303 if field == "to" else 400)
+    # nothing changed: nothing is saved, and nothing says it was
+    r = save_rule(client, rid)
+    assert r.status_code == 303 and "ok=" not in r.headers["location"]
     session.expire_all()
     assert (session.get(Rule, rid).body, session.get(Rule, rid).version) == (before, version)
-    # two objects, one step, one version
-    r = client.post("/objects/who", data={"csrf": token, "name": "claude-two"}, follow_redirects=False)
-    client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": "from", "name": "claude-two"})
+    client.post("/objects/who", data={"csrf": token, "name": "claude-two"}, follow_redirects=False)
+    save_rule(client, rid, add=[("from", "claude-two")])
     assert warning not in client.get(f"/rules?id={rid}").text
-    client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": "from", "name": "*any*"})
+    # any: both objects go in one step, one version
+    row = session.get(Rule, rid)
+    save_rule(client, rid, **{"from[]": None}, confirmed="from" if row.body["what"] or row.body["when"] else "all")
     session.expire_all()
     row = session.get(Rule, rid)
     assert row.body == {**before, "from": []} and row.version == version + 2
@@ -283,8 +272,7 @@ def test_bad_rule_is_not_saved(app, session):
     rule = rule or session.scalars(select(Rule)).first()
     before = (dict(rule.body), rule.version)
     for name in ("claude-none", "bounce" if "bounce" not in rule.body["actions"] else "drop"):
-        r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rule.id), "field": "actions",
-                                        "name": name})
+        r = save_rule(client, rule.id, add=[("actions", name)])
         if name == "claude-none":
             assert r.status_code == 400 and "claude-none" in r.text
     session.expire_all()
@@ -418,8 +406,7 @@ def test_russian_admin_tabs_and_errors(app, session):
         assert word in page, word
     token = csrf(client, "/rules")
     rule = next(x for x in session.scalars(select(Rule)) if "block" in x.body["actions"])
-    r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rule.id), "field": "actions",
-                                    "name": "drop"})
+    r = save_rule(client, rule.id, add=[("actions", "drop")])
     assert r.status_code == 400 and "только одно финальное" in r.text and "only one final" not in r.text
     token = csrf(client, "/config/spam")
     r = client.post("/config/spam?tab=options", data={"csrf": token, "checks.spam": "on", "spam.max_size_kb": "512",

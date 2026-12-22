@@ -27,7 +27,7 @@
 
 <div class="actions rule-toolbar">
   {% if editable %}<button type="button" data-open="rule-new">{{ _("Add rule") }}</button>{% endif %}
-  <a class="btn ghost" href="/rules-export.yaml">{{ _("Export (YAML)") }}</a>
+  <a class="btn ghost" href="/rules-export.yaml" data-keeps-page>{{ _("Export (YAML)") }}</a>
   {% if editable %}<span class="field-hint">{{ _("To change the order, drag a rule by its number or use the arrows, then save the order. A new rule is added at the bottom.") }}</span>{% endif %}
 </div>
 <div class="rule-split">
@@ -68,28 +68,38 @@
   {% endif %}
 </section>
 
-<section class="rule-detail"{% if detail and editable %} data-rule-draft="{{ detail.rule.id }}"{% endif %}>
+<section class="rule-detail">
 {% if detail %}
-{% set r = detail.rule %}
+{% set r = detail.rule %}{% set f = detail.form %}
 {% set all_any = not (r["from"] or r.to or r.what or r.when) %}
+{% if editable %}
+<form method="post" action="/rules" id="rule-delete">{{ csrf_field() }}<input type="hidden" name="id" value="{{ r.id }}"><input type="hidden" name="action" value="delete"></form>
+<form method="post" action="/rules" id="rule-form" autocomplete="off"{% if detail.dirty %} data-dirty="1"{% endif %} data-leave="{{ _('The changes of this rule are not saved and will be lost. Continue?') }}" data-leave-label="{{ _('Discard the changes') }}">
+{{ csrf_field() }}<input type="hidden" name="id" value="{{ r.id }}"><input type="hidden" name="action" value="save"><input type="hidden" name="version" value="{{ f.version }}">
+<div class="order-bar rule-save">
+  {% if ask %}<div role="alert" data-ask><p>{{ ask.text }}</p>
+    <button type="submit" class="danger" name="confirmed" value="{{ ask.token }}">{{ _("Save anyway") }}</button>
+    <a class="btn ghost" href="/rules?id={{ r.id }}" data-discard>{{ _("Cancel") }}</a></div>
+  {% else %}<button type="submit">{{ _("Save") }}</button>
+  <a class="btn ghost{% if not detail.dirty %} hidden{% endif %}" href="/rules?id={{ r.id }}" data-discard>{{ _("Cancel") }}</a>
+  <span class="field-hint" data-when-saved{% if detail.dirty %} hidden{% endif %}>{{ _("Changes of the name, direction and blocks start to work after Save.") }}</span>
+  <span class="badge warn{% if not detail.dirty %} hidden{% endif %}" data-unsaved>{{ _("Not saved yet: mail is checked by the rule as it was") }}</span>{% endif %}
+</div>
+{% endif %}
 <div class="card rule-head">
   <div class="rule-title">
     <h2>{{ r.name }} <span class="muted">v{{ r.version }}</span>{% if not r.enabled %} <span class="badge">{{ _("Off") }}</span>{% endif %}</h2>
-    {% if editable %}<form method="post" action="/rules" class="inline">{{ csrf_field() }}<input type="hidden" name="id" value="{{ r.id }}"><input type="hidden" name="action" value="delete">
-      {{ confirm_button(_("Delete rule"), _("Delete the rule %(name)s? Its history stays in the audit log.", name=r.name), cls="small") }}</form>{% endif %}
+    {% if editable %}<button type="submit" form="rule-delete" class="danger small" data-confirm="{{ _('Delete the rule %(name)s? Its history stays in the audit log.', name=r.name) }}" data-confirm-label="{{ _('Delete rule') }}" data-danger="1">{{ _("Delete rule") }}</button>{% endif %}
   </div>
   {% if not r.enabled %}<p class="field-hint">{{ _("The rule is off: it does not touch mail. Turn it on when its blocks are ready.") }}</p>{% endif %}
   {% if r.enabled and r.actions and all_any %}<p><span class="badge warn">{{ _("Every block is set to any: the rule works on all mail of its direction.") }}</span></p>{% endif %}
   {% if editable %}
-  <form method="post" action="/rules" class="rule-props">
-    {{ csrf_field() }}<input type="hidden" name="id" value="{{ r.id }}"><input type="hidden" name="action" value="props">
-    <div class="field rp-name"><label for="rp-name">{{ _("Name") }}</label><input id="rp-name" type="text" name="name" value="{{ r.name }}" required maxlength="128"></div>
+  <div class="rule-props">
+    <div class="field rp-name"><label for="rp-name">{{ _("Name") }}</label><input id="rp-name" type="text" name="name" value="{{ f.name }}" required maxlength="128"></div>
     <div class="field"><label for="rp-dir">{{ _("Direction") }}</label><select id="rp-dir" name="direction" title="{{ _('Inbound: messages received on port 25 (from the internet). Outbound: port 26 (from our mail server). An inbound rule never sees outbound mail and vice versa.') }}">
-      {% for d in ("in", "out", "both") %}<option value="{{ d }}"{% if r.direction == d %} selected{% endif %}>{{ direction(d) }}</option>{% endfor %}</select></div>
-    <label class="check-row"><input type="checkbox" name="enabled" value="1"{% if r.enabled %} checked{% endif %}> {{ _("Rule is on") }}</label>
-    <button type="submit"{% if all_any and r.actions %} data-on-confirm="{{ _('Every block is set to any: the rule will work on all mail of its direction. Continue?') }}" data-on-label="{{ _('Save') }}"{% endif %}>{{ _("Save") }}</button>
-    <span class="badge warn hidden" data-unsaved>{{ _("Not saved yet") }}</span>
-  </form>
+      {% for d in ("in", "out", "both") %}<option value="{{ d }}"{% if f.direction == d %} selected{% endif %}>{{ direction(d) }}</option>{% endfor %}</select></div>
+    <label class="check-row"><input type="checkbox" name="enabled" value="1"{% if f.enabled %} checked{% endif %}> {{ _("Rule is on") }}</label>
+  </div>
   <p class="field-hint">{{ _("Inbound: messages received on port 25 (from the internet). Outbound: port 26 (from our mail server). An inbound rule never sees outbound mail and vice versa.") }}</p>
   {% else %}
   <p>{{ direction(r.direction) }} · {% if r.enabled %}{{ _("On") }}{% else %}{{ _("Off") }}{% endif %}</p>
@@ -97,7 +107,7 @@
 </div>
 <div class="rule-blocks">
 {% for b in detail.blocks %}
-<div class="card rule-block{% if b.field == 'actions' %} wide{% endif %}" id="block-{{ b.field }}">
+<div class="card rule-block{% if b.field == 'actions' %} wide{% endif %}" id="block-{{ b.field }}" data-block>
   <h2>{{ b.title }}</h2>
   {% if b.field == "from" %}<p class="field-hint">{{ _("Senders: the envelope sender (MAIL FROM), not the From: header. Who objects; any of them matches. Empty: any sender.") }}</p>
   {% elif b.field == "to" %}<p class="field-hint">{{ _("Recipients: the envelope recipient (RCPT TO). The decision is made for every recipient separately. Empty: any recipient.") }}</p>
@@ -106,40 +116,32 @@
   {% else %}<p class="field-hint">{{ _("Changes to the message run first, then the final action. One final action per rule. Own actions are made in Action Objects.") }}</p>{% endif %}
   <table class="grid">
     <tbody>
-    {% for row in b.rows %}
-    <tr><td>{% if row.builtin %}{{ row.text }}{% else %}<span class="mono">{{ row.name }}</span>{% endif %}{% if row.final %} <span class="badge warn">{{ _("final") }}</span>{% endif %}
+    {% for row in b.rows if row.on or editable %}
+    <tr data-object="{{ row.name }}"{% if row.final %} data-final="1"{% endif %}{% if not row.on %} class="hidden"{% endif %}><td>{% if row.builtin %}{{ row.text }}{% else %}<span class="mono">{{ row.name }}</span>{% endif %}{% if row.final %} <span class="badge warn">{{ _("final") }}</span>{% endif %}
       {% if not row.builtin and row.text and row.text != row.name %}<div class="field-hint">{{ row.text }}</div>{% endif %}</td>
-      <td class="row-tools">{% if editable and row.name %}<form method="post" action="/rules" class="inline">{{ csrf_field() }}
-        <input type="hidden" name="id" value="{{ r.id }}"><input type="hidden" name="action" value="remove">
-        <input type="hidden" name="field" value="{{ b.field }}"><input type="hidden" name="name" value="{{ row.name }}">
-        <button type="submit" class="ghost small"{% if r.enabled and b.any and b.rows|length == 1 %} data-confirm="{{ _('The rule is on. Without this object the block means: %(any)s. Continue?', any=b.any) }}" data-confirm-label="{{ _('Remove') }}" data-danger="1"{% endif %} title="{{ _('Remove from the rule') }}" aria-label="{{ _('Remove from the rule') }}">×</button></form>{% endif %}</td></tr>
-    {% else %}
-    <tr class="empty"><td colspan="2" class="{% if b.any %}any{% else %}muted{% endif %}">{{ b.any or _("No actions: the rule does nothing.") }}</td></tr>
+      <td class="row-tools">{% if editable and row.name %}<input type="hidden" name="{{ b.field }}[]" value="{{ row.name }}"{% if not row.on %} disabled{% endif %}>
+        <button type="button" class="ghost small" data-take-out title="{{ _('Remove from the rule') }}" aria-label="{{ _('Remove from the rule') }}">×</button>{% endif %}</td></tr>
     {% endfor %}
+    <tr class="empty{% if b.count %} hidden{% endif %}"><td colspan="2" class="{% if b.any %}any{% else %}muted{% endif %}">{{ b.any or _("No actions: the rule does nothing.") }}</td></tr>
     </tbody>
   </table>
   {% if editable %}
-  {% if b.pool or (b.any and b.rows) %}
-  <form method="post" action="/rules" class="rule-add">{{ csrf_field() }}
-    <input type="hidden" name="id" value="{{ r.id }}"><input type="hidden" name="action" value="add"><input type="hidden" name="field" value="{{ b.field }}">
-    <select name="name" required aria-label="{{ _('Object to add') }}">
-    {%- if b.any and not b.rows %}<option value="{{ any_value }}">{{ b.any }}</option>
-    {%- else %}<option value="">{% if b.any %}{{ _("Choose an object") }}{% else %}{{ _("Choose an action") }}{% endif %}</option>
-    {%- if b.any %}<option value="{{ any_value }}">{{ _("%(any)s (removes all objects from the block)", any=b.any) }}</option>{% endif %}{% endif %}
+  <div class="rule-add">
+    <select data-add-list aria-label="{{ _('Object to add') }}">
+    <option value="">{% if b.any %}{{ _("Choose an object") }}{% else %}{{ _("Choose an action") }}{% endif %}</option>
+    {%- if b.any %}<option value="{{ any_value }}"{% if not b.count %} selected{% endif %} data-empty="{{ b.any }}" data-filled="{{ _('%(any)s (removes all objects from the block)', any=b.any) }}">{% if b.count %}{{ _("%(any)s (removes all objects from the block)", any=b.any) }}{% else %}{{ b.any }}{% endif %}</option>{% endif %}
     {%- if b.field == "actions" %}
-      {%- for grp, title in (("final", _("Final actions (built in)")), ("object", _("Action objects"))) %}{% set opts = b.pool|selectattr(2, "equalto", grp)|list %}
-      {%- if opts %}<optgroup label="{{ title }}">{% for n, label, g in opts %}<option value="{{ n }}">{{ label }}</option>{% endfor %}</optgroup>{% endif %}{% endfor %}
-    {%- else %}{% for n, label, g in b.pool %}<option value="{{ n }}">{{ label }}</option>{% endfor %}{% endif %}</select>
-    <button type="submit" class="small"{% if r.enabled and b.any and b.rows %} data-any-value="{{ any_value }}" data-any-label="{{ _('Remove') }}" data-any-confirm="{{ _('The rule is on. All objects of the block will be removed, it will mean: %(any)s. Continue?', any=b.any) }}"{% elif r.enabled and all_any and b.field == "actions" %} data-confirm="{{ _('The rule is on and every block is set to any: the action will work on all mail of its direction. Continue?') }}" data-confirm-label="{{ _('Add') }}" data-danger="1"{% endif %}>{{ _("Add") }}</button>
-    <span class="badge warn hidden" data-unsaved>{{ _("Not added yet") }}</span>
-  </form>
-  {% if b.pool %}<p class="field-hint"><a href="/objects/{{ b.kind }}">{{ _("Create objects") }}</a></p>{% endif %}
-  {% endif %}
-  {% if not b.pool %}<p class="field-hint">{{ _("Nothing more to add.") }} <a href="/objects/{{ b.kind }}">{{ _("Create objects") }}</a></p>{% endif %}
+      {%- for fin, title in ((true, _("Final actions (built in)")), (false, _("Action objects"))) %}
+      <optgroup label="{{ title }}">{% for o in b.rows if o.name and o.final == fin %}<option value="{{ o.name }}"{% if o.final %} data-final="1"{% endif %}{% if o.on or (o.final and b.has_final) %} hidden disabled{% endif %}>{{ o.label }}</option>{% endfor %}</optgroup>{% endfor %}
+    {%- else %}{% for o in b.rows %}<option value="{{ o.name }}"{% if o.on %} hidden disabled{% endif %}>{{ o.label }}</option>{% endfor %}{% endif %}</select>
+    <button type="button" class="small" data-add>{{ _("Add") }}</button>
+  </div>
+  <p class="field-hint"><a href="/objects/{{ b.kind }}">{{ _("Create objects") }}</a></p>
   {% endif %}
 </div>
 {% endfor %}
 </div>
+{% if editable %}</form>{% endif %}
 {% else %}
 <div class="card"><p class="muted">{{ _("Choose a rule on the left to see and change it, or add a new one.") }}</p></div>
 {% endif %}

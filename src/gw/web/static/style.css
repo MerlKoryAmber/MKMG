@@ -267,6 +267,11 @@ table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light
 .toast.gone { opacity: 0; transform: translateY(8px); pointer-events: none; }
 .rule-list tr.selected td { background: var(--surface-2); }
 .rule-block table.grid td.row-tools { width: 1%; white-space: nowrap; text-align: right; }
+/* Save of the rule stays in sight while its blocks are changed */
+.rule-save { position: sticky; top: calc(var(--topbar-h) + 6px); z-index: 4; flex-wrap: wrap; background: var(--surface); }
+body.dev-on .rule-save { top: calc(var(--topbar-h) + 43px); }
+.rule-save .field-hint { margin: 0; }
+.rule-save [data-ask] p { margin: 0 0 8px; }
 .rule-add { display: flex; gap: 8px; margin-top: 8px; }
 .rule-add select { flex: 1; min-width: 0; }
 [data-unsaved] { align-self: center; white-space: nowrap; }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 import subprocess
 
@@ -62,3 +63,32 @@ def csrf(client: TestClient, path: str = "/dashboard") -> str:
     m = re.search(r'name="csrf" value="([^"]+)"', page)
     assert m, f"no csrf token on {path}"
     return m.group(1)
+
+
+def rule_form(client: TestClient, rule_id: int) -> dict:
+    """The form of a rule as the browser would send it: hidden objects are disabled, so they do not go."""
+    page = client.get(f"/rules?id={rule_id}").text
+    text = page.split('id="rule-form"')[1].split("</form>")[0]
+    out: dict = {}
+    for tag in re.findall(r"<input[^>]*>", text):
+        if " disabled" in tag or ('type="checkbox"' in tag and " checked" not in tag):
+            continue
+        name = html.unescape(re.search(r'name="([^"]*)"', tag)[1])
+        value = html.unescape(re.search(r'value="([^"]*)"', tag)[1])
+        if name.endswith("[]"):
+            out.setdefault(name, []).append(value)
+        else:
+            out[name] = value
+    out["direction"] = re.search(r'<option value="(\w+)" selected>', text.split('name="direction"')[1])[1]
+    return out
+
+
+def save_rule(client: TestClient, rule_id: int, add=(), remove=(), **props):
+    """Change the open rule and press Save. ``add`` / ``remove``: (block, object); a value of None is not sent."""
+    data = rule_form(client, rule_id)
+    for field, name in add:
+        data.setdefault(f"{field}[]", []).append(name)
+    for field, name in remove:
+        data[f"{field}[]"].remove(name)
+    data.update(props)
+    return client.post("/rules", data={k: v for k, v in data.items() if v is not None}, follow_redirects=False)
