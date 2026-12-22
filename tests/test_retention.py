@@ -60,7 +60,7 @@ def rows(session, table):
 def test_old_records_go_with_everything_that_belongs_to_them(db):
     add(db, "gw-new", 89, "deleted", 80)
     add(db, "gw-old", 91, "deleted", 80)
-    assert retention.count(db, retention.MESSAGES, 90, NOW) == 1
+    assert retention.count(db, retention.MESSAGES, now=NOW) == 1
     assert retention.purge(db, NOW) == {retention.MESSAGES: 1, retention.ACTIONS: 0}
     assert left(db) == {"gw-new"}
     assert [rows(db, t) for t in (Recipient, Verdict, RuleHit, QuarantineItem)] == [1, 1, 1, 1]
@@ -88,7 +88,7 @@ def test_never_younger_than_two_queue_lifetimes(db):
     s.set("tracking.message_days", 7, "test")
     for days in (8, 11, 13):
         add(db, f"gw-{days}", days, outcome="deferred")
-    assert retention.count(db, retention.MESSAGES, 7, NOW) == 1
+    assert retention.count(db, retention.MESSAGES, now=NOW) == 1
     retention.purge(db, NOW)
     assert left(db) == {"gw-8", "gw-11"}
     s.set("queue.lifetime_days", 60, "test")
@@ -96,6 +96,90 @@ def test_never_younger_than_two_queue_lifetimes(db):
     add(db, "gw-123", 123)
     retention.purge(db, NOW)
     assert left(db) == {"gw-8", "gw-11", "gw-121"}
+
+
+def test_a_message_on_hold_in_the_queue_keeps_its_record(db):
+    add(db, "gw-hold", 1000)
+    db.scalars(select(Recipient)).one().status = "held"
+    db.commit()
+    retention.purge(db, NOW)
+    assert left(db) == {"gw-hold"}
+
+
+def test_actions_stay_while_a_retry_may_need_them(db):
+    """mail.side finds in them that a notice was sent: without it a retry would send a second one."""
+    s = SettingsService(db)
+    s.set("queue.lifetime_days", 30, "test")
+    s.set("tracking.action_days", 7, "test")
+    act(db, "gw-61", 61, "bcc")
+    act(db, "gw-63", 63, "bcc")
+    retention.purge(db, NOW)
+    assert db.scalars(select(ActionLog.gw_id)).all() == ["gw-61"]
+
+
+def test_every_batch_is_a_transaction_of_its_own(db, monkeypatch):
+    monkeypatch.setattr(retention, "BATCH", 3)
+    for i in range(7):
+        add(db, f"gw-{i}", 100)
+    real, calls = db.execute, []
+
+    def execute(q, *a, **k):
+        if q.is_delete:
+            calls.append(q)
+            if len(calls) == 3:
+                raise RuntimeError("claude-test")
+        return real(q, *a, **k)
+
+    monkeypatch.setattr(db, "execute", execute)
+    with pytest.raises(RuntimeError):
+        retention.purge(db, NOW)
+    db.rollback()
+    assert len(left(db)) == 1  # two batches are done
+
+
+def test_a_message_that_came_into_use_after_the_choice_stays(db, monkeypatch):
+    add(db, "gw-1", 100, "deleted", 90)
+    real = db.execute
+
+    def execute(q, *a, **k):
+        if q.is_delete:  # chosen, not deleted yet: now it is held
+            db.scalars(select(QuarantineItem)).one().state = "held"
+            db.flush()
+        return real(q, *a, **k)
+
+    monkeypatch.setattr(db, "execute", execute)
+    assert retention.purge(db, NOW)[retention.MESSAGES] == 0  # and the loop ends
+    assert left(db) == {"gw-1"}
+
+
+def test_nothing_deleted_in_a_batch_ends_the_loop(db, monkeypatch):
+    add(db, "gw-1", 100)
+    real, calls = db.execute, []
+
+    def execute(q, *a, **k):
+        if not q.is_delete:
+            return real(q, *a, **k)
+        calls.append(q)
+        assert len(calls) < 3, "endless loop"
+        return type("R", (), {"rowcount": 0})()
+
+    monkeypatch.setattr(db, "execute", execute)
+    assert retention.purge(db, NOW)[retention.MESSAGES] == 0
+
+
+def test_forgotten_labels_do_not_come_back(db):
+    from gw.db.models import Audit
+    from gw.model import labels
+
+    for i, days in enumerate((3, 1, 3)):
+        add(db, f"gw-{i}", 5, "deleted", days)
+        act(db, f"gw-{i}", days, "delete")
+    db.add(ActionLog(at=NOW - timedelta(days=3), actor="portal:u@example.local", action="delete", gw_id="gw-0",
+                     detail="spam; item 9"))
+    db.add(Audit(at=NOW - timedelta(days=2), actor="web:claude-test", action="model.forget", object="console"))
+    db.commit()
+    labels.collect(db)
+    assert {(x.gw_id, x.source) for x in db.scalars(select(Label))} == {("gw-0", "portal"), ("gw-1", "console")}
 
 
 def test_many_records_in_batches(db, monkeypatch):
@@ -174,10 +258,11 @@ def client(engine, session, vault, tmp_path):
     return c
 
 
-def save(client, key, value, **more):
-    page = client.get("/config?tab=options").text
+def save(client, key, value, tab="", **more):
+    url = f"/config/{tab}?tab=options" if tab else "/config?tab=options"
+    page = client.get(url).text
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
-    return client.post("/config?tab=options", data={"csrf": csrf, key: value, **more}, follow_redirects=False)
+    return client.post(url, data={"csrf": csrf, key: value, **more}, follow_redirects=False)
 
 
 @pytest.mark.parametrize("key", [retention.MESSAGES, retention.ACTIONS])
@@ -198,6 +283,24 @@ def test_a_shorter_term_is_asked_about(client, session, key):
     assert len(left(session)) == 3  # the page itself deletes nothing
 
 
+@pytest.mark.parametrize("typed", ["+30", "3_0", " 30 "])
+def test_the_question_cannot_be_typed_around(client, session, typed):
+    add(session, "gw-1", 60)
+    assert save(client, retention.MESSAGES, typed).status_code == 200
+    session.expire_all()
+    assert SettingsService(session).get(retention.MESSAGES) == 90
+
+
+def test_a_shorter_queue_lifetime_is_asked_about_too(client, session):
+    s = SettingsService(session)
+    s.set(retention.MESSAGES, 7, "test")
+    s.set("queue.lifetime_days", 30, "test")
+    add(session, "gw-1", 40)
+    r = save(client, "queue.lifetime_days", "5", tab="mailproxy")
+    assert r.status_code == 200 and "maintenance: 1." in r.text
+    assert save(client, "queue.lifetime_days", "20", tab="mailproxy").status_code == 303  # two of 20 cover it
+
+
 def test_nothing_to_ask(client, session):
     add(session, "gw-1", 60)
     add(session, "gw-very-old", 500)
@@ -215,10 +318,10 @@ def test_nothing_to_ask(client, session):
 def test_the_statistics_say_when_the_period_is_longer_than_the_term(client, session):
     note = "Records of messages are kept for"
     assert note not in client.get("/stats?days=90").text
-    SettingsService(session).set(retention.MESSAGES, 10, "test")
+    SettingsService(session).set(retention.MESSAGES, 10, "test")  # in force: 12, two queue lifetimes and 2 days
     for url in ("/stats?days=30", "/stats/sender?days=30", "/config/spam?tab=kam&days=30",
                 "/config/spam?tab=model&days=30"):
-        assert note + " 10 days" in client.get(url).text, url
+        assert note + " 12 days" in client.get(url).text, url
         assert note not in client.get(url.replace("30", "7")).text, url
 
 

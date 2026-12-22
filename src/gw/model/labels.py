@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from gw.db.models import Message, Verdict
+from gw.db.models import Audit, Message, Verdict
 from gw.db.models_model import Label
 from gw.db.models_rules import ActionLog
 from gw.model import features as feat
@@ -39,9 +39,15 @@ def collect(session: Session) -> Collected:
         .where(ActionLog.action.in_(tuple(LABEL_OF)), ActionLog.actor != "system",
                ActionLog.detail.like("spam;%"), ActionLog.gw_id.is_not(None))
         .order_by(ActionLog.id)).all()
+    # "Delete these labels" on the Model tab is for good: what was done before it does not come back
+    forgotten = dict(session.execute(select(Audit.object, func.max(Audit.at))
+                                     .where(Audit.action == "model.forget").group_by(Audit.object)).all())
     latest: dict[str, tuple[str, str, object]] = {}
     for a in acts:
-        latest[a.gw_id] = (LABEL_OF[a.action], source_kind(a.actor), a.at)
+        kind = source_kind(a.actor)
+        if kind in forgotten and a.at <= forgotten[kind]:
+            continue
+        latest[a.gw_id] = (LABEL_OF[a.action], kind, a.at)
     ids = list(latest)
     have = {lb.gw_id: lb for i in range(0, len(ids), 1000)  # a query takes a limited number of parameters
             for lb in session.scalars(select(Label).where(Label.gw_id.in_(ids[i:i + 1000])))}

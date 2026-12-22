@@ -13,7 +13,7 @@ from fastapi import APIRouter, Request
 from gw import rootreq
 from gw.i18n import N_, tr
 from gw.mail import dkim_sign, dnsbl_catalog, retention
-from gw.settings import REGISTRY, SettingsService
+from gw.settings import REGISTRY, SettingError, SettingsService
 from gw.settings.validators import items
 from gw.web import labels, pages_kam, pages_model, setting_forms
 from gw.web.core import actor, back, form, need, render, web
@@ -287,17 +287,26 @@ def _catalog(svc: SettingsService, lang: str) -> list[dict[str, Any]]:
 
 
 def _shorter_term(session, posted: dict[str, str], data: dict, lang: str) -> dict[str, Any] | None:
-    """A shorter term deletes records for good: say how many and ask (ADR-0026)."""
-    for key, question in (
-        (retention.MESSAGES, N_("Records of messages to be deleted at the next daily maintenance: %(num)d.")),
-        (retention.ACTIONS, N_("Records of actions to be deleted at the next daily maintenance: %(num)d.")),
+    """A shorter term deletes records for good: say how many and ask (ADR-0026). The queue lifetime counts
+    too: no record goes before two of them."""
+    of_messages = N_("Records of messages to be deleted at the next daily maintenance: %(num)d.")
+    for key, records, question in (
+        (retention.MESSAGES, retention.MESSAGES, of_messages),
+        ("queue.lifetime_days", retention.MESSAGES, of_messages),
+        (retention.ACTIONS, retention.ACTIONS,
+         N_("Records of actions to be deleted at the next daily maintenance: %(num)d.")),
     ):
-        value, d = str(posted.get(key, "")).strip(), REGISTRY[key]
-        if not value.isdecimal() or not d.min <= int(value) <= d.max or data.get("confirmed") == value:
-            continue  # not posted, refused by the registry anyway, or already confirmed
-        shorter = int(value) < SettingsService(session).get(key)
-        if shorter and (n := retention.count(session, key, int(value))):
-            return {"key": key, "value": value, "label": tr(d.label, lang),
+        if key not in posted:
+            continue
+        try:
+            value = REGISTRY[key].coerce(posted[key])
+        except SettingError:
+            continue  # the registry refuses it when saving
+        if data.get("confirmed") == str(value):
+            continue
+        n = retention.count(session, records, **{"days" if key == records else "lifetime": value})
+        if n > retention.count(session, records):
+            return {"key": key, "value": value, "label": tr(REGISTRY[key].label, lang),
                     "text": tr(question, lang) % {"num": n}}
     return None
 

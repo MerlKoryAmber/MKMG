@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, aliased
 
 from gw import rootreq
 from gw.db.models import Message, Verdict
-from gw.mail import sa_rules
+from gw.mail import retention, sa_rules
 from gw.settings import SettingsService
 from gw.settings.validators import items
 from gw.web import labels
@@ -76,7 +76,7 @@ def view(session: Session, days: int, data_dir: str) -> dict[str, Any]:
                          "checked": _date(st.get("checked_at")), "error": st.get("error")})
     waiting = any(r.get("state") == "pending" for r in rootreq.recent(data_dir, 1))
     return {"mode": mode, "channels": channels, "waiting": waiting, "periods": PERIODS,
-            "keep_days": SettingsService(session).get("tracking.message_days"),
+            "keep_days": retention.effective_days(session),
             "compare": compare(session, days if days in PERIODS else 7)}
 
 

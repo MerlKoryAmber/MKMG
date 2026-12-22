@@ -7,33 +7,46 @@ from datetime import datetime, timedelta
 from sqlalchemy import ColumnElement, and_, delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from gw.db.models import Message, utcnow
+from gw.db.models import Message, Recipient, utcnow
 from gw.db.models_rules import ActionLog, QuarantineItem
 from gw.settings import SettingsService
 
 MESSAGES, ACTIONS = "tracking.message_days", "tracking.action_days"
-MARGIN = timedelta(days=2)
+MARGIN = 2  # days
 BATCH = 1000
 
 
-def _old_messages(session: Session, days: int, now: datetime) -> ColumnElement[bool]:
-    """Past its time, and the mail itself is neither in the quarantine nor possibly still in the queue: a
-    message may wait for the filter one queue lifetime and for the next hop another one."""
-    lifetime = timedelta(days=SettingsService(session).get("queue.lifetime_days"))
-    lately = and_(QuarantineItem.state == "released", QuarantineItem.changed_at >= now - lifetime - MARGIN)
-    in_use = select(QuarantineItem.id).where(
+def effective_days(session: Session, key: str = MESSAGES, days: int | None = None,
+                   lifetime: int | None = None) -> int:
+    """The term in force. A message may wait for the filter one queue lifetime and for the next hop another
+    one; until then a retry needs its record, and the actions (``mail.side``: which notices were sent)."""
+    s = SettingsService(session)
+    days = s.get(key) if days is None else days
+    lifetime = s.get("queue.lifetime_days") if lifetime is None else lifetime
+    return max(days, 2 * lifetime + MARGIN)
+
+
+def _where(session: Session, key: str, now: datetime, days: int | None = None,
+           lifetime: int | None = None) -> ColumnElement[bool]:
+    before = now - timedelta(days=effective_days(session, key, days, lifetime))
+    if key == ACTIONS:
+        return ActionLog.at < before
+    # past its time, and the mail itself is neither in the quarantine nor on hold nor released just now
+    lifetime = lifetime or SettingsService(session).get("queue.lifetime_days")
+    back = now - timedelta(days=lifetime + MARGIN)
+    lately = and_(QuarantineItem.state == "released", QuarantineItem.changed_at >= back)
+    in_quarantine = select(QuarantineItem.id).where(
         QuarantineItem.gw_id == Message.gw_id, or_(QuarantineItem.state == "held", lately)).exists()
-    return (Message.received_at < now - max(timedelta(days=days), 2 * lifetime + MARGIN)) & ~in_use
+    on_hold = select(Recipient.id).where(
+        Recipient.gw_id == Message.gw_id, Recipient.status == "held").exists()
+    return and_(Message.received_at < before, ~in_quarantine, ~on_hold)
 
 
-def _where(session: Session, key: str, days: int, now: datetime) -> ColumnElement[bool]:
-    return _old_messages(session, days, now) if key == MESSAGES else ActionLog.at < now - timedelta(days=days)
-
-
-def count(session: Session, key: str, days: int, now: datetime | None = None) -> int:
-    """How many records a term of ``days`` would delete."""
+def count(session: Session, key: str, days: int | None = None, lifetime: int | None = None,
+          now: datetime | None = None) -> int:
+    """How many records would be deleted (with another term or another queue lifetime)."""
     table = Message if key == MESSAGES else ActionLog
-    where = _where(session, key, days, now or utcnow())
+    where = _where(session, key, now or utcnow(), days, lifetime)
     return session.scalar(select(func.count()).select_from(table).where(where)) or 0
 
 
@@ -45,11 +58,10 @@ def purge(session: Session, now: datetime | None = None) -> dict[str, int]:
 
     now = now or utcnow()
     labels.collect(session)
-    svc = SettingsService(session)
     done = {}
     for key, column, order in ((MESSAGES, Message.gw_id, Message.received_at),
                                (ACTIONS, ActionLog.id, ActionLog.at)):
-        where = _where(session, key, svc.get(key), now)
+        where = _where(session, key, now)
         done[key] = 0
         while ids := list(session.scalars(select(column).where(where).order_by(order).limit(BATCH))):
             # the condition again: whatever changed since the choice, a record in use stays
