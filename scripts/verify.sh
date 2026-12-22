@@ -38,6 +38,9 @@ ORIG_DNSBL=$(setting dnsbl.sites); ORIG_DNSBL_T=$(setting dnsbl.threshold); ORIG
 ORIG_KAM=$(setting kam.mode); ORIG_KAM_SCORES=$(setting kam.scores); ORIG_KAM_T=$(setting kam.timeout_seconds)
 ORIG_DMARC=$(setting dmarc.check); ORIG_SPF_ACT=$(setting spf.fail_action)
 ORIG_MODEL_SHADOW=$(setting model.shadow); ORIG_MODEL_PATH=$(setting model.path)
+ORIG_ADMIN=$(setting notify.admin_address); ORIG_HOUR=$(setting notify.report_hour); ORIG_BK_MAIL=$(setting notify.backup)
+ORIG_DAILY=$(setting notify.daily_report); STATE_BAK=$(mktemp -d /root/claude-verify-state.XXXXXX)
+cp -p /var/lib/mkmg/report-day /var/lib/mkmg/last-backup.json "$STATE_BAK/" 2>/dev/null  # with owner and mode
 ORIG_LEARN=$(setting learn.enabled); ORIG_LEARN_NETS=$(setting learn.networks); LEARN_PORT=$(setting learn.port)
 LEARN_MAXID=$(runuser -u mkmg -- psql -qtA -d mkmg -c "select coalesce(max(id), 0) from labels" 2>/dev/null)
 LEARN_MAXID=${LEARN_MAXID:-0}
@@ -107,6 +110,15 @@ cleanup() {
     [[ "$(setting dnsbl.sites)" == "$ORIG_DNSBL" && "$(setting dnsbl.threshold)" == "$ORIG_DNSBL_T" \
        && "$(setting dnsbl.mark_threshold)" == "$ORIG_DNSBL_M" ]] \
       || problems+=("dnsbl.sites / threshold / mark_threshold are not '$ORIG_DNSBL' / $ORIG_DNSBL_T / $ORIG_DNSBL_M")
+    $MKMG settings set notify.admin_address "$ORIG_ADMIN" --actor claude-verify >/dev/null 2>&1
+    $MKMG settings set notify.report_hour "$ORIG_HOUR" --actor claude-verify >/dev/null 2>&1
+    $MKMG settings set notify.backup "$ORIG_BK_MAIL" --actor claude-verify >/dev/null 2>&1
+    $MKMG settings set notify.daily_report "$ORIG_DAILY" --actor claude-verify >/dev/null 2>&1
+    rm -f /var/lib/mkmg/report-day /var/lib/mkmg/last-backup.json
+    cp -p "$STATE_BAK"/* /var/lib/mkmg/ 2>/dev/null; rm -rf "$STATE_BAK"
+    [[ "$(setting notify.admin_address)" == "$ORIG_ADMIN" && "$(setting notify.report_hour)" == "$ORIG_HOUR" \
+       && "$(setting notify.backup)" == "$ORIG_BK_MAIL" && "$(setting notify.daily_report)" == "$ORIG_DAILY" ]] \
+      || problems+=("notify.admin_address / report_hour / backup / daily_report are not as before the run")
     $MKMG settings set spf.fail_action "$ORIG_SPF_ACT" --actor claude-verify >/dev/null 2>&1
     $MKMG settings set dmarc.check "$ORIG_DMARC" --actor claude-verify >/dev/null 2>&1
     [[ "$(setting spf.fail_action)" == "$ORIG_SPF_ACT" && "$(setting dmarc.check)" == "$ORIG_DMARC" ]] \
@@ -398,7 +410,8 @@ runuser -u mkmg -- psql -qtA -d mkmg -v a="gw-vold$$" -v b="gw-vheld$$" <<<"dele
 rep=""
 for _ in $(seq 1 60); do rep=$(grep -l '^Subject: Quarantine report' $(grep -rl -- "$NONCE-spamlink" "$SINK" 2>/dev/null) 2>/dev/null | head -1); [[ -n "$rep" ]] && break; sleep 1; done
 [[ -n "$rep" ]] && ok "daily report in the sink" || bad "no daily report"
-token=$(grep -o 'https://quarantine.example.local/quarantine/[^ ]*' "$rep" 2>/dev/null | head -1 | sed 's#.*/quarantine/##')
+# the report also lists what earlier runs left in the quarantine: only the link of this run's message is used
+token=$(grep -A6 -- "$NONCE-spamlink" "$rep" 2>/dev/null | grep -o 'https://quarantine.example.local/quarantine/[^ ]*' | head -1 | sed 's#.*/quarantine/##')
 code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/quarantine/$token")
 [[ "$code" == 200 ]] && ok "link page opens (GET 200)" || bad "link page: $code"
 [[ $(q_items spam held) -eq 1 ]] && ok "GET changed nothing" || bad "GET changed the item"
@@ -1009,6 +1022,25 @@ out=$($MKMG backup run --dir "$BK" --keep-days 1 2>&1) && b=$(ls -d "$BK"/mkmg-*
   && $MKMG backup check "$b" >/dev/null && [[ "$(stat -c %a "$BK")" == "700" && "$(stat -c %a "$b/db.dump")" == "600" ]] \
   && ok "backup written and checked (700/600): $(cut -c1-90 <<<"$out")" || bad "backup: $out"
 rm -rf "$BK"
+# ADR-0027: mail to the administrator (the sink takes it)
+systemctl is-enabled --quiet mkmg-report.timer && systemctl is-active --quiet mkmg-report.timer \
+  && ok "mkmg-report.timer enabled and active" || bad "mkmg-report.timer not active"
+rm -f /var/lib/mkmg/report-day
+for kv in "notify.admin_address=$NONCE-adm@example.org" notify.report_hour=0 notify.daily_report=on notify.backup=error; do
+  $MKMG settings set "${kv%%=*}" "${kv#*=}" --actor claude-verify >/dev/null
+done
+report_log() { journalctl -u mkmg-report.service -n 5 -o cat --no-pager | grep '^daily report' | tail -1; }
+systemctl start mkmg-report.service; f=$(sink_file "$NONCE-adm@example.org"); body=$(tr -s ' ' < "${f:-/dev/null}")
+grep -q '^Auto-Submitted: auto-generated' <<<"$body" && grep -qE '^ (Messages|Писем) [0-9]+' <<<"$body" \
+  && grep -qE '^ (Disk|Диск) / [0-9]+%' <<<"$body" && ! grep -qE 'cannot be read|Not checked|не удалось прочитать|Не проверено' <<<"$body" \
+  && ok "daily report in the sink: $(report_log)" || bad "daily report: file '$f', $(report_log)"
+systemctl start mkmg-report.service; second=$(report_log); sleep 3
+[[ "$second" == *"already sent today"* && $(grep -rl -- "$NONCE-adm@example.org" "$SINK" | wc -l) -eq 1 ]] \
+  && ok "the report goes once a day" || bad "second start: $second"
+$MKMG settings set notify.admin_address "$NONCE-bkp@example.org" --actor claude-verify >/dev/null
+out=$($MKMG backup run --dir /proc/claude-verify-none --keep-days 1 2>&1); rc=$?
+f=$(sink_file "$NONCE-bkp@example.org"); [[ $rc -eq 1 && -n "$f" ]] \
+  && ok "a failed backup: exit 1 and a mail to the administrator" || bad "failed backup: exit $rc, mail '$f': $out"
 labels=$(for d in quarantine metrics model tls requests; do stat -c %C "/var/lib/mkmg/$d" | cut -d: -f3; done | sort -u)
 [[ "$labels" == "mkmg_var_lib_t" ]] && semodule -l | grep -qw mkmg \
   && ok "SELinux: module mkmg, quarantine/metrics/model/tls/requests labelled mkmg_var_lib_t" || bad "SELinux label or module: $labels"
@@ -1018,14 +1050,16 @@ labels=$(stat -c %C /var/lib/postfix /var/lib/postfix/postscreen_cache.lmdb | cu
 [[ "$labels" == postfix_data_t ]] && ok "SELinux: Postfix data labelled postfix_data_t" || bad "SELinux: Postfix data: $labels"
 
 echo "== cleanup"
+held_of_run() { echo "select q.path from quarantine_items q join messages m using (gw_id) where m.env_from like :'nonce' and q.state = 'held' and q.path not like '%/claude-verify-none' order by 1;" \
+  | runuser -u mkmg -- psql -qtA -d mkmg -v nonce="$NONCE%"; }
+held_before=$(held_of_run)
 cleanup && ok "stand restored" || bad "stand NOT restored (see above)"
 left=$(echo "select count(*) from messages m where (env_from like :'nonce' or exists (select 1 from recipients r where r.gw_id = m.gw_id and r.address like :'nonce')) and not exists (select 1 from quarantine_items q where q.gw_id = m.gw_id);" \
   | runuser -u mkmg -- psql -qtA -d mkmg -v nonce="$NONCE%" 2>&1)
 [[ "$left" == 0 ]] && ok "test rows removed" || bad "test rows left: $left"
-kept=$(echo "select q.path from quarantine_items q join messages m using (gw_id) where m.env_from like :'nonce' and q.state = 'held';" \
-  | runuser -u mkmg -- psql -qtA -d mkmg -v nonce="$NONCE%")
+kept=$(held_of_run)
 gone=$(while read -r f; do [[ -z "$f" || -f "$f" ]] || echo "$f"; done <<<"$kept" | wc -l)
-[[ -n "$kept" && "$gone" == 0 ]] && ok "the quarantine is kept: $(wc -l <<<"$kept") held messages of this run" || bad "quarantine after the run: files missing $gone"
+[[ -n "$kept" && "$kept" == "$held_before" && "$gone" == 0 ]] && ok "the quarantine is kept: $(wc -l <<<"$kept") held messages of this run" || bad "quarantine: held before the cleanup $(grep -c . <<<"$held_before"), after $(grep -c . <<<"$kept"), files missing $gone"
 [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] && ok "ad.servers as before" || bad "ad.servers changed"
 echo "== result: $PASS passed, $FAIL failed"
 ((FAIL == 0))

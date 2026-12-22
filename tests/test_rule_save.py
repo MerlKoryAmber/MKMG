@@ -117,3 +117,45 @@ def test_an_action_the_page_cannot_name_is_kept(client, starter, rule):
     starter.commit()
     assert save_rule(client, rule, add=[("to", "claude-b")]).status_code == 303
     assert state(starter, rule)[4]["actions"] == [old, "accept"]
+
+
+def test_the_same_form_sent_twice_is_not_a_conflict(client, starter, rule):
+    form = {**rule_form(client, rule), "name": "claude-twice"}
+    for _ in range(2):
+        r = client.post("/rules", data=form, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"].endswith("ok=saved")
+    assert state(starter, rule)[3] == 3
+
+
+def test_a_save_without_changes_says_nothing_and_makes_no_version(client, starter, rule):
+    before = state(starter, rule)
+    r = save_rule(client, rule)
+    assert r.status_code == 303 and "ok=" not in r.headers["location"] and state(starter, rule) == before
+
+
+def test_the_order_saved_meanwhile_stays(client, starter, rule):
+    from gw.rules import edit
+
+    row = starter.get(Rule, rule)
+    new = edit.draft(row, "claude-late", "in", True, {"from": ["claude-a"], "actions": ["accept"]})
+    edit.reorder(starter, [rule] + [r.id for r in edit.ordered(starter) if r.id != rule], "test")
+    top = starter.get(Rule, rule).priority
+    assert top != new["priority"]
+    assert edit.save_draft(starter, rule, row.version, new, "test").priority == top
+
+
+def test_enter_is_not_the_answer_to_the_question(client, rule):
+    page = save_rule(client, rule, remove=[("from", "claude-a")]).text.split('id="rule-form"')[1]
+    first = page[page.index('<button type="submit"'):].split(">")[0]
+    assert "confirmed" not in first and 'name="confirmed"' in page
+
+
+def test_an_old_action_keeps_its_place_and_a_blank_name_is_said_in_words(client, starter, rule):
+    row = starter.get(Rule, rule)
+    old = {"type": "header", "field": "X-Claude", "value": "1"}
+    row.body = {**row.body, "actions": ["accept", old]}
+    starter.commit()
+    before = state(starter, rule)
+    assert save_rule(client, rule).status_code == 303 and state(starter, rule) == before
+    r = save_rule(client, rule, name="   ")
+    assert r.status_code == 400 and "Give the rule a name" in r.text and "{&#39;" not in r.text

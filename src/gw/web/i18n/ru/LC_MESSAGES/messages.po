@@ -1013,9 +1013,6 @@ msgstr "Ничего не найдено."
 msgid "Nothing was saved: correct the marked fields."
 msgstr "Ничего не сохранено: исправьте отмеченные поля."
 
-msgid "Now"
-msgstr "Сейчас"
-
 msgid "Object"
 msgstr "Объект"
 
@@ -1903,13 +1900,6 @@ msgstr "Для этого селектора ключа ещё нет."
 
 msgid "Transports"
 msgstr "Маршруты"
-
-msgid ""
-"Where rule notices addressed to the administrator go (for example the outbound virus rule). Empty: such "
-"notices are not sent."
-msgstr ""
-"Куда уходят уведомления правил для администратора (например, правила «вирус в исходящих»). Пусто — такие "
-"уведомления не отправляются."
 
 msgid "bits"
 msgstr "бит"
@@ -3754,3 +3744,172 @@ msgstr "Правило включено. Блоки, оставшиеся без
 
 msgid "The rule was changed by someone else meanwhile. Nothing is saved: press Cancel to see the rule as it is now."
 msgstr "Правило тем временем изменил кто-то другой. Ничего не сохранено: нажмите «Отмена», чтобы увидеть правило, каким оно стало."
+
+msgid "Where the daily report, the result of a backup and rule notices addressed to the administrator go (for example the outbound virus rule). Empty: none of them is sent."
+msgstr "Куда идут ежедневный отчёт, результат резервного копирования и уведомления правил для администратора (например, правило о вирусе в исходящей почте). Пусто: ничего из этого не отправляется."
+
+msgid "Sender of mail to the administrator"
+msgstr "Отправитель писем администратору"
+
+msgid "Address the daily report and the backup messages come from. Empty: as for the quarantine report."
+msgstr "С какого адреса приходят ежедневный отчёт и письма о резервных копиях. Пусто: как у отчёта карантина."
+
+msgid "Daily report to the administrator"
+msgstr "Ежедневный отчёт администратору"
+
+msgid "Mail of the previous day, the queue, the quarantine and the state of the server; what needs attention comes first (stopped services, a long queue, a full disk, failed updates and backups)."
+msgstr "Почта за прошлые сутки, очередь, карантин и состояние сервера. Сначала то, что требует внимания: остановленные службы, длинная очередь, заполненный диск, неудачные обновления и резервные копии."
+
+msgid "Hour of the daily report"
+msgstr "Час ежедневного отчёта"
+
+msgid "Report a disk that is full by"
+msgstr "Сообщать о диске, заполненном на"
+
+msgid "The daily report says that a disk needs attention when this much of it is used."
+msgstr "Ежедневный отчёт отметит диск как требующий внимания, когда занята такая его часть."
+
+msgid "Mail about backups"
+msgstr "Письма о резервных копиях"
+
+msgid "Send the result of every backup, only of a failed one, or none."
+msgstr "Присылать результат каждого резервного копирования, только неудачного или не присылать."
+
+msgid "Always"
+msgstr "Всегда"
+
+msgid "Only when it failed"
+msgstr "Только при ошибке"
+
+msgid "Never"
+msgstr "Никогда"
+
+msgid "Daily report sent by hand"
+msgstr "Ежедневный отчёт отправлен вручную"
+
+msgid "Set the administrator address first."
+msgstr "Сначала укажите адрес администратора."
+
+#, python-format
+msgid "The report is not sent: %(error)s"
+msgstr "Отчёт не отправлен: %(error)s"
+
+msgid "Send the daily report now"
+msgstr "Отправить ежедневный отчёт сейчас"
+
+msgid "To the administrator address, also when the daily report is off: a way to try the address."
+msgstr "На адрес администратора, даже если ежедневный отчёт выключен: так можно проверить адрес."
+
+msgid "Uptime"
+msgstr "Работает без перезагрузки"
+
+msgid "Load (1, 5, 15 minutes)"
+msgstr "Нагрузка (1, 5, 15 минут)"
+
+msgid "Memory used"
+msgstr "Занято памяти"
+
+#, python-format
+msgid "Service %(name)s: %(state)s"
+msgstr "Служба %(name)s: %(state)s"
+
+#, python-format
+msgid "The last run of %(name)s failed (%(time)s)"
+msgstr "Последний запуск %(name)s закончился ошибкой (%(time)s)"
+
+#, python-format
+msgid "The mail queue cannot be read: %(error)s"
+msgstr "Не удалось прочитать очередь почты: %(error)s"
+
+#, python-format
+msgid "Deferred messages: %(num)d, the limit is %(limit)d"
+msgstr "Отложенных писем: %(num)d, порог — %(limit)d"
+
+#, python-format
+msgid "Disk %(path)s is %(num)d%% full"
+msgstr "Диск %(path)s заполнен на %(num)d%%"
+
+#, python-format
+msgid "%(name)s are not updated: %(error)s"
+msgstr "%(name)s не обновляются: %(error)s"
+
+#, python-format
+msgid "The list of mailboxes from Active Directory is out of date: %(time)s"
+msgstr "Список ящиков из Active Directory устарел: %(time)s"
+
+#, python-format
+msgid "The last download from Active Directory failed: %(error)s"
+msgstr "Последняя загрузка из Active Directory не удалась: %(error)s"
+
+msgid "Mail of the day"
+msgstr "Почта за сутки"
+
+msgid "Deferred messages"
+msgstr "Отложенные письма"
+
+msgid "Server"
+msgstr "Сервер"
+
+#, python-format
+msgid "Disk %(path)s"
+msgstr "Диск %(path)s"
+
+msgid "free"
+msgstr "свободно"
+
+msgid "Needs attention"
+msgstr "Требует внимания"
+
+#, python-format
+msgid "Daily report for %(day)s"
+msgstr "Ежедневный отчёт за %(day)s"
+
+msgid "Backup completed"
+msgstr "Резервная копия создана"
+
+msgid "Backup FAILED"
+msgstr "ОШИБКА резервного копирования"
+
+msgid "0 to 23, in the time zone for rules. The report is sent during this hour; if it could not be sent, it is tried again every hour."
+msgstr "От 0 до 23, в часовом поясе правил. Отчёт уходит в течение этого часа; если отправить не удалось, попытка повторяется каждый час."
+
+msgid "The report is handed over to the mail service."
+msgstr "Отчёт передан почтовой службе."
+
+msgid "Rule updates"
+msgstr "Обновление правил"
+
+msgid "Mailbox list"
+msgstr "Список ящиков"
+
+#, python-format
+msgid "Not checked: %(part)s (%(error)s)"
+msgstr "Не проверено: %(part)s (%(error)s)"
+
+#, python-format
+msgid "The state of %(name)s cannot be read"
+msgstr "Состояние %(name)s не удалось прочитать"
+
+msgid "Last successful backup"
+msgstr "Последняя удачная резервная копия"
+
+#, python-format
+msgid "No successful backup for more than a day, the last one: %(time)s"
+msgstr "Больше суток нет удачной резервной копии, последняя: %(time)s"
+
+#, python-format
+msgid "The last backup failed (%(time)s)"
+msgstr "Последнее резервное копирование закончилось ошибкой (%(time)s)"
+
+#, python-format
+msgid "Disk %(path)s cannot be read"
+msgstr "Диск %(path)s не удалось прочитать"
+
+msgid "Now"
+msgstr "Сейчас"
+
+msgid "The new order of the rules is not saved and will be lost. Continue?"
+msgstr "Новый порядок правил не сохранён и пропадёт. Продолжить?"
+
+msgid "Give the rule a name"
+msgstr "Введите название правила"

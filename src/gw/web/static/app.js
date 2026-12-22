@@ -68,8 +68,14 @@
     ruleForm.querySelector("[data-discard]").classList.toggle("hidden", !dirty);
     ruleForm.querySelector("[data-when-saved]").hidden = dirty;
   }
-  function leaveQuestion() {
-    return {dataset: {confirm: ruleForm.dataset.leave, confirmLabel: ruleForm.dataset.leaveLabel, danger: "1"}};
+  // what would be lost: the open rule, the dragged order, or null. "form" / "link" is what the user goes on with
+  var orderForm = document.getElementById("rule-order");
+  function leaveQuestion(form, link) {
+    var lost = null;
+    if (form !== ruleForm && !(link && link.hasAttribute("data-discard")) && ruleDirty()) { lost = ruleForm; }
+    else if (orderForm && form !== orderForm && !orderForm.classList.contains("hidden") &&
+             !(link && link.hasAttribute("data-discard-order"))) { lost = orderForm; }
+    return lost && {dataset: {confirm: lost.dataset.leave, confirmLabel: lost.dataset.leaveLabel, danger: "1"}};
   }
   if (ruleForm) {
     ruleForm.querySelectorAll("[data-block]").forEach(syncBlock);
@@ -95,10 +101,11 @@
   document.addEventListener("click", function (ev) {
     var a = ev.target.closest ? ev.target.closest("a[href]") : null;
     if (!a || ev.defaultPrevented || ev.button || ev.ctrlKey || ev.metaKey || ev.shiftKey || a.target ||
-        a.hasAttribute("data-discard") || a.hasAttribute("data-keeps-page") ||
-        a.getAttribute("href").charAt(0) === "#" || !ruleDirty()) { return; }
+        a.hasAttribute("data-keeps-page") || a.getAttribute("href").charAt(0) === "#") { return; }
+    var q = leaveQuestion(null, a);
+    if (!q) { return; }
     ev.preventDefault();
-    var q = leaveQuestion().dataset;
+    q = q.dataset;
     confirmDialog("", q.confirm, q.confirmLabel, true).then(function (yes) { if (yes) { location.href = a.href; } });
   });
 
@@ -129,7 +136,7 @@
     var form = ev.target;
     var btn = ev.submitter || form.querySelector("[data-confirm]");
     var src = btn && btn.dataset && btn.dataset.confirm ? btn : (form.dataset.confirm ? form : null);
-    if (!src && form !== ruleForm && ruleDirty()) { src = leaveQuestion(); }
+    if (!src) { src = leaveQuestion(form, null); }
     if (!src || form.dataset.confirmed === "1") { return; }
     ev.preventDefault();
     confirmDialog(src.dataset.confirmTitle || "", src.dataset.confirm, src.dataset.confirmLabel || "OK",
@@ -209,6 +216,7 @@
     var head = table.tHead ? table.tHead.rows[0] : table.rows[0];
     var body = table.tBodies[0];
     if (!head || !body || body.rows.length < 2) { return; }
+    if (!table.tHead && head.cells[0].tagName !== "TH") { return; }  // no headings: the first row is data
     Array.prototype.forEach.call(head.cells, function (th, col) {
       if (!th.textContent.trim() || th.querySelector("input") || th.colSpan > 1) { return; }
       th.classList.add("sortable");

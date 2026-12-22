@@ -33,11 +33,11 @@
 <div class="rule-split">
 <section class="rule-list">
   {% if editable %}
-  <form method="post" action="/rules" id="rule-order" class="order-bar hidden">
+  <form method="post" action="/rules" id="rule-order" class="order-bar hidden" data-leave="{{ _('The new order of the rules is not saved and will be lost. Continue?') }}" data-leave-label="{{ _('Discard the changes') }}">
     {{ csrf_field() }}<input type="hidden" name="action" value="order">{% if chosen %}<input type="hidden" name="id" value="{{ chosen }}">{% endif %}
     <span>{{ _("The order has changed.") }}</span>
     <button type="submit" class="small">{{ _("Save order") }}</button>
-    <a class="btn ghost small" href="/rules{% if chosen %}?id={{ chosen }}{% endif %}">{{ _("Cancel") }}</a>
+    <a class="btn ghost small" href="/rules{% if chosen %}?id={{ chosen }}{% endif %}" data-discard-order>{{ _("Cancel") }}</a>
   </form>{% endif %}
   <div class="table-wrap">
   <table class="grid rule-order"{% if editable %} data-reorder="rule-order"{% endif %}>
@@ -77,13 +77,14 @@
 <form method="post" action="/rules" id="rule-form" autocomplete="off"{% if detail.dirty %} data-dirty="1"{% endif %} data-leave="{{ _('The changes of this rule are not saved and will be lost. Continue?') }}" data-leave-label="{{ _('Discard the changes') }}">
 {{ csrf_field() }}<input type="hidden" name="id" value="{{ r.id }}"><input type="hidden" name="action" value="save"><input type="hidden" name="version" value="{{ f.version }}">
 <div class="order-bar rule-save">
-  {% if ask %}<div role="alert" data-ask><p>{{ ask.text }}</p>
+  {% if ask %}<button type="submit" class="hidden" tabindex="-1" aria-hidden="true"></button>{# Enter in a field asks again, it is not the answer #}
+  <div role="alert" data-ask><p>{{ ask.text }}</p>
     <button type="submit" class="danger" name="confirmed" value="{{ ask.token }}">{{ _("Save anyway") }}</button>
     <a class="btn ghost" href="/rules?id={{ r.id }}" data-discard>{{ _("Cancel") }}</a></div>
   {% else %}<button type="submit">{{ _("Save") }}</button>
   <a class="btn ghost{% if not detail.dirty %} hidden{% endif %}" href="/rules?id={{ r.id }}" data-discard>{{ _("Cancel") }}</a>
   <span class="field-hint" data-when-saved{% if detail.dirty %} hidden{% endif %}>{{ _("Changes of the name, direction and blocks start to work after Save.") }}</span>
-  <span class="badge warn{% if not detail.dirty %} hidden{% endif %}" data-unsaved>{{ _("Not saved yet: mail is checked by the rule as it was") }}</span>{% endif %}
+  <span class="badge warn{% if not detail.dirty %} hidden{% endif %}" role="status" data-unsaved>{{ _("Not saved yet: mail is checked by the rule as it was") }}</span>{% endif %}
 </div>
 {% endif %}
 <div class="card rule-head">

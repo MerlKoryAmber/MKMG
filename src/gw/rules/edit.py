@@ -48,6 +48,8 @@ def _write_rule(session: Session, row: Rule, r: dict[str, Any], actor: str, old:
 
 def check(session: Session, data: dict[str, Any], rule_id: int | None) -> dict[str, Any]:
     """The rule in its stored form, or ``RuleError`` when the filter could not load it."""
+    if not str(data.get("name") or "").strip():
+        raise RuleError(N_("Give the rule a name"))
     r = _norm_rule(data)
     prepare_rule(rule_id, r["name"], 1, r["direction"], r["priority"], r["body"],
                  _prepared_groups(session, SettingsService(session)))
@@ -210,7 +212,9 @@ def draft(row: Rule, name: str, direction: str, enabled: bool,
     old = _data(row)
     out = {**old, "name": name.strip(), "direction": direction, "enabled": enabled,
            **{f: list(dict.fromkeys(blocks.get(f) or [])) for f in FIELDS}}
-    out["actions"] = [a for a in old["actions"] if not isinstance(a, str)] + out["actions"]
+    names = [a for a in old["actions"] if isinstance(a, str)]
+    out["actions"] = (old["actions"] if out["actions"] == names  # not touched: the order stays too
+                      else [a for a in old["actions"] if not isinstance(a, str)] + out["actions"])
     return out
 
 
@@ -232,7 +236,10 @@ def save_draft(session: Session, rule_id: int, version: int, new: dict[str, Any]
     row = session.get(Rule, rule_id, with_for_update=True, populate_existing=True)
     if row is None:
         raise RuleError("no such rule")
+    new = {**new, "priority": row.priority}  # the order is saved apart and does not raise the version
     if row.version != version:
+        if check(session, new, rule_id) == _rule_dict(row):
+            return row  # the same form sent twice (a double click, "Back" and Save again): saved already
         raise RuleError(f"rule {row.name!r} was changed meanwhile",
                         N_("The rule was changed by someone else meanwhile. Nothing is saved: press Cancel "
                            "to see the rule as it is now."))
