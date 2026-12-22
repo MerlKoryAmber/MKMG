@@ -155,6 +155,8 @@ def render_main(ms: MailSettings, hostname: str) -> str:
         ("mynetworks", " ".join(ms.trusted_networks) or "127.0.0.0/8"),
         # relay and next hops; an empty next hop parks mail in the queue (defer_transports)
         ("relay_domains", " ".join(ms.relay_domains)),
+        # exactly the listed domains: by default Postfix adds all their subdomains, past the recipient check
+        ("parent_domain_matches_subdomains", "debug_peer_list, fast_flush_domains, smtpd_access_maps"),
         ("relay_recipient_maps", ""),
         ("relay_transport", f"relay:{ms.inbound_next_hop}" if ms.inbound_next_hop else "relay"),
         # a route for one domain also uses the relay transport: parked with it while no inbound next hop

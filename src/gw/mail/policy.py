@@ -3,6 +3,7 @@
 Decides at RCPT time, before the message is accepted, from the database only (AD is not asked here):
 
 * gateway database unreachable                        → ``450 4.3.0`` (both ports);
+* inbound, an address of the gateway host itself (``<postmaster>``, ``root@[ip]``) → ``550 5.7.1``;
 * inbound (port 25), address in the mailbox list      → ``DUNNO`` (accept);
 * list never downloaded or older than ad.max_list_age_hours → ``450 4.4.3``;
 * address not in the list, first asked before the latest successful download → ``550 5.1.1``;
@@ -42,6 +43,7 @@ DB_DOWN = "450 4.3.0 Mail system temporarily unavailable, try again later"
 LIST_STALE = "450 4.4.3 <{rcpt}>: Recipient check temporarily unavailable, try again later"
 NOT_YET = "450 4.2.0 <{rcpt}>: Recipient not yet known, try again later"
 NO_MAILBOX = "550 5.1.1 <{rcpt}>: Recipient address rejected: no such mailbox"
+LOCAL = "550 5.7.1 <{rcpt}>: Relay access denied"
 RATE_LIMITED = "450 4.7.1 Too many messages from {domain} this minute, try again later"
 RATE_WINDOW = 60.0
 SEEN_KEEP = 10000  # message instances remembered (one count per message)
@@ -121,7 +123,11 @@ class Policy:
             return DB_DOWN
         if attrs.get("server_port") == OUTBOUND_PORT:
             return self._rate(attrs)
-        if rcpt.rpartition("@")[2].lower() not in self.state.domains:
+        domain = rcpt.rpartition("@")[2].lower().rstrip(".") if "@" in rcpt else ""
+        # Postfix takes these as local (mydestination, its own IP): nobody outside writes to root of this host
+        if domain in ("", "localhost") or domain.startswith("["):
+            return LOCAL.format(rcpt=rcpt)
+        if domain not in self.state.domains:
             return DUNNO  # not ours: reject_unauth_destination decides
         action = self._recipient(rcpt) if self.state.check_on else DUNNO
         if action != DUNNO:

@@ -217,6 +217,9 @@ def test_policy_check_off_accepts(factory, tmp_path):
 def test_policy_foreign_domain_and_outbound_port_skip_check(factory, tmp_path):
     p, _, _ = _policy(factory, tmp_path)
     assert p.decide(rcpt("x@other.org")) == DUNNO
+    for local in ("postmaster", "root@localhost", "root@LOCALHOST.", "root@[10.0.0.5]", "root%localhost", "root@"):
+        assert p.decide(rcpt(local)).startswith("550 5.7.1"), local
+        assert p.decide(rcpt(local, port="26")) == DUNNO  # the hosts inside may write to it
     assert p.decide(rcpt("someone@example.local", port="26")) == DUNNO
     assert p.decide({"protocol_state": "DATA"}) == DUNNO
 
@@ -302,6 +305,7 @@ def test_apply_restores_backup_when_check_fails(tmp_path):
     (etc / "main.cf").write_text("old main\n")
 
     def run(cmd, **_):
+        assert cmd[0] != "postalias"  # rejected files: nothing else is touched
         return type("R", (), {"returncode": 1 if cmd[:2] == ["postfix", "check"] else 0, "stderr": "bad"})()
 
     ok, text = postfix.apply({"main.cf": "new\n", "master.cf": "m\n", postfix.HEADER_CHECKS: "h\n"},
@@ -393,6 +397,8 @@ def test_only_table_types_that_el10_has():
     main = _params(postfix.render_main(_ms(), "mx.example.local"))
     assert main["postscreen_cache_map"].startswith("lmdb:") and main["address_verify_map"].startswith("lmdb:")
     assert main["alias_maps"] == main["alias_database"] == "lmdb:/etc/aliases"
+    assert main["default_database_type"] == "lmdb"
+    assert "relay_domains" not in main["parent_domain_matches_subdomains"]
     assert int(main["mailbox_size_limit"]) > int(main["message_size_limit"])  # else local(8) is fatal
 
 

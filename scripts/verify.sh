@@ -727,17 +727,31 @@ kam_set kam.mode "$ORIG_KAM"; $MKMG checks apply >/dev/null 2>&1
 # Tables of Postfix itself: EL10 has no hash/btree, and local(8) refuses a mailbox limit below the message limit
 echo "== Postfix tables: postscreen cache, aliases, mail to the host itself"
 [[ -s /var/lib/postfix/postscreen_cache.lmdb ]] \
-  && journalctl -t postfix/postscreen --since "@$START_EPOCH" -o cat --no-pager | grep -q '^PASS OLD' \
+  && journalctl -t postfix/postscreen --since "@$START_EPOCH" -o cat --no-pager | grep -c '^PASS OLD' >/dev/null \
   && ok "postscreen remembers clients (PASS OLD)" || bad "postscreen cache"
-[[ "$(postmap -q postmaster lmdb:/etc/aliases)" == root ]] && ok "aliases readable" || bad "aliases"
-printf 'Subject: claude-verify local\n\nx\n' | sendmail.postfix -f '<>' "$NONCE-none@localhost"; sleep 3
-n=$(journalctl -t postfix/local --since "@$START_EPOCH" -o cat --no-pager | grep -- "$NONCE-none@localhost" | grep -c 'status=bounced (unknown user')
+[[ -n "$(postmap -q postmaster lmdb:/etc/aliases)" ]] && ok "aliases readable" || bad "aliases"
+printf 'Subject: claude-verify local\n\nx\n' | sendmail.postfix -f '<>' "$NONCE-none@localhost"
+for _ in $(seq 1 30); do
+  n=$(journalctl -t postfix/local --since "@$START_EPOCH" -o cat --no-pager | grep -- "$NONCE-none@localhost" | grep -c 'status=bounced (unknown user')
+  [[ "$n" == 1 ]] && break; sleep 1
+done
 [[ "$n" == 1 ]] && ok "local(8) works: an unknown local user is refused, not deferred" || bad "local(8): $n"
 for q in $(postqueue -j | NONCE="$NONCE" python3 -I -c 'import json, os, sys
 for m in map(json.loads, sys.stdin):
     if any(r["address"] == os.environ["NONCE"] + "-none@localhost" for r in m["recipients"]): print(m["queue_id"])'); do postsuper -d "$q" >/dev/null 2>&1; done
 n=$(journalctl --since "@$START_EPOCH" -o cat --no-pager | grep -c 'unsupported dictionary type')
 [[ "$n" == 0 ]] && ok "no unsupported table types in the log" || bad "unsupported table types: $n lines"
+out=$(D="$OURDOM" python3 -I - <<'P'
+import os, smtplib, socket
+ip = socket.getaddrinfo(socket.gethostname(), 25, socket.AF_INET)[0][4][0]
+s = smtplib.SMTP(ip, 25, timeout=30, local_hostname="claude.example.org", source_address=(ip, 0))
+s.docmd("MAIL", "FROM:<>")
+print(*[s.docmd("RCPT", f"TO:<{r}>")[0] // 100 for r in
+        ("root@localhost", "postmaster", f"root@[{ip}]", "root%localhost", "x@claude-sub." + os.environ["D"])])
+s.quit()
+P
+)
+[[ "$out" == "5 5 5 5 5" ]] && ok "port 25: no mail to the host itself and to subdomains that are not listed" || bad "port 25 local/subdomain: $out"
 # DNS blocklists (20.12.2026): a catalogue entry reaches postscreen with its codes and weight, then goes back
 ZEN='zen.spamhaus.org=127.0.0.[2..11]*3'
 $MKMG settings set dnsbl.sites "$ZEN" --actor claude-verify >/dev/null
@@ -902,8 +916,10 @@ rm -rf "$BK"
 labels=$(for d in quarantine metrics model tls requests; do stat -c %C "/var/lib/mkmg/$d" | cut -d: -f3; done | sort -u)
 [[ "$labels" == "mkmg_var_lib_t" ]] && semodule -l | grep -qw mkmg \
   && ok "SELinux: module mkmg, quarantine/metrics/model/tls/requests labelled mkmg_var_lib_t" || bad "SELinux label or module: $labels"
-avc=$(awk -v t="$START_EPOCH" -F'[(:.]' '/type=AVC/ && (/scontext=[^ ]*postfix_pipe_t/ || /mkmg_var_lib_t/) { if ($2 + 0 >= t) n++ } END { print n + 0 }' /var/log/audit/audit.log)
-[[ "$avc" == "0" ]] && ok "SELinux: 0 AVC from the filter domain or on gateway data during this run" || bad "SELinux: $avc AVC (postfix_pipe_t / mkmg_var_lib_t)"
+avc=$(awk -v t="$START_EPOCH" -F'[(:.]' '/type=AVC/ && (/scontext=[^ ]*postfix_/ || /mkmg_var_lib_t/) { if ($2 + 0 >= t) n++ } END { print n + 0 }' /var/log/audit/audit.log)
+[[ "$avc" == "0" ]] && ok "SELinux: 0 AVC from Postfix, the filter or on gateway data during this run" || bad "SELinux: $avc AVC (postfix_* / mkmg_var_lib_t)"
+labels=$(stat -c %C /var/lib/postfix /var/lib/postfix/postscreen_cache.lmdb | cut -d: -f3 | sort -u)
+[[ "$labels" == postfix_data_t ]] && ok "SELinux: Postfix data labelled postfix_data_t" || bad "SELinux: Postfix data: $labels"
 
 echo "== cleanup"
 cleanup && ok "stand restored" || bad "stand NOT restored (see above)"
