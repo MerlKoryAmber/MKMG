@@ -674,7 +674,7 @@ echo "== ADR-0022: KAM rules in a second SpamAssassin: shadow, own score, influe
 KM="$NONCE-km"
 kam_get() { sqlv "select v.$2 from verdicts v join messages m using (gw_id) where m.env_from = :'a' and v.source = '${3:-kam}';" "$1"; }
 kam_set() { $MKMG settings set "$1" "$2" --actor claude-verify >/dev/null; }
-[[ "$(systemctl is-enabled sa-update.timer 2>/dev/null)" == masked ]] && systemctl is-active --quiet mkmg-spamrules.timer \
+[[ "$(systemctl is-enabled sa-update.timer 2>/dev/null)" == masked ]] && ! systemctl is-failed --quiet sa-update.timer && systemctl is-active --quiet mkmg-spamrules.timer \
   && ok "rule updates by mkmg-spamrules.timer, the timer of the package is masked" || bad "timers of the rule updates"
 kam_set kam.scores ""; kam_set kam.mode shadow
 out=$($MKMG checks apply 2>&1); systemctl is-active --quiet mkmg-spamd-kam && ok "KAM shadow: $(tail -1 <<<"$out" | tail -c 60)" || bad "KAM shadow: $out"

@@ -239,6 +239,7 @@ if [[ "$sa_timer" != masked ]]; then
   echo "$sa_timer" > /etc/mkmg/sa-update-timer-masked  # by us: uninstall and a rollback bring this state back
   systemctl mask --now sa-update.timer >/dev/null 2>&1 || true
 fi
+systemctl reset-failed sa-update.timer >/dev/null 2>&1 || true  # masking a running timer leaves it "failed"
 systemctl daemon-reload
 for u in mkmg-unbound mkmg-clamd spamassassin; do systemctl enable --now "$u" >/dev/null 2>&1; done
 for u in "${CHANGED_SVC[@]}"; do systemctl restart "$u"; done
