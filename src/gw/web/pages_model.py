@@ -9,8 +9,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Request
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from gw import rootreq
 from gw.db.models import Verdict
@@ -30,28 +30,24 @@ def compare(session: Session, days: int, limit: int = 20) -> dict[str, Any]:
     """Model vs SpamAssassin over the period: agree / only the model says spam / only SpamAssassin does."""
     since = datetime.now(UTC) - timedelta(days=days)
     low = float(SettingsService(session).get("spam.threshold_low"))
-    by: dict[str, dict[str, Any]] = {}
-    rows = session.execute(select(Verdict.gw_id, Verdict.source, Verdict.result, Verdict.score, Verdict.at)
-                           .where(Verdict.source.in_(("model", "spam")), Verdict.at >= since)
-                           .order_by(Verdict.id.desc()).limit(200000))
-    for gw_id, source, result, score, at in rows:
-        d = by.setdefault(gw_id, {"at": at})
-        d[source] = (result, score)
-    out = {"both": 0, "neither": 0, "model_only": 0, "sa_only": 0, "errors": 0, "days": days, "recent": []}
-    for gw_id, d in by.items():  # newest first
-        m, s = d.get("model"), d.get("spam")
-        if m is None:
-            continue
-        if m[0] == "error":
-            out["errors"] += 1
-            continue
-        model_spam = m[0] == "spam"
-        sa_spam = s is not None and s[1] is not None and s[1] >= low
-        key = ("both" if sa_spam else "model_only") if model_spam else ("sa_only" if sa_spam else "neither")
-        out[key] += 1
-        if key in ("model_only", "sa_only") and len(out["recent"]) < limit:
-            out["recent"].append({"gw_id": gw_id, "at": d["at"], "kind": key, "model": m[1],
-                                  "sa": None if s is None else s[1]})
+    model, sa = aliased(Verdict), aliased(Verdict)
+    ok, says = model.result != "error", model.result == "spam"
+    sa_says = func.coalesce(sa.score, low - 1) >= low
+
+    def pairs(*what):
+        return (select(*what).select_from(model)
+                .outerjoin(sa, and_(sa.gw_id == model.gw_id, sa.source == "spam"))
+                .where(model.source == "model", model.at >= since))
+
+    kinds = {"both": and_(ok, says, sa_says), "neither": and_(ok, ~says, ~sa_says),
+             "model_only": and_(ok, says, ~sa_says), "sa_only": and_(ok, ~says, sa_says), "errors": ~ok}
+    counts = session.execute(pairs(*(func.count().filter(c) for c in kinds.values()))).one()
+    out: dict[str, Any] = {**dict(zip(kinds, counts, strict=True)), "days": days}
+    out["recent"] = [
+        {"gw_id": g, "at": at, "kind": "model_only" if result == "spam" else "sa_only", "model": m, "sa": s}
+        for g, at, result, m, s in session.execute(
+            pairs(model.gw_id, model.at, model.result, model.score, sa.score)
+            .where(or_(kinds["model_only"], kinds["sa_only"])).order_by(model.id.desc()).limit(limit))]
     out["total"] = out["both"] + out["neither"] + out["model_only"] + out["sa_only"]
     return out
 
