@@ -162,7 +162,7 @@ def tracking(
     now = datetime.now(UTC)
     limit = min(max(limit, 10), 2000)
     ip = ip.strip()
-    reason = reason if reason in reject_stats.KINDS else ""
+    reason = reason if reason in (tracked.ANY, *reject_stats.KINDS) else ""
     direction = direction if direction in reject_stats.SERVICES else ""
     with web(request).factory() as session:
         tz = ZoneInfo(SettingsService(session).get("rules.timezone"))
@@ -173,9 +173,9 @@ def tracking(
         else:
             q = q.where(Message.received_at >= t0, Message.received_at <= t1)
         if sender.strip():
-            q = q.where(func.lower(Message.env_from).contains(sender.strip().lower()))
+            q = q.where(tracked.by_address(Message.env_from, sender.strip()))
         if rcpt.strip():
-            q = q.where(func.lower(Recipient.address).contains(rcpt.strip().lower()))
+            q = q.where(tracked.by_address(Recipient.address, rcpt.strip()))
         if ip:
             q = q.where(tracked.by_ip(Message.client_ip, ip))
         if direction:
@@ -221,6 +221,7 @@ def tracking(
             "direction": direction,
             "limit": limit,
         },
+        more=len(rows) >= limit,
         reasons=[(k, labels.reject_kind(k, p.language)) for k in reject_stats.KINDS],
         statuses=("delivered", "passed", "blocked", "quarantined", "held", "pending", "split",
                   *tracked.STATUSES),

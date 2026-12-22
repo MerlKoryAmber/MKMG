@@ -64,14 +64,16 @@ def stats_rejects(request: Request, days: int = 7, direction: str = "in"):
         settings = SettingsService(session)
         tz, keep_days = ZoneInfo(settings.get("rules.timezone")), settings.get("tracking.reject_days")
         total = reject_stats.summary(session, t0, t1, direction)
-        per_day = reject_stats.daily(session, t0, t1, direction, tz)
+        per_day = reject_stats.daily(session, max(t0, t1 - timedelta(days=keep_days)), t1, direction, tz)
     start = t0.astimezone(tz).strftime("%Y-%m-%dT%H:%M")
 
-    def rows(name: str, param: str = "", **fixed: str) -> list[dict]:
+    def rows(name: str, param: str = "") -> list[dict]:
         """Lines with a link to the same refusals in the Tracking Center, for those who may open it."""
         out = []
         for key, n in total[name]:
-            args = {"start": start, "direction": direction, **fixed, **({param: key} if param else {})}
+            value = f"<{key}>" if param in ("sender", "rcpt") else key  # exactly this address
+            args = {"start": start, "direction": direction, "reason": "any", "limit": 2000,
+                    **({param: value} if param else {})}
             label = labels.reject_kind(key, p.language) if name == "kinds" else key or "—"
             out.append({"label": label, "n": n, "href": f"/tracking?{urlencode(args)}"
                         if param and key and p.can("view_tracking") else ""})

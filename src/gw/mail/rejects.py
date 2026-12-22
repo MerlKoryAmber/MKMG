@@ -46,7 +46,8 @@ _LIMIT_CODE = {"Connection concurrency": "421 4.7.0", "Connection rate": "421 4.
 # postscreen: no code in the line
 _BUSY = re.compile(r"NOQUEUE: reject: CONNECT from \[(?P<ip>[^\]]+)\]:\d+: "
                    r"(?P<reason>too many connections|all server ports busy)$")
-GREP = "NOQUEUE: reject|^warning: .* limit exceeded: "
+GREP = "^NOQUEUE: reject|^warning: .* limit exceeded: "
+PORTION = 10_000  # journal lines read and stored at a time: a flood must not make one run endless
 NO_MATCH = 1  # journalctl --grep: nothing matched (stderr empty)
 
 
@@ -77,7 +78,9 @@ def parse(entry: dict[str, Any]) -> Parsed | None:
         message = bytes(message).decode("utf-8", errors="replace")
     if not isinstance(message, str):
         return None
-    m = _TAIL.search(message) or _BARE.search(message)
+    # From the very start of the line: Postfix also logs commands as the client typed them. Two tails: one is
+    # inside an address the client chose, so neither gives addresses.
+    m = (_TAIL.match(message) if message.count("; from=<") == 1 else None) or _BARE.match(message)
     limit, busy = _LIMIT.match(message), _BUSY.match(message)
     m = m or limit or busy
     ident = str(entry.get("SYSLOG_IDENTIFIER", ""))
@@ -111,15 +114,30 @@ class Report:
 
 def _read(run: Callable[..., Any], cursor: str | None) -> tuple[int, str, str]:
     argv = [JOURNALCTL, "--no-pager", "-o", "json", "-u", "postfix", "--grep", GREP]
+    argv += ["--lines", f"+{PORTION}"]  # the oldest first
     argv += ["--after-cursor", cursor] if cursor else ["--since", FIRST_SINCE]
     done = run(argv, capture_output=True, text=True, timeout=120, check=False)
     return done.returncode, done.stdout or "", str(done.stderr or "")
 
 
 def collect(session: Session, run: Callable[..., Any], keep_days: int, now: datetime | None = None) -> Report:
+    now = now or datetime.now(UTC)
+    added = skipped = 0
+    while True:
+        lines, new, bad = _portion(session, run, now)
+        added, skipped = added + new, skipped + bad
+        if lines < PORTION:
+            break
+    purged = session.execute(delete(Reject).where(Reject.at < now - timedelta(days=keep_days))).rowcount or 0
+    session.commit()
+    return Report(added, skipped, purged)
+
+
+def _portion(session: Session, run: Callable[..., Any], now: datetime) -> tuple[int, int, int]:
+    """Read and store one portion with the cursor after it: (lines read, rows added, lines not understood)."""
     if session.get_bind().dialect.name == "postgresql":  # timer and a manual run: one reader at a time
         session.execute(text("select pg_advisory_xact_lock(20020)"))
-    row = session.get(JournalCursor, CURSOR)
+    row = session.get(JournalCursor, CURSOR, populate_existing=True)
     rc, out, err = _read(run, row.cursor if row else None)
     if rc != 0 and row is not None and "cursor" in err.lower():
         rc, out, err = _read(run, None)  # the stored cursor is gone (journal rotated): start again
@@ -129,10 +147,12 @@ def collect(session: Session, run: Callable[..., Any], keep_days: int, now: date
         raise RuntimeError(f"journalctl exit {rc}: {err.strip()[:200]}")
     added = skipped = 0
     last = None
-    for line in out.splitlines():
+    lines = [ln for ln in out.split("\n") if ln.strip()]  # not splitlines(): U+2028 may stand inside
+    for line in lines:
         try:
             entry = json.loads(line)
         except ValueError:
+            skipped += 1
             continue
         last = entry.get("__CURSOR") or last
         p = parse(entry)
@@ -142,12 +162,10 @@ def collect(session: Session, run: Callable[..., Any], keep_days: int, now: date
         session.add(Reject(at=p.at, service=p.service, client_ip=p.client_ip, sender=p.sender,
                            recipient=p.recipient, code=p.code, reason=p.reason, dnsbl=p.dnsbl))
         added += 1
-    now = now or datetime.now(UTC)
     if last:
         if row is None:
             session.add(JournalCursor(name=CURSOR, cursor=last, updated_at=now))
         else:
             row.cursor, row.updated_at = last, now
-    purged = session.execute(delete(Reject).where(Reject.at < now - timedelta(days=keep_days))).rowcount or 0
     session.commit()
-    return Report(added, skipped, purged)
+    return (len(lines) if last else 0), added, skipped

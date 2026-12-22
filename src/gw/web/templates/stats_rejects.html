@@ -18,7 +18,7 @@
     </select></div>
   <noscript><button type="submit" class="ghost">{{ _("Show") }}</button></noscript>
 </form>
-<p class="muted">{{ _("Mail the gateway did not accept. Each refused recipient of each attempt counts once: a server that tries again is counted again.") }}
+<p class="muted">{{ _("Mail the gateway did not accept. Every refused recipient and every refused connection counts; when the server tries again, it counts again.") }}
   {% if days > keep_days %}{{ _("Refusals are kept for %(num)d days, older ones are not in the numbers.", num=keep_days) }}{% endif %}</p>
 <div class="tiles">
   <div class="tile"><div class="v">{{ total.final }}</div><div class="l">{{ _("Refused for good") }}</div></div>

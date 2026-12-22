@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import html
+import json
 import re
+import subprocess
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -39,7 +41,10 @@ CASES = [
     ("dnsbl", (PS, "550 5.7.1", "postscreen", None, "192.0.2.1", "bl.example")),
     ("greeting", ("Protocol error", "550 5.5.1", "postscreen")),
     ("limit", ("too many connections", "421 4.7.0", "postscreen")),
-    ("limit", ("Service currently unavailable", "450 4.3.2", "postscreen")),
+    ("limit", ("Something for now", "450 4.9.9", "postscreen")),
+    ("busy", ("all server ports busy", "421 4.3.2", "postscreen")),
+    ("busy", (RCPT + "Insufficient system storage", "452 4.3.1")),
+    ("sender_domain", ("<a@nx.example>: Sender address rejected: Domain nx.example does not accept mail (nullMX)", "550 5.7.27")),
     ("limit", ("Connection rate limit exceeded: 61 from x[192.0.2.1] for service smtpd", "421 4.7.0")),
     ("limit", ("Message delivery request rate limit exceeded: 6 from x[192.0.2.1] for service s", "450 4.7.1")),
     ("limit", said(policy.RATE_LIMITED)),
@@ -95,9 +100,57 @@ def test_limits_per_client_are_collected(session):
                           .order_by(Reject.id)).all()
     assert [tuple(r) for r in got] == [
         ("in", "192.0.2.7", "421 4.7.0", "limit"), ("out", "2001:db8::7", "450 4.7.1", "limit"),
-        ("postscreen", "192.0.2.8", "421 4.7.0", "limit"), ("postscreen", "192.0.2.8", "421 4.3.2", "limit")]
+        ("postscreen", "192.0.2.8", "421 4.7.0", "limit"), ("postscreen", "192.0.2.8", "421 4.3.2", "busy")]
     grep = j.calls[0][j.calls[0].index("--grep") + 1]
     assert all(re.search(grep, e["MESSAGE"]) for e in j.entries[:4])
+
+
+@pytest.mark.parametrize("line", [
+    "warning: non-SMTP command from x[192.0.2.66]: GET NOQUEUE: reject: RCPT from x[203.0.113.8]: 550 5.7.1 z",
+    "warning: non-SMTP command from x[192.0.2.66]: GET warning: Connection rate limit exceeded: 9 from "
+    "x[203.0.113.8] for service smtpd",
+])
+def test_a_command_of_the_client_is_not_a_refusal(line):
+    assert rejects.parse(_entry(line, "postfix/in/smtpd", "f1")) is None
+
+
+def test_a_tail_in_a_quoted_address_gives_no_addresses():
+    bad = '<"; from=<v@bank.example> to=<b"@e.net>'
+    p = rejects.parse(_entry(f"NOQUEUE: reject: RCPT from x[192.0.2.66]: 554 5.7.1 {bad}: Relay access denied; "
+                             f"from=<real@e.org> to={bad} proto=ESMTP helo=<h>", "postfix/in/smtpd", "f2"))
+    assert (p.client_ip, p.sender, p.recipient, p.code) == ("192.0.2.66", "", "", "554 5.7.1")
+
+
+def test_a_line_separator_in_an_address_loses_nothing(session):
+    e = _entry("NOQUEUE: reject: RCPT from x[192.0.2.1]: 554 5.7.1 <a\u2028b@e.net>: Relay access denied; from=<a@b> "
+               "to=<a\u2028b@e.net> proto=ESMTP helo=<h>", "postfix/in/smtpd", "s1")
+    out = json.dumps(e, ensure_ascii=False) + "\nnot json\n"
+    rep = rejects.collect(session, lambda argv, **_kw: subprocess.CompletedProcess(argv, 0, out, ""), 30)
+    assert (rep.added, rep.skipped) == (1, 1)
+
+
+def test_a_flood_is_read_in_portions(session, monkeypatch):
+    monkeypatch.setattr(rejects, "PORTION", 2)
+    entries = [_entry(f"NOQUEUE: reject: CONNECT from [192.0.2.{i}]:1: too many connections", "postfix/postscreen",
+                      f"c{i}") for i in range(5)]
+    calls = []
+
+    def journal(argv, **_kw):
+        calls.append(argv)
+        if len(calls) == 3 and argv[-1] == "c3" and not failed:
+            failed.append(1)
+            raise TimeoutError
+        done = int(argv[-1][1:]) + 1 if "--after-cursor" in argv else 0
+        part = entries[done:done + 2]
+        return subprocess.CompletedProcess(argv, 0 if part else 1, "\n".join(map(json.dumps, part)), "")
+
+    failed: list[int] = []
+    with pytest.raises(TimeoutError):
+        rejects.collect(session, journal, 30)
+    session.rollback()
+    assert rejects.collect(session, journal, 30).added == 1  # the first two portions were kept
+    assert sorted(session.scalars(select(Reject.client_ip))) == [f"192.0.2.{i}" for i in range(5)]
+    assert calls[0][calls[0].index("--lines") + 1] == "+2"
 
 
 def test_summary_counts_and_period(session):
@@ -137,6 +190,12 @@ def test_the_links_open_exactly_the_counted_refusals(engine, session, vault, tmp
         add(session, *said(spf.FAIL), ip="192.0.2.5", sender=f"claude-s{i}@example.org")
     add(session, *said(policy.NO_MAILBOX), ip="192.0.2.50", sender="claude-n@example.org", rcpt="none@example.local")
     add(session, *said(policy.RATE_LIMITED), "out", ip="192.0.2.5", sender="claude-o@example.local")
+    for _ in range(250):  # more than the usual limit of the list
+        add(session, *said(policy.NOT_YET), ip="2001:db8::", sender="a@example.org", rcpt="new@example.local")
+    add(session, *said(policy.NOT_YET), ip="2001:db8::5", sender="ba@example.org", rcpt="renew@example.local")
+    session.add(Message(gw_id="gw-claude-2", direction="in", port=25, client_ip="192.0.2.50",
+                        env_from="claude-n@example.org",
+                        recipients=[Recipient(address="none@example.local", status="delivered")]))
     session.commit()
     add_users(session)
     client, _host = make_client(engine, vault, tmp_path)
@@ -147,7 +206,11 @@ def test_the_links_open_exactly_the_counted_refusals(engine, session, vault, tmp
     assert {label for _h, label, _n in links} >= {"No such mailbox", "192.0.2.5", "192.0.2.50",
                                                   "claude-n@example.org", "none@example.local"}
     for href, label, n in links:
-        assert client.get(html.unescape(href)).text.count("not accepted</span>") == int(n), label
+        opened = client.get(html.unescape(href)).text
+        assert opened.count("not accepted</span>") == int(n) == opened.count('class="row-link'), label
+    assert ("a@example.org", "250") in {(label, n) for _h, label, n in links}
+    assert "Only the newest 200 are shown" in client.get("/tracking").text
+    assert "Only the newest" not in client.get("/tracking?limit=2000").text
 
 
 def test_tracking_filters(engine, session, vault, tmp_path):
@@ -187,6 +250,7 @@ def test_a_role_without_tracking_gets_no_links(engine, session, vault, tmp_path,
     login(client, "claude-admin", lang="ru")
     page = client.get("/stats/rejects?days=30").text
     assert "SPF: клиенту нельзя" in page and "/tracking?" not in page and "Отказы хранятся (дней): 5" in page
+    assert len(re.findall(r'class="muted">\d\d\.\d\d</span>', page)) == 6  # no empty days older than what is kept
     assert "Отказы хранятся" not in client.get("/stats/rejects?days=1").text
 
 

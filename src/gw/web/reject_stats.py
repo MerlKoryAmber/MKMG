@@ -22,6 +22,7 @@ _temporary = _code.like("4%")
 # the first line that matches wins
 _RULES = (
     ("dnsbl", Reject.dnsbl.is_not(None)),
+    ("busy", or_(_code.like("% 4.3.1"), _code.like("% 4.3.2"))),  # the gateway itself: disk, processes
     ("limit", or_(and_(Reject.service == "postscreen", _temporary), _code.like("421 4.7.0"),
                   and_(_code.like("450 4.7.1"), or_(_text.like("%: Too many messages from %"),
                                                     _text.like("%limit exceeded: %"))))),

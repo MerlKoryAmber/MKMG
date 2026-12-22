@@ -43,13 +43,14 @@ def reject_kind(code: str, lang: str) -> str:
     """Why a message was refused on receipt (reject_stats.KINDS)."""
     labels = {
         "dnsbl": tr("Client is on a DNS blocklist", lang),
+        "busy": tr("Gateway out of resources (receiving processes or disk space)", lang),
         "limit": tr("Too many connections or messages", lang),
         "greeting": tr("Client broke the SMTP rules at the greeting", lang),
         "spf": tr("SPF: the client may not send for this domain", lang),
         "unavailable": tr("Check not possible (database, mailbox list, SPF)", lang),
         "no_mailbox": tr("No such mailbox", lang),
         "not_yet": tr("Mailbox not in the list yet", lang),
-        "sender_domain": tr("Sender domain does not exist", lang),
+        "sender_domain": tr("Sender domain does not exist or takes no mail", lang),
         "helo": tr("Wrong HELO name", lang),
         "client_name": tr("Client has no host name", lang),
         "access": tr("Client is not in the allowed networks", lang),
