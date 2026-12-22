@@ -1,0 +1,9 @@
+[Unit]
+Description=MK MG daily report: every hour, the setting chooses which one
+
+[Timer]
+OnCalendar=*-*-* *:02:00
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

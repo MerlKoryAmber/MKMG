@@ -29,6 +29,20 @@ def _setting_as_service_user(key: str):
     return json.loads(done.stdout)
 
 
+def _mail_result(result: str, text: str) -> None:
+    """Tell the administrator (ADR-0027). Whatever goes wrong here, the backup keeps its own result."""
+    from gw.cli_mail import SERVICE_USER
+
+    mkmg = str(Path(sys.executable).with_name("mkmg"))
+    try:
+        done = subprocess.run(
+            ["runuser", "-u", SERVICE_USER, "--", mkmg, "report", "backup", "--result", result],
+            input=text.encode("utf-8", "replace"), capture_output=True, cwd="/", check=False, timeout=180)
+        print((done.stdout + done.stderr).decode(errors="replace").strip()[-500:])
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"mail about the backup: NOT sent: {type(exc).__name__}", file=sys.stderr)
+
+
 def cmd_backup_run(_cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
     from gw import backup
     from gw.cli_mail import _is_root
@@ -36,15 +50,18 @@ def cmd_backup_run(_cfg: config.BootstrapConfig, args: argparse.Namespace) -> in
     if not _is_root():
         print("mkmg backup run: run as root", file=sys.stderr)
         return 2
-    root = Path(args.dir or _setting_as_service_user("backup.dir"))
-    keep = args.keep_days or int(_setting_as_service_user("backup.keep_days"))
     try:
+        root = Path(args.dir or _setting_as_service_user("backup.dir"))
+        keep = args.keep_days or int(_setting_as_service_user("backup.keep_days"))
         res = backup.run_backup(root, keep)
     except Exception as exc:  # noqa: BLE001 — reported, the timer unit turns failed
         print(f"backup FAILED: {exc}", file=sys.stderr)
+        _mail_result("error", str(exc))
         return 1
     sizes = ", ".join(f"{n} {m['bytes']} B ({m.get('entries', '-')} files)" for n, m in res.files.items())
-    print(f"backup OK: {res.path} — {sizes}; checked; removed old: {len(res.removed)}")
+    line = f"backup OK: {res.path} — {sizes}; checked; removed old: {len(res.removed)}"
+    print(line)
+    _mail_result("ok", line)
     return 0
 
 

@@ -1,0 +1,17 @@
+[Unit]
+Description=MK MG daily report to the administrator (ADR-0027)
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=5min
+User=mkmg
+Group=mkmg
+EnvironmentFile=/etc/mkmg/mkmg.env
+ExecStart=/opt/mkmg/current/venv/bin/mkmg report daily
+# no NoNewPrivileges: sendmail(1) and postqueue(1) are setgid postdrop
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/mkmg /var/spool/postfix/maildrop /var/spool/postfix/public

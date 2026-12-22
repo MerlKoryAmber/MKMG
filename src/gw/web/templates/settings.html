@@ -32,6 +32,14 @@
 {{ props(fields, editable, action) }}
 {% if not editable %}<p class="muted">{{ _("Your role can view the configuration but not change it.") }}</p>
 {% elif page != "system" %}<p class="muted">{{ _("Every change also applies the mail service configuration (a root task).") }}</p>{% endif %}
+{% if page == "system" and editable %}
+<div class="card">
+  <form method="post" action="/config/report/send" class="actions">{{ csrf_field() }}
+    <button type="submit" class="ghost">{{ _("Send the daily report now") }}</button>
+    <span class="muted">{{ _("To the administrator address, also when the daily report is off: a way to try the address.") }}</span>
+  </form>
+</div>
+{% endif %}
 {% if model %}{% include "model_panel.html" %}{% endif %}
 {% if kam %}{% include "kam_panel.html" %}{% endif %}
 {% if dkim %}

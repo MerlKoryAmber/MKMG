@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -23,8 +24,11 @@ STATUS_UNITS = (
     "mkmg-root.path",
     "mkmg-quarantine.timer",
     "mkmg-rejects.timer",
+    "mkmg-metrics.timer",
     "mkmg-freshclam.timer",
     "mkmg-spamrules.timer",
+    "mkmg-backup.timer",
+    "mkmg-report.timer",
     "postgresql",
 )
 LOG_UNITS = (
@@ -40,6 +44,8 @@ LOG_UNITS = (
     "mkmg-freshclam",
     "mkmg-rejects",
     "mkmg-spamrules",
+    "mkmg-backup",
+    "mkmg-report",
 )
 _SAFE_TEXT = re.compile(r"^[A-Za-z0-9@._+\-]{1,320}$")
 
@@ -54,7 +60,7 @@ def service_states(run: Callable[..., Any]) -> list[tuple[str, str]]:
             check=False,
         )
         states = (done.stdout or "").split()
-    except (OSError, ValueError):
+    except (OSError, ValueError, subprocess.SubprocessError):
         states = []
     states += ["unknown"] * (len(STATUS_UNITS) - len(states))
     # os.path: False, not an exception, when the folder cannot be read
@@ -84,7 +90,7 @@ def journal(run: Callable[..., Any], unit: str, lines: int = 300,
         argv += ["--grep", "|".join(re.escape(w) for w in words)]
     try:
         done = run(argv, capture_output=True, text=True, timeout=30, check=False)
-    except (OSError, ValueError):
+    except (OSError, ValueError, subprocess.SubprocessError):
         return []
     return [ln for ln in (done.stdout or "").splitlines() if ln and not ln.startswith("-- ")]
 
@@ -103,7 +109,7 @@ def queue(run: Callable[..., Any]) -> tuple[list[QueuedMessage], str]:
     """Messages in the Postfix queue (``postqueue -j``) and an error text ("" when fine)."""
     try:
         done = run(["/usr/sbin/postqueue", "-j"], capture_output=True, text=True, timeout=60, check=False)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         return [], str(exc)
     if done.returncode != 0:
         return [], (done.stderr or "").strip()[:500] or f"postqueue exit {done.returncode}"
