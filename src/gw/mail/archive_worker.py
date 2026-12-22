@@ -1,8 +1,9 @@
 """Opens archives in a process of its own (ADR-0023); started by ``gw.mail.archive``, standard library only.
 
 stdin: one line of JSON ``{"items": [{"name", "size"}], "files", "depth", "bytes", "seconds", "memory",
-"clamd": [host, port] or null}``, then the bytes of the items one after another. stdout: one JSON object
-``{"items": [{"archive", "document", "files", "encrypted", "partial", "virus"}], "clamd_error"}``.
+"clamd": [host, port] or null}``, then the bytes of the items one after another. stdout: one line of JSON for
+each item as soon as it is done, ``{"archive", "document", "files", "encrypted", "partial", "virus"}`` or
+``{"clamd_error"}``: a crash on one of them does not take away what was found in the others.
 
 Whatever a hostile archive does to the C library happens here: this process has limits of time and memory,
 writes no files and starts no programs. Contents go to clamd in pieces and are never stored.
@@ -10,16 +11,20 @@ writes no files and starts no programs. Contents go to clamd in pieces and are n
 
 from __future__ import annotations
 
+import contextlib
 import ctypes as C
+import io
 import json
 import re
 import socket
 import struct
 import sys
 import time
+import zipfile
 
 CHUNK = 64 * 1024
 EOF, WARN = 1, -20
+RAW, ZIP, ISO = 0x90000, 0x50000, 0x40000  # archive_format(): the family of the format
 FORMATS = ("zip", "7zip", "rar", "rar5", "tar", "gnutar", "cab", "iso9660", "lha")
 # never "all": grzip, lrzip and lzop start external programs
 FILTERS = ("gzip", "bzip2", "xz", "lzma", "zstd", "lz4", "compress", "lzip")
@@ -27,14 +32,21 @@ PACKED = (b"\x1f\x8b", b"BZh", b"\xfd7zXZ\0", b"\x5d\x00\x00", b"\x28\xb5\x2f\xf
           b"\x1f\x9d", b"LZIP")
 MAGIC = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08", b"PK00", b"7z\xbc\xaf\x27\x1c", b"Rar!\x1a\x07",
          b"MSCF")
+UNREADABLE = (b"vhdxfile", b"MSWIM\0\0\0", b"conectix")  # disk images Windows opens and we do not
+ZIP_END = b"PK\x05\x06"
 ISO_AT, HEAD, TAIL = 0x8001, 0x8001 + 5, 65557  # bytes looked at: the start, the end
 # a file with such a name that cannot be opened is reported as not checked, not as "no archive"
-NAMES = re.compile(r"\.(zipx?|7z|rar|r\d\d|ace|arj|cab|t?gz|t?bz2?|t?xz|zst|lz|lz4|lzh|lha|iso|img|tar|z)$",
-                   re.I)
+NAMES = re.compile(r"\.(zipx?|7z|rar|r\d\d|ace|arj|cab|t?gz|t?bz2?|t?xz|zst|lz|lz4|lzh|lha|iso|img|tar|z"
+                   r"|vhdx?|wim|cpio|xar|\d{3}|z\d\d)$", re.I)
 OFFICE = re.compile(r"\.(do[ct][xm]|xl[st][xmb]|xlam|pp[tsa][xm]|od[tspgf]|ot[tsp]|vs[dst][xm]|xps|oxps)$",
                     re.I)
 PACKED_NAME = re.compile(r"\.(gz|bz2?|xz|lzma|zst|lz4|lz|z)$", re.I)
 TAR_NAME = re.compile(r"\.(tgz|tbz2?|txz)$", re.I)
+# what a document consists of; with anything else inside it is shown and checked like any other archive
+PARTS = re.compile(r"(^|/)[^./]*$|\.(xml|rels|rdf|png|jpe?g|jfif|gif|bmp|tiff?|emf|wmf|emz|wmz|svg|wdp|bin"
+                   r"|vml|odttf|ttf|fntdata|ico|mp3|mp4|m4a|wav|wmv|avi|mov|docx|xlsx|pptx"
+                   r"|fdseq|fdoc|fpage|dict|psmdcp|sigs|css|data)$",
+                   re.I)
 
 
 class Stop(Exception):
@@ -55,6 +67,7 @@ def library():
             ("archive_read_has_encrypted_entries", C.c_int, [C.c_void_p]),
             ("archive_read_free", C.c_int, [C.c_void_p]),
             ("archive_filter_code", C.c_int, [C.c_void_p, C.c_int]),
+            ("archive_format", C.c_int, [C.c_void_p]),
             ("archive_error_string", C.c_char_p, [C.c_void_p]),
             ("archive_entry_pathname_w", C.c_wchar_p, [C.c_void_p]),
             ("archive_entry_pathname", C.c_char_p, [C.c_void_p]),
@@ -65,10 +78,21 @@ def library():
     return lib
 
 
+def is_old_tar(block: bytes) -> bool:
+    """A tar without the word "ustar" is known by the checksum of its first header only."""
+    try:
+        said = int(block[148:156].strip(b" \0"), 8)
+    except ValueError:
+        return False
+    return len(block) == 512 and said > 0 and said == sum(block) - sum(block[148:156]) + 8 * 32
+
+
 def is_archive(head: bytes, tail: bytes) -> bool:
-    return (head.startswith(MAGIC) or head.startswith(PACKED) or head[257:262] == b"ustar"
-            or head[ISO_AT:ISO_AT + 5] == b"CD001" or re.match(rb"..-lh[0-9dsz]-", head[:7], re.S) is not None
-            or b"PK\x05\x06" in tail)  # a zip behind other data opens as a zip
+    return (head.startswith(MAGIC) or head.startswith(PACKED) or head.startswith(UNREADABLE)
+            or head[257:262] == b"ustar" or is_old_tar(head[:512])
+            or head[ISO_AT:ISO_AT + 5] == b"CD001"
+            or re.match(rb"..-lh[0-9dsz]-", head[:7], re.S) is not None
+            or tail[-512:].startswith(b"conectix") or ZIP_END in tail)  # a zip behind other data
 
 
 def text(raw: bytes) -> str:
@@ -89,33 +113,40 @@ def clean(name: str) -> str:
 class Clamd:
     """One INSTREAM session: the contents of one file."""
 
-    def __init__(self, addr, left: float):
+    def __init__(self, addr, end: float):
+        self.end = end
+        with self.errors():
+            self.sock = socket.create_connection(tuple(addr), timeout=max(end - time.monotonic(), 0.1))
         try:
-            self.sock = socket.create_connection(tuple(addr), timeout=max(left, 0.1))
-            self.sock.sendall(b"zINSTREAM\0")
+            self.write(b"zINSTREAM\0")
+        except BaseException:
+            self.sock.close()
+            raise
+
+    @contextlib.contextmanager
+    def errors(self):
+        try:
+            yield
         except TimeoutError as exc:
             raise Stop("time") from exc
         except OSError as exc:
             raise ClamdDown(f"clamd: {exc}") from exc
+
+    def write(self, data: bytes) -> None:
+        with self.errors():
+            self.sock.settimeout(max(self.end - time.monotonic(), 0.1))  # what is left, not the whole again
+            self.sock.sendall(data)
 
     def send(self, data: bytes) -> None:
-        try:
-            self.sock.sendall(struct.pack("!I", len(data)) + data)
-        except TimeoutError as exc:
-            raise Stop("time") from exc
-        except OSError as exc:
-            raise ClamdDown(f"clamd: {exc}") from exc
+        self.write(struct.pack("!I", len(data)) + data)
 
     def verdict(self) -> str:
-        try:
-            self.sock.sendall(struct.pack("!I", 0))
-            out = b""
+        self.write(struct.pack("!I", 0))
+        out = b""
+        with self.errors():
+            self.sock.settimeout(max(self.end - time.monotonic(), 0.1))
             while part := self.sock.recv(4096):
                 out += part
-        except TimeoutError as exc:
-            raise Stop("time") from exc
-        except OSError as exc:
-            raise ClamdDown(f"clamd: {exc}") from exc
         reply = out.rstrip(b"\0\n").decode("utf-8", errors="replace")
         if reply.endswith(" FOUND"):
             return reply.removeprefix("stream: ").removesuffix(" FOUND")
@@ -158,31 +189,44 @@ class Reader:
                 out["archive"] = True
                 out["partial"] = out["partial"] or "format"
             return
+        if data.startswith(UNREADABLE) or data[-512:].startswith(b"conectix"):
+            out["archive"], out["partial"] = True, out["partial"] or "format"
+            return
         if depth > self.max_depth:
             out["partial"] = out["partial"] or "depth"  # the files next to it are still looked at
             return
+        family = self._pass(name, data, depth, out, path, FORMATS)
+        if family != ZIP and ZIP_END in data[-TAIL:]:  # glued behind another archive
+            self._pass(name, data, depth, out, path, ("zip",))
+        disk = data[ISO_AT - 1:ISO_AT - 1 + 32 * 2048]
+        if disk[1:6] == b"CD001" and (family != ISO or b"NSR0" in disk):  # not read, or a UDF tree too
+            out["archive"], out["partial"] = True, out["partial"] or "format"
+
+    def _pass(self, name: str, data: bytes, depth: int, out: dict, path: str, formats: tuple) -> int:
+        """One reading of the data; returns the family of the format it was."""
         lib = self.lib
         a = lib.archive_read_new()
         try:
-            for kind, names in (("filter", FILTERS), ("format", FORMATS)):
+            for kind, names in (("filter", FILTERS), ("format", formats)):
                 for n in names:
                     f = getattr(lib, f"archive_read_support_{kind}_{n}", None)
                     if f is not None:
                         f.argtypes = [C.c_void_p]
                         f(a)
-            packed = data.startswith(PACKED)
+            packed = data.startswith(PACKED) and formats is FORMATS
             if packed:  # one compressed file without an archive around it
                 lib.archive_read_support_format_raw.argtypes = [C.c_void_p]
                 lib.archive_read_support_format_raw(a)
-            self._entries(a, name, data, depth, out, path, packed)
+            self._entries(a, name, data, depth, out, path, formats is not FORMATS)
+            return lib.archive_format(a) & 0xff0000
         finally:
             lib.archive_read_free(a)
 
-    def _entries(self, a, name: str, data: bytes, depth: int, out: dict, path: str, packed: bool) -> None:
+    def _entries(self, a, name: str, data: bytes, depth: int, out: dict, path: str, again: bool) -> None:
         lib = self.lib
         found: list[str] = []
         entry = C.c_void_p()
-        why = None
+        why, opened, single = None, False, False
         if lib.archive_read_open_memory(a, data, len(data)) < WARN:
             why = self._error(a)
         while why is None:
@@ -193,35 +237,56 @@ class Reader:
             if rc < WARN:
                 why = self._error(a)
                 break
-            if packed and not lib.archive_filter_code(a, 0):  # "raw" took it as it is: not compressed at all
+            opened = True
+            single = lib.archive_format(a) & 0xff0000 == RAW
+            if single and not lib.archive_filter_code(a, 0):  # taken as it is: not compressed at all
+                if NAMES.search(name):
+                    out["archive"], out["partial"] = True, out["partial"] or "format"
                 return
             if self.files_left <= 0:
                 out["archive"] = True
                 out["files"] += [path + n for n in found]
                 raise Stop("files")
             self.files_left -= 1
-            if lib.archive_entry_filetype(entry) & 0o170000 == 0o040000:
-                continue
+            folder = lib.archive_entry_filetype(entry) & 0o170000 == 0o040000
             wide = lib.archive_entry_pathname_w(entry)
             inner = clean(wide if wide else text(lib.archive_entry_pathname(entry) or b"?"))
-            if packed and inner == "data":  # the raw format has no name of its own
-                inner = TAR_NAME.sub(".tar", PACKED_NAME.sub("", name)).rpartition("/")[2] or "data"
-            found.append(inner)
+            if single:  # programs name the file after the archive or as its header says: both count
+                own = clean(TAR_NAME.sub(".tar", PACKED_NAME.sub("", name))).rpartition("/")[2] or "data"
+                if inner in ("data", own):
+                    inner = own
+                else:
+                    found.append(own)
+            if folder:  # a "folder" with contents is a file that hides
+                inner = inner.rstrip("/")
+            else:
+                found.append(inner)
             if lib.archive_entry_is_encrypted(entry):
                 out["encrypted"] = True
                 continue
             try:
-                self._content(a, inner, depth, out, f"{path}{inner}")
+                if self._content(a, inner, depth, out, f"{path}{inner}") and folder:
+                    found.append(inner)
             except (Stop, MemoryError):
                 out["archive"] = True
                 out["files"] += [path + n for n in found]
                 raise
-        if lib.archive_read_has_encrypted_entries(a) > 0 or why == "encrypted":
+        # never asked of an archive that was not opened: the library may crash on that
+        if why == "encrypted" or (opened and lib.archive_read_has_encrypted_entries(a) > 0):
             out["encrypted"], why = True, None
+            out["archive"] = True
+        if again and not found:
+            return
+        if opened and lib.archive_format(a) & 0xff0000 == ZIP:
+            names, hidden = directory(data)
+            found += [n for n in names if n not in found]
+            if hidden:  # the library does not give the contents of such a "folder"
+                out["partial"] = out["partial"] or "format"
         if why is not None and not found and not data.startswith(MAGIC) and not NAMES.search(name):
             return  # only looked like an archive: text that begins with "BZh", a PDF with "PK"
         document = OFFICE.search(name) is not None and bool(
-            found and ("[Content_Types].xml" in found or found[0] == "mimetype"))
+            found and ("[Content_Types].xml" in found or found[0] == "mimetype")
+            and all(PARTS.search(n) for n in found))
         if document and depth == 1:
             out["document"] = True
         out["archive"] = True
@@ -229,15 +294,15 @@ class Reader:
         if not document or depth == 1:  # a docx in a zip is one file for the reader, not ten
             out["files"] += [path + n for n in found]
 
-    def _content(self, a, inner: str, depth: int, out: dict, path: str) -> None:
-        """Contents of one file: to clamd; an archive is opened as well.
+    def _content(self, a, inner: str, depth: int, out: dict, path: str) -> bool:
+        """Contents of one file: to clamd; an archive is opened as well. Returns whether there were any.
 
         Above the size limit nothing more is unpacked, the names are still listed: a big file put first
         must not hide a dangerous one behind it."""
         if self.bytes_left < 0:
             out["partial"] = out["partial"] or "size"
-            return
-        scan = Clamd(self.clamd, self.end - time.monotonic()) if self.clamd and not out["virus"] else None
+            return False
+        scan = Clamd(self.clamd, self.end) if self.clamd and not out["virus"] else None
         keep = bytearray()
         try:
             while True:
@@ -251,11 +316,11 @@ class Reader:
                         out["encrypted"] = True
                     else:
                         out["partial"] = out["partial"] or why
-                    return
+                    return True
                 self.bytes_left -= n
                 if self.bytes_left < 0:
                     out["partial"] = out["partial"] or "size"
-                    return
+                    return True
                 piece = self.buf.raw[:n]
                 if scan:
                     scan.send(piece)
@@ -273,6 +338,8 @@ class Reader:
             data = bytes(keep)
             del keep
             self.open(inner, data, depth + 1, out, path + "/")
+            return True
+        return False
 
     def _error(self, a) -> str:
         """Why the archive cannot be read further, as a word the console knows."""
@@ -280,6 +347,21 @@ class Reader:
         if "encrypt" in said or "passphrase" in said or "password" in said:
             return "encrypted"
         return "memory" if "memory" in said else "format"
+
+
+def directory(data: bytes) -> tuple[list[str], bool]:
+    """(names in the central directory of a zip, is there a folder with contents).
+
+    Programs show these names, libarchive the ones next to the contents."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            items = z.infolist()
+        names = [clean(i.filename if i.flag_bits & 0x800 else text(i.filename.encode("cp437", "replace")))
+                 for i in items if not i.filename.endswith("/")]
+        return names, any(i.file_size and (i.filename.endswith("/") or i.external_attr & 0x10
+                                           or i.external_attr >> 28 == 4) for i in items)
+    except Exception:  # noqa: BLE001 — a second opinion only; what is damaged the library has said already
+        return [], False
 
 
 def limit(job: dict) -> None:
@@ -295,6 +377,8 @@ def limit(job: dict) -> None:
             break
         except locale.Error:
             pass
+    with contextlib.suppress(OSError), open("/proc/self/oom_score_adj", "w") as f:
+        f.write("1000")  # short of memory: the kernel ends this process, not the database
     resource.setrlimit(resource.RLIMIT_AS, (job["memory"], job["memory"]))
     resource.setrlimit(resource.RLIMIT_CPU, (int(job["seconds"]) + 5, int(job["seconds"]) + 10))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -306,15 +390,16 @@ def main() -> int:
     job = json.loads(stdin.readline())
     limit(job)
     reader = Reader(job)
-    answer: dict = {"items": [], "clamd_error": None}
     for it in job["items"]:
         data = stdin.read(it["size"])
         try:
-            answer["items"].append(reader.item(it["name"], data))
+            answer = reader.item(it["name"], data)
         except ClamdDown as exc:
-            answer["clamd_error"] = str(exc)
+            answer = {"clamd_error": str(exc)}
+        sys.stdout.write(json.dumps(answer) + "\n")
+        sys.stdout.flush()
+        if "clamd_error" in answer:
             break
-    sys.stdout.write(json.dumps(answer))
     return 0
 
 

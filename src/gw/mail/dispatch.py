@@ -112,7 +112,8 @@ def dispatch(session: Session, gw_id: str, env, raw: bytes, results: list[Result
     received = msg.received_at if msg.received_at.tzinfo else msg.received_at.replace(tzinfo=UTC)
     # facts from the message without any X-MKMG-* planted by the sender (they are removed on delivery too)
     allowed = s.get("model.influence") == "on" and s.get("model.shadow") == "on"
-    facts = F.build(add_headers(raw, []), env.direction, env.sender, env.client_ip,
+    shown = add_headers(raw, [])
+    facts = F.build(shown, env.direction, env.sender, env.client_ip,
                     _verdicts(results, allowed, s.get("kam.mode") == "on"), received_at=received,
                     archives=checks.archives_of(results))
     directory = DbDirectory(session)
@@ -157,7 +158,7 @@ def dispatch(session: Session, gw_id: str, env, raw: bytes, results: list[Result
             groups.setdefault(d.changes, []).append(a)
     hosts = delivery_hosts(s.get("mail.delivery_hosts"))
     for changes, addrs in groups.items():
-        body, removed = modify.apply(raw, changes, facts, gw_id, lang)
+        body, removed = modify.apply(shown, changes, facts, gw_id, lang)
         targets, route = destination(changes, addrs, hosts)
         extra = [("X-MKMG-Route", route)] if route else []
         with watchdog.critical():  # never stop between "sendmail accepted" and "recorded"

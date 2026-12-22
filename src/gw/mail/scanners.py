@@ -144,12 +144,25 @@ def _shape(msg) -> tuple[int, int]:
     return parts, deepest
 
 
+_BARE_CR = re.compile(rb"\r(?!\n)")
+
+
+def _outline(msg) -> list[tuple[str, str]]:
+    return [(p.get_content_type(), str(p.get_filename())) for p in msg.walk()]
+
+
 def mime(raw: bytes, max_parts: int = 500, max_depth: int = 20) -> Result:
     """``broken`` (held in quarantine) also when a message has more parts or deeper nesting than
-    the limits: such a message is a scanner bomb, not mail (stage 8, ADR-0016)."""
+    the limits: such a message is a scanner bomb, not mail (stage 8, ADR-0016).
+
+    Also when the parts depend on a lone CR: Python ends a line there, other programs do not, so they would
+    see other attachments than the rules (ADR-0023)."""
     try:
         msg = email.message_from_bytes(raw, policy=email.policy.default)
         parts, depth = _shape(msg)
+        if (m := _BARE_CR.search(raw)) and _outline(msg) != _outline(
+                email.message_from_bytes(_BARE_CR.sub(b" ", raw), policy=email.policy.default)):
+            return Result("mime", "broken", detail=f"BareCR (at {m.start()})")
         return _mime(msg, parts, depth, max_parts, max_depth)
     except RecursionError:  # nesting deeper than the parser can follow: a bomb, never a retry loop
         return Result("mime", "broken", detail="TooDeep (beyond the parser)")

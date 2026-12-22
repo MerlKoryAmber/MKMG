@@ -3471,3 +3471,6 @@ msgstr "Срабатывает, только пока включена «Про�
 
 msgid "No value: our domains are the accepted domains (Configuration → Mail Proxy → Relay Domains). A subdomain that is not in the list is outside."
 msgstr "Без значения: наши домены — принимаемые домены (Конфигурация → Почтовый прокси → Домены пересылки). Поддомен, которого нет в списке, — внешний."
+
+msgid "no archives"
+msgstr "архивов нет"

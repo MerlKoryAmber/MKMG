@@ -86,12 +86,16 @@ def run_checks(raw: bytes, direction: str, client_ip: str | None, cfg: CheckConf
                services: Services | None = None) -> list[Result]:
     """All verdicts. Raises ``scanners.CheckUnavailable`` when a switched-on check cannot answer."""
     sv = services or Services()
+    from gw.mail.filter import add_headers  # filter imports this module
+
     clamav = sv.clamav or scanners.clamav
     spamassassin = sv.spamassassin or scanners.spamassassin
-    out = [scanners.mime(raw, cfg.mime_max_parts, cfg.mime_max_depth)]
+    # the message as it is delivered: a planted X-MKMG-* header must not change what the checks see
+    shown = add_headers(raw, [])
+    out = [scanners.mime(shown, cfg.mime_max_parts, cfg.mime_max_depth)]
     out.append(clamav(raw, cfg.timeout) if cfg.antivirus
                else Result("antivirus", "not_checked", detail="switched off"))
-    out += _archives(raw, cfg, sv, out.pop())
+    out += _archives(shown, cfg, sv, out.pop())
     kam_result = (kam.ask(raw, cfg.kam_timeout, cfg.spam_max_bytes, sv.spamassassin_kam,
                           lambda: sa_rules.tables(sa_rules.scores_of(cfg.kam_scores),
                                                   sa_rules.scores_of(cfg.custom_scores)))
@@ -195,5 +199,5 @@ def store(session: Session, gw_id: str, results: list[Result]) -> None:
     """Replace the verdicts of this message (a retry recomputes them)."""
     session.execute(delete(Verdict).where(Verdict.gw_id == gw_id))
     session.add_all(Verdict(gw_id=gw_id, source=r.source, result=r.result, score=r.score,
-                            detail=(r.detail or "")[:2000] or None) for r in results)
+                            detail=(r.detail or "").replace("\0", "?")[:2000] or None) for r in results)
     session.commit()

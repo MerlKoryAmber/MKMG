@@ -521,10 +521,10 @@ grep -q '"state": "rejected"' "/var/lib/mkmg/requests-done/$FRID.json" 2>/dev/nu
 rm -f "/var/lib/mkmg/requests/$FRID.json" "/var/lib/mkmg/requests-done/$FRID.json"
 rm -f "$CJ" "$CJA"
 
-echo "== count: sink 12 (1b: 4, .exe, 2 released spam, report, DKIM, DNSBL verdict, 2 after recovery); blocked 1 (+1 web rule); held 3; queue 0"
-n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 12 ]] && ok "sink has 12 of 12" || bad "sink has $n of 12"
+echo "== count: sink 15 (1b: 4, .exe, 3 archives, 2 released spam, report, DKIM, DNSBL verdict, 2 after recovery); blocked 1 (+1 web rule); held 4; queue 0"
+n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 15 ]] && ok "sink has 15 of 15" || bad "sink has $n of 15"
 [[ $(hits "Spam high") -eq 1 ]] && ok "blocked 1" || bad "blocked $(hits "Spam high")"
-held=$(( $(q_items virus held) + $(q_items attachment held) )); [[ "$held" -eq 3 ]] && ok "quarantine held 3" || bad "quarantine held $held"
+held=$(( $(q_items virus held) + $(q_items attachment held) )); [[ "$held" -eq 4 ]] && ok "quarantine held 4" || bad "quarantine held $held"
 q=$(in_queue "$NONCE"); [[ "$q" -eq 0 ]] && ok "queue: 0 test messages" || bad "queue: $q test messages"
 
 echo "== stage 6: outbound — DKIM, disclaimer, notify, routes, rate limit (all to the sink)"
@@ -797,7 +797,7 @@ $MKMG settings set dnsbl.threshold 3 --actor claude-verify >/dev/null
 out=$($MKMG postfix apply 2>&1)
 [[ "$(postconf -h postscreen_dnsbl_sites)" == "$ZEN" && "$(postconf -h postscreen_dnsbl_threshold)" == "3" ]] \
   && ok "DNSBL entry with return codes and weight in postscreen ($(tail -1 <<<"$out"))" || bad "DNSBL: $out"
-t=$(dig +short +time=3 +tries=1 @127.0.0.1 -p 5353 2.0.0.127.zen.spamhaus.org A | tr '\n' ' ')
+t=$(dig +short +time=10 +tries=2 @127.0.0.1 -p 5353 2.0.0.127.zen.spamhaus.org A | tr '\n' ' ')
 # 127.0.0.x: listed; 127.255.255.x: Spamhaus refuses this resolver (dns.mode forward) — outside the return codes,
 # so it never counts as a listing (the reason the codes are there)
 if grep -q '127\.0\.0\.2' <<<"$t"; then ok "own resolver answers the Spamhaus test point ($t)"

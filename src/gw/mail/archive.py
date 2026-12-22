@@ -1,19 +1,21 @@
 """Archives among the attachments (ADR-0023): what is inside, a password, what could not be checked.
 
-The verdict ``archive``: ``none`` (no archives), ``clean`` (all were opened), ``encrypted`` (a password),
+The verdict ``archive``: ``no_archive``, ``clean`` (all were opened), ``encrypted`` (a password),
 ``partial`` (damaged, unknown format, a limit). The filter only records it; rules decide (What objects
 ``archive_filename``, ``archive_dangerous``, ``archive_encrypted``, ``archive_partial``).
 
 ClamAV opens archives too, but answers "OK" for some it cannot read (zip64, LZMA). So the files inside go to
 it once more, unpacked: a virus found there is a virus of the message, and what could not be unpacked makes
 the antivirus verdict ``partial`` instead of ``clean`` (a password too). Trouble with an archive never
-delays the message; only a clamd that does not answer does, as in the antivirus check itself.
+delays the message; only a clamd that refuses to answer does, as in the antivirus check itself (one that is
+slow only uses up the time limit: ``partial``).
 """
 
 from __future__ import annotations
 
 import json
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -51,13 +53,41 @@ def _attachments(raw: bytes) -> dict[str, tuple[str, bytes]]:
     return out
 
 
-def _worker(job: dict, data: list[bytes], timeout: float) -> dict:
-    done = start([sys.executable, "-I", str(WORKER)],
-                 input=json.dumps(job).encode() + b"\n" + b"".join(data),
-                 capture_output=True, timeout=timeout, check=False)
-    if done.returncode != 0:
-        raise ValueError(f"exit {done.returncode}: {done.stderr[-200:].decode('utf-8', 'replace')}")
-    return json.loads(done.stdout)
+def _worker(job: dict, data: list[bytes], timeout: float) -> tuple[list[dict], str | None]:
+    """(answers, one per item, as far as it came; why it did not come to the end)."""
+    why = None
+    try:
+        done = start([sys.executable, "-I", str(WORKER)],
+                     input=json.dumps(job).encode() + b"\n" + b"".join(data),
+                     capture_output=True, timeout=timeout, check=False)
+        said = done.stdout
+        if done.returncode != 0:
+            why = "failed"
+    except TimeoutExpired as exc:
+        said, why = exc.stdout or b"", "time"
+    return [json.loads(x) for x in said.split(b"\n")[:-1]], why
+
+
+def _open(job: dict, data: list[bytes], run: Callable) -> list[dict]:
+    """Answers for every item. A crash costs the item it happened on: a new process takes the rest."""
+    out: list[dict] = []
+    end = time.monotonic() + job["seconds"]
+    while len(out) < len(data):
+        left = end - time.monotonic()
+        try:
+            got, why = run({**job, "items": job["items"][len(out):], "seconds": max(left, 0)},
+                           data[len(out):], max(left, 0) + 5)
+        except Exception:  # noqa: BLE001 — it could not even be started, or answered nonsense
+            got, why = [], "failed"
+        if got and "clamd_error" in got[-1]:
+            raise CheckUnavailable(got[-1]["clamd_error"])
+        out += got
+        if len(out) < len(data):
+            why = why or "failed"
+            rest = len(data) - len(out) if why == "time" or time.monotonic() >= end else 1
+            out += [{"archive": True, "document": False, "files": [], "encrypted": False, "partial": why,
+                     "virus": None} for _ in range(rest)]
+    return out
 
 
 def inspect(raw: bytes, limits: Limits, antivirus: Result | None,
@@ -66,31 +96,21 @@ def inspect(raw: bytes, limits: Limits, antivirus: Result | None,
 
     ``antivirus`` clean or partial: the contents are scanned; None, a virus or a check that is off: listed
     only."""
+    scan = antivirus is not None and antivirus.result in ("clean", "partial")
     try:
         found = _attachments(raw)
     except Exception as exc:  # noqa: BLE001 — a broken structure is the business of the MIME check
+        if scan:
+            antivirus = _unseen(antivirus)
         return Result("archive", "partial", detail=f"structure: {type(exc).__name__}"), antivirus
     if not found:
-        return Result("archive", "none"), antivirus
-    scan = antivirus is not None and antivirus.result in ("clean", "partial")
+        return Result("archive", "no_archive"), antivirus
     size = sum(len(d) for _n, d in found.values())
     job = {"items": [{"name": n, "size": len(d)} for n, d in found.values()], "files": limits.files,
            "depth": limits.depth, "bytes": limits.unpacked, "seconds": limits.seconds,
            "memory": BASE_MEMORY + 2 * size + 2 * limits.unpacked,
            "clamd": list(clamd or scanners.CLAMD) if scan else None}
-    try:
-        answer = run(job, [d for _n, d in found.values()], limits.seconds + 5)
-        if answer["clamd_error"]:
-            raise CheckUnavailable(answer["clamd_error"])
-        items = answer["items"]
-        if len(items) != len(found):
-            raise ValueError("incomplete answer")
-    except CheckUnavailable:
-        raise
-    except Exception as exc:  # noqa: BLE001 — a crash or a hang in the library: the message goes on, marked
-        why = "time" if isinstance(exc, TimeoutExpired) else "failed"
-        items = [{"archive": True, "document": False, "files": [], "encrypted": False, "partial": why,
-                  "virus": None} for _ in found]
+    items = _open(job, [d for _n, d in found.values()], run)
     return _verdict(found, items, antivirus, scan)
 
 
@@ -115,12 +135,18 @@ def _verdict(found: dict[str, tuple[str, bytes]], items: list[dict], antivirus: 
     detail = " | ".join(notes)
     result = ("encrypted" if any(a.encrypted for a in archives.values())
               else "partial" if any(a.partial for a in archives.values())
-              else "clean" if archives else "none")
+              else "clean" if archives else "no_archive")
     if len(detail) > SHOWN:
         detail = detail[:SHOWN] + "…"
     verdict = Result("archive", result, detail=detail or None, data=archives)
     if scanned and virus:
         antivirus = Result("antivirus", "virus", detail=virus["name"])
-    elif scanned and unseen and antivirus.result == "clean":
-        antivirus = replace(antivirus, result="partial", detail="an archive could not be checked in full")
+    elif scanned and unseen:
+        antivirus = _unseen(antivirus)
     return verdict, antivirus
+
+
+def _unseen(antivirus: Result) -> Result:
+    if antivirus.result != "clean":
+        return antivirus
+    return replace(antivirus, result="partial", detail="an archive could not be checked in full")

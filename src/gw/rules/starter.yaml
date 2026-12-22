@@ -23,7 +23,7 @@ groups:
     items: [{type: mime, value: {result: broken}}]
   - name: dangerous-attachments
     kind: what
-    description: Attachments with an extension from the list of dangerous extensions (Mail Filter settings).
+    description: Attachments with an extension from the list of dangerous extensions (Virus Detector settings).
     items: [{type: dangerous_attachment, value: null}]
   - name: archive-dangerous
     kind: what

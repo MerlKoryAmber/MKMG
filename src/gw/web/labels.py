@@ -95,6 +95,7 @@ def result(code: str, lang: str) -> str:
         "virus": tr("virus found", lang),
         "partial": tr("not fully scanned", lang),
         "encrypted": tr("with a password", lang),
+        "no_archive": tr("no archives", lang),
         "scored": tr("scored", lang),
         "skipped": tr("skipped", lang),
         "not_checked": tr("not checked", lang),

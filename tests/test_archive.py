@@ -10,7 +10,6 @@ import io
 import lzma
 import socket
 import struct
-import subprocess
 import sys
 import tarfile
 import threading
@@ -23,7 +22,7 @@ from sqlalchemy.orm import sessionmaker
 from console_support import add_users, csrf, login, make_client
 from gw.db.models import Message, Verdict
 from gw.db.models_rules import ObjectGroup, QuarantineItem, Rule
-from gw.mail import archive, archive_worker, checks
+from gw.mail import archive, archive_worker, checks, scanners
 from gw.mail.scanners import CheckUnavailable, Result
 from gw.rules import facts as F
 from gw.rules import objects, store
@@ -93,8 +92,10 @@ def fake_clamd(answer=None):
             with conn, conn.makefile("rb") as f:
                 f.read(len(b"zINSTREAM\0"))
                 data = b""
-                while n := struct.unpack("!I", f.read(4))[0]:
+                while len(head := f.read(4)) == 4 and (n := struct.unpack("!I", head)[0]):
                     data += f.read(n)
+                if len(head) < 4:
+                    continue  # closed in the middle: a limit
                 seen.append(data)
                 conn.sendall(answer or (b"stream: Claude.Test FOUND\0" if VIRUS in data else b"stream: OK\0"))
 
@@ -134,7 +135,7 @@ def test_what_is_inside(name, data, files):
 ], ids=("pdf", "text", "bin", "docx"))
 def test_no_archive(name, data):
     v, av, a = look(name, data)
-    assert v.result == "none" and a is None and av is None
+    assert v.result == "no_archive" and a is None and av is None
 
 
 def test_password():
@@ -201,12 +202,14 @@ def test_clamd_limits_and_a_clamd_that_does_not_answer():
         look("a.zip", ok, CLEAN, addr)
 
 
-@pytest.mark.parametrize(("fail", "why"), [
-    (ValueError("exit -11"), "failed"), (subprocess.TimeoutExpired("x", 1), "time"), (OSError("no memory"), "failed"),
-])
-def test_a_crash_of_the_worker_marks_and_does_not_stop_the_message(fail, why):
+@pytest.mark.parametrize(("answer", "why"), [
+    (([], "failed"), "failed"), (([], "time"), "time"), (OSError("no memory"), "failed"),
+], ids=("crash", "time", "start"))
+def test_a_crash_of_the_worker_marks_and_does_not_stop_the_message(answer, why):
     def broken(*_a):
-        raise fail
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
     v, av = archive.inspect(message(("a.zip", NEST)), archive.Limits(), CLEAN, None, broken)
     assert v.result == "partial" and why in v.detail and av.result == "partial"
@@ -336,6 +339,171 @@ def test_console_tab_and_objects(engine, starter, vault, tmp_path):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="limits of the process are POSIX")
-def test_worker_limits_hold():
-    v, _av, _a = look("a.zip", zipped([("z", bytes(200 << 20))]), unpacked=1 << 20)
-    assert v.result == "partial"
+def test_the_memory_limit_of_the_process(monkeypatch):
+    monkeypatch.setattr(archive, "BASE_MEMORY", -300 * archive.MB)
+    assert look("a.zip", zipped([("z", bytes(90 << 20))]))[0].result == "partial"
+
+
+# --- what the review got past the first version
+
+EVIL = zipped([("evil.exe", VIRUS)], zipfile.ZIP_LZMA)
+
+
+@pytest.mark.parametrize("start", [b"BZh", b"\x1f\x8b", b"\x5d\x00\x00", b"\x04\x22\x4d\x18", b"LZIP"], ids=range(5))
+def test_a_false_start_does_not_hide_a_zip(start):
+    with fake_clamd() as (addr, _seen):
+        v, av, a = look("a.zip", start + b"junk" * 9 + EVIL, CLEAN, addr)
+        assert a is not None and "evil.exe" in a.files and av.result == "virus", v
+        v, av, a = look("b.zip", zipped([("in.zip", start + b"junk" * 9 + EVIL)]), CLEAN, addr)
+        assert "in.zip/evil.exe" in a.files and av.result == "virus", v
+
+
+def test_a_false_start_of_a_tar():
+    assert look("a.tar", tarred("BZh.exe", b"1"))[2].files == ("BZh.exe",)
+
+
+@pytest.mark.parametrize("attr", [0o040755 << 16, 0x10], ids=("unix", "dos"))
+def test_a_file_that_says_it_is_a_folder(attr):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_LZMA) as z:
+        z.writestr("d/", b"")
+        info = zipfile.ZipInfo("evil.exe")
+        info.external_attr, info.compress_type = attr, zipfile.ZIP_LZMA
+        z.writestr(info, VIRUS)
+    with fake_clamd() as (addr, _seen):
+        _v, av, a = look("a.zip", out.getvalue(), CLEAN, addr)
+    assert a.files == ("evil.exe",) and a.partial and av.result in ("virus", "partial")
+
+
+def test_nul_in_the_name_reaches_the_database(engine, starter, monkeypatch, vault):
+    raw = message(("run.gz", gzip.compress(b"MZ"))).replace(b'filename="run.gz"', b"filename*=utf-8''run%00.gz")
+    rc, sm = run(sessionmaker(bind=engine, expire_on_commit=False), monkeypatch, vault, raw, env())
+    assert rc == 0 and len(sm.calls) == 1
+    v = starter.scalars(select(Verdict).where(Verdict.source == "archive")).one()
+    assert v.result == "clean" and "\0" not in v.detail
+
+
+@pytest.mark.parametrize("bad", [
+    b"MSCF" + b"junk" * 50, b"??-lh5-" + b"junk" * 50, b"x" * 257 + b"ustar" + b"x" * 400,
+    b"%PDF-1.4 " + b"x" * 500 + b"PK\x05\x06" + b"y" * 300,
+], ids=("cab", "lha", "tar", "pdf"))
+def test_a_damaged_neighbour_does_not_hide_the_others(bad):
+    raw = message(("logo.dat", bad), ("a.zip", EVIL))
+    with fake_clamd() as (addr, _seen):
+        v, av = archive.inspect(raw, archive.Limits(), CLEAN, addr)
+    assert ("evil.exe",) in [a.files for a in v.data.values()] and av.result == "virus" and "failed" not in v.detail
+    assert bad[:4] != b"%PDF" or len(v.data) == 1
+
+
+def test_a_crash_costs_one_attachment_only(monkeypatch, tmp_path):
+    w = tmp_path / "w.py"
+    src = archive.WORKER.read_text("utf-8").replace(
+        '        data = stdin.read(it["size"])\n',
+        '        data = stdin.read(it["size"])\n        if it["name"] == "crash.zip":\n            __import__("os")._exit(3)\n')
+    w.write_text(src, "utf-8")
+    monkeypatch.setattr(archive, "WORKER", w)
+    v, _ = archive.inspect(message(("a.zip", NEST), ("crash.zip", NEST), ("b.zip", EVIL)), archive.Limits(), None)
+    got = {n: (a.partial, bool(a.files)) for n, a in zip("acb", v.data.values(), strict=True)}
+    assert got == {"a": (False, True), "c": (True, False), "b": (False, True)}
+
+
+def test_the_name_in_the_zip_directory_counts():
+    data = zipped([("note.txt", b"MZ")])
+    i = data.index(b"note.txt", data.index(b"PK\x01\x02"))
+    assert set(look("a.zip", data[:i] + b"evil.exe" + data[i + 8:])[2].files) == {"note.txt", "evil.exe"}
+
+
+def test_two_archives_glued_together():
+    _v, _av, a = look("a.zip", tarred("a.txt", b"1") + zipped([("evil.exe", b"MZ")]))
+    assert {"a.txt", "evil.exe"} <= set(a.files)
+
+
+def test_the_name_in_gzip_does_not_replace_the_other():
+    out = io.BytesIO()
+    with gzip.GzipFile("note.txt", "wb", fileobj=out) as f:
+        f.write(b"MZ")
+    assert set(look("run.exe.gz", out.getvalue())[2].files) == {"note.txt", "run.exe"}
+
+
+@pytest.mark.parametrize(("name", "data"), [
+    ("a.vhdx", b"vhdxfile" + bytes(600)), ("a.dat", b"vhdxfile" + bytes(600)), ("a.dat", b"MSWIM\0\0\0" + bytes(600)),
+    ("a.dat", bytes(1024) + b"conectix" + bytes(504)), ("a.vhd", b"x" * 99), ("a.zip.002", b"x" * 99),
+    ("a.iso", bytes(0x8001) + b"CD001" + bytes(4000)),
+    ("a.iso", bytes(0x8001) + b"CD001" + bytes(2043) + b"\0NSR02" + bytes(4000)),
+], ids=range(8))
+def test_images_we_cannot_read_are_not_silent(name, data):
+    assert look(name, data)[0].result == "partial"
+
+
+def test_an_old_tar_under_another_name():
+    b = bytearray(tarred("evil.exe", b"MZ"))
+    b[257:265] = bytes(8)
+    b[148:156] = b" " * 8
+    b[148:156] = b"%06o\0 " % sum(b[:512])
+    assert look("photo.dat", bytes(b))[2].files == ("evil.exe",)
+
+
+def test_a_program_in_a_document_is_shown():
+    data = zipped([("[Content_Types].xml", b"<x/>"), ("word/media/a.png", b"1"), ("evil.exe", b"MZ")])
+    assert "evil.exe" in look("a.docx", data)[2].files
+
+
+@pytest.mark.parametrize("header", [b"X-MKMG-Z: a\r\rfoo\n", b"X-Z: a\r\rfoo\n"], ids=("ours", "other"))
+def test_a_lone_cr_does_not_hide_the_attachments(engine, starter, monkeypatch, vault, header):
+    """Python ends the headers there. Ours is removed before delivery; with another one the parts are in doubt."""
+    enable(starter, "Dangerous file in archive")
+    raw = header + message(("bad.zip", zipped([("run.exe", b"MZ")])))
+    rc, sm = run(sessionmaker(bind=engine, expire_on_commit=False), monkeypatch, vault, raw, env())
+    assert rc == 0
+    if header.startswith(b"X-MKMG"):
+        assert b"removed by the mail gateway" in sm.calls[0][1] and b'filename="bad.zip"' not in sm.calls[0][1]
+    else:
+        assert sm.calls == []
+        assert [q.kind for q in starter.scalars(select(QuarantineItem))] == ["attachment"]
+
+
+def test_a_lone_cr_in_the_text_is_harmless():
+    assert scanners.mime(b"Subject: x\n\nold mac\rtext\r\rend\n").result == "ok"
+
+
+def iso(udf):
+    """A minimal ISO 9660 image with README.TXT; ``udf``: and the marks of a second, UDF tree."""
+    def both(n, fmt):
+        return struct.pack("<" + fmt, n) + struct.pack(">" + fmt, n)
+
+    def record(name, sector, size, flags):
+        body = both(sector, "I") + both(size, "I") + bytes([126, 12, 22, 0, 0, 0, 0, flags, 0, 0])
+        body += both(1, "H") + bytes([len(name)]) + name
+        body += b"" if len(body) % 2 == 0 else b"\0"
+        return bytes([len(body) + 2, 0]) + body
+
+    root = record(b"\0", 21, 2048, 2)
+    pvd = (b"\1CD001\1\0" + b" " * 64 + bytes(8) + both(23, "I") + bytes(32) + both(1, "H") * 2 + both(2048, "H")
+           + both(10, "I") + struct.pack("<II", 20, 0) + struct.pack(">II", 20, 0) + root).ljust(881, b" ") + b"\1"
+    folder = root + record(b"\1", 21, 2048, 2) + record(b"README.TXT;1", 22, 5, 0)
+    marks = [b"\0BEA01\1", b"\0NSR02\1"] if udf else [b"", b""]
+    sectors = [pvd, b"\xffCD001\1", *marks, b"", folder, b"hello"]
+    return bytes(16 * 2048) + b"".join(s.ljust(2048, b"\0") for s in sectors) + bytes(8192)
+
+
+def test_iso_and_an_iso_with_a_second_tree():
+    v, _av, a = look("a.iso", iso(udf=False))
+    assert v.result == "clean" and a.files == ("README.TXT",)
+    v, _av, a = look("a.iso", iso(udf=True))
+    assert v.result == "partial" and a.files == ("README.TXT",)
+
+
+def test_nul_is_removed_twice(session):
+    raw = message(("run.gz", gzip.compress(b"MZ"))).replace(b'filename="run.gz"', b"filename*=utf-8''run%00.gz")
+    v, _ = archive.inspect(raw, archive.Limits(), None)
+    assert [a.files for a in v.data.values()] == [("run?",)]
+    session.add(Message(gw_id="gw-claude-nul", direction="in", port=25))
+    session.commit()
+    checks.store(session, "gw-claude-nul", [Result("mime", "ok", detail="a\0b")])
+    assert session.scalars(select(Verdict)).one().detail == "a?b"
+
+
+def test_no_password_no_match():
+    a = F.Attachment("a.zip", "application/zip", F.Archive(("b.txt",)))
+    assert not any(objects.attachment_matches(item(t), a)
+                   for t in ("archive_encrypted", "archive_partial", "archive_dangerous"))
