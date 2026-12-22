@@ -215,9 +215,10 @@ def cmd_checks_render(cfg: config.BootstrapConfig, args: argparse.Namespace) -> 
 
 
 def cmd_checks_apply(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
-    from gw.mail import services_conf
+    from gw import cli_spamrules
 
-    ok, text = services_conf.apply(_render_checks(cfg))
+    with cli_spamrules.lock():  # read and written under one lock: an update makes the same files
+        ok, text = cli_spamrules.apply_checks(cfg)
     print(text, file=sys.stdout if ok else sys.stderr)
     return 0 if ok else 1
 

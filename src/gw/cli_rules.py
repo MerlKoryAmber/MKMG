@@ -106,12 +106,13 @@ def cmd_rules_test(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int
             results.append(model)
         svc = SettingsService(session)
         allowed = svc.get("model.influence") == "on" and svc.get("model.shadow") == "on"
+        kam = svc.get("kam.mode") == "on"
         ruleset = store.load(session)
         at = datetime.fromisoformat(args.at) if args.at else None
         if at is not None and at.tzinfo is None:
             raise ValueError("--at needs a time zone, e.g. 2026-12-21T01:30+03:00")
-        facts = F.build(raw, args.direction, args.sender, args.client or None, _verdicts(results, allowed),
-                        received_at=at)
+        facts = F.build(raw, args.direction, args.sender, args.client or None,
+                        _verdicts(results, allowed, kam), received_at=at)
         shown = (f"{r.source}={r.result}"
                  + (f"/{r.score:.{2 if r.source == 'model' else 1}f}" if r.score is not None else "")
                  for r in results)

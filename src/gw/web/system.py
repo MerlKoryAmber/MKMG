@@ -8,12 +8,14 @@ setgid postdrop; ``journalctl`` needs the ``systemd-journal`` group, given at in
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from gw.mail.services_conf import KAM_CF
 from gw.rootreq import OUR_SERVICES, QUEUE_ID
 
 STATUS_UNITS = (
@@ -22,6 +24,7 @@ STATUS_UNITS = (
     "mkmg-quarantine.timer",
     "mkmg-rejects.timer",
     "mkmg-freshclam.timer",
+    "mkmg-spamrules.timer",
     "postgresql",
 )
 LOG_UNITS = (
@@ -36,6 +39,7 @@ LOG_UNITS = (
     "mkmg-quarantine",
     "mkmg-freshclam",
     "mkmg-rejects",
+    "mkmg-spamrules",
 )
 _SAFE_TEXT = re.compile(r"^[A-Za-z0-9@._+\-]{1,320}$")
 
@@ -53,7 +57,10 @@ def service_states(run: Callable[..., Any]) -> list[tuple[str, str]]:
     except (OSError, ValueError):
         states = []
     states += ["unknown"] * (len(STATUS_UNITS) - len(states))
-    return list(zip(STATUS_UNITS, states, strict=False))
+    # os.path: False, not an exception, when the folder cannot be read
+    off = {} if os.path.exists(KAM_CF) else {"mkmg-spamd-kam": "off"}  # off by "KAM rules", not a fault
+    return [(n, off.get(n, st) if st == "inactive" else st)
+            for n, st in zip(STATUS_UNITS, states, strict=False)]
 
 
 def journal(run: Callable[..., Any], unit: str, lines: int = 300, grep: str = "") -> list[str]:

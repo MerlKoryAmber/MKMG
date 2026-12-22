@@ -9,7 +9,8 @@ What: ``spam_score`` ({min} or {setting}), ``virus``, ``av_partial``, ``mime`` (
 ``dangerous_attachment`` (extensions from the setting ``rules.dangerous_extensions``), ``model_score``
 ({min} 0..1: the model's probability of spam; present only when the model may influence mail, ADR-0018),
 ``dnsbl_score`` ({min} or {setting}: sum of the blocklist weights asked by the filter, ADR-0020; a threshold
-of 0 or less never matches).
+of 0 or less never matches), ``kam_score`` ({min}: what the KAM rules add; present only when
+"KAM rules" is on, ADR-0022).
 When: {days: [1..7] (Monday = 1), start: "HH:MM", end: "HH:MM"}; start > end wraps over midnight.
 """
 
@@ -29,7 +30,7 @@ from gw.rules.facts import Attachment, Facts
 WHO_TYPES = ("email", "domain", "regex", "network", "ad_user", "ad_group", "external", "internal")
 WHAT_TYPES = ("spam_score", "virus", "av_partial", "mime", "spf", "dkim", "dmarc", "header", "size_over",
               "content_type",
-              "filename", "dangerous_attachment", "model_score", "dnsbl_score")
+              "filename", "dangerous_attachment", "model_score", "dnsbl_score", "kam_score")
 WHEN_TYPES = ("timeframe",)
 TYPES = {"who": WHO_TYPES, "what": WHAT_TYPES, "when": WHEN_TYPES}
 # what-items that describe attachments: remove_attachments removes the parts they match
@@ -101,6 +102,14 @@ def _prepare_what(type_: str, value: Any, setting: Callable[[str], Any]) -> Item
             return Item(type_, value, float(value["min"]))
         except (KeyError, TypeError, ValueError) as exc:
             raise ObjectError(f"{type_}: expected {{min: number}} or {{setting: key}}") from exc
+    if type_ == "kam_score":
+        try:
+            low = float(value["min"])
+            if not -1000 <= low <= 1000:  # also refuses nan and inf
+                raise ValueError(low)
+            return Item(type_, value, low)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ObjectError("kam_score: expected {min: number}") from exc
     if type_ == "model_score":
         try:
             low = float(value["min"])
@@ -206,6 +215,8 @@ def match_what(item: Item, facts: Facts) -> bool:
     if t == "spam_score":
         score = facts.spam_score
         return score is not None and score >= item.compiled
+    if t == "kam_score":
+        return facts.kam_score is not None and facts.kam_score >= item.compiled
     if t == "dnsbl_score":
         score = facts.dnsbl_score
         return item.compiled > 0 and score is not None and score >= item.compiled

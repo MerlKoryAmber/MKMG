@@ -29,6 +29,7 @@ OUR_SERVICES = (
     "mkmg-clamd",
     "mkmg-unbound",
     "spamassassin",
+    "mkmg-spamd-kam",
 )
 KINDS = (
     "apply",
@@ -45,6 +46,8 @@ KINDS = (
     "model-train",
     "model-apply",
     "model-revert",
+    "spamrules-update",
+    "spamrules-rollback",
 )
 MAX_SIZE = 256 * 1024
 SELECTOR = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
@@ -79,6 +82,10 @@ def check(kind: str, args: dict[str, Any]) -> dict[str, Any]:
         if args.get("service") not in OUR_SERVICES:
             raise RequestError(f"service must be one of {', '.join(OUR_SERVICES)}")
         return {"service": args["service"]}
+    if kind == "spamrules-rollback":
+        if args.get("channel") not in ("stock", "kam"):
+            raise RequestError("channel must be stock or kam")
+        return {"channel": args["channel"]}
     if kind == "ad-secret":
         pw = args.get("password")
         if not isinstance(pw, str) or not pw or len(pw) > 512 or any(c in pw for c in "\r\n\x00"):
@@ -233,6 +240,10 @@ def commands(kind: str, args: dict[str, Any], mkmg: str) -> list[list[str]]:
         return [["/usr/sbin/postsuper", flag, "-"]]  # ids on stdin
     if kind == "restart":
         return [["/usr/bin/systemctl", "restart", args["service"]]]
+    if kind == "spamrules-update":
+        return [[mkmg, "spamrules", "update"]]
+    if kind == "spamrules-rollback":
+        return [[mkmg, "spamrules", "rollback", "--channel", args["channel"]]]
     if kind == "ad-sync":
         return [[mkmg, "ad", "sync"]]
     if kind in ("model-train", "model-apply", "model-revert"):  # the model files belong to the filter's user

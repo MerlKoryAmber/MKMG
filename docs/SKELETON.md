@@ -36,6 +36,9 @@
 | `model/logistic.py` | логистическая регрессия на чистом Python, отчёт на отложенной выборке по времени |
 | `model/shadow.py` | вердикт модели в фильтре: только запись, ошибка → `model: error` |
 | `cli_model.py` | `mkmg labels collect/stats`, `mkmg model train/show/candidate/apply/revert` (train пишет кандидата), `mkmg learn` (pipe порта обучения) |
+| `mail/kam.py`, `mail/sa_rules.py`, `mail/sa_dump.pl` | KAM (ADR-0022): второй запрос к SpamAssassin и разница баллов; хранилище наборов правил — обновление, проба, `keep`/`pending`, `recover`, откат, список правил `index.json`; `kam_channel.asc` — открытый ключ канала |
+| `cli_spamrules.py` | `mkmg spamrules update / rollback / recover / status` (root), `apply_checks` для `checks apply`, `_follow` — служба по подписи файлов, общая блокировка `lock` |
+| `settings/kam_defs.py`, `web/pages_kam.py` | `kam.mode`, `kam.timeout_seconds`, `kam.scores`, `spamrules.auto_update`; вкладки «KAM» (версии, сравнение) и «Баллы KAM» |
 | `mail/watchdog.py` | сторож фильтра: SIGALRM → `FilterTimeout` (75); `critical()` откладывает сигнал до записи сдачи письма, уведомления, NDR |
 | `mail/dkim_sign.py` | DKIM-подпись исходящих (dkimpy), ключ `/etc/mkmg/dkim/<селектор>.key`, `generate`, `dns_record` |
 | `mail/side.py` | действия notify / bcc: один раз на письмо (отметка в `actions_log`) |
@@ -117,6 +120,7 @@
 | `scripts/install.sh --wheel …` | `--dev-passwordless on|off` — вход в консоль без пароля (только лаба, флаг в env); пакеты (только недостающие), PostgreSQL, пользователь `mkmg`, роль/БД, env, релиз на каждый wheel `releases/<версия>-<sha12>` (venv на месте, маркер sha256 последним), `db upgrade`, юнит (рядом или `../deploy/systemd`), health, откат симлинка на прошлую версию с проверкой health |
 | `scripts/uninstall.sh [--purge]` | снять своё; `--purge` — БД, данные, конфиг, пользователь; `--purge` снимает и модуль SELinux `mkmg` |
 | `deploy/systemd/mkmg-web.service`, `mkmg-policy.service`, `mkmg-test-sink.service` | юниты: веб, policy+выкачка AD, тестовый приёмник (только `--test-sink`) |
+| `mkmg-spamd-kam.service`, `mkmg-spamrules.service/.timer`, `mkmg-spamrules-recover.service` | KAM (ADR-0022): второй SpamAssassin на 127.0.0.1:10027; обновление правил раз в сутки; возврат прерванного обновления при загрузке |
 | `mkmg-console.service`, `mkmg-root.path` + `mkmg-root.service` | консоль HTTPS (mkmg, группа systemd-journal); root-задачи по файлам запросов |
 | `/var/lib/mkmg/tls/console.{crt,key}`, `requests/`, `requests-done/`, `tls-upload/` | сертификат консоли (самоподписанный до замены), очередь запросов к root |
 | `scripts/failtest.sh`, `scripts/loadtest.sh` | прогоны отказов и нагрузки (только лаборатория с sink) |

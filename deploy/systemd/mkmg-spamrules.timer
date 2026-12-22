@@ -1,0 +1,10 @@
+[Unit]
+Description=MK MG: daily update of the SpamAssassin and KAM rules
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=2h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

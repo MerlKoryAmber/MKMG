@@ -3219,3 +3219,198 @@ msgstr "не пройдена, домен просит карантин"
 msgid "fail, the domain asks to reject"
 msgstr "не пройдена, домен просит отклонить"
 
+
+msgid "KAM"
+msgstr "KAM"
+
+msgid "KAM Scores"
+msgstr "Баллы KAM"
+
+msgid "KAM rules"
+msgstr "Правила KAM"
+
+msgid "KAM score at least"
+msgstr "Балл KAM не меньше"
+
+msgid "KAM score"
+msgstr "Балл KAM"
+
+msgid "KAM score: a number"
+msgstr "балл KAM: нужно число"
+
+msgid "Shadow (count and show only)"
+msgstr "Тень (только считать и показывать)"
+
+msgid "SpamAssassin rules"
+msgstr "Правила SpamAssassin"
+
+msgid "All rules"
+msgstr "Все правила"
+
+msgid "With my score"
+msgstr "С моим баллом"
+
+msgid "Added by KAM"
+msgstr "Добавленные KAM"
+
+msgid "Stock rules with another score"
+msgstr "Штатные с другим баллом"
+
+msgid "Score 5 and above"
+msgstr "Балл от 5"
+
+msgid "Update the spam rules"
+msgstr "Обновить правила антиспама"
+
+msgid "Go back to the previous spam rules"
+msgstr "Вернуть прежние правила антиспама"
+
+msgid "An extra rule set for SpamAssassin, made for a spam threshold of 5 and above. Off: not used. Shadow: its score is counted, shown in the message card and compared below, mail is handled as before. On: the score is added to the spam score of inbound mail, and rules may use the What object \"KAM score at least\" for both directions."
+msgstr "Дополнительный набор правил SpamAssassin, рассчитан на порог спама от 5. Выключено: не используется. Тень: балл считается, виден в карточке письма и в сравнении ниже, с почтой всё по-прежнему. Включено: балл прибавляется к спам-счёту входящих, а в правилах работает объект «Балл KAM не меньше» для обоих направлений."
+
+msgid "Wait for KAM at most"
+msgstr "Ждать KAM не дольше"
+
+msgid "No answer in this time: the message goes on without the KAM score, it is never held."
+msgstr "Нет ответа за это время — письмо идёт дальше без балла KAM, оно никогда не задерживается."
+
+msgid "Update spam rules automatically"
+msgstr "Обновлять правила антиспама автоматически"
+
+msgid "Once a day: the SpamAssassin rules and, unless KAM is off, the KAM rules. Every update is checked by signature and tried before use; one that does not work is put back. Off: only by the button below."
+msgstr "Раз в сутки: правила SpamAssassin и, если KAM не выключен, правила KAM. У каждого обновления проверяется подпись, до замены идёт пробный запуск; если новое не работает, возвращается прежнее. Выкл.: только кнопкой ниже."
+
+msgid "Own scores of KAM rules"
+msgstr "Свои баллы правил KAM"
+
+msgid "Your score instead of the one of the KAM set, only for the KAM check; kept over updates. Edited on the KAM Scores tab."
+msgstr "Ваш балл вместо балла из набора KAM, только для проверки KAM; при обновлениях сохраняется. Меняется на вкладке «Баллы KAM»."
+
+msgid "What the KAM rules add to the score of SpamAssassin, inbound and outbound. Matches only while \"KAM rules\" is on (Spam Detector → KAM); in shadow and when the check did not answer it never matches."
+msgstr "Сколько правила KAM добавляют к баллу SpamAssassin, для входящих и исходящих. Срабатывает, только когда «Правила KAM» включены (Детектор спама → KAM); в тени и если проверка не ответила — никогда."
+
+msgid "Rule sets"
+msgstr "Наборы правил"
+
+msgid "Rule set"
+msgstr "Набор"
+
+msgid "Version in use"
+msgstr "Версия в работе"
+
+msgid "Installed"
+msgstr "Установлена"
+
+msgid "Previous version"
+msgstr "Прежняя версия"
+
+msgid "Last check for updates"
+msgstr "Последняя проверка обновлений"
+
+msgid "Error"
+msgstr "Ошибка"
+
+msgid "Not installed by itself again"
+msgstr "Сама снова не ставится"
+
+msgid "Go back to the previous version"
+msgstr "Вернуть прежнюю версию"
+
+msgid "Update now"
+msgstr "Обновить сейчас"
+
+msgid "A root task is running; reload the page in a minute."
+msgstr "Задача выполняется; обновите страницу через минуту."
+
+msgid "A root task; the result appears here in a minute. An update that does not work is put back."
+msgstr "Выполняет служба с правами root; итог появится здесь через минуту. Неработающее обновление откатывается само."
+
+msgid "What KAM changes"
+msgstr "Что меняет KAM"
+
+msgid "Inbound messages with a KAM score"
+msgstr "Входящих с баллом KAM"
+
+msgid "Reach the threshold without KAM"
+msgstr "Достигают порога без KAM"
+
+msgid "Reach it only with KAM"
+msgstr "Достигают только с KAM"
+
+msgid "No longer reach it with KAM"
+msgstr "С KAM уже не достигают"
+
+msgid "KAM did not answer"
+msgstr "KAM не ответил"
+
+msgid "The threshold is the setting used by the starter rule \"Spam medium\" (Options tab), now"
+msgstr "Порог — настройка, которую использует стартовое правило «Spam medium» (вкладка «Параметры»), сейчас"
+
+msgid "What happens to a message is decided by your rules."
+msgstr "Что делать с письмом, решают ваши правила."
+
+msgid "With KAM"
+msgstr "С KAM"
+
+msgid "KAM adds"
+msgstr "KAM добавляет"
+
+msgid "reaches the threshold"
+msgstr "достигает порога"
+
+msgid "no longer reaches it"
+msgstr "уже не достигает"
+
+msgid "No messages with a KAM score in this period: choose Shadow or On above."
+msgstr "За этот период писем с баллом KAM нет: выберите выше «Тень» или «Включено»."
+
+msgid "Rules added by the KAM set and stock rules whose score it changes. My score replaces the score of the set and is kept over updates; an empty field brings the score of the set back; 0 switches the rule off."
+msgstr "Правила, которые добавляет набор KAM, и штатные, которым он меняет балл. Мой балл заменяет балл набора и сохраняется при обновлениях; пустое поле возвращает балл набора; 0 выключает правило."
+
+msgid "There is no rule list yet: choose Shadow or On on the KAM tab, the set is then downloaded."
+msgstr "Списка правил ещё нет: выберите «Тень» или «Включено» на вкладке KAM, тогда набор скачается."
+
+msgid "Rule or description"
+msgstr "Правило или описание"
+
+msgid "Find"
+msgstr "Найти"
+
+msgid "Found"
+msgstr "Найдено"
+
+msgid "with my score"
+msgstr "с моим баллом"
+
+msgid "Without KAM"
+msgstr "Без KAM"
+
+msgid "In use"
+msgstr "Действует"
+
+msgid "My score"
+msgstr "Мой балл"
+
+msgid "This rule is no longer in the set: my score does nothing."
+msgstr "Этого правила в наборе больше нет: мой балл ничего не делает."
+
+msgid "Switched off: the gateway checks DMARC itself."
+msgstr "Выключено: DMARC шлюз проверяет сам."
+
+msgid "Reset"
+msgstr "Сбросить"
+
+msgid "Next"
+msgstr "Далее"
+
+msgid "Previous"
+msgstr "Назад"
+
+msgid "The score of the Custom Scores tab is used, for both checks."
+msgstr "Действует балл с вкладки «Свои баллы», для обеих проверок."
+
+msgid "Works with the score without KAM: the gateway checks DMARC itself."
+msgstr "Работает с баллом «Без KAM»: DMARC шлюз проверяет сам."
+
+msgid "Use the previous version of these rules?"
+msgstr "Перейти на прежнюю версию этих правил?"

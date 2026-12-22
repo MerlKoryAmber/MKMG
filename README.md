@@ -61,3 +61,4 @@ mkmg backup check /var/backups/mkmg/mkmg-<дата>-<время>
 - Срез и хвосты: [docs/handoff/CURRENT.md](docs/handoff/CURRENT.md)
 - Открытые вопросы: [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md)
 - Решения: [docs/adr/README.md](docs/adr/README.md)
+- Руководство: [правила KAM и обновление правил антиспама](docs/guide/kam.md)

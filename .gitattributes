@@ -2,6 +2,8 @@
 * text=auto
 *.sh text eol=lf
 *.py text eol=lf
+*.pl text eol=lf
+*.asc text eol=lf
 deploy/** text eol=lf
 scripts/** text eol=lf
 *.png binary

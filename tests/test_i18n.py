@@ -24,6 +24,7 @@ def table_msgids():
         nav,
         pages_config,
         pages_filter,
+        pages_kam,
         pages_objects,
         pages_quarantine,
         pages_stats,
@@ -49,6 +50,8 @@ def table_msgids():
             yield label
     yield from pages_config.CHOICE_LABELS.values()
     yield from pages_quarantine.TITLES.values()
+    yield from pages_kam.CHANNEL_NAMES.values()
+    yield from pages_kam.SHOW.values()
     yield from pages_quarantine.LIST_TITLES.values()
     yield from pages_stats.TITLES.values()
     from gw.web import setting_forms

@@ -34,7 +34,7 @@
     </table>
     {% if services %}
     <h2 class="spaced">{{ _("Services") }}</h2>
-    <table class="grid kv">{% for name, state in services %}<tr><td>{{ name }}</td><td><span class="badge {{ 'ok' if state == 'active' else 'err' }}">{{ service_label(state) }}</span></td></tr>{% endfor %}</table>
+    <table class="grid kv">{% for name, state in services %}<tr><td>{{ name }}</td><td><span class="badge {{ 'ok' if state == 'active' else ('' if state == 'off' else 'err') }}">{{ service_label(state) }}</span></td></tr>{% endfor %}</table>
     {% endif %}
   </div>
   {% if top_s %}

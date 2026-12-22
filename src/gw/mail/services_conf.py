@@ -6,6 +6,9 @@
 * freshclam: ``/etc/mkmg/freshclam.conf`` — signature source from ``av.update_mirror``
   (empty → the file is removed and mkmg-freshclam does not run).
 
+* KAM instance of SpamAssassin (ADR-0022): ``mkmg-kam/zz-kam.cf`` — own scores of KAM rules, its DMARC
+  rules off; no file while ``kam.mode`` is off;
+
 * Unbound: ``/etc/mkmg/unbound.conf`` — full recursion, or forwarding to the host's resolvers
   (``dns.mode = forward``, for networks that intercept DNS).
 
@@ -17,9 +20,11 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from gw.mail import sa_rules
 from gw.settings.validators import items
 
 SA_CF = Path("/etc/mail/spamassassin/mkmg.cf")
+KAM_CF = SA_CF.parent / "mkmg-kam" / "zz-kam.cf"
 FRESHCLAM_CONF = Path("/etc/mkmg/freshclam.conf")
 UNBOUND_CONF = Path("/etc/mkmg/unbound.conf")
 RESOLV_CONF = Path("/etc/resolv.conf")
@@ -94,6 +99,15 @@ def render_freshclam(mirror: str) -> str | None:
     )
 
 
+def render_kam(mode: str, own_scores: str, index: list[dict] | None = None, both: str = "") -> str | None:
+    if mode == "off":
+        return None
+    index = sa_rules.read_index() if index is None else index
+    known = {r["name"] for r in index}  # a score of a rule that left the set does nothing: not written
+    own = {n: v for n, v in sa_rules.scores_of(own_scores).items() if n in known}
+    return sa_rules.render_scores(index, own, set(sa_rules.scores_of(both)))
+
+
 def render(settings, resolv_conf: str | None = None) -> dict[str, str | None]:
     if resolv_conf is None:
         resolv_conf = RESOLV_CONF.read_text(encoding="utf-8") if RESOLV_CONF.exists() else ""
@@ -101,6 +115,8 @@ def render(settings, resolv_conf: str | None = None) -> dict[str, str | None]:
         str(UNBOUND_CONF): render_unbound(settings.get("dns.mode"), resolv_conf),
         str(SA_CF): render_spamassassin(settings.get("mail.trusted_networks"),
                                         settings.get("spam.custom_scores")),
+        str(KAM_CF): render_kam(settings.get("kam.mode"), settings.get("kam.scores"),
+                                 both=settings.get("spam.custom_scores")),
         str(FRESHCLAM_CONF): render_freshclam(settings.get("av.update_mirror")),
     }
 
@@ -137,6 +153,4 @@ def apply(files: dict[str, str | None], run=subprocess.run) -> tuple[bool, str]:
             changed.append(f"put back {p}")
         return False, ("spamassassin --lint failed, " + ("; ".join(changed) or "nothing written") + ":\n"
                        + (lint.stderr or lint.stdout)[-2000:])
-    if run(["systemctl", "is-active", "--quiet", "spamassassin"], check=False).returncode == 0:
-        run(["systemctl", "reload-or-restart", "spamassassin"], check=False)
     return True, "; ".join(changed) or "no changes"

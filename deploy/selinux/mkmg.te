@@ -11,6 +11,7 @@ module mkmg 1.0;
 
 require {
     type postfix_pipe_t;
+    type spamd_var_lib_t;
     attribute file_type;
     attribute non_security_file_type;
     attribute non_auth_file_type;
@@ -20,6 +21,10 @@ require {
 
 type mkmg_var_lib_t;
 typeattribute mkmg_var_lib_t file_type, non_security_file_type, non_auth_file_type;
+
+## The rule list of SpamAssassin and KAM (/var/lib/spamassassin/mkmg/index.json, ADR-0022): read only.
+allow postfix_pipe_t spamd_var_lib_t:dir { getattr search };
+allow postfix_pipe_t spamd_var_lib_t:file { getattr open read ioctl };
 
 allow postfix_pipe_t mkmg_var_lib_t:dir { getattr search open read write add_name remove_name rename create rmdir setattr lock ioctl };
 allow postfix_pipe_t mkmg_var_lib_t:file { getattr open read write create append rename unlink setattr lock ioctl map };

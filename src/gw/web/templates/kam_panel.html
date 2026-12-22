@@ -1,0 +1,37 @@
+{% from "macros.html" import csrf_field, confirm_button with context %}
+<h2 class="spaced">{{ _("Rule sets") }}</h2>
+<div class="card">
+<div class="table-wrap"><table class="grid">
+  <thead><tr><th>{{ _("Rule set") }}</th><th>{{ _("Version in use") }}</th><th>{{ _("Installed") }}</th><th>{{ _("Previous version") }}</th><th>{{ _("Last check for updates") }}</th></tr></thead>
+  <tbody>{% for c in kam.channels %}
+  <tr><td>{{ _(c.name) }}{% if c.key == "kam" and kam.mode == "off" %} <span class="badge">{{ _("Off") }}</span>{% endif %}</td>
+    <td class="mono">{{ c.version or "—" }}</td><td>{% if c.installed %}{{ when(c.installed) }}{% else %}—{% endif %}</td>
+    <td><div class="mono">{{ c.previous or "—" }}</div>{% if editable and c.previous and not kam.waiting %}<form method="post" action="/config/kam/rollback/{{ c.key }}">{{ csrf_field() }}{{ confirm_button(_("Go back to the previous version"), _("Use the previous version of these rules?"), danger=False, cls="ghost small") }}</form>{% endif %}</td>
+    <td>{% if c.checked %}{{ when(c.checked) }}{% else %}—{% endif %}
+      {% if c.error %}<div class="err">{{ _("Error") }}: {{ c.error }}</div>{% endif %}
+      {% if c.held %}<div class="field-hint">{{ _("Not installed by itself again") }}: <span class="mono">{{ c.held }}</span></div>{% endif %}</td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% if editable %}<form method="post" action="/config/kam/update" class="spaced">{{ csrf_field() }}<button type="submit"{% if kam.waiting %} disabled{% endif %}>{{ _("Update now") }}</button>
+  <span class="muted">{% if kam.waiting %}{{ _("A root task is running; reload the page in a minute.") }}{% else %}{{ _("A root task; the result appears here in a minute. An update that does not work is put back.") }}{% endif %}</span></form>{% endif %}
+</div>
+
+<h2 class="spaced">{{ _("What KAM changes") }}</h2>
+<p>{% for d in kam.periods %}{% if d == kam.compare.days %}<strong>{{ d }} {{ _("days") }}</strong>{% else %}<a href="/config/spam?tab=kam&days={{ d }}">{{ d }} {{ _("days") }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+{% set c = kam.compare %}
+<div class="tiles">
+  <div class="tile"><div class="v">{{ c.total }}</div><div class="l">{{ _("Inbound messages with a KAM score") }}</div></div>
+  <div class="tile"><div class="v">{{ c.over }}</div><div class="l">{{ _("Reach the threshold without KAM") }}</div></div>
+  <div class="tile"><div class="v">{{ c.added }}</div><div class="l">{{ _("Reach it only with KAM") }}</div></div>
+  <div class="tile"><div class="v">{{ c.removed }}</div><div class="l">{{ _("No longer reach it with KAM") }}</div></div>
+  <div class="tile"><div class="v">{{ c.errors }}</div><div class="l">{{ _("KAM did not answer") }}</div></div>
+</div>
+<p class="field-hint">{{ _("The threshold is the setting used by the starter rule \"Spam medium\" (Options tab), now") }} {{ "%g"|format(c.line) }}. {{ _("What happens to a message is decided by your rules.") }}</p>
+{% if c.recent %}
+<div class="card"><table class="grid">
+  <thead><tr><th>{{ _("Received") }}</th><th>{{ _("With KAM") }}</th><th>{{ _("Spam score") }}</th><th>{{ _("KAM adds") }}</th></tr></thead>
+  <tbody>{% for r in c.recent %}
+  <tr><td><a href="/tracking/{{ r.gw_id }}">{{ when(r.at) }}</a></td><td>{{ _("reaches the threshold") if r.kind == "added" else _("no longer reaches it") }}</td>
+    <td>{{ "%.1f"|format(r.sa) }}</td><td>{{ "%+.1f"|format(r.kam) }}</td></tr>
+  {% endfor %}</tbody></table></div>
+{% elif not c.total %}<p class="muted">{{ _("No messages with a KAM score in this period: choose Shadow or On above.") }}</p>{% endif %}

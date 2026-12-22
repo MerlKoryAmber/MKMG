@@ -15,7 +15,7 @@ from gw.i18n import tr
 from gw.mail import dkim_sign, dnsbl_catalog
 from gw.settings import REGISTRY, SettingsService
 from gw.settings.validators import items
-from gw.web import labels, pages_model, setting_forms
+from gw.web import labels, pages_kam, pages_model, setting_forms
 from gw.web.core import actor, back, form, need, render, web
 
 router = APIRouter()
@@ -113,6 +113,8 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                 ],
             ),
             ("scores", "Custom Scores", ["spam.custom_scores"]),
+            ("kam", "KAM", ["kam.mode", "kam.timeout_seconds", "spamrules.auto_update"]),
+            ("kamscores", "KAM Scores", []),
             ("model", "Model", ["model.shadow", "model.influence", "model.train_schedule", "model.min_labels",
                                 "model.auto_apply", "model.auto_apply_max_fp_percent"]),
             ("learn", "Learning Port", ["learn.enabled", "learn.port", "learn.networks"]),
@@ -153,6 +155,7 @@ AD_KEYS = [
 CHOICE_LABELS = {
     "off": "Off",
     "on": "On",
+    "shadow": "Shadow (count and show only)",
     "en": "English",
     "ru": "Русский",
     "standard": "Standard",
@@ -214,7 +217,8 @@ def _page(
     title, tabs, _apply = PAGES[page]
     tab_keys = {t: (label, keys) for t, label, keys in tabs}
     tab = tab if tab in tab_keys else tabs[0][0]
-    with web(request).factory() as session:
+    w = web(request)
+    with w.factory() as session:
         svc = SettingsService(session)
         fields = [
             field_view(svc, k, p.language, (posted or {}).get(k),
@@ -224,6 +228,8 @@ def _page(
         domains = svc.get("mail.relay_domains")
         dkim = _dkim_view(svc) if (page, tab) == ("mailproxy", "dkim") else None
         model = pages_model.view(session, days) if (page, tab) == ("spam", "model") else None
+        kam = pages_kam.view(session, days, w.data_dir) if (page, tab) == ("spam", "kam") else None
+        scores = pages_kam.scores(svc, request.query_params) if (page, tab) == ("spam", "kamscores") else None
         catalog = _catalog(svc, p.language) if (page, tab) == ("mailproxy", "dnsbl") else None
         forwarding = svc.get("dns.mode") == "forward"
         grid_keys = setting_forms.GRIDS.get((page, tab), [])
@@ -234,6 +240,8 @@ def _page(
             for f in fields if f["key"] in grid_keys
             for mine in [bool(grid_post) and grid_post.get("__key") == f["key"]]
         ]
+    if scores is not None:
+        scores["error"] = grid_error
     base = PATHS[page]
     items = [(t, tr(label, p.language), f"{base}?tab={t}") for t, label, _k in tabs]
     return render(
@@ -247,6 +255,8 @@ def _page(
         fields=fields,
         plain=[f for f in fields if f["key"] not in grid_keys],
         model=model,
+        kam=kam,
+        scores=scores,
         catalog=catalog,
         dns_forward=forwarding,
         editable=p.can("edit_config"),

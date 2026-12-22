@@ -1,0 +1,28 @@
+{% from "macros.html" import csrf_field with context %}
+{% set s = scores %}
+<p class="field-hint">{{ _("Rules added by the KAM set and stock rules whose score it changes. My score replaces the score of the set and is kept over updates; an empty field brings the score of the set back; 0 switches the rule off.") }}</p>
+{% if s.error %}<div class="flash err">{{ s.error }}</div>{% endif %}
+{% if not s.total %}<div class="flash err">{{ _("There is no rule list yet: choose Shadow or On on the KAM tab, the set is then downloaded.") }}</div>{% endif %}
+<form method="get" action="/config/spam" class="toolbar">
+  <input type="hidden" name="tab" value="kamscores">
+  <label>{{ _("Rule or description") }} <input type="search" name="q" value="{{ s.q }}"></label>
+  <label>{{ _("Show") }} <select name="show">{% for k, v in s.shows.items() %}<option value="{{ k }}"{% if k == s.show %} selected{% endif %}>{{ _(v) }}</option>{% endfor %}</select></label>
+  <button type="submit" class="ghost">{{ _("Find") }}</button>
+  <span class="muted">{{ _("Found") }}: {{ s.found }} {{ _("of") }} {{ s.total }}; {{ _("with my score") }}: {{ s.own }}</span>
+</form>
+<div class="card"><div class="table-wrap"><table class="grid">
+  <thead><tr><th>{{ _("Rule") }}</th><th>{{ _("Without KAM") }}</th><th>{{ _("KAM score") }}</th><th>{{ _("In use") }}</th><th>{{ _("My score") }}</th></tr></thead>
+  <tbody>{% for r in s.rows %}
+  <tr><td><div class="mono">{{ r.name }}</div><div class="field-hint">{{ r.text }}{% if r.gone %}{{ _("This rule is no longer in the set: my score does nothing.") }}{% elif r.own is none and r.both is not none %} {{ _("The score of the Custom Scores tab is used, for both checks.") }}{% elif r.own is none and r.dmarc and r.stock is none %} {{ _("Switched off: the gateway checks DMARC itself.") }}{% elif r.own is none and r.dmarc %} {{ _("Works with the score without KAM: the gateway checks DMARC itself.") }}{% endif %}</div></td>
+    <td>{{ "%g"|format(r.stock) if r.stock is not none else "—" }}</td><td>{{ "%g"|format(r.score) if r.score is not none else "—" }}</td>
+    <td><strong>{{ "%g"|format(r.used) if r.used is not none else "—" }}</strong></td>
+    <td>{% if editable %}<form method="post" action="/config/kam/score" class="inline">{{ csrf_field() }}
+      <input type="hidden" name="rule" value="{{ r.name }}"><input type="hidden" name="q" value="{{ s.q }}"><input type="hidden" name="show" value="{{ s.show }}"><input type="hidden" name="p" value="{{ s.page }}">
+      <input type="number" step="0.001" min="-100" max="100" name="score" value="{{ '%g'|format(r.own) if r.own is not none else '' }}" aria-label="{{ _('My score') }}: {{ r.name }}">
+      <button type="submit" class="ghost small">{{ _("Save") }}</button>{% if r.own is not none %}
+      <button type="submit" class="ghost small" name="op" value="reset">{{ _("Reset") }}</button>{% endif %}</form>
+      {% else %}{{ "%g"|format(r.own) if r.own is not none else "—" }}{% endif %}</td></tr>
+  {% else %}<tr class="empty"><td colspan="5" class="muted">{{ _("Nothing found.") }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if s.pages > 1 %}<p>{% if s.page > 1 %}<a href="/config/spam?{{ {'tab': 'kamscores', 'q': s.q, 'show': s.show, 'p': s.page - 1}|urlencode }}">← {{ _("Previous") }}</a> · {% endif %}{{ s.page }} / {{ s.pages }}{% if s.page < s.pages %} · <a href="/config/spam?{{ {'tab': 'kamscores', 'q': s.q, 'show': s.show, 'p': s.page + 1}|urlencode }}">{{ _("Next") }} →</a>{% endif %}</p>{% endif %}
+</div>
