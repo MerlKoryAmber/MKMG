@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -16,7 +17,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from jinja2 import Environment, PackageLoader, select_autoescape
 from sqlalchemy.orm import Session, sessionmaker
 
-from gw import __version__
+from gw import __version__, netconf
 from gw.i18n import LANGUAGES, Translations, tr
 from gw.settings import SettingsService
 from gw.web import auth, nav
@@ -76,7 +77,7 @@ def static_version() -> str:
     from importlib import resources
 
     h = hashlib.sha256()
-    for name in ("style.css", "app.js"):
+    for name in ("style.css", "app.js", "xterm/terminal.js", "xterm/terminal.css", "xterm/xterm.js"):
         h.update((resources.files("gw.web") / "static" / name).read_bytes())
     return h.hexdigest()[:10]
 
@@ -155,6 +156,8 @@ def render(
         "nav_top": top,
         "nav_child": child,
         "csrf": p.csrf if p is not None else "",
+        # a network change in force that nobody confirmed yet (ADR-0029): asked on every page
+        "net_pending": _net_pending(w) if p is not None and p.kind == "console" else None,
         # the address may still carry ok= of the previous step: never "Saved." next to an error
         "flash_ok": tr(FLASH[k], lang) if status < 400 and (k := request.query_params.get("ok")) in FLASH
         else "",
@@ -164,6 +167,12 @@ def render(
         **ctx,
     }
     return HTMLResponse(_env(lang).get_template(template).render(**data), status_code=status)
+
+
+def _net_pending(w: Web) -> dict[str, Any] | None:
+    from gw.web.pages_network import pending
+
+    return pending(Path(w.extra.get("net_dir") or netconf.NET_DIR))
 
 
 def _lang_of(request: Request, w: Web) -> str:

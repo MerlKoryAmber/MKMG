@@ -1,0 +1,5 @@
+html, body { color-scheme: dark; margin: 0; height: 100%; background: #0b0f16; color: #e6e9ef; font: 14px/1.4 system-ui, sans-serif; overflow: hidden; }
+#terminal { position: fixed; inset: 6px; }
+#terminal-end { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 14px; background: #3a2a10; z-index: 20; }
+#terminal-end[hidden] { display: none; }
+#terminal-end button { margin-left: 10px; padding: 4px 12px; border-radius: 6px; border: 1px solid #c9a45c; background: #c9a45c; color: #14100a; cursor: pointer; font: inherit; }

@@ -25,6 +25,9 @@
 | `web/stats.py`, `web/system.py` | статистика из БД; systemctl / journalctl / `postqueue -j` (только чтение) |
 | `web/templates/`, `web/static/` | шаблоны Jinja; `style.css` (MK: navy/gold, дерево меню), `app.js` (модальное подтверждение, без `confirm()`), шрифт Inter (OFL) |
 | `rootreq.py` | запросы консоли к root: файл `requests/*.json` → `mkmg-root.path` → `mkmg root run-requests`; строгая проверка, фиксированные argv; `SafeDir` — файлы в каталогах `mkmg` только через дескриптор каталога (openat, O_NOFOLLOW) |
+| `netconf.py`, `netapply.py`, `cli_net.py` | сеть сервера (ADR-0029): проверка полей и чтение nmcli; применение с контрольной точкой, возврат (таймер, загрузка); `mkmg net show/revert/settle/recover`, `mkmg audit-add`. Состояние — `/etc/mkmg/net/` (`pending.json` — ждёт «Оставить», `state.json` — для консоли) |
+| `web/pages_network.py` | Configuration → Network/Time: черновик `net-draft.json`, полоса «Оставить / Вернуть сейчас» на всех страницах; заявки в `requests-net/` |
+| `terminal.py`, `web/pages_terminal.py`, `web/static/xterm/` | консоль сервера (ADR-0030): root-сторона (`/bin/login` в псевдотерминале на локальном сокете), WebSocket с билетом и проверкой Origin; xterm.js (байт в байт, MIT) |
 | `cli_console.py` | `mkmg users list/add/passwd/set/delete`, `mkmg console` (HTTPS), `mkmg root run-requests` |
 | `rules/edit.py`, `rules/userlists.py` | правка правил и групп из веба (версии, аудит, переименование переносится в правила), правило со страницы целиком `draft`/`widening`/`save_draft` (ADR-0028), порядок правил `ordered`/`reorder` (порядок консоли → приоритеты, аудит `rule.order`); личные списки welcome −100 / block +100 (только входящие, только этот получатель) |
 | `backup.py` | бэкап: pg_dump + архивы данных и ключей, MANIFEST с sha256, проверка, чистка (ADR-0016) |
@@ -127,6 +130,8 @@
 | `scripts/uninstall.sh [--purge]` | снять своё; `--purge` — БД, данные, конфиг, пользователь; `--purge` снимает и модуль SELinux `mkmg` |
 | `deploy/systemd/mkmg-web.service`, `mkmg-policy.service`, `mkmg-test-sink.service` | юниты: веб, policy+выкачка AD, тестовый приёмник (только `--test-sink`) |
 | `mkmg-spamd-kam.service`, `mkmg-spamrules.service/.timer`, `mkmg-spamrules-recover.service` | KAM (ADR-0022): второй SpamAssassin на 127.0.0.1:10027; обновление правил раз в сутки; возврат прерванного обновления при загрузке |
+| `mkmg-net.path` + `mkmg-net.service`, `mkmg-net-recover.service` | заявки сети (своя очередь `requests-net/`); возврат неподтверждённой сети при загрузке до NetworkManager |
+| `mkmg-terminal.socket` + `mkmg-terminal@.service` | консоль сервера: `/run/mkmg-terminal.sock` (660 root:mkmg), не больше двух окон |
 | `mkmg-console.service`, `mkmg-root.path` + `mkmg-root.service` | консоль HTTPS (mkmg, группа systemd-journal); root-задачи по файлам запросов |
 | `/var/lib/mkmg/tls/console.{crt,key}`, `requests/`, `requests-done/`, `tls-upload/` | сертификат консоли (самоподписанный до замены), очередь запросов к root |
 | `scripts/failtest.sh`, `scripts/loadtest.sh` | прогоны отказов и нагрузки (только лаборатория с sink) |

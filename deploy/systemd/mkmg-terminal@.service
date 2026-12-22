@@ -1,0 +1,15 @@
+[Unit]
+Description=MK MG: one window of the server console, /bin/login only (ADR-0030)
+CollectMode=inactive-or-failed
+
+[Service]
+Type=exec
+ExecStart=/opt/mkmg/current/venv/bin/python -I -m gw.terminal
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mkmg-terminal
+IgnoreSIGPIPE=no
+# the programs of the window get SIGHUP; what the user detached lives in the session of the system, as with SSH
+KillMode=control-group
+TimeoutStopSec=5

@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 23.12.2026 МСК — сеть, время и консоль сервера в вебе (ADR-0029, ADR-0030, ветка feature/server-network)
+
+- Configuration → Network/Time: часовой пояс, DNS, адреса интерфейсов, имя хоста. Правки копятся, затем Apply.
+- Новая сеть действует 3 минуты и остаётся только после «Оставить»; иначе прежняя возвращается сама, в том числе после перезапуска
+  NetworkManager и при загрузке. У сервера — `mkmg net revert`.
+- Administration → Status → Console: терминал сервера в отдельном окне, вход через `/bin/login`. По умолчанию выключен
+  (Configuration → Options).
+- Новые службы: `mkmg-net.path`, `mkmg-net.service`, `mkmg-net-recover.service`, `mkmg-terminal.socket`. Новых портов и миграций нет.
+- Тесты 1045 из 1051 (6 пропущены), гейт 211/211. Отчёт: `docs/agent_reports/server-network/REPORT.md`.
+
 ## 23.12.2026 МСК — правило по одной кнопке Save, журнал письма (ADR-0028, ветка feature/rule-save)
 
 - Правило сохраняется целиком: имя, направление, включение и все блоки ждут Save; есть Cancel и пометка «ещё не сохранено».

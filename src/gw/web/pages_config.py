@@ -17,7 +17,7 @@ from gw.mail import dkim_sign, dnsbl_catalog, retention
 from gw.rules.store import _audit
 from gw.settings import REGISTRY, SettingError, SettingsService
 from gw.settings.validators import items
-from gw.web import labels, pages_kam, pages_model, setting_forms
+from gw.web import labels, pages_kam, pages_model, pages_network, setting_forms
 from gw.web.core import actor, back, form, need, render, web
 
 router = APIRouter()
@@ -54,6 +54,8 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                     "web.lockout_minutes",
                     "web.password_min_length",
                     "web.portal",
+                    "terminal.enabled",
+                    "terminal.idle_minutes",
                 ],
             )
         ],
@@ -263,6 +265,8 @@ def _page(
         scores["error"] = grid_error
     base = PATHS[page]
     items = [(t, tr(label, p.language), f"{base}?tab={t}") for t, label, _k in tabs]
+    if page == "system":  # Network/Time first
+        items = pages_network.tabs(p.language)
     return render(
         request,
         "settings.html",
@@ -381,6 +385,8 @@ async def report_send(request: Request):
 def _route(page: str):
     async def get(request: Request, tab: str = "", days: int = 7):
         p = need(request, "view_config")
+        if page == "system" and not tab:  # the other gateway opens Configuration at its first tab
+            return back(pages_network.PATH)
         return _page(request, p, page, tab, days=days)
 
     async def post(request: Request, tab: str = ""):

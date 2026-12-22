@@ -22,6 +22,7 @@ from gw.rootreq import OUR_SERVICES, QUEUE_ID
 STATUS_UNITS = (
     *OUR_SERVICES,
     "mkmg-root.path",
+    "mkmg-terminal.socket",
     "mkmg-quarantine.timer",
     "mkmg-rejects.timer",
     "mkmg-metrics.timer",

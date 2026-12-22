@@ -1,0 +1,14 @@
+[Unit]
+Description=MK MG: local socket of the server console (ADR-0030)
+
+[Socket]
+ListenStream=/run/mkmg-terminal.sock
+SocketUser=root
+SocketGroup=mkmg
+SocketMode=0660
+Accept=yes
+MaxConnections=2
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

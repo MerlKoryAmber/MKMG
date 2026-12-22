@@ -23,6 +23,7 @@ from gw import (
     cli_console,
     cli_mail,
     cli_model,
+    cli_net,
     cli_ops,
     cli_report,
     cli_rules,
@@ -133,12 +134,13 @@ def build_parser() -> argparse.ArgumentParser:
     cli_ops.add_parsers(sub)
     cli_spamrules.add_parsers(sub)
     cli_report.add_parsers(sub)
+    cli_net.add_parsers(sub)
     return p
 
 
 # Commands that only touch the database: as root they are re-run as the service user (peer auth).
 DB_COMMANDS = ("settings", "db", "ad", "rules", "quarantine", "users", "labels", "model", "metrics",
-               "rejects", "report")
+               "rejects", "report", "audit-add")
 
 
 def _reexec_as_service_user(argv: list[str], args: argparse.Namespace) -> int:

@@ -6,6 +6,19 @@ from gw.settings.registry import SettingDef
 
 CONSOLE_DEFS = [
     SettingDef(
+        key="terminal.enabled",
+        label="Server console",
+        hint="Button \"Console\" in Administration: a terminal of the server in its own window. Only for "
+             "administrators; the server asks for the name and password of its own account.",
+        type=str, default="off", choices=("off", "on"),
+    ),
+    SettingDef(
+        key="terminal.idle_minutes",
+        label="Server console idle timeout",
+        hint="The window is closed when nothing was typed for this long.",
+        type=int, default=15, unit="minutes", min=1, max=240,
+    ),
+    SettingDef(
         key="web.session_idle_minutes",
         label="Session idle timeout",
         hint="A console or quarantine portal session without activity for this long is signed out.",

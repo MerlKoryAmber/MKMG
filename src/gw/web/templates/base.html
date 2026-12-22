@@ -69,6 +69,18 @@
     </header>
     <main class="content">
       {% if flash_ok %}<div class="toast ok" role="status" data-toast>{{ flash_ok }}</div>{% endif %}
+      {% if net_pending %}
+      <div class="flash warn" role="alert" data-net-pending="{{ net_pending.id }}">
+        <strong>{{ _("The network of the server was changed.") if net_pending.ready else _("The network of the server is being changed.") }}</strong> {{ _("The previous settings return by themselves in") }} <span data-countdown="{{ net_pending.left }}">{{ net_pending.left // 60 }}:{{ "%02d"|format(net_pending.left % 60) }}</span>.
+        {% if p.can("edit_config") %}
+        <form method="post" action="/config/network" class="actions">{{ '<input type="hidden" name="csrf" value="%s">'|safe|format(csrf) }}
+          <input type="hidden" name="id" value="{{ net_pending.id }}">
+            {% if net_pending.ready %}<button type="submit" name="action" value="keep">{{ _("Keep") }}</button>{% endif %}
+          <button type="submit" name="action" value="revert" class="ghost">{{ _("Return now") }}</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endif %}
       {% if error %}<div class="flash err">{{ error }}</div>{% endif %}
       {% block content %}{% endblock %}
     </main>

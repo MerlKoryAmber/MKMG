@@ -16,12 +16,21 @@ log() { echo "[mkmg-uninstall] $*"; }
 if systemctl is-active --quiet postfix; then systemctl disable --now postfix >/dev/null 2>&1 || true; log "postfix stopped"; fi
 systemctl disable --now mkmg-freshclam.timer mkmg-quarantine.timer mkmg-backup.timer mkmg-metrics.timer mkmg-rejects.timer mkmg-report.timer mkmg-spamrules.timer mkmg-root.path >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/mkmg-freshclam.timer /etc/systemd/system/mkmg-quarantine.timer /etc/systemd/system/mkmg-backup.timer /etc/systemd/system/mkmg-metrics.timer /etc/systemd/system/mkmg-rejects.timer /etc/systemd/system/mkmg-report.timer /etc/systemd/system/mkmg-spamrules.timer /etc/systemd/system/mkmg-root.path
+# a network change nobody confirmed goes back while our program is still here
+if [[ -e /etc/mkmg/net/pending.json ]]; then
+  /opt/mkmg/current/venv/bin/mkmg net revert || { log "the network change is not returned, nothing more is removed"; exit 1; }
+fi
+systemctl disable --now mkmg-net.path >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/mkmg-net.path
+systemctl disable --now mkmg-terminal.socket >/dev/null 2>&1 || true
+systemctl stop 'mkmg-terminal@*.service' >/dev/null 2>&1 || true  # open windows of the server console
+rm -f /etc/systemd/system/mkmg-terminal.socket /etc/systemd/system/mkmg-terminal@.service
 # a running change of the spam rules ends first: cut short, it would leave SpamAssassin without its rules
 flock -w 300 /run/mkmg-spamrules.lock true 2>/dev/null || true
 /opt/mkmg/current/venv/bin/mkmg spamrules recover --files-only 2>/dev/null || true
 rm -f /etc/mail/spamassassin/mkmg.cf
 systemctl disable --now spamassassin >/dev/null 2>&1 || true  # installed for MK MG; the package stays
-for u in mkmg-console mkmg-root mkmg-web mkmg-policy mkmg-test-sink mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-backup mkmg-metrics mkmg-rejects mkmg-report mkmg-spamrules mkmg-spamrules-recover mkmg-spamd-kam; do
+for u in mkmg-console mkmg-root mkmg-web mkmg-policy mkmg-test-sink mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-backup mkmg-metrics mkmg-rejects mkmg-report mkmg-spamrules mkmg-spamrules-recover mkmg-net-recover mkmg-net mkmg-spamd-kam; do
   systemctl disable --now "$u" >/dev/null 2>&1 || true
   rm -f "/etc/systemd/system/$u.service"
 done

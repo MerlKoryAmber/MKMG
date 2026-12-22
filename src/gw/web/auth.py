@@ -53,6 +53,7 @@ PERMS: dict[str, frozenset[str]] = {
             "edit_config",
             "users",
             "act_server",
+            "terminal",
             "act_quarantine",
             "act_queue",
             "edit_userlists",
@@ -310,7 +311,13 @@ def new_session(
     return token
 
 
-def find_session(session: Session, token: str | None, now: datetime | None = None) -> Principal | None:
+def session_key(token: str | None) -> str:
+    """A name of the session for the server's own tables (never the token itself)."""
+    return _digest(token or "")
+
+
+def find_session(session: Session, token: str | None, now: datetime | None = None,
+                 touch: bool = True) -> Principal | None:
     if not token:
         return None
     now = now or utcnow()
@@ -329,7 +336,7 @@ def find_session(session: Session, token: str | None, now: datetime | None = Non
             session.delete(row)
             session.commit()
             return None
-    if now - seen > TOUCH_EVERY:
+    if touch and now - seen > TOUCH_EVERY:
         row.last_seen_at = now
         session.commit()
     return Principal(row.kind, row.user_name, row.role, row.language, row.csrf, row.owner_dn)

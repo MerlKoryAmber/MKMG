@@ -39,6 +39,16 @@ def audit_action(code: str, lang: str) -> str:
         "userlist.welcome.delete": tr("Removed from a personal welcomelist", lang),
         "userlist.block.add": tr("Added to a personal blocklist", lang),
         "userlist.block.delete": tr("Removed from a personal blocklist", lang),
+        "network.set": tr("Network changed, waiting for confirmation", lang),
+        "network.keep": tr("Network change confirmed", lang),
+        "network.return.timeout": tr("Previous network returned: no confirmation in time", lang),
+        "network.return.reboot": tr("Previous network returned: restart before the confirmation", lang),
+        "network.return.failed": tr("Network change failed, previous network returned", lang),
+        "network.return.error": tr("Previous network could not be returned, trying again", lang),
+        "network.return.manual": tr("Previous network returned by hand", lang),
+        "terminal.open": tr("Server console opened", lang),
+        "terminal.close": tr("Server console closed", lang),
+        "time.zone": tr("Time zone of the server changed", lang),
         "release": tr("Released", lang),
         "delete": tr("Deleted", lang),
         "expire": tr("Expired", lang),
@@ -94,6 +104,11 @@ def task(kind: str, lang: str) -> str:
         "model-train": tr("Train a candidate model", lang),
         "model-apply": tr("Use the candidate model", lang),
         "model-revert": tr("Go back to the previous model", lang),
+        "net-apply": tr("Change the network", lang),
+        "net-keep": tr("Confirm the network change", lang),
+        "net-revert": tr("Return the previous network", lang),
+        "net-audit": tr("Record the return of the network in the audit log", lang),
+        "timezone": tr("Change the time zone of the server", lang),
     }
     return labels.get(kind, kind)
 
@@ -233,6 +248,12 @@ def audit_value(action: str, raw: str | None, lang: str) -> tuple[str, str]:
             else:
                 words.append(part)
         return ", ".join(words), ""
+    if action == "terminal.close" and raw:
+        from gw.web.pages_terminal import REASONS
+
+        got = json.loads(raw)
+        return (tr(REASONS.get(got["reason"], got["reason"]), lang) + " "
+                + tr("Open for %(num)s min.", lang) % {"num": got["minutes"]}), ""
     return value(raw)
 
 

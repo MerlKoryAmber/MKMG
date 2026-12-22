@@ -12,6 +12,7 @@ mkmg root run-requests          (root, service mkmg-root) carry out the console'
 from __future__ import annotations
 
 import argparse
+import contextlib
 import getpass
 import os
 import re
@@ -208,8 +209,8 @@ def cmd_dkim_show(_cfg: config.BootstrapConfig, args: argparse.Namespace) -> int
     return 0
 
 
-def cmd_root_run(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
-    from gw import cli_mail
+def cmd_root_run(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    from gw import cli_mail, cli_net, netapply
 
     if not cli_mail._is_root():
         print("error: run as root (service mkmg-root)", file=sys.stderr)
@@ -221,8 +222,12 @@ def cmd_root_run(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
         return 0, "AD bind password stored"
 
     special = {"ad-secret": secret, "certificate": lambda a: install_certificate(cfg.data_dir, a["name"]),
-               "dkim-keygen": lambda a: dkim_keygen(a["selector"], a["bits"])}
-    n = rootreq.run_all(cfg.data_dir, mkmg, special=special)
+               "dkim-keygen": lambda a: dkim_keygen(a["selector"], a["bits"]),
+               **cli_net.handlers(cfg.data_dir)}
+    if (netapply.netconf.NET_DIR / netapply.UNAUDITED).exists():  # a return at boot, its line still owed
+        with contextlib.suppress(Exception):
+            cli_net.net().audit_boot()
+    n = rootreq.run_all(cfg.data_dir, mkmg, special=special, net=args.net)
     print(f"requests processed: {n}")
     return 0
 
@@ -267,4 +272,6 @@ def add_parsers(sub) -> None:
     sh.add_argument("--selector", default="mkmg")
     sh.set_defaults(func=cmd_dkim_show)
     ro = sub.add_parser("root", help="(service mkmg-root) console requests that need root")
-    ro.add_subparsers(dest="r_cmd", required=True).add_parser("run-requests").set_defaults(func=cmd_root_run)
+    rr = ro.add_subparsers(dest="r_cmd", required=True).add_parser("run-requests")
+    rr.add_argument("--net", action="store_true", help="(service mkmg-net) the queue of the network")
+    rr.set_defaults(func=cmd_root_run)

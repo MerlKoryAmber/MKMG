@@ -41,7 +41,7 @@ ORIG_MODEL_SHADOW=$(setting model.shadow); ORIG_MODEL_PATH=$(setting model.path)
 ORIG_ADMIN=$(setting notify.admin_address); ORIG_HOUR=$(setting notify.report_hour); ORIG_BK_MAIL=$(setting notify.backup)
 ORIG_DAILY=$(setting notify.daily_report); STATE_BAK=$(mktemp -d /root/claude-verify-state.XXXXXX)
 cp -p /var/lib/mkmg/report-day /var/lib/mkmg/last-backup.json "$STATE_BAK/" 2>/dev/null  # with owner and mode
-ORIG_LEARN=$(setting learn.enabled); ORIG_LEARN_NETS=$(setting learn.networks); LEARN_PORT=$(setting learn.port)
+ORIG_TERM=$(setting terminal.enabled); ORIG_LEARN=$(setting learn.enabled); ORIG_LEARN_NETS=$(setting learn.networks); LEARN_PORT=$(setting learn.port)
 LEARN_MAXID=$(runuser -u mkmg -- psql -qtA -d mkmg -c "select coalesce(max(id), 0) from labels" 2>/dev/null)
 LEARN_MAXID=${LEARN_MAXID:-0}
 LAST_TRAIN_EXISTED=0; [[ -e /var/lib/mkmg/model/last_train.json ]] && LAST_TRAIN_EXISTED=1
@@ -150,6 +150,17 @@ cleanup() {
   grep -rl -- "$NONCE" "$SINK" 2>/dev/null | xargs -r rm -f
   rm -f /etc/mkmg/dkim/claude-verify.key "$RULES_BAK.s6" "$RULES_BAK.ra" "$RULES_BAK.eml" /var/lib/mkmg/model/claude-verify.json
   [[ ${#problems[@]} -eq 0 ]] && rm -f "$RULES_BAK"
+  if [[ -e /etc/mkmg/net/pending.json ]] && grep -q claude-verify /etc/mkmg/net/pending.json; then  # stopped half-way
+    $MKMG net settle --id "$(python3 -I -c 'import json; print(json.load(open("/etc/mkmg/net/pending.json"))["id"])')" >/dev/null 2>&1 \
+      || problems+=("the network change of this run is still in force (mkmg net show)")
+  fi
+  rm -f /var/lib/mkmg/net-draft.json
+  $MKMG settings set terminal.enabled "$ORIG_TERM" --actor claude-verify >/dev/null 2>&1
+  [[ "$(setting terminal.enabled)" == "$ORIG_TERM" ]] || problems+=("terminal.enabled is not $ORIG_TERM")
+  if id claude-verify-term >/dev/null 2>&1; then
+    pkill -KILL -u claude-verify-term 2>/dev/null; sleep 1
+    userdel -r claude-verify-term >/dev/null 2>&1 || problems+=("system account claude-verify-term left")
+  fi
   for u in claude-verify-audit claude-verify-admin; do $MKMG users delete "$u" --actor claude-verify >/dev/null 2>&1; done
   $MKMG users list 2>/dev/null | grep -q '^claude-verify-' && problems+=("console test accounts left (mkmg users list)")
   postqueue -j 2>/dev/null | python3 -I -c 'import json,sys
@@ -566,6 +577,84 @@ res=""; for _ in $(seq 1 120); do
   res=$(grep -l '"actor": "web:claude-verify-admin"' /var/lib/mkmg/requests-done/*.json 2>/dev/null | tail -1); [[ -n "$res" ]] && break; sleep 1
 done
 [[ -n "$res" ]] && grep -q '"rc": 0' "$res" && ok "root task (apply configuration) done, rc 0" || bad "root task: ${res:-none} $(cat "$res" 2>/dev/null | head -c 300)"
+# ADR-0029: a change of the network from the web is in force, waits for "Keep", and goes back on "Return now"
+net_now() { nmcli -t -g ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,ipv4.dns-search,ipv6.method,ipv6.dns-search connection show uuid "$NET_UUID"; }
+net_wait() {  # the web answers that nothing is being done; prints the id of the waiting change
+  local s; for _ in $(seq 1 60); do
+    s=$(curl -sk -b "$CJ" "$CB/config/network/state"); grep -q '"wait":false' <<<"$s" && { sed -n 's/.*"pending":"\([^"]*\)".*/\1/p' <<<"$s"; return 0; }; sleep 1
+  done; return 1
+}
+net_post() { curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" "$@" "$CB/config/network"; }
+NET=$($MKMG net show 2>/dev/null)
+NET_UUID=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)["network"]["dns"]["uuid"])' <<<"$NET")
+mapfile -t NET_DNS < <(python3 -I -c 'import json,sys; print(*json.load(sys.stdin)["network"]["dns"]["servers"], sep="\n")' <<<"$NET")
+systemctl is-enabled --quiet mkmg-net-recover.service && ok "return of the network at boot is enabled" || bad "mkmg-net-recover.service not enabled"
+if [[ -n "$NET_UUID" && ! -e /etc/mkmg/net/pending.json ]]; then
+  NET_WAS=$(net_now); RESOLV_WAS=$(cat /etc/resolv.conf)
+  c1=$(net_post -d action=dns -d search=claude-verify.example.local -d "dns1=${NET_DNS[0]:-}" -d "dns2=${NET_DNS[1]:-}" -d "dns3=${NET_DNS[2]:-}")
+  [[ "$c1" == 303 && "$(net_now)" == "$NET_WAS" ]] && ok "network: OK in the window changes nothing yet" || bad "network draft: $c1"
+  net_post -d action=apply >/dev/null; net_id=$(net_wait)
+  [[ -n "$net_id" ]] && grep -q claude-verify.example.local <<<"$(net_now)" && grep -q claude-verify.example.local /etc/resolv.conf \
+    && systemctl is-active --quiet mkmg-net-settle.timer && ok "network: applied, waits for Keep, the return timer runs" || bad "network apply: id '$net_id', $(net_now | tr '\n' ' ')"
+  net_post -d action=revert >/dev/null; net_id=$(net_wait)
+  [[ -z "$net_id" && "$(net_now)" == "$NET_WAS" && "$(cat /etc/resolv.conf)" == "$RESOLV_WAS" && ! -e /etc/mkmg/net/pending.json ]] \
+    && ! systemctl is-active --quiet mkmg-net-settle.timer && ok "network: Return now gives the same profile and resolv.conf" || bad "network return: $(net_now | tr '\n' ' ')"
+else
+  bad "network: not read, or a change already waits"
+fi
+# ADR-0030: the window of the server console is /bin/login and nothing else
+[[ "$(stat -c '%a %U:%G' /run/mkmg-terminal.sock 2>/dev/null)" == "660 root:mkmg" ]] && systemctl is-active --quiet mkmg-terminal.socket \
+  && ok "server console: socket 660 root:mkmg" || bad "server console: $(stat -c '%a %U:%G' /run/mkmg-terminal.sock 2>&1)"
+$MKMG settings set terminal.enabled off --actor claude-verify >/dev/null
+[[ $(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' "$CB/admin/terminal") == 403 ]] && ok "server console: off means off" || bad "server console opens while off"
+$MKMG settings set terminal.enabled on --actor claude-verify >/dev/null
+[[ $(curl -sk -b "$CJA" -o /dev/null -w '%{http_code}' "$CB/admin/terminal") == 403 ]] && ok "server console: not for the auditor" || bad "auditor opens the server console"
+useradd -m -s /bin/bash claude-verify-term && TPW=$(head -c 18 /dev/urandom | base64 | tr -d '/+=') && chpasswd <<<"claude-verify-term:$TPW"
+out=$(TPW="$TPW" CB="$CB" T="$T" /opt/mkmg/current/venv/bin/python -I - "$CJ" 2>&1 <<'PY'
+import asyncio, json, os, ssl, sys, urllib.parse, urllib.request
+import websockets
+cb, csrf = os.environ["CB"], os.environ["T"]
+cookie = next(f"{f[5]}={f[6]}" for f in (x.rstrip("\n").split("\t") for x in open(sys.argv[1])) if len(f) == 7 and f[5] == "mkmg_session")
+ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+def ticket():
+    r = urllib.request.Request(cb + "/admin/terminal/ticket", urllib.parse.urlencode({"csrf": csrf}).encode(), {"Cookie": cookie})
+    return json.load(urllib.request.urlopen(r, context=ctx, timeout=10))["ticket"]
+def connect(origin):
+    return websockets.connect(cb.replace("https", "wss") + "/admin/terminal/ws", ssl=ctx, origin=origin, additional_headers={"Cookie": cookie})
+async def until(ws, text, got=""):
+    while text not in got:
+        got += (await asyncio.wait_for(ws.recv(), 20)).decode("utf-8", "replace")
+    return got
+async def main():
+    try:
+        async with connect("https://evil.example"):
+            sys.exit("a foreign page was let in")
+    except websockets.InvalidStatus:
+        pass
+    async with connect(cb) as ws:
+        await ws.send(json.dumps({"ticket": ticket(), "rows": 33, "cols": 111}))
+        await until(ws, "ogin: ")
+        await ws.send(json.dumps({"d": "claude-verify-term\r"}))
+        await until(ws, "assword: ")
+        await ws.send(json.dumps({"d": os.environ["TPW"] + "\r"}))
+        await until(ws, "claude-verify-term@")  # the prompt; its end may be coloured
+        await ws.send(json.dumps({"d": "echo id=$(id -un) size=$(stty size) end; sleep 987 & exit\r"}))
+        print(await until(ws, "size=33 111 end"))
+        try:
+            while True:
+                await asyncio.wait_for(ws.recv(), 20)
+        except websockets.ConnectionClosed as e:
+            print("closed:", e.rcvd.reason)
+asyncio.run(main())
+PY
+)
+grep -q 'id=claude-verify-term size=33 111 end' <<<"$out" && grep -q 'closed: ended' <<<"$out" \
+  && ok "server console: sign-in by /bin/login, window size, the end of the session closes the window" || bad "server console: $(tail -c 400 <<<"$out")"
+for _ in $(seq 1 15); do [[ -z "$(systemctl list-units 'mkmg-terminal@*' --no-legend --plain)" ]] && break; sleep 1; done
+[[ -z "$(systemctl list-units 'mkmg-terminal@*' --no-legend --plain)" ]] && ok "server console: nothing is left running" || bad "server console left: $(systemctl list-units 'mkmg-terminal@*' --no-legend --plain)"
+[[ $(sqlv "select count(*) from audit where action in ('terminal.open','terminal.close') and actor = 'web:claude-verify-admin' and at > to_timestamp($START_EPOCH);") -eq 2 \
+  && $(sqlv "select count(*) from audit where at > to_timestamp($START_EPOCH) and position(:'a' in coalesce(new_value,'')) > 0;" "$TPW") -eq 0 ]] \
+  && ok "server console: opening and closing in the audit, typed text is not" || bad "server console: audit"
 # a link planted by the service user in the request queue is never followed by root
 KEYSUM=$(sha256sum /etc/mkmg/mail.key | cut -d' ' -f1)
 LRID="$(date -u +%Y%m%d%H%M%S)-c1a0de00"
