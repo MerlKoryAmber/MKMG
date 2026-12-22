@@ -16,6 +16,7 @@ import sys
 import tarfile
 import threading
 import zipfile
+import zlib
 
 import pytest
 from sqlalchemy import select
@@ -498,6 +499,40 @@ def test_old_names_in_a_zip_from_windows():
     assert "счёт.txt" in a.files
 
 
+def two_names(old, new):
+    """A zip entry with an old name and a Unicode one (field 0x7075), as WinRAR and Info-ZIP write it."""
+    stub, uni = "x" * len(old), new.encode()
+    info = zipfile.ZipInfo(stub)
+    info.extra = struct.pack("<HHBI", 0x7075, 5 + len(uni), 1, zlib.crc32(old)) + uni
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr(info, b"1")
+    return out.getvalue().replace(stub.encode(), old)
+
+
+@pytest.mark.parametrize("old", ["счёт.txt".encode("cp866"), "счёт.txt".encode(), b"____.txt"], ids=("866", "utf8", "poor"))
+def test_the_unicode_name_next_to_the_old_one_is_not_another_file(old):
+    v, _av, a = look("a.zip", two_names(old, "счёт.txt"))
+    assert v.result == "clean" and a.files == ("счёт.txt",), v
+
+
+def test_the_unicode_name_does_not_hide_another_type():
+    a = look("a.zip", two_names(b"evil.exe", "счёт.txt"))[2]
+    assert {"evil.exe", "счёт.txt"} <= set(a.files) and a.partial
+
+
+@pytest.mark.parametrize(("system", "attr"), [(0, 0x10), (3, 0o040755 << 16)], ids=("dos", "unix"))
+def test_an_empty_folder_without_a_slash_is_not_a_hidden_file(system, attr):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        info = zipfile.ZipInfo("dir")
+        info.create_system, info.external_attr = system, attr
+        z.writestr(info, b"")
+        z.writestr("dir/a.txt", b"1")
+    v, _av, a = look("a.zip", out.getvalue())
+    assert v.result == "clean" and a.files == ("dir/a.txt",), v
+
+
 def test_many_names_for_one_place():
     data = zipped([("a", b"1")])
     i, j = data.index(b"PK\x01\x02"), data.index(b"PK\x05\x06")
@@ -670,6 +705,12 @@ TWO_NAMES = (
 def test_an_iso_that_shows_windows_another_name():
     a = look("a.iso", gzip.decompress(base64.b64decode(TWO_NAMES)))[2]
     assert {"note.txt", "evil.exe"} <= set(a.files)
+
+
+def test_an_iso_is_counted_once():
+    raw = message(("a.iso", gzip.decompress(base64.b64decode(TWO_NAMES))))
+    v, _ = archive.inspect(raw, archive.Limits(files=3), None)
+    assert v.result == "clean", v
 
 
 def test_nul_is_removed_twice(session):

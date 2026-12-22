@@ -204,13 +204,18 @@ class Reader:
         if depth > self.max_depth:
             out["partial"] = out["partial"] or "depth"  # the files next to it are still looked at
             return
+        before = self.files_left, self.bytes_left
         family = self._pass(name, data, depth, out, path, FORMATS)
         if ZIP_END in data[-TAIL:]:
             if family != ZIP:  # glued behind another archive
                 self._again(name, data, depth, out, path, ("zip",))
             self._directory(data, out, path, family == ZIP)
         if family == ISO:  # the names Windows shows, when there are others for Unix
+            # the contents again too: one name may stand for two files; the limits count the disk once
+            spent = self.files_left, self.bytes_left
+            self.files_left, self.bytes_left = before
             self._again(name, data, depth, out, path, ("iso9660",), b"iso9660:!rockridge")
+            self.files_left, self.bytes_left = min(spent[0], self.files_left), min(spent[1], self.bytes_left)
         families, mark = CLAIMS.get(name.rpartition(".")[2].lower(), ((family,), b""))
         if family not in families and data.find(mark, 1) > 0:  # a program for that format may look further in
             out["archive"], out["partial"] = True, out["partial"] or "format"
@@ -400,15 +405,29 @@ class Reader:
         return "memory" if "memory" in said else "format"
 
 
+def shown(i: zipfile.ZipInfo) -> list[str]:
+    """Names of one zip entry. Next to the old name there may be a Unicode one (field 0x7075, Python takes it
+    itself): the old one is then a poor copy, and counts only when it promises another type of file."""
+    raw = i.orig_filename.partition("\0")[0]
+    old = clean(raw if i.flag_bits & 0x800 else text(raw.encode("cp437", "replace")))
+    if i.filename in (raw, raw.replace("\\", "/")):
+        return [old]
+    new = clean(i.filename)
+    kinds = [n.rpartition(".")[2].lower() for n in (old, new)]
+    return [new, old] if kinds[0] != kinds[1] and kinds[0].isascii() and kinds[0].isalnum() else [new]
+
+
 def directory(data: bytes) -> tuple[list[str] | None, bool]:
     """(names in the central directory of a zip, None: cannot be read; is there a folder with contents)."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             items = z.infolist()
-        names = [clean(i.filename if i.flag_bits & 0x800 else text(i.filename.encode("cp437", "replace")))
-                 for i in items if not i.filename.endswith("/")]
-        return names, any(i.file_size and (i.filename.endswith("/") or i.external_attr & 0x10
-                                           or i.external_attr >> 28 == 4) for i in items)
+        folders = [i for i in items if i.filename.endswith("/") or i.external_attr & 0x10
+                   or i.external_attr >> 28 == 4]
+        empty = {id(i) for i in folders if i.filename.endswith("/")
+                 or (i.file_size == 0 and i.compress_size <= 2)}
+        names = [n for i in items if id(i) not in empty for n in shown(i)]
+        return names, any(i.file_size for i in folders)
     except Exception:  # noqa: BLE001 — whatever is wrong with it
         return None, False
 
