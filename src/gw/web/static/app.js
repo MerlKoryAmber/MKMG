@@ -135,6 +135,7 @@
   document.addEventListener("submit", function (ev) {
     var form = ev.target;
     var btn = ev.submitter || form.querySelector("[data-confirm]");
+    if (btn && btn.form && btn.form !== form) { btn = null; }  // a button of another form drawn inside this one
     var src = btn && btn.dataset && btn.dataset.confirm ? btn : (form.dataset.confirm ? form : null);
     if (!src) { src = leaveQuestion(form, null); }
     if (!src || form.dataset.confirmed === "1") { return; }
