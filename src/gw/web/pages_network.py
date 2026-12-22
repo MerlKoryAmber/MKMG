@@ -80,6 +80,12 @@ class Draft:
                        encoding="utf-8")
         os.replace(tmp, self.path)
 
+    def took(self, res: dict[str, Any]) -> None:
+        """The answer has been read: applied edits leave the draft, refused ones stay for correction."""
+        if res["rc"] == 0 and res.get("kind") == "net-apply":
+            self.args = {}
+        self.rid = ""
+
     def answer(self) -> tuple[str, dict[str, Any] | None]:
         """("" | "wait" | "slow" | "done", result) of the request sent last."""
         if not self.rid:
@@ -193,11 +199,9 @@ def _page(request: Request, p, error: str = "", opened: str = "", posted: dict[s
     draft = Draft(w.data_dir)
     phase, res = draft.answer()
     if phase == "done":  # seen now: a success empties the draft, a refusal leaves it for correction
-        if res["rc"] == 0 and res.get("kind") == "net-apply":
-            draft.args = {}
-        elif res["rc"] != 0 and not error:
+        if res["rc"] != 0 and not error:
             error = refusal(res.get("output", ""), lang) or tr("The server task failed.", lang)
-        draft.rid = ""
+        draft.took(res)
         if p.can("edit_config"):
             draft.save()
     state, time = netconf.read(w.run), netconf.read_time(w.run)
@@ -332,9 +336,11 @@ def _post(request: Request, p, data: dict[str, Any]):
         draft.rid = rootreq.submit(w.data_dir, f"net-{action}", {}, actor(p))
         draft.save()
         return back(PATH)
-    phase = draft.answer()[0]
+    phase, res = draft.answer()
     if phase == "done":
-        return _page(request, p)  # the answer first; what was pressed is asked again on the fresh page
+        if res["rc"] != 0:
+            return _page(request, p)  # the refusal first; what was pressed is asked again on the fresh page
+        draft.took(res)
     if phase == "wait" or pending(_net_dir(request)):
         return back(PATH)
     if action == "discard":

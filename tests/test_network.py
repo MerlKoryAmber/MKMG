@@ -527,7 +527,7 @@ def test_draft_apply_keep(console, host):
 
 
 @pytest.mark.parametrize("action, address", [("keep", "10.0.0.7/24"), ("revert", "10.0.0.5/24")])
-def test_first_press_on_another_page_counts(console, host, action, address):
+def test_first_press_on_another_page_counts(console, host, tmp_path, action, address):
     """The network page was not opened after the change: its answer is still unread."""
     console.act(**iface())
     console.act(action="apply")
@@ -536,6 +536,11 @@ def test_first_press_on_another_page_counts(console, host, action, address):
     console.act(action=action)
     assert console.root() == 1
     assert host.live[U1] == address and "data-net-pending" not in console.get("/dashboard").text
+    draft = tmp_path / "data" / "net-draft.json"
+    assert json.loads(draft.read_text())["args"] == {}  # the decided change is not offered again
+    # and the next edit counts at once, although nobody has read the answer
+    page = console.act(**iface("10.0.0.8/24")).text
+    assert "10.0.0.8/24, gateway 10.0.0.1" in page and "Changes not applied yet" in page
 
 
 def test_discard_takes_back_a_request_nobody_started(console, host, monkeypatch):
