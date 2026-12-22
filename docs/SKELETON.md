@@ -30,6 +30,7 @@
 | `backup.py` | бэкап: pg_dump + архивы данных и ключей, MANIFEST с sha256, проверка, чистка (ADR-0016) |
 | `metrics.py` | метрики очереди и исходов в формате Prometheus |
 | `doctor.py` | проверка владельцев и прав секретов |
+| `admin_mail.py`, `cli_report.py` | письма администратору (ADR-0027): `mkmg report daily [--show]`, `mkmg report backup --result ok/error`; отметки `report-day`, `last-backup.json` в каталоге данных |
 | `cli_ops.py` | `mkmg backup run/check`, `mkmg metrics`, `mkmg doctor`, `mkmg rejects collect` (ADR-0020) |
 | `model/labels.py` | метки из действий людей над спам-карантином (ADR-0015) |
 | `model/features.py` | признаки из вердиктов, без текста письма |
@@ -133,6 +134,7 @@
 | `scripts/verify.sh --rcpt ящик@домен` | стендовый гейт (только лаборатория с sink): 140 проверок (PASS) на 20.12.2026, при любом выходе — восстановление стенда (trap EXIT), синтетика `claude-verify-` убирается |
 | `/etc/mkmg/ad.secret`, `/etc/mkmg/tls/` | пароль учётки AD (root:mkmg 640); самоподписанный сертификат SMTP |
 | `/etc/mkmg/mail.key`, `/var/lib/mkmg/quarantine/` | ключ карантина (root:mkmg 640, создаётся один раз, бэкапить вместе с данными); зашифрованные письма |
+| `mkmg-report.timer` | каждый час: ежедневный отчёт администратору в час `notify.report_hour`, один раз в день |
 | `mkmg-quarantine.timer` | 07:00 ежедневно: истечение срока и сводки |
 | `/opt/mkmg/releases/<версия>-<sha12>/venv`, `/opt/mkmg/current` | код (хранятся текущий, предыдущий и 2 новейших) |
 | `/etc/mkmg/mkmg.env`, `/var/lib/mkmg` | конфиг до старта, данные |
