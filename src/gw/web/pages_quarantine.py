@@ -160,7 +160,9 @@ def quarantine_item(request: Request, kind: str, item_id: int):
         request,
         "quarantine_item.html",
         p,
-        item.subject or tr("(no subject)", p.language),
+        # the subject of a message that left the quarantine is erased in time (ADR-0025)
+        item.subject
+        or (tr("(no subject)", p.language) if item.state == "held" else tr("Message", p.language)),
         item=item,
         mv=mv,
         acts=acts,

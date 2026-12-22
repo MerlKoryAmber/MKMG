@@ -2917,9 +2917,6 @@ msgstr "Значение заголовка"
 msgid "Headers starting with X-MKMG- belong to the gateway."
 msgstr "Заголовки на X-MKMG- принадлежат шлюзу."
 
-msgid "History"
-msgstr "История"
-
 msgid ""
 "Hosts are listed in Mail Proxy → Routes → Delivery hosts. If the host is unreachable or removed from the "
 "list, the message waits in the queue."
@@ -3703,3 +3700,28 @@ msgstr "Во всех блоках «любой»: правило будет д�
 
 msgid "The rule is on and every block is set to any: the action will work on all mail of its direction. Continue?"
 msgstr "Правило включено, во всех блоках «любой»: действие будет применяться ко всей почте своего направления. Продолжить?"
+
+msgid "part of the subject"
+msgstr "часть темы"
+
+msgid "not kept"
+msgstr "не сохранена"
+
+#, python-format
+msgid "Subjects are kept for %(num)d days (Configuration → Options). Messages refused on receipt have no subject."
+msgstr "Тема хранится %(num)d дн. («Конфигурация → Параметры»). У писем, отвергнутых при приёме, темы нет."
+
+msgid "Subjects are not kept: turn on Configuration → Options → Keep message subjects."
+msgstr "Темы не сохраняются: включите «Конфигурация → Параметры → Сохранять темы писем»."
+
+msgid "Keep message subjects"
+msgstr "Сохранять темы писем"
+
+msgid "The Tracking Center shows the subject of every message and finds messages by it. Everyone who may open the Tracking Center sees the subjects. Off: new subjects are not kept, those already kept are erased within a day; a message held in the quarantine keeps its subject."
+msgstr "Центр отслеживания показывает тему каждого письма и ищет по ней. Темы видят все, кому открыт Центр отслеживания. Выключено: новые темы не сохраняются, накопленные стираются в течение суток; у письма, удерживаемого в карантине, тема остаётся."
+
+msgid "Keep subjects for"
+msgstr "Хранить темы"
+
+msgid "Then the subject is erased once a day; the record of the message stays. Also applies to messages that have left the quarantine. Backups keep subjects until the backup itself is deleted."
+msgstr "Потом тема стирается (раз в сутки), запись о письме остаётся. Относится и к письмам, вышедшим из карантина. В резервной копии темы живут, пока не удалена сама копия."

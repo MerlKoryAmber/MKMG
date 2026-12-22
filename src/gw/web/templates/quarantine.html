@@ -34,7 +34,7 @@
     {% for i in items %}
     <tr>{% if can_act %}<td>{% if i.state == "held" %}<input type="checkbox" name="ids[]" value="{{ i.id }}" aria-label="{{ _("Select") }} {{ i.subject or i.id }}">{% endif %}</td>{% endif %}
       <td>{{ when(i.created_at) }}</td>{% if not portal %}<td>{{ i.recipient }}</td>{% endif %}<td>{{ i.sender or "<>" }}</td>
-      <td><a href="{{ base }}/{{ i.id }}">{{ i.subject or _("(no subject)") }}</a></td>
+      <td><a href="{{ base }}/{{ i.id }}">{{ i.subject or (_("(no subject)") if i.state == "held" else "—") }}</a></td>
       {% if kind == "spam" %}<td>{{ "%.1f"|format(i.score) if i.score is not none else "" }}</td>{% endif %}
       <td>{{ status(i.state) }}</td><td>{{ when(i.expires_at) }}</td></tr>
     {% else %}<tr><td colspan="8" class="muted">{% if q.rcpt or q.sender or q.state not in ("", "held") %}{{ _("Nothing found.") }}{% elif q.state %}{{ _("No held messages. Released, deleted and expired ones: choose another state above.") }}{% else %}{{ _("The quarantine is empty.") }}{% endif %}</td></tr>{% endfor %}

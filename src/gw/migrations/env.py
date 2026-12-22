@@ -22,6 +22,8 @@ def run_migrations_online() -> None:
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():
+            if connection.dialect.name == "postgresql":  # a waiting ALTER would hold every query behind it
+                connection.exec_driver_sql("SET LOCAL lock_timeout = '10s'")
             context.run_migrations()
 
 

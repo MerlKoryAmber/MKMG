@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from gw.db.models import Message, utcnow
 from gw.db.models_rules import ActionLog, QuarantineItem
+from gw.mail.subject import clean
 from gw.settings import SettingsService
 
 MAGIC = b"MKMG1"
@@ -106,7 +107,7 @@ def put(session: Session, vault: Vault, gw_id: str, raw: bytes, entries: list[tu
             QuarantineItem.kind == kind)).first()
         if row is None:
             row = QuarantineItem(gw_id=gw_id, recipient=recipient, kind=kind, path=str(path),
-                                 subject=subject[:500], sender=sender, score=score, created_at=now,
+                                 subject=clean(subject), sender=sender, score=score, created_at=now,
                                  expires_at=now + timedelta(days=retention_days(s, kind)), state="held")
             session.add(row)
         out.append(row)

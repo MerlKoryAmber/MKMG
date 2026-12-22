@@ -208,6 +208,10 @@ if path == "EXE":  # a message with a (harmless, truncated) Windows executable a
 elif path == "EICAR":  # assembled here: the repository never stores the EICAR string
     data = (b"Subject: claude-verify EICAR\r\nFrom: <" + sender.encode() + b">\r\n\r\n"
             + b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*\r\n")
+elif path == "EICAR-NUL":  # a zero byte in the subject: PostgreSQL refuses it, the message waited for ever
+    import base64
+    data = (b"Subject: =?utf-8?B?" + base64.b64encode("Сч\0ёт".encode()) + b"?=\r\nFrom: <" + sender.encode() + b">\r\n\r\n"
+            + b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*\r\n")
 elif path == "BADNAME":  # Python's email raises on this name; it used to be a retry until the queue lifetime
     data = (b"Subject: claude-verify name\r\nFrom: <" + sender.encode() + b">\r\nMIME-Version: 1.0\r\n"
             b"Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename*=idna''%ff%ff\r\n\r\nx\r\n")
@@ -667,6 +671,14 @@ if f=$(sink_file "$RA-route"); then
   g=$(gw_of "$f")
   n=$(runuser -u mkmg -- psql -qtA -d mkmg -v g="$g" <<<"select count(*) from rule_hits where gw_id = :'g' and action = 'tag:claude-verify';")
   [[ "$n" == "1" ]] && ok "tag kept for the Tracking Center ($g)" || bad "tag rows: $n"
+  # ADR-0025: the subject as received (no tag of the rule)
+  n=$(runuser -u mkmg -- psql -qtA -d mkmg -v g="$g" <<<"select subject from messages where gw_id = :'g';")
+  [[ "$n" == "$RA-route" ]] && ok "subject kept as received" || bad "subject in the database: '$n'"
+  r=$(send_file 127.0.0.1 "$NONCE-nul@example.org" "$RCPT" EICAR-NUL "$NONCE-nul")
+  n=0; for _ in $(seq 1 30); do n=$(sqlv "select count(*) from quarantine_items q join messages m using (gw_id) where m.env_from = :'a' and q.state = 'held' and q.subject = :'b' and m.subject = q.subject;" "$NONCE-nul@example.org" "$NONCE-nul Сч ёт"); [[ "$n" == 1 ]] && break; sleep 1; done
+  [[ "$n" == 1 ]] && ok "a zero byte in the subject: quarantined, the subject is readable" || bad "zero byte in the subject: items $n, SMTP: $r"
+  n=$(runuser -u mkmg -- psql -qtA -d mkmg <<<"select lower('СЧЁТ') = 'счёт';")
+  [[ "$n" == t ]] && ok "the search by subject ignores case in Russian" || bad "lower() of the database leaves Cyrillic as it is"
 else bad "deliver via: message not in the sink ($r)"; fi
 r=$(smtp 25 "$RA-drop@example.org" "$RCPT" "$RA-drop"); sleep 8
 st=$(runuser -u mkmg -- psql -qtA -d mkmg -v s="$RA-drop@example.org" <<<"select string_agg(r.status, ',') from recipients r join messages m using (gw_id) where m.env_from = :'s';")
