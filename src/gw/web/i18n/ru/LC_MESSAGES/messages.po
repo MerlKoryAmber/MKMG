@@ -2917,9 +2917,6 @@ msgstr "Значение заголовка"
 msgid "Headers starting with X-MKMG- belong to the gateway."
 msgstr "Заголовки на X-MKMG- принадлежат шлюзу."
 
-msgid "History"
-msgstr "История"
-
 msgid ""
 "Hosts are listed in Mail Proxy → Routes → Delivery hosts. If the host is unreachable or removed from the "
 "list, the message waits in the queue."

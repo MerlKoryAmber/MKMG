@@ -140,12 +140,6 @@
 </div>
 {% endfor %}
 </div>
-{% if detail.versions %}
-<div class="card">
-  <h2>{{ _("History") }}</h2>
-  <table class="grid">{% for v in detail.versions %}<tr><td>v{{ v.version }}</td><td>{{ when(v.at) }}</td><td>{{ v.actor }}</td></tr>{% endfor %}</table>
-</div>
-{% endif %}
 {% else %}
 <div class="card"><p class="muted">{{ _("Choose a rule on the left to see and change it, or add a new one.") }}</p></div>
 {% endif %}

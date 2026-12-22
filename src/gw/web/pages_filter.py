@@ -12,7 +12,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import select
 
-from gw.db.models_rules import ObjectGroup, Rule, RuleVersion
+from gw.db.models_rules import ObjectGroup, Rule
 from gw.i18n import N_, tr
 from gw.rules import actions, edit, store
 from gw.rules.engine import FINAL, RuleError
@@ -122,10 +122,7 @@ def _detail(session, r: Rule, objects: dict[str, dict[str, Any]], lang: str) -> 
         blocks.append({"field": field, "kind": kind, "title": tr(title, lang), "rows": rows,
                        "any": tr(ANY_LABELS[field], lang) if field in ANY_LABELS else "",
                        "pool": [(n, label, grp) for n, label, grp in pool if n not in have]})
-    versions = [{"version": v.version, "at": v.at, "actor": labels.actor(v.actor, lang)}
-                for v in session.scalars(select(RuleVersion).where(RuleVersion.rule_id == r.id)
-                                         .order_by(RuleVersion.version.desc()).limit(10))]
-    return {"rule": rule_view(r, objects, lang), "blocks": blocks, "versions": versions}
+    return {"rule": rule_view(r, objects, lang), "blocks": blocks}
 
 
 def _is_final(a: Any, objects: dict[str, dict[str, Any]]) -> bool:
