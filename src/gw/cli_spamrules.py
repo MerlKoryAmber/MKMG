@@ -1,4 +1,4 @@
-"""``mkmg spamrules update | rollback | status`` (ADR-0022): the rule sets of SpamAssassin, run by root."""
+"""``mkmg spamrules update | rollback | recover | status`` (ADR-0022): SpamAssassin rules, as root."""
 
 from __future__ import annotations
 
@@ -7,11 +7,13 @@ import contextlib
 import json
 import sys
 import time
+from pathlib import Path
 
 from gw import config
 
 UNIT = "mkmg-spamd-kam"
 LOCK = "/run/mkmg-spamrules.lock"
+UNIT_FILES = Path("/etc/systemd/system")
 LOCK_WAIT = 300  # seconds; less than the limit of a console request (rootreq, 600)
 PROBE_WAIT = 60  # seconds for a restarted service to answer
 
@@ -34,14 +36,14 @@ def lock():
         yield
 
 
-def _probe(addr: tuple[str, int], name: str) -> None:
+def _probe(addr: tuple[str, int], name: str, wait: int = PROBE_WAIT) -> None:
     """The service must score a sample message, otherwise the change of the rules is undone."""
     from gw.mail import sa_rules, scanners
 
-    until, last = time.monotonic() + PROBE_WAIT, ""
+    until, last = time.monotonic() + wait, ""
     while time.monotonic() < until:
         try:
-            if scanners.spamassassin(sa_rules.SAMPLE, 30, 1 << 20, addr).result == "scored":
+            if scanners.spamassassin(sa_rules.SAMPLE, min(wait, 30), 1 << 20, addr).result == "scored":
                 return
         except scanners.CheckUnavailable as exc:
             last = str(exc)
@@ -60,44 +62,54 @@ def _systemctl(*args: str) -> int:
         raise RulesError(f"systemctl {' '.join(args)}: {exc}") from exc
 
 
-def _start_kam(store) -> None:
-    """The service reads its files again, unless it already runs with exactly these."""
-    from gw.mail import kam, sa_rules
+def _follow(store, channel: str) -> None:
+    """The service of the channel runs with exactly the files in place: started again when it does not.
 
-    store.link_kam()
-    store.prepare_site()
-    sign = store.kam_signature()
-    if store.state().get("kam", {}).get("running") == sign and _systemctl("is-active", "--quiet", UNIT) == 0:
-        return
-    store.lint(store.kam_rules, store.kam_site)
-    store.note("kam", running=None)
-    _systemctl("enable", UNIT)
-    _systemctl("reset-failed", UNIT)
-    if _systemctl("restart", UNIT) != 0:
-        raise sa_rules.RulesError(f"{UNIT} does not start")
-    _probe(kam.ADDR, UNIT)
-    store.note("kam", running=sign)
+    Whoever changed the files (an update, going back, the settings) and whatever happened after that, the next
+    call repairs it: the signature is noted only after the service answered with them."""
+    from gw.mail import kam, sa_rules, scanners
+
+    unit, addr = (UNIT, kam.ADDR) if channel == "kam" else ("spamassassin", scanners.SPAMD)
+    if channel == "kam":
+        store.link_kam()
+        store.prepare_site()
+    sign = store.signature(channel, UNIT_FILES / f"{unit}.service")
+    if (store.state().get(channel, {}).get("running") == sign
+            and _systemctl("is-active", "--quiet", unit) == 0):
+        try:
+            _probe(addr, unit, 10)
+            return
+        except sa_rules.RulesError:  # it hangs
+            pass
+    if channel == "kam":  # the main one: services_conf.apply has checked it
+        store.lint(store.kam_rules, store.kam_site)
+        _systemctl("enable", unit)
+    store.note(channel, running=None)
+    _systemctl("reset-failed", unit)
+    if _systemctl("restart", unit) != 0:
+        raise sa_rules.RulesError(f"{unit} does not start")
+    _probe(addr, unit)
+    store.note(channel, running=sign)
 
 
 def _activate(cfg: config.BootstrapConfig, store, channel: str):
-    """After new rule files: the configuration made from them, restarts, a sample message."""
+    """After new rule files: the configuration made from them, the services, a sample message."""
 
     def go() -> None:
         from gw.cli_mail import _render_checks
-        from gw.mail import sa_rules, scanners, services_conf
+        from gw.mail import sa_rules, services_conf
 
-        files = _render_checks(cfg)
-        ok, text = services_conf.apply(files)
-        if not ok:
-            raise sa_rules.RulesError(text)
-        if channel == "stock":  # started even if the rules before these brought it down
-            _systemctl("reset-failed", "spamassassin")
-            if _systemctl("restart", "spamassassin") != 0:
-                raise sa_rules.RulesError("spamassassin does not start")
-            _probe(scanners.SPAMD, "spamassassin")
+        try:
+            files = _render_checks(cfg)
+            ok, text = services_conf.apply(files)
+            if not ok:
+                raise sa_rules.RulesError(text)
+        finally:  # the main service leaves rules that are no longer there even with the database down
+            if channel == "stock":
+                _follow(store, "stock")
         if files.get(str(services_conf.KAM_CF)) is not None:
             try:
-                _start_kam(store)
+                _follow(store, "kam")
             except Exception as exc:
                 if channel == "kam":
                     raise
@@ -106,37 +118,64 @@ def _activate(cfg: config.BootstrapConfig, store, channel: str):
     return go
 
 
-def _recover(cfg: config.BootstrapConfig, store) -> None:
+def _recover(store) -> None:
     for ch in ("stock", "kam"):
-        text = store.recover(ch, _activate(cfg, store, ch))
+        text = store.recover(ch)
         if text:
             print(text, file=sys.stderr)
 
 
-def apply_kam(cfg: config.BootstrapConfig, files: dict[str, str | None]) -> str:
-    """Bring the KAM instance to what the settings say (under ``lock``); returns what happened, never raises:
-    trouble with KAM must not stop the gateway."""
+def apply_checks(cfg: config.BootstrapConfig) -> tuple[bool, str]:
+    """``mkmg checks apply`` (under ``lock``): files from the settings, SpamAssassin, then KAM.
+
+    Trouble with KAM is only reported: it must not stop the gateway."""
+    from gw.cli_mail import _render_checks
     from gw.mail import sa_rules, services_conf
 
     store = sa_rules.Store()
+    notes = []
     try:
-        _recover(cfg, store)
+        _recover(store)  # first: the check of the files fails on half a rule set
+    except Exception as exc:  # noqa: BLE001 — the check below decides
+        notes.append(f"recovery of the rules: {exc}")
+    files = _render_checks(cfg)
+    ok, text = services_conf.apply(files)
+    if ok:
+        try:
+            _follow(store, "stock")
+        except (sa_rules.RulesError, OSError) as exc:
+            ok = False
+            notes.append(str(exc))
+        notes.append(apply_kam(cfg, store, files))
+    return ok, "; ".join([text, *notes])
+
+
+def apply_kam(cfg: config.BootstrapConfig, store, files: dict[str, str | None]) -> str:
+    """Bring the KAM instance to what the settings say; returns what happened, never raises."""
+    from gw.mail import sa_rules, services_conf
+
+    def installed() -> bool:
+        return sa_rules.version_of(store.current("kam"), "kam") is not None
+
+    try:
         if files.get(str(services_conf.KAM_CF)) is None:
             _systemctl("disable", "--now", UNIT)
             return "KAM off"
-        if sa_rules.version_of(store.current("kam"), "kam") is None:  # turned on for the first time
+        if not installed():  # turned on for the first time
             if sa_rules.version_of(store.live(), "stock") is None:  # a new host: nothing downloaded yet
                 store.update("stock", _activate(cfg, store, "stock"))
             return "KAM " + store.update("kam", _activate(cfg, store, "kam"))
-        _start_kam(store)
+        _follow(store, "kam")
         store.note("kam", error=None)
         return "KAM running"
     except Exception as exc:  # noqa: BLE001 — see above
         with contextlib.suppress(OSError):
             store.note("kam", error=str(exc)[:600])
         with contextlib.suppress(sa_rules.RulesError):
-            if _systemctl("is-active", "--quiet", UNIT) == 0:
-                return f"KAM change NOT applied, it runs as before: {exc}"
+            if not installed():  # the set that did not work is gone, its service must not go on with it
+                _systemctl("disable", "--now", UNIT)
+            elif _systemctl("is-active", "--quiet", UNIT) == 0:
+                return f"KAM change NOT applied, the service is up: {exc}"
         return f"KAM NOT running (mail goes on without it): {exc}"
 
 
@@ -158,27 +197,27 @@ def cmd_update(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
     store, rc = sa_rules.Store(), 0
     with lock():
         try:
-            _recover(cfg, store)  # also with automatic updates off: the timer runs it after a reboot
-        except Exception as exc:  # noqa: BLE001 — the update below may still repair it
+            _recover(store)
+        except Exception as exc:  # noqa: BLE001 — Store.update refuses a channel that is not recovered
             print(f"recovery: {exc}", file=sys.stderr)
             rc = 1
-        if args.auto and setting("spamrules.auto_update") != "on":
+        auto = not args.auto or setting("spamrules.auto_update") == "on"
+        if not auto:
             print("automatic updates are off")
-            return rc
         for ch in ["stock"] + (["kam"] if setting("kam.mode") != "off" else []):
             try:
-                print(store.update(ch, _activate(cfg, store, ch), by_hand=not args.auto))
+                if auto:
+                    print(store.update(ch, _activate(cfg, store, ch), by_hand=not args.auto))
             except sa_rules.RulesError as exc:
                 print(f"{ch}: NOT updated: {exc}", file=sys.stderr)
                 rc = 1
                 continue
-            if ch == "kam":  # nothing newer is not enough: it must also run (no restart if it does)
-                try:
-                    _start_kam(store)
-                except Exception as exc:  # noqa: BLE001 — shown in the console, mail goes on without KAM
-                    store.note("kam", error=str(exc)[:600])
-                    print(f"kam: NOT running: {exc}", file=sys.stderr)
-                    rc = 1
+            try:  # nothing newer is not enough: the service must run with it (no restart if it does)
+                _follow(store, ch)
+            except Exception as exc:  # noqa: BLE001 — shown in the console
+                store.note(ch, error=str(exc)[:600])
+                print(f"{ch}: NOT running: {exc}", file=sys.stderr)
+                rc = 1
     return rc
 
 
@@ -190,10 +229,32 @@ def cmd_rollback(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
     store = sa_rules.Store()
     with lock():
         try:
-            _recover(cfg, store)
+            _recover(store)
             print(store.go_back(args.channel, _activate(cfg, store, args.channel)))
-        except sa_rules.RulesError as exc:
+        except Exception as exc:  # noqa: BLE001 — reported to the console task
             print(f"{args.channel}: {exc}", file=sys.stderr)
+            return 1
+    return 0
+
+
+def cmd_recover(_cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    """At boot (before the services) and after a root task that may have been killed: no database."""
+    from gw.mail import sa_rules
+
+    if not _need_root():
+        return 2
+    store = sa_rules.Store()
+    if not store.unfinished():  # the usual case: at once, without the lock
+        return 0
+    with lock():
+        try:
+            _recover(store)
+            if not args.files_only:
+                _follow(store, "stock")
+                if _systemctl("is-active", "--quiet", UNIT) == 0:
+                    _follow(store, "kam")
+        except Exception as exc:  # noqa: BLE001
+            print(f"recovery: {exc}", file=sys.stderr)
             return 1
     return 0
 
@@ -214,4 +275,7 @@ def add_parsers(sub) -> None:
     r = sp.add_parser("rollback", help="swap the rules in use and the previous version (root)")
     r.add_argument("--channel", choices=("stock", "kam"), required=True)
     r.set_defaults(func=cmd_rollback)
+    c = sp.add_parser("recover", help="undo a change of the rules that was cut short (root)")
+    c.add_argument("--files-only", action="store_true", help="the services are started by somebody else")
+    c.set_defaults(func=cmd_recover)
     sp.add_parser("status", help="versions and dates").set_defaults(func=cmd_status)

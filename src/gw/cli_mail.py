@@ -216,13 +216,9 @@ def cmd_checks_render(cfg: config.BootstrapConfig, args: argparse.Namespace) -> 
 
 def cmd_checks_apply(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
     from gw import cli_spamrules
-    from gw.mail import services_conf
 
     with cli_spamrules.lock():  # read and written under one lock: an update makes the same files
-        files = _render_checks(cfg)
-        ok, text = services_conf.apply(files)
-        if ok:  # a problem of the KAM instance is reported, it never stops the gateway (ADR-0022)
-            text += "; " + cli_spamrules.apply_kam(cfg, files)
+        ok, text = cli_spamrules.apply_checks(cfg)
     print(text, file=sys.stdout if ok else sys.stderr)
     return 0 if ok else 1
 

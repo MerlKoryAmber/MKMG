@@ -7,3 +7,6 @@ Type=oneshot
 EnvironmentFile=/etc/mkmg/mkmg.env
 ExecStart=/opt/mkmg/current/venv/bin/mkmg root run-requests
 TimeoutStartSec=15min
+# a killed update of the spam rules (ADR-0022): the rules before it come back at once
+ExecStopPost=/opt/mkmg/current/venv/bin/mkmg spamrules recover
+TimeoutStopSec=10min

@@ -1,6 +1,8 @@
 """The KAM rules in the filter (ADR-0022): a second SpamAssassin is asked at the same time as the main one.
 
-The verdict ``kam``: score = second score - main score. Detail: the tests only the second one reported, then
+The verdict ``kam``: what the rules that only the second one reported and the rules with another score add.
+A rule only the main one reported (a DNS list that did not answer twice) is no work of KAM: its score is taken
+out of the difference. Detail: the tests only the second one reported, then
 ``NAME*`` — a stock rule KAM gives another score, then ``-NAME`` — reported only by the main one.
 It never holds a message: no answer in time or any failure gives ``error`` and the rest goes on without KAM.
 """
@@ -9,20 +11,19 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Callable
 
-from gw.mail import sa_rules, scanners
+from gw.mail import scanners
 from gw.mail.scanners import Result
 
 ADDR = ("127.0.0.1", 10027)  # mkmg-spamd-kam
 
 
-def _rescored() -> set[str]:
-    return {r["name"] for r in sa_rules.read_index() if r["stock"] is not None}
+Tables = tuple[dict[str, float], set[str]]  # sa_rules.tables
 
 
 def ask(raw: bytes, timeout: float, max_size: int, scan: Callable | None = None,
-        rescored: Callable[[], Collection[str]] = _rescored) -> Callable[[Result], Result]:
+        tables: Callable[[], Tables] = lambda: ({}, set())) -> Callable[[Result], Result]:
     """Start the second scan; the returned function waits for it and compares it with the main result."""
     scan = scan or (lambda r, t, m: scanners.spamassassin(r, t, m, ADDR))
     got: list[Result | Exception] = []
@@ -51,11 +52,12 @@ def ask(raw: bytes, timeout: float, max_size: int, scan: Callable | None = None,
         first = [x for x in (main.detail or "").split(",") if x]
         both = [x for x in (second.detail or "").split(",") if x]
         lost = [x for x in first if x not in both]
-        score = round(second.score - main.score, 3)
-        if lost and score < 0:  # e.g. a DNS list answered only the main one: no merit of the message
+        scores, changed = tables()
+        score = second.score - main.score + sum(scores.get(x, 0.0) for x in lost)
+        if score < 0 and any(x not in scores for x in lost):  # not known: at least do not gain by it
             score = 0.0
-        changed = set(rescored()) & set(first) if set(first) & set(both) else set()
-        names = ([x for x in both if x not in first] + [f"{x}*" for x in both if x in changed]
+        score = round(score, 3) + 0.0
+        names = ([x for x in both if x not in first] + [f"{x}*" for x in both if x in first and x in changed]
                  + [f"-{x}" for x in lost])
         return Result("kam", "scored", score=score, detail=",".join(names))
 

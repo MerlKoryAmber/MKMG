@@ -13,7 +13,7 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from gw.db.models import Verdict
-from gw.mail import dmarc, dnsbl, kam, scanners
+from gw.mail import dmarc, dnsbl, kam, sa_rules, scanners
 from gw.mail.scanners import Result
 from gw.mail.spf import in_networks
 from gw.settings import SettingsService
@@ -37,6 +37,8 @@ class CheckConfig:
     dmarc_timeout: float = 10.0  # all DNS lookups of one message, seconds
     kam: bool = False  # the second SpamAssassin with the KAM rules (ADR-0022): shadow or on
     kam_timeout: float = 20.0
+    kam_scores: str = ""  # own scores: of KAM rules, of both instances
+    custom_scores: str = ""
 
     @classmethod
     def load(cls, session: Session) -> CheckConfig:
@@ -56,6 +58,7 @@ class CheckConfig:
             kam=s.get("kam.mode") != "off",
             # never the reason why the whole check runs out of time and the message has to wait
             kam_timeout=min(float(s.get("kam.timeout_seconds")), s.get("filter.time_limit_seconds") / 3),
+            kam_scores=s.get("kam.scores"), custom_scores=s.get("spam.custom_scores"),
         )
 
 
@@ -79,7 +82,9 @@ def run_checks(raw: bytes, direction: str, client_ip: str | None, cfg: CheckConf
     out = [scanners.mime(raw, cfg.mime_max_parts, cfg.mime_max_depth)]
     out.append(clamav(raw, cfg.timeout) if cfg.antivirus
                else Result("antivirus", "not_checked", detail="switched off"))
-    kam_result = (kam.ask(raw, cfg.kam_timeout, cfg.spam_max_bytes, sv.spamassassin_kam)
+    kam_result = (kam.ask(raw, cfg.kam_timeout, cfg.spam_max_bytes, sv.spamassassin_kam,
+                          lambda: sa_rules.tables(sa_rules.scores_of(cfg.kam_scores),
+                                                  sa_rules.scores_of(cfg.custom_scores)))
                   if cfg.kam and cfg.spam and len(raw) <= cfg.spam_max_bytes else None)
     # spam is scored both ways (outbound spam rule, PLAN.md §5.4)
     spam = (spamassassin(raw, cfg.timeout, cfg.spam_max_bytes) if cfg.spam

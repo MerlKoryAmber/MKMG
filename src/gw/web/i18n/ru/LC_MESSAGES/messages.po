@@ -3266,7 +3266,7 @@ msgid "Go back to the previous spam rules"
 msgstr "Вернуть прежние правила антиспама"
 
 msgid "An extra rule set for SpamAssassin, made for a spam threshold of 5 and above. Off: not used. Shadow: its score is counted, shown in the message card and compared below, mail is handled as before. On: the score is added to the spam score of inbound mail, and rules may use the What object \"KAM score at least\" for both directions."
-msgstr "Дополнительный набор правил SpamAssassin, рассчитан на порог спама от 5. Выкл.: не используется. Тень: балл считается, виден в карточке письма и в сравнении ниже, с почтой всё по-прежнему. Вкл.: балл прибавляется к баллу спама входящих, а в правилах работает объект «Балл KAM не меньше» для обоих направлений."
+msgstr "Дополнительный набор правил SpamAssassin, рассчитан на порог спама от 5. Выключено: не используется. Тень: балл считается, виден в карточке письма и в сравнении ниже, с почтой всё по-прежнему. Включено: балл прибавляется к спам-счёту входящих, а в правилах работает объект «Балл KAM не меньше» для обоих направлений."
 
 msgid "Wait for KAM at most"
 msgstr "Ждать KAM не дольше"
@@ -3362,13 +3362,13 @@ msgid "no longer reaches it"
 msgstr "уже не достигает"
 
 msgid "No messages with a KAM score in this period: choose Shadow or On above."
-msgstr "За этот период писем с баллом KAM нет: выберите выше «Тень» или «Вкл.»."
+msgstr "За этот период писем с баллом KAM нет: выберите выше «Тень» или «Включено»."
 
 msgid "Rules added by the KAM set and stock rules whose score it changes. My score replaces the score of the set and is kept over updates; an empty field brings the score of the set back; 0 switches the rule off."
 msgstr "Правила, которые добавляет набор KAM, и штатные, которым он меняет балл. Мой балл заменяет балл набора и сохраняется при обновлениях; пустое поле возвращает балл набора; 0 выключает правило."
 
 msgid "There is no rule list yet: choose Shadow or On on the KAM tab, the set is then downloaded."
-msgstr "Списка правил ещё нет: выберите «Тень» или «Вкл.» на вкладке KAM, тогда набор скачается."
+msgstr "Списка правил ещё нет: выберите «Тень» или «Включено» на вкладке KAM, тогда набор скачается."
 
 msgid "Rule or description"
 msgstr "Правило или описание"

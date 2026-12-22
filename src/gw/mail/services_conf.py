@@ -99,17 +99,13 @@ def render_freshclam(mirror: str) -> str | None:
     )
 
 
-def scores_of(value: str) -> dict[str, float]:
-    return {n: float(v) for n, _eq, v in (e.partition("=") for e in items(value))}
-
-
 def render_kam(mode: str, own_scores: str, index: list[dict] | None = None, both: str = "") -> str | None:
     if mode == "off":
         return None
     index = sa_rules.read_index() if index is None else index
     known = {r["name"] for r in index}  # a score of a rule that left the set does nothing: not written
-    own = {n: v for n, v in scores_of(own_scores).items() if n in known}
-    return sa_rules.render_scores(index, own, set(scores_of(both)))
+    own = {n: v for n, v in sa_rules.scores_of(own_scores).items() if n in known}
+    return sa_rules.render_scores(index, own, set(sa_rules.scores_of(both)))
 
 
 def render(settings, resolv_conf: str | None = None) -> dict[str, str | None]:
@@ -157,8 +153,4 @@ def apply(files: dict[str, str | None], run=subprocess.run) -> tuple[bool, str]:
             changed.append(f"put back {p}")
         return False, ("spamassassin --lint failed, " + ("; ".join(changed) or "nothing written") + ":\n"
                        + (lint.stderr or lint.stdout)[-2000:])
-    # only for its own settings: a restart makes Postfix repeat the messages being checked at that moment
-    if (any(str(SA_CF) in c for c in changed)
-            and run(["systemctl", "is-active", "--quiet", "spamassassin"], check=False).returncode == 0):
-        run(["systemctl", "reload-or-restart", "spamassassin"], check=False)
     return True, "; ".join(changed) or "no changes"

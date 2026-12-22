@@ -35,12 +35,28 @@ MAIN = Result("spam", "scored", 3.0, "A,B")
 # --- the second scan ---------------------------------------------------------------------------------------
 def test_kam_score_is_the_difference_and_only_new_tests_are_named():
     def ask(score, tests):
-        got = kam.ask(RAW, 5, 1000, lambda r, t, m: Result("spam", "scored", score, tests), lambda: {"B", "C"})(MAIN)
+        got = kam.ask(RAW, 5, 1000, lambda r, t, m: Result("spam", "scored", score, tests),
+                      lambda: ({"A": 1.0, "B": -5.0}, {"B", "C"}))(MAIN)
         return got.source, got.result, got.score, got.detail
 
     assert ask(5.5, "A,B,KAM_X,KAM_Y") == ("kam", "scored", 2.5, "KAM_X,KAM_Y,B*")
     assert ask(2.0, "A,B") == ("kam", "scored", -1.0, "B*")
-    assert ask(1.0, "A") == ("kam", "scored", 0.0, "-B")  # a list that did not answer lowers nothing
+    # main 3.0 = A 1, B -5, C 7 …: a list that did not answer the second time neither adds nor lowers
+    assert ask(8.0, "A") == ("kam", "scored", 0.0, "-B")
+    assert ask(10.0, "A,KAM_X") == ("kam", "scored", 2.0, "KAM_X,-B")
+
+
+def test_a_lost_rule_with_an_unknown_score_lowers_nothing():
+    got = kam.ask(RAW, 5, 1000, lambda r, t, m: Result("spam", "scored", 1.0, "A"))(MAIN)
+    assert (got.score, got.detail) == (0.0, "-B")
+
+
+def test_tables_of_the_filter(tmp_path):
+    (tmp_path / "index.json").write_text(json.dumps({"rules": INDEX, "stock": {"FH_FROM_CASH": 1.5, "A": 1.0}}))
+    main, changed = sa_rules.tables({}, {"A": 3.0}, tmp_path)
+    assert main == {"FH_FROM_CASH": 1.5, "A": 3.0} and changed == {"FH_FROM_CASH"}  # DMARC_PASS: as without KAM
+    assert sa_rules.tables({"DMARC_PASS": 1.0}, {"FH_FROM_CASH": 4.0}, tmp_path)[1] == {"DMARC_PASS"}
+    assert sa_rules.tables({}, {}, tmp_path / "none") == ({}, set())
 
 
 def test_kam_failure_or_silence_is_a_verdict_never_an_exception():
@@ -298,17 +314,59 @@ def test_a_killed_update_is_undone_or_finished(store, monkeypatch, step, first):
         pass
     monkeypatch.setattr(sa_rules.os, "rename", real)
     committed = done or store.state()["kam"].get("pending") is None
-    ran = []
-    text = store.recover("kam", lambda: ran.append(1))
+    text = store.recover("kam")
     if committed:
         assert versions(store, "kam") == ("300", old[0]) and text is None
     else:
-        assert versions(store, "kam") == old and "interrupted" in text and len(ran) == (0 if first else 1)
-    assert store.recover("kam", lambda: pytest.fail("again")) is None
-    assert not store.keep("kam").exists()
+        assert versions(store, "kam") == old and "interrupted" in text
+    assert store.recover("kam") is None and not store.keep("kam").exists() and not store.unfinished()
     store.run.new["kam"] = "301"
     store.update("kam", lambda: None)  # and the next update works
     assert versions(store, "kam")[0] == "301"
+
+
+@pytest.mark.parametrize("state", ["", "[]", "{\"stock\": null}", "{\"stock\": {\"pending\": true}}"])
+@pytest.mark.parametrize("step", [1, 2, 3, 4])
+def test_a_lost_state_file_does_not_lose_the_rules(store, monkeypatch, step, state):
+    store.run.new["stock"] = "300"
+    count, real = [0], os.rename
+
+    def rename(a, b):
+        real(a, b)
+        count[0] += 1
+        if count[0] == step:
+            raise Killed
+
+    monkeypatch.setattr(sa_rules.os, "rename", rename)
+    with pytest.raises(Killed):
+        store.update("stock", lambda: None)
+    monkeypatch.setattr(sa_rules.os, "rename", real)
+    (store.root / "state.json").write_text(state)
+    assert "is back" in store.recover("stock") and versions(store, "stock") == ("100", None)
+
+
+def test_an_interrupted_change_that_cannot_be_undone_blocks_the_next_one(store):
+    store.note("stock", pending={"version": "300", "before": "100"})
+    for go in (lambda: store.update("stock", lambda: None, by_hand=True), lambda: store.go_back("stock", lambda: None)):
+        store.run.new["stock"] = "301"
+        put(store.previous("stock"), "stock", "99")
+        with pytest.raises(sa_rules.RulesError, match="not undone"):
+            go()
+    assert versions(store, "stock")[0] == "100"
+
+
+def test_a_failed_way_back_is_shown_and_blames_nobody(store):
+    store.run.new["stock"] = "300"
+    store.update("stock", lambda: None)
+
+    def activate():
+        if versions(store, "stock")[0] == "100":
+            raise RuntimeError("claude trouble")
+
+    with pytest.raises(sa_rules.RulesError):
+        store.go_back("stock", activate)
+    st = store.state()["stock"]
+    assert versions(store, "stock") == ("300", "100") and "claude trouble" in st["error"] and st["held"] is None
 
 
 def test_kam_trouble_does_not_stop_the_stock_rules(store):
@@ -324,24 +382,27 @@ def test_kam_trouble_does_not_stop_the_stock_rules(store):
 def host(store, monkeypatch):
     """The commands of cli_spamrules on the fake folders; ``log`` has every systemctl call and probe."""
     h = type("Host", (), {})()
-    h.log, h.mode, h.bad, h.kam_on, h.store = [], "shadow", set(), False, store
+    h.log, h.mode, h.bad, h.on, h.store = [], "shadow", set(), {"spamassassin"}, store
+    h.render_ok = True
 
     def systemctl(*a):
         h.log.append(" ".join(a))
         if a[0] == "is-active":
-            return 0 if h.kam_on else 3
-        if a == ("restart", cli_spamrules.UNIT):
-            h.kam_on = True
+            return 0 if a[-1] in h.on else 3
+        if a[0] == "restart":
+            h.on.add(a[1])
         if a[0] == "disable":
-            h.kam_on = False
+            h.on.discard(a[-1])
         return 0
 
-    def probe(addr, name):
+    def probe(addr, name, wait=60):
         h.log.append(f"probe {name}")
         if name in h.bad:
             raise sa_rules.RulesError(f"{name} does not answer")
 
     def files(_cfg=None):
+        if not h.render_ok:
+            raise RuntimeError("database is down")
         return {str(services_conf.KAM_CF): None if h.mode == "off" else "x"}
 
     def apply(got):
@@ -353,7 +414,8 @@ def host(store, monkeypatch):
             cf.write_text(got[str(services_conf.KAM_CF)])
         return True, "ok"
 
-    h.apply = lambda: cli_spamrules.apply_kam(None, (apply(files()), files())[1])
+    h.apply = lambda: cli_spamrules.apply_checks(None)[1]
+    h.restarts = lambda unit: h.log.count(f"restart {unit}")
     monkeypatch.setattr(cli_spamrules, "_systemctl", systemctl)
     monkeypatch.setattr(cli_spamrules, "_probe", probe)
     monkeypatch.setattr(cli_spamrules, "lock", contextlib.nullcontext)
@@ -368,14 +430,54 @@ def host(store, monkeypatch):
     return h
 
 
-def test_apply_installs_kam_once_and_restarts_only_after_a_change(host):
-    restart = f"restart {cli_spamrules.UNIT}"
-    assert "none -> 200" in host.apply() and host.log.count(restart) == 1
-    assert host.apply() == "KAM running" and host.log.count(restart) == 1  # nothing changed: no gap in the check
+def test_services_are_restarted_only_after_a_change_of_their_files(host):
+    kam_unit = cli_spamrules.UNIT
+    assert "none -> 200" in host.apply()
+    assert (host.restarts("spamassassin"), host.restarts(kam_unit)) == (1, 1)
+    assert host.apply().endswith("KAM running")  # nothing changed: no gap in the check
+    assert (host.restarts("spamassassin"), host.restarts(kam_unit)) == (1, 1)
     (host.store.site / "mkmg.cf").write_text("score A 2\n")
-    assert host.apply() == "KAM running" and host.log.count(restart) == 2
+    host.apply()
+    assert (host.restarts("spamassassin"), host.restarts(kam_unit)) == (2, 2)
     host.mode = "off"
-    assert host.apply() == "KAM off" and f"disable --now {cli_spamrules.UNIT}" in host.log
+    assert host.apply().endswith("KAM off") and f"disable --now {kam_unit}" in host.log
+
+
+@pytest.mark.parametrize("unit", ["spamassassin", cli_spamrules.UNIT])
+def test_a_restart_that_was_missed_or_a_hanging_service_is_repaired_by_the_next_apply(host, unit):
+    host.apply()
+    (host.store.site / "mkmg.cf").write_text("score A 2\n")
+    host.bad = {unit}
+    ok, text = cli_spamrules.apply_checks(None)
+    assert ok is (unit != "spamassassin") and "does not answer" in text  # KAM never fails the apply
+    host.bad = set()
+    n = host.restarts(unit)
+    assert cli_spamrules.apply_checks(None)[0] and host.restarts(unit) == n + 1  # not "no changes"
+    host.bad = {unit}  # the files are the same, but it hangs
+    cli_spamrules.apply_checks(None)
+    assert host.restarts(unit) == n + 2
+
+
+def test_rules_go_back_with_the_database_down(host):
+    host.apply()
+    host.store.run.new["stock"] = "300"
+    host.render_ok = False
+    n = host.restarts("spamassassin")
+    assert host.update() == 1 and versions(host.store, "stock") == ("100", None)
+    assert host.restarts("spamassassin") == n + 2 and host.store.state()["stock"]["running"]  # and answered
+
+
+def test_recover_command_puts_files_and_services_back(host, monkeypatch):
+    host.apply()
+    assert cli_spamrules.cmd_recover(None, argparse.Namespace(files_only=False)) == 0
+    host.store.run.new["stock"] = "300"
+    with monkeypatch.context() as m, pytest.raises(Killed):
+        m.setattr(host.store, "_refresh", lambda ch: (_ for _ in ()).throw(Killed()))
+        host.update()
+    assert versions(host.store, "stock")[0] == "300" and host.store.unfinished()
+    log = len(host.log)
+    assert cli_spamrules.cmd_recover(None, argparse.Namespace(files_only=True)) == 0
+    assert versions(host.store, "stock")[0] == "100" and len(host.log) == log  # boot: services come later
 
 
 def test_apply_on_a_new_host_installs_the_stock_rules_first(host):
@@ -385,7 +487,8 @@ def test_apply_on_a_new_host_installs_the_stock_rules_first(host):
 
 def test_kam_that_does_not_answer_is_reported_and_never_fails_the_apply(host):
     host.bad = {cli_spamrules.UNIT}
-    assert "NOT" in host.apply() and "does not answer" in host.store.state()["kam"]["error"]
+    assert "KAM NOT running" in host.apply() and "does not answer" in host.store.state()["kam"]["error"]
+    assert cli_spamrules.UNIT not in host.on  # its set was removed: the service does not go on with it
 
 
 def test_stock_update_restarts_probes_and_survives_a_broken_kam(host):
@@ -394,7 +497,7 @@ def test_stock_update_restarts_probes_and_survives_a_broken_kam(host):
     host.store.run.new["stock"] = "300"
     host.bad = {cli_spamrules.UNIT}
     assert host.update() == 1 and versions(host.store, "stock") == ("300", "100")
-    assert host.log.index("restart spamassassin") < host.log.index("probe spamassassin")
+    assert "probe spamassassin" in host.log[host.log.index("restart spamassassin"):]
     assert "does not answer" in host.store.state()["kam"]["error"]
     host.bad = set()
     assert host.update() == 0 and host.store.state()["kam"]["error"] is None  # the next run repairs it

@@ -54,7 +54,7 @@ UNITS=(mkmg-web mkmg-policy mkmg-console)
 UNIT_DIR=""
 for c in "$HERE" "$HERE/../deploy/systemd"; do [[ -f "$c/mkmg-web.service" ]] && { UNIT_DIR="$c"; break; }; done
 [[ -n "$UNIT_DIR" ]] || { echo "unit files not found next to install.sh or in ../deploy/systemd" >&2; exit 2; }
-for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-root mkmg-backup mkmg-metrics mkmg-rejects mkmg-spamd-kam mkmg-spamrules; do
+for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-root mkmg-backup mkmg-metrics mkmg-rejects mkmg-spamd-kam mkmg-spamrules mkmg-spamrules-recover; do
   [[ -f "$UNIT_DIR/$u.service" ]] || { echo "$u.service missing in $UNIT_DIR" >&2; exit 2; }
 done
 CONF_DIR=""
@@ -232,9 +232,11 @@ if command -v selinuxenabled >/dev/null && selinuxenabled; then restorecon -R /v
 install -m 644 "$UNIT_DIR/mkmg-root.service" /etc/systemd/system/mkmg-root.service
 install -m 644 "$UNIT_DIR/mkmg-root.path" /etc/systemd/system/mkmg-root.path
 install -m 644 "$UNIT_DIR/mkmg-spamd-kam.service" /etc/systemd/system/mkmg-spamd-kam.service  # started by `checks apply`
+install -m 644 "$UNIT_DIR/mkmg-spamrules-recover.service" /etc/systemd/system/mkmg-spamrules-recover.service
 # the package updates the rules without a check and without a way back: ours does it instead (uninstall unmasks)
-if [[ "$(systemctl is-enabled sa-update.timer 2>/dev/null)" != masked ]]; then
-  touch /etc/mkmg/sa-update-timer-masked  # by us: uninstall and a rollback give it back
+sa_timer="$(systemctl is-enabled sa-update.timer 2>/dev/null || true)"
+if [[ "$sa_timer" != masked ]]; then
+  echo "$sa_timer" > /etc/mkmg/sa-update-timer-masked  # by us: uninstall and a rollback bring this state back
   systemctl mask --now sa-update.timer >/dev/null 2>&1 || true
 fi
 systemctl daemon-reload
@@ -243,6 +245,7 @@ for u in "${CHANGED_SVC[@]}"; do systemctl restart "$u"; done
 systemctl enable --now mkmg-freshclam.timer >/dev/null 2>&1
 systemctl enable --now mkmg-quarantine.timer >/dev/null 2>&1
 systemctl enable --now mkmg-backup.timer mkmg-metrics.timer mkmg-rejects.timer mkmg-spamrules.timer >/dev/null 2>&1
+systemctl enable mkmg-spamrules-recover.service >/dev/null 2>&1
 systemctl enable --now mkmg-root.path >/dev/null 2>&1
 
 # --- health; roll the symlink back if the new release does not come up --------------------------
@@ -316,7 +319,8 @@ if [[ -n "$PREV" && "$PREV" != "$REL" && -x "$PREV/venv/bin/mkmg" ]]; then
   if ! "$PREV/venv/bin/mkmg" spamrules --help >/dev/null 2>&1; then  # that release leaves the rules to the package
     systemctl disable --now mkmg-spamrules.timer >/dev/null 2>&1 || true
     if [[ -f /etc/mkmg/sa-update-timer-masked ]]; then
-      systemctl unmask sa-update.timer >/dev/null 2>&1; systemctl start sa-update.timer >/dev/null 2>&1 || true
+      systemctl unmask sa-update.timer >/dev/null 2>&1 || true
+      if [[ "$(cat /etc/mkmg/sa-update-timer-masked)" == enabled ]]; then systemctl enable --now sa-update.timer >/dev/null 2>&1 || true; fi
       rm -f /etc/mkmg/sa-update-timer-masked
     fi
   fi

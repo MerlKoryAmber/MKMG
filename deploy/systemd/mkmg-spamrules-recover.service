@@ -1,0 +1,13 @@
+[Unit]
+Description=MK MG: undo a change of the spam rules that a reboot cut short, before SpamAssassin starts
+Before=spamassassin.service mkmg-spamd-kam.service
+ConditionPathExists=/var/lib/spamassassin/mkmg/state.json
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/mkmg/mkmg.env
+ExecStart=/opt/mkmg/current/venv/bin/mkmg spamrules recover --files-only
+TimeoutStartSec=5min
+
+[Install]
+WantedBy=multi-user.target

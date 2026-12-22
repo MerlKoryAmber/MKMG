@@ -12,6 +12,7 @@ answer the previous version comes back. A version somebody went back from is not
 
 Until a version has proved itself the one before it waits in ``<channel>/keep`` and ``state.json`` says
 ``pending``: whatever stops the process in between (kill, reboot), ``recover`` puts the old version back.
+The services follow the files by a signature of what they were started with (``running`` in ``state.json``).
 """
 
 from __future__ import annotations
@@ -29,6 +30,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from gw.settings.validators import items
 
 BASE = Path("/var/lib/spamassassin")
 SITE = Path("/etc/mail/spamassassin")
@@ -78,10 +81,20 @@ def _remove(path: Path) -> None:
 
 
 def _write(path: Path, text: str) -> None:
+    """Whole or not at all, also after a power failure."""
     tmp = path.with_name(f".{path.name}.new")
-    tmp.write_text(text, encoding="utf-8")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(text)
+        fh.flush()
+        os.fsync(fh.fileno())
     tmp.chmod(0o644)
     tmp.replace(path)
+    _sync()
+
+
+def _sync() -> None:
+    if hasattr(os, "sync"):  # POSIX
+        os.sync()
 
 
 @dataclass
@@ -145,6 +158,7 @@ class Store:
             if (cur / name).exists():
                 os.rename(cur / name, keep / name)
             os.rename(incoming / name, cur / name)
+        _sync()
 
     def _restore(self, channel: str, before: str | None) -> None:
         """Undo ``_swap``, complete or not; may be repeated after being interrupted itself."""
@@ -166,20 +180,35 @@ class Store:
         shutil.rmtree(prev, ignore_errors=True)
         os.rename(keep, prev)
 
-    def recover(self, channel: str, activate: Callable[[], None]) -> str | None:
-        """Finish what a killed process left behind; call it before any other change of the rules."""
+    def _no_pending(self, channel: str) -> None:
+        if self.state().get(channel, {}).get("pending"):  # its only good copy is in ``keep``: do not touch it
+            raise RulesError(f"{channel}: an interrupted change is not undone yet")
+
+    def unfinished(self) -> bool:
+        st = self.state()
+        return any(st.get(ch, {}).get("pending") or self.keep(ch).exists() for ch in CHANNELS)
+
+    def recover(self, channel: str) -> str | None:
+        """Undo in the files what a killed process left behind; call it before any other change of the rules.
+        The services then follow by their signature."""
         shutil.rmtree(self.root / channel / "stage", ignore_errors=True)
-        pending = self.state().get(channel, {}).get("pending")
+        st, keep = self.state().get(channel, {}), self.keep(channel)
+        pending, kept = st.get("pending"), version_of(keep, channel)
         if not pending:
-            self._settle(channel)
-            return None
+            if not keep.exists() or not any(keep.iterdir()):
+                shutil.rmtree(keep, ignore_errors=True)
+                return None
+            now = version_of(self.current(channel), channel)
+            if kept and (kept, now) == (st.get("previous"), st.get("version")):
+                self._settle(channel)  # the change was confirmed, only the old copy had not moved yet
+                return None
+            pending = {"version": None, "before": kept or "the version before"}  # state.json was lost
         before = pending["before"]
         self._restore(channel, before)
-        text = f"the change to {pending['version']} was interrupted, {before or 'nothing'} is back"
-        self.note(channel, pending=None, error=text)
+        text = (f"the change to {pending['version'] or 'a new version'} was interrupted, "
+                f"{before or 'nothing'} is back")
+        self.note(channel, pending=None, error=text, version=version_of(self.current(channel), channel))
         self._refresh(channel)
-        if before is not None:
-            activate()
         return f"{channel}: {text}"
 
     def link_kam(self, place: Path | None = None, kam: Path | None = None) -> Path:
@@ -232,10 +261,12 @@ class Store:
         with tempfile.TemporaryDirectory(prefix="mkmg-sa-") as tmp:
             bare = self.prepare_site(Path(tmp) / "site", ours=False)
             stock, kam = self._dump(self.live(), bare), self._dump(self.link_kam(), bare)
+        plain = {n: s for n, (s, _text) in stock.items() if s}
         rules = [{"name": n, "score": s, "stock": stock[n][0] if n in stock else None,
                   "text": text or (stock[n][1] if n in stock else "")}
                  for n, (s, text) in kam.items() if n not in stock or stock[n][0] != s]
-        _write(self.root / "index.json", json.dumps({"built_at": _now(), "rules": rules}, ensure_ascii=False))
+        _write(self.root / "index.json", json.dumps({"built_at": _now(), "rules": rules, "stock": plain},
+                                                    ensure_ascii=False))
         return len(rules)
 
     def _download(self, channel: str, stage: Path) -> bool:
@@ -268,6 +299,7 @@ class Store:
         """Install the newest version. ``activate`` applies the configuration, restarts and probes."""
         stage = self.root / channel / "stage"
         try:
+            self._no_pending(channel)
             newer = self._download(channel, stage)
             version = version_of(stage, channel)
             before = version_of(self.current(channel), channel)
@@ -295,7 +327,8 @@ class Store:
             self.lint(self.link_kam(Path(tmp) / "rules", stage), self.prepare_site(Path(tmp) / "site"))
 
     def _put(self, channel: str, incoming: Path, version: str | None, before: str | None,
-             activate: Callable[[], None], held: str | None = None) -> None:
+             activate: Callable[[], None], held: str | None = None, blame: bool = True) -> None:
+        """``blame``: a version that does not work is not installed by itself again."""
         shutil.rmtree(self.keep(channel), ignore_errors=True)
         self.note(channel, pending={"version": version, "before": before})
         try:
@@ -304,11 +337,15 @@ class Store:
             activate()
         except Exception as exc:  # any failure at all: unproved rules never stay in use
             self._restore(channel, before)
-            self.note(channel, pending=None, held=version if before else None)
+            self.note(channel, pending=None, **({"held": version} if blame and before else {}))
             if before is None:
                 raise RulesError(f"{version} does not work: {exc}") from exc
-            self._refresh(channel)
-            activate()
+            try:
+                self._refresh(channel)
+                activate()
+            except Exception as again:
+                raise RulesError(f"{version} does not work: {exc}; the files of {before} are back, but: "
+                                 f"{again}") from again
             raise RulesError(f"{version} does not work, {before} is back: {exc}") from exc
         self.note(channel, version=version, previous=before, installed_at=_now(), checked_at=_now(),
                   held=held, error=None, pending=None)
@@ -326,12 +363,14 @@ class Store:
                 raise
             self.note("kam", error=str(exc)[:600])  # trouble with KAM does not stop the stock rules
 
-    def kam_signature(self) -> str:
-        """Changes when the KAM service has to read its files again."""
+    def signature(self, channel: str, unit: Path | None = None) -> str:
+        """Changes when the service of the channel has to read its files again."""
         h = hashlib.sha256()
-        for ch in CHANNELS:
-            h.update(f"{ch}={version_of(self.current(ch), ch)}\n".encode())
-        for p in sorted(self.kam_site.iterdir()):
+        for ch in CHANNELS if channel == "kam" else ("stock",):
+            h.update(f"{self.current(ch)} {version_of(self.current(ch), ch)}\n".encode())
+        site = self.kam_site if channel == "kam" else self.site
+        files = [p for p in site.iterdir() if p.suffix in (".cf", ".pre") and p.is_file()]
+        for p in sorted(files) + ([unit] if unit and unit.is_file() else []):
             h.update(p.name.encode() + b"\0" + p.read_bytes() + b"\0")
         return h.hexdigest()
 
@@ -341,12 +380,17 @@ class Store:
         target, before = version_of(prev, channel), version_of(self.current(channel), channel)
         if target is None or before is None:
             raise RulesError(f"{channel}: there is no previous version")
+        self._no_pending(channel)
         incoming = self.root / channel / "stage"
         shutil.rmtree(incoming, ignore_errors=True)
         shutil.copytree(prev, incoming)
         try:
             self._put(channel, incoming, target, before, activate,
-                      held=before if int(before) > int(target) else None)
+                      held=before if int(before) > int(target) else None, blame=False)
+        except Exception as exc:
+            with contextlib.suppress(OSError):
+                self.note(channel, error=str(exc)[:600])
+            raise RulesError(str(exc)) from exc
         finally:
             shutil.rmtree(incoming, ignore_errors=True)
         return f"{channel}: {before} -> {target}"
@@ -358,14 +402,50 @@ def read_state(root: Path = BASE / "mkmg") -> dict[str, dict[str, Any]]:
         got = json.loads((root / "state.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    if not isinstance(got, dict):
+        return {}
+    out = {ch: v for ch, v in got.items() if isinstance(v, dict)}
+    for v in out.values():  # damaged: as if it were not there, ``recover`` looks at the files then
+        if not (isinstance(v.get("pending"), dict) and {"version", "before"} <= v["pending"].keys()):
+            v["pending"] = None
+    return out
+
+
+def _index(root: Path) -> dict[str, Any]:
+    try:
+        got = json.loads((root / "index.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
     return got if isinstance(got, dict) else {}
 
 
 def read_index(root: Path = BASE / "mkmg") -> list[dict[str, Any]]:
-    try:
-        return json.loads((root / "index.json").read_text(encoding="utf-8"))["rules"]
-    except (OSError, ValueError, KeyError, TypeError):
-        return []
+    return _index(root).get("rules", [])
+
+
+def score_in_use(rule: dict[str, Any], own: dict[str, float], both: dict[str, float]) -> float:
+    """Score of a listed rule in the KAM instance: own, Custom Scores, DMARC as without KAM, the KAM set."""
+    name = rule["name"]
+    if name in own:
+        return own[name]
+    if name in both:
+        return both[name]
+    return (rule["stock"] or 0.0) if is_dmarc(name) else rule["score"]
+
+
+def tables(own: dict[str, float], both: dict[str, float],
+           root: Path = BASE / "mkmg") -> tuple[dict[str, float], set[str]]:
+    """For the filter: scores of the main instance, and its rules that have another score in the KAM one."""
+    got = _index(root)
+    main = {**got.get("stock", {}), **both}
+    changed = {r["name"] for r in got.get("rules", [])
+               if r["stock"] is not None and score_in_use(r, own, both) != main.get(r["name"], r["stock"])}
+    return main, changed
+
+
+def scores_of(value: str) -> dict[str, float]:
+    """``NAME=1.5 OTHER=0`` of kam.scores and spam.custom_scores."""
+    return {n: float(v) for n, _eq, v in (e.partition("=") for e in items(value))}
 
 
 def is_dmarc(name: str) -> bool:

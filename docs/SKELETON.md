@@ -36,6 +36,9 @@
 | `model/logistic.py` | логистическая регрессия на чистом Python, отчёт на отложенной выборке по времени |
 | `model/shadow.py` | вердикт модели в фильтре: только запись, ошибка → `model: error` |
 | `cli_model.py` | `mkmg labels collect/stats`, `mkmg model train/show/candidate/apply/revert` (train пишет кандидата), `mkmg learn` (pipe порта обучения) |
+| `mail/kam.py`, `mail/sa_rules.py`, `mail/sa_dump.pl` | KAM (ADR-0022): второй запрос к SpamAssassin и разница баллов; хранилище наборов правил — обновление, проба, `keep`/`pending`, `recover`, откат, список правил `index.json`; `kam_channel.asc` — открытый ключ канала |
+| `cli_spamrules.py` | `mkmg spamrules update / rollback / status` (root), `apply_kam` для `checks apply`, общая блокировка `lock` |
+| `settings/kam_defs.py`, `web/pages_kam.py` | `kam.mode`, `kam.timeout_seconds`, `kam.scores`, `spamrules.auto_update`; вкладки «KAM» (версии, сравнение) и «Баллы KAM» |
 | `mail/watchdog.py` | сторож фильтра: SIGALRM → `FilterTimeout` (75); `critical()` откладывает сигнал до записи сдачи письма, уведомления, NDR |
 | `mail/dkim_sign.py` | DKIM-подпись исходящих (dkimpy), ключ `/etc/mkmg/dkim/<селектор>.key`, `generate`, `dns_record` |
 | `mail/side.py` | действия notify / bcc: один раз на письмо (отметка в `actions_log`) |

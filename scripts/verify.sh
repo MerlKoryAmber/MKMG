@@ -86,6 +86,7 @@ cleanup() {
       $MKMG checks apply >/dev/null 2>&1
     fi
     [[ "$(setting spam.custom_scores)" == "$ORIG_SCORES" ]] || problems+=("spam.custom_scores is not '$ORIG_SCORES'")
+    systemctl kill -s CONT mkmg-spamd-kam >/dev/null 2>&1
     $MKMG settings set kam.timeout_seconds "$ORIG_KAM_T" --actor claude-verify >/dev/null 2>&1
     if [[ "$(setting kam.mode)" != "$ORIG_KAM" || "$(setting kam.scores)" != "$ORIG_KAM_SCORES" ]]; then
       $MKMG settings set kam.scores "$ORIG_KAM_SCORES" --actor claude-verify >/dev/null 2>&1
@@ -692,14 +693,14 @@ if [[ -n "$rule" ]]; then  # 50 points for a rule this message hits: only the mo
     && ok "own score $rule=50: KAM adds $got, the main score is still $after, in shadow it is delivered" || bad "own score in shadow: $r, kam '$got', main '$after'"
   kam_set kam.mode on; $MKMG checks apply >/dev/null 2>&1
   r=$(smtp 25 "$KM-on@example.org" "$RCPT" "$KM-on 12345")
-  [[ "$r" == "250 250" ]] && held_as_spam "$KM-on@example.org" && ! grep -rlq -- "$KM-on" "$SINK" \
-    && ok "KAM on: the same message is in the spam quarantine" || bad "KAM on: $r, not in the quarantine"
+  for _ in $(seq 1 30); do n=$(hit_of "$KM-on@example.org" "Spam high"); ((${n:-0} > 0)) && break; sleep 1; done
+  [[ "$r" == "250 250" ]] && ((${n:-0} > 0)) && ! grep -rlq -- "$KM-on" "$SINK" \
+    && ok "KAM on: the same message is stopped by the rule Spam high" || bad "KAM on: $r, hits of Spam high: ${n:-0}"
 else bad "no KAM rule hit the probe message: own score and influence not checked"; fi
-KAM_PIDS=$(systemctl show mkmg-spamd-kam -p MainPID --value; pgrep -P "$(systemctl show mkmg-spamd-kam -p MainPID --value)")
 kam_set kam.timeout_seconds 3
-kill -STOP $KAM_PIDS; t0=$(date +%s)  # it hangs: the port accepts, nobody answers
+systemctl kill -s STOP mkmg-spamd-kam; t0=$(date +%s)  # it hangs: the port accepts, nobody answers
 r=$(smtp 25 "$KM-hang@example.org" "$RCPT" "$KM-hang 12345"); f=$(sink_file "$KM-hang"); t1=$(date +%s)
-kill -CONT $KAM_PIDS
+systemctl kill -s CONT mkmg-spamd-kam
 [[ "$r" == "250 250" && -n "$f" && "$(kam_get "$KM-hang@example.org" result)" == error ]] && ((t1 - t0 < 30)) \
   && ok "KAM hangs: delivered without it in $((t1 - t0)) s, verdict error" || bad "KAM hangs: $r, $((t1 - t0)) s"
 kam_set kam.timeout_seconds "$ORIG_KAM_T"
