@@ -226,6 +226,53 @@ def test_rule_from_the_web_keeps_from_to_and_changes_mail(app, factory, session,
     assert session.get(ObjectGroup, gid) is not None
 
 
+def test_any_is_a_choice_in_every_block(app, session):
+    """Owner 22.12.2026: "any" was only a grey line, the list offered the first object straight away."""
+    import re
+
+    client, _ = app
+    login(client, "claude-admin")
+    token = csrf(client, "/rules")
+    rule = next(r for r in session.scalars(select(Rule)) if r.body["from"] and not r.body["to"] and r.body["actions"])
+    rid, before, version = rule.id, dict(rule.body), rule.version
+
+    def lists():
+        page = client.get(f"/rules?id={rid}").text
+        out = {}
+        for field in ("from", "to", "what", "when", "actions"):
+            block = page.split(f'id="block-{field}"')[1].split("</form>\n")
+            m = re.search(r'<select name="name" required.*?</select>', "".join(block).split('id="block-')[0], re.S)
+            out[field] = re.findall(r'<option value="([^"]*)">([^<]*)', m[0])[:2] if m else []
+        return page, out
+
+    page, got = lists()
+    assert got["to"][0] == ("*any*", "Any recipient") and got["what"][0] == ("*any*", "Any content")
+    assert got["from"] == [("", "Choose an object"), ("*any*", "Any sender (removes all objects from the block)")]
+    assert got["actions"][0] == ("", "Choose an action")
+    assert "Any time" in page and "Nothing: matches any" not in page
+    warning = "the rule works on all mail"
+    # an empty choice changes nothing; "any" of an empty block neither
+    r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": "from", "name": ""})
+    assert r.status_code == 400
+    for field in ("to", "actions"):
+        r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": field,
+                                        "name": "*any*"}, follow_redirects=False)
+        assert r.status_code == (303 if field == "to" else 400)
+    session.expire_all()
+    assert (session.get(Rule, rid).body, session.get(Rule, rid).version) == (before, version)
+    # two objects, one step, one version
+    r = client.post("/objects/who", data={"csrf": token, "name": "claude-two"}, follow_redirects=False)
+    client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": "from", "name": "claude-two"})
+    assert warning not in client.get(f"/rules?id={rid}").text
+    client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": "from", "name": "*any*"})
+    session.expire_all()
+    row = session.get(Rule, rid)
+    assert row.body == {**before, "from": []} and row.version == version + 2
+    assert (warning in client.get(f"/rules?id={rid}").text) == (row.enabled and not (row.body["what"] or row.body["when"]))
+    login(client, "claude-admin", lang="ru")
+    assert "Любой отправитель" in client.get(f"/rules?id={rid}").text
+
+
 def test_bad_rule_is_not_saved(app, session):
     client, _ = app
     login(client, "claude-admin")

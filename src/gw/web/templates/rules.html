@@ -78,6 +78,7 @@
       {{ confirm_button(_("Delete rule"), _("Delete this rule? Its history stays in the audit log."), cls="small") }}</form>{% endif %}
   </div>
   {% if not r.enabled %}<p class="field-hint">{{ _("The rule is off: it does not touch mail. Turn it on when its blocks are ready.") }}</p>{% endif %}
+  {% if r.enabled and r.actions and not (r["from"] or r.to or r.what or r.when) %}<p><span class="badge warn">{{ _("Every block is set to any: the rule works on all mail of its direction.") }}</span></p>{% endif %}
   {% if editable %}
   <form method="post" action="/rules" class="rule-props">
     {{ csrf_field() }}<input type="hidden" name="id" value="{{ r.id }}"><input type="hidden" name="action" value="props">
@@ -111,22 +112,26 @@
         <input type="hidden" name="field" value="{{ b.field }}"><input type="hidden" name="name" value="{{ row.name }}">
         <button type="submit" class="ghost small" title="{{ _('Remove from the rule') }}" aria-label="{{ _('Remove from the rule') }}">×</button></form>{% endif %}</td></tr>
     {% else %}
-    <tr class="empty"><td colspan="2" class="muted">{% if b.field == "actions" %}{{ _("No actions: the rule does nothing.") }}{% else %}{{ _("Nothing: matches any.") }}{% endif %}</td></tr>
+    <tr class="empty"><td colspan="2" class="{% if b.any %}any{% else %}muted{% endif %}">{{ b.any or _("No actions: the rule does nothing.") }}</td></tr>
     {% endfor %}
     </tbody>
   </table>
   {% if editable %}
-  {% if b.pool %}
+  {% if b.pool or (b.any and b.rows) %}
   <form method="post" action="/rules" class="rule-add">{{ csrf_field() }}
     <input type="hidden" name="id" value="{{ r.id }}"><input type="hidden" name="action" value="add"><input type="hidden" name="field" value="{{ b.field }}">
-    <select name="name" aria-label="{{ _('Object to add') }}">
+    <select name="name" required aria-label="{{ _('Object to add') }}">
+    {%- if b.any and not b.rows %}<option value="{{ any_value }}">{{ b.any }}</option>
+    {%- else %}<option value="">{% if b.any %}{{ _("Choose an object") }}{% else %}{{ _("Choose an action") }}{% endif %}</option>
+    {%- if b.any %}<option value="{{ any_value }}">{{ _("%(any)s (removes all objects from the block)", any=b.any) }}</option>{% endif %}{% endif %}
     {%- if b.field == "actions" %}
       {%- for grp, title in (("final", _("Final actions (built in)")), ("object", _("Action objects"))) %}{% set opts = b.pool|selectattr(2, "equalto", grp)|list %}
       {%- if opts %}<optgroup label="{{ title }}">{% for n, label, g in opts %}<option value="{{ n }}">{{ label }}</option>{% endfor %}</optgroup>{% endif %}{% endfor %}
     {%- else %}{% for n, label, g in b.pool %}<option value="{{ n }}">{{ label }}</option>{% endfor %}{% endif %}</select>
     <button type="submit" class="small">{{ _("Add") }}</button>
   </form>
-  {% else %}<p class="field-hint">{{ _("Nothing more to add.") }} <a href="/objects/{{ b.kind }}">{{ _("Create objects") }}</a></p>{% endif %}
+  {% endif %}
+  {% if not b.pool %}<p class="field-hint">{{ _("Nothing more to add.") }} <a href="/objects/{{ b.kind }}">{{ _("Create objects") }}</a></p>{% endif %}
   {% endif %}
 </div>
 {% endfor %}

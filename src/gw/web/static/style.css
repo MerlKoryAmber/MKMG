@@ -267,5 +267,6 @@ table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light
 .rule-block table.grid td.row-tools { width: 1%; white-space: nowrap; text-align: right; }
 .rule-add { display: flex; gap: 8px; margin-top: 8px; }
 .rule-add select { flex: 1; min-width: 0; }
+.rule-block tr.empty td.any { font-weight: 600; }
 .rule-props .field { max-width: 520px; }
 .field select + input { margin-top: 6px; }

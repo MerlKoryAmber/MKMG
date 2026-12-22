@@ -235,6 +235,16 @@ def set_ref(session: Session, rule_id: int, field: str, name: str, add: bool, ac
     return save_rule(session, data, actor, rule_id)
 
 
+def clear_block(session: Session, rule_id: int, field: str, actor: str) -> Rule:
+    """"Any": take every object out of From, To, What or When in one step (one new version)."""
+    if field not in FIELDS[:4]:
+        raise RuleError("unknown part of a rule")
+    row = session.get(Rule, rule_id)
+    if row is None:
+        raise RuleError("no such rule")
+    return save_rule(session, {**_data(row), field: []}, actor, rule_id)
+
+
 def save_action(session: Session, name: str, type_: str, params: dict[str, Any], actor: str,
                 group_id: int | None = None) -> ObjectGroup:
     """Create or change an action object; a rename is carried into the rules that use it."""

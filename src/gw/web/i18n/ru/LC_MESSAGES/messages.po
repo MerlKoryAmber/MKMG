@@ -2928,8 +2928,30 @@ msgstr "Действий нет: правило ничего не делает."
 msgid "No own action objects yet."
 msgstr "Своих объектов действий пока нет."
 
-msgid "Nothing: matches any."
-msgstr "Ничего: подходит любое."
+msgid "Any sender"
+msgstr "Любой отправитель"
+
+msgid "Any recipient"
+msgstr "Любой получатель"
+
+msgid "Any content"
+msgstr "Любое содержимое"
+
+msgid "Any time"
+msgstr "Любое время"
+
+msgid "Choose an object"
+msgstr "Выберите объект"
+
+msgid "Choose an action"
+msgstr "Выберите действие"
+
+#, python-format
+msgid "%(any)s (removes all objects from the block)"
+msgstr "%(any)s (убирает из блока все объекты)"
+
+msgid "Every block is set to any: the rule works on all mail of its direction."
+msgstr "Во всех блоках «любой»: правило действует на всю почту своего направления."
 
 msgid "Object to add"
 msgstr "Объект для добавления"
