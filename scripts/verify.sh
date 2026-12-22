@@ -741,17 +741,21 @@ for m in map(json.loads, sys.stdin):
     if any(r["address"] == os.environ["NONCE"] + "-none@localhost" for r in m["recipients"]): print(m["queue_id"])'); do postsuper -d "$q" >/dev/null 2>&1; done
 n=$(journalctl --since "@$START_EPOCH" -o cat --no-pager | grep -c 'unsupported dictionary type')
 [[ "$n" == 0 ]] && ok "no unsupported table types in the log" || bad "unsupported table types: $n lines"
-out=$(D="$OURDOM" python3 -I - <<'P'
-import os, smtplib, socket
-ip = socket.getaddrinfo(socket.gethostname(), 25, socket.AF_INET)[0][4][0]
-s = smtplib.SMTP(ip, 25, timeout=30, local_hostname="claude.example.org", source_address=(ip, 0))
-s.docmd("MAIL", "FROM:<>")
-print(*[s.docmd("RCPT", f"TO:<{r}>")[0] // 100 for r in
-        ("root@localhost", "postmaster", f"root@[{ip}]", "root%localhost", "x@claude-sub." + os.environ["D"])])
-s.quit()
+out=$(D="$OURDOM" IP="$IP" OK="$RCPT" FROM="$NONCE-local@example.org" python3 -I - <<'P'
+import os, smtplib
+e, ip = os.environ, os.environ["IP"]
+def ask(sender, *rcpts):
+    s = smtplib.SMTP(ip, 25, timeout=30, local_hostname="claude.invalid", source_address=(ip, 0))
+    s.ehlo()
+    codes = [s.docmd("MAIL", f"FROM:<{sender}>")[0]] + [s.docmd("RCPT", f"TO:<{r}>")[0] for r in rcpts]
+    s.quit()
+    return codes
+print(*ask("", e["OK"], e["OK"] + "."), "/", *ask(e["FROM"], "root@localhost", "postmaster", f"root@[{ip}]",
+      "root%localhost", '"root@localhost"', "x@claude-sub." + e["D"], "PostMaster"))
 P
 )
-[[ "$out" == "5 5 5 5 5" ]] && ok "port 25: no mail to the host itself and to subdomains that are not listed" || bad "port 25 local/subdomain: $out"
+[[ "$out" =~ ^250\ 250\ 250\ /\ 250(\ (504|550|554)){7}$ ]] \
+  && ok "port 25: our mailbox yes; the host itself and a subdomain that is not listed no ($out)" || bad "port 25 local/subdomain: $out"
 # DNS blocklists (20.12.2026): a catalogue entry reaches postscreen with its codes and weight, then goes back
 ZEN='zen.spamhaus.org=127.0.0.[2..11]*3'
 $MKMG settings set dnsbl.sites "$ZEN" --actor claude-verify >/dev/null

@@ -2101,10 +2101,12 @@ msgstr "Для этого письма строк в журнале нет (жу
 msgid "Passed without checks"
 msgstr "Пропущено без проверок"
 
-msgid "Domains the gateway accepts inbound mail for on port 25, one per row. Mail for any other domain is refused."
+msgid ""
+"Domains the gateway accepts inbound mail for on port 25, one per row. Mail for any other domain is refused, a "
+"subdomain too: list it in its own row."
 msgstr ""
 "Домены, для которых шлюз принимает входящую почту на порту 25, по одному в строке. Почта для других доменов"
-" отклоняется."
+" отклоняется, для поддоменов тоже: поддомен указывайте отдельной строкой."
 
 msgid "Networks allowed to send outbound mail through port 26, one per row (e.g. 10.0.0.0/8)."
 msgstr "Сети, которым разрешено отправлять исходящую почту через порт 26, по одной в строке (например, 10.0.0.0/8)."

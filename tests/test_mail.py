@@ -175,6 +175,7 @@ def test_policy_550_only_after_a_later_download(factory, tmp_path):
     p, clock, box = _policy(factory, tmp_path)
     assert p.sync_once()[0]
     assert p.decide(rcpt("IN@example.local")) == DUNNO
+    assert p.decide(rcpt("in@example.local.")) == DUNNO  # the same mailbox
     clock.t += timedelta(minutes=1)
     assert p.decide(rcpt("no@example.local")) == NOT_YET.format(rcpt="no@example.local")  # first time: 450
     assert p.decide(rcpt("no@example.local")).startswith("450 ")  # same list: still 450
@@ -416,6 +417,22 @@ def test_apply_builds_the_aliases_and_goes_on_without_them(tmp_path, rc):
     names = [c[0] if c[0] != "systemctl" else c[1] for c in calls]
     assert ok and names.index("postalias") < names.index("reload")  # reload: the services open it then
     assert ("NOT read: claude broken" in text) is bool(rc)
+
+
+def test_bare_postmaster_becomes_an_address_the_policy_refuses():
+    files = postfix.render(_ms(), "mx.example.local")
+    port25, port26 = files["master.cf"].split("\n26 ")[0], files["master.cf"].split("\n26 ")[1]
+    assert f"smtpd_command_filter=regexp:/etc/postfix/{postfix.COMMANDS_IN}" in port25
+    assert "smtpd_command_filter" not in port26 and postfix.COMMANDS_IN in postfix.FILES
+    pattern, new = re.fullmatch(r"/(.*)/ (.*)", files[postfix.COMMANDS_IN].splitlines()[1]).groups()
+    rx = re.compile(pattern.replace("[[:space:]]", r"\s"), re.I)
+    for cmd in ("RCPT TO:<postmaster>", "rcpt to: <PostMaster>", 'RCPT TO:<"postmaster">', "RCPT TO:postmaster",
+                "RCPT TO:<@a.example:postmaster>", "RCPT TO:<postmaster> NOTIFY=NEVER"):
+        assert rx.search(cmd), cmd
+    for cmd in ("RCPT TO:<postmaster@example.local>", "RCPT TO:<postmaster2>", "MAIL FROM:<postmaster>",
+                "RCPT TO:<in@example.local>", "RCPT TO:<@a.example:postmaster@example.local>"):
+        assert not rx.search(cmd), cmd
+    assert new == "RCPT TO:<postmaster@[127.0.0.1]>"
 
 
 def test_apply_restores_when_reload_fails(tmp_path):

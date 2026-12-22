@@ -28,7 +28,7 @@ MAIL_DEFS = [
         key="mail.relay_domains",
         label="Accepted domains",
         hint="Domains the gateway accepts inbound mail for on port 25, one per row. "
-             "Mail for any other domain is refused.",
+             "Mail for any other domain is refused, a subdomain too: list it in its own row.",
         type=str, default="", validate=v.domain_list,
     ),
     SettingDef(

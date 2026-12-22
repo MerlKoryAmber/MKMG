@@ -123,7 +123,8 @@ class Policy:
             return DB_DOWN
         if attrs.get("server_port") == OUTBOUND_PORT:
             return self._rate(attrs)
-        domain = rcpt.rpartition("@")[2].lower().rstrip(".") if "@" in rcpt else ""
+        rcpt = rcpt.removesuffix(".")  # user@domain. is the same mailbox
+        domain = rcpt.rpartition("@")[2].lower() if "@" in rcpt else ""
         # Postfix takes these as local (mydestination, its own IP): nobody outside writes to root of this host
         if domain in ("", "localhost") or domain.startswith("["):
             return LOCAL.format(rcpt=rcpt)
