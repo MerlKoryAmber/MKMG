@@ -107,7 +107,6 @@ table.list-edit td { border-bottom: 0; padding: 3px 0; }
 table.list-edit td.row-actions { width: 1%; padding-left: 8px; white-space: nowrap; }
 tr.row-link { cursor: pointer; }
 tr.row-link:hover td { background: var(--surface-2); }
-tr.row-link.selected td { background: var(--ir-accent-light); }
 .card h2 { font-size: 15px; margin: 0 0 12px; color: var(--heading); }
 fieldset.settings-section { border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
   padding: 14px 18px; margin: 0 0 16px; }
@@ -200,7 +199,7 @@ pre.log { background: var(--ir-primary-dark); color: var(--fg); border: 1px soli
   color: var(--fg); border: 1px solid var(--border); font-weight: 600; }
 .expand-btn::before { content: "+"; }
 .expand-btn[aria-expanded="true"]::before { content: "\2212"; }
-tr.row-log > td { background: var(--bg); }
+table.grid tr.row-log:hover > td, tr.row-log > td { background: var(--bg); }
 tr.row-log > td > div { contain: inline-size; }  /* long lines scroll in the box, the table keeps its width */
 pre.logs { margin: 4px; padding: 6px 8px; white-space: pre; overflow: auto; max-height: 50vh; font-size: 11px;
   border: 1px solid var(--border); border-radius: 4px; }

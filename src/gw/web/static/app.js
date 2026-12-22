@@ -198,6 +198,7 @@
     body.className = "row-log";
     var td = document.createElement("td"), box = document.createElement("div");
     td.colSpan = tr.cells.length;
+    box.setAttribute("aria-live", "polite");
     function show(id) { box.replaceChildren(document.getElementById(id).content.cloneNode(true)); }
     show("expand-loading");
     td.appendChild(box); body.appendChild(td); tr.after(body);

@@ -448,6 +448,11 @@ def test_tracking_row_opens_its_log_under_it(engine, starter, vault, tmp_path, m
     assert row.status_code == 200 and '<pre class="logs">' in row.text and "claude-test line" in row.text
     assert "<html" not in row.text  # only what goes under the row
     assert client.get("/tracking/gw-claude-none/log").status_code == 404
+    assert client.get("/tracking/gw-claude%00-none/log").status_code == 404
+    monkeypatch.setattr("gw.web.pages_admin._message_log", lambda *_a: ["</pre><img src=x onerror=y>"])
+    row = client.get("/tracking/gw-claude-track1/log").text  # goes into the page as HTML
+    assert "<img" not in row and "&lt;/pre&gt;&lt;img" in row
+    monkeypatch.undo()
     assert any("track1" in " ".join(c) for c in host.calls if c[0].endswith("journalctl"))
     # a role that sees tracking but not the server log: list yes, log no, journalctl never asked
     monkeypatch.setitem(auth.PERMS, "audit", auth.PERMS["audit"] - {"view_server"})
@@ -457,6 +462,10 @@ def test_tracking_row_opens_its_log_under_it(engine, starter, vault, tmp_path, m
     r = client.get("/tracking/gw-claude-track1/log")
     assert r.status_code == 200 and "cannot read the server log" in r.text and "claude-test line" not in r.text
     assert not any(c[0].endswith("journalctl") for c in host.calls)
+    monkeypatch.setitem(auth.PERMS, "audit", auth.PERMS["audit"] - {"view_tracking"})
+    assert client.get("/tracking/gw-claude-track1/log").status_code == 403
+    client.cookies.clear()
+    assert client.get("/tracking/gw-claude-track1/log", follow_redirects=False).status_code == 303
 
 
 def test_saved_is_a_toast_and_static_files_carry_a_version(engine, session, vault, tmp_path):

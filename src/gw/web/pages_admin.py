@@ -177,7 +177,9 @@ def tracking(
     ip = ip.strip()
     reason = reason if reason in (tracked.ANY, *reject_stats.KINDS) else ""
     direction = direction if direction in reject_stats.SERVICES else ""
-    subject = subject.replace("\0", "").strip()
+    # PostgreSQL has no NUL in text
+    sender, rcpt, subject, gw_id, status, tag = (
+        v.replace("\0", "").strip() for v in (sender, rcpt, subject, gw_id, status, tag))
     with web(request).factory() as session:
         settings = SettingsService(session)
         tz = ZoneInfo(settings.get("rules.timezone"))
@@ -238,11 +240,7 @@ def tracking(
             "sender": sender,
             "rcpt": rcpt,
             "subject": subject,
-            "gw_id": gw_id,
-            "status": status,
-            "tag": tag,
             "ip": ip,
-            "reason": reason,
             "direction": direction,
             "limit": limit,
         },
@@ -263,7 +261,7 @@ def tracking_log(request: Request, key: str):
         if key[:1] == "r" and key[1:].isdecimal() and len(key) <= 10:  # 10 digits: no int overflow
             refused = session.get(Reject, int(key[1:]))
         else:
-            msg = session.get(Message, key)
+            msg = session.get(Message, key.replace("\0", ""))  # PostgreSQL has no NUL in text
     return render(request, "tracking_log.html", p, "", status=200 if msg or refused else 404, refused=refused,
                   msg=msg, can_log=p.can("view_server"),
                   log=_message_log(w, p, msg.gw_id, msg.queue_id) if msg else [])
@@ -287,7 +285,7 @@ def tracking_detail(request: Request, gw_id: str):
     p = need(request, "view_tracking")
     w = web(request)
     with w.factory() as session:
-        msg = session.get(Message, gw_id)
+        msg = session.get(Message, gw_id.replace("\0", ""))
         if msg is None:
             return back("/tracking")
         rcpts = list(msg.recipients)

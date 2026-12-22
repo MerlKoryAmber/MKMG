@@ -253,6 +253,7 @@ def test_tracking_center_shows_and_opens_refusals(engine, session, vault, tmp_pa
     only = client.get("/tracking?status=tempfailed").text
     assert "claude-rate@example.local" in only and "claude-bl@example.org" not in only
     rid = session.scalars(select(Reject.id).where(Reject.dnsbl.is_not(None))).one()
+    assert f'data-expand="/tracking/r{rid}/log"' in client.get("/tracking").text
     card = client.get(f"/tracking/r{rid}/log").text
     assert "zen.spamhaus.org" in card and "550 5.7.1" in card
     assert "claude-bl@example.org" not in client.get("/tracking?gw_id=claude-none").text

@@ -25,7 +25,7 @@
   <tbody>
   {% for r in rows %}
   {% set key = r.gw_id or ("r" ~ r.reject_id) %}
-  <tr class="row-link" data-expand="/tracking/{{ key }}/log"><td class="expand-cell"><button type="button" class="expand-btn" aria-expanded="false" aria-label="{{ _('Log') }}" title="{{ _('Log') }}"></button></td><td>{{ when(r.at, True) }}</td><td>{{ direction(r.direction) }}</td><td>{{ r.sender or ("<>" if r.recipient else "—") }}</td><td>{{ r.recipient }}</td><td class="detail">{% if r.subject %}{{ r.subject }}{% elif r.subject is not none %}<span class="muted">{{ _("(no subject)") }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+  <tr class="row-link" data-expand="/tracking/{{ key }}/log"><td class="expand-cell"><button type="button" class="expand-btn" aria-expanded="false" aria-label="{{ _('Log') }}: {{ r.gw_id or when(r.at, True) }}" title="{{ _('Log') }}"></button></td><td>{{ when(r.at, True) }}</td><td>{{ direction(r.direction) }}</td><td>{{ r.sender or ("<>" if r.recipient else "—") }}</td><td>{{ r.recipient }}</td><td class="detail">{% if r.subject %}{{ r.subject }}{% elif r.subject is not none %}<span class="muted">{{ _("(no subject)") }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
     <td class="result">{{ status(r.status) }}{% if r.kind %}<div class="muted">{{ why[r.kind] }}</div>{% endif %}{% if r.stripped %}<div class="muted">{{ _("attachments removed by a rule") }}</div>{% endif %}</td><td>{{ r.size or "" }}</td><td>{% if r.gw_id %}<a class="mono" href="/tracking/{{ r.gw_id }}">{{ r.gw_id }}</a>{% else %}<span class="muted">{{ _("not accepted") }}</span>{% endif %}</td></tr>
   {% else %}<tr><td colspan="9" class="muted">{{ _("Nothing found.") }}</td></tr>{% endfor %}
   </tbody>
