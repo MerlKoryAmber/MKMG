@@ -20,6 +20,12 @@ from gw.settings import SettingsService
 from gw.web import pages_terminal
 
 ORIGIN = {"origin": "https://testserver"}
+# @xterm/xterm 5.5.0 and @xterm/addon-fit 0.10.0 without the source map line
+LIBRARY = {
+    "xterm.js": "7a88e46a58847d3f17109e3d48cc8aa056a01997d00ceb76035f63370712d858",
+    "xterm.css": "ba8e6985669488981ccf40c0cefe3aba80722cb6c92de7ad628b0bd717faf2b6",
+    "addon-fit.js": "3e9ae6f6965ee1269d5574b905cf1bf559c2f44c784255b0034a71387e7719c9",
+}
 
 
 class Login:
@@ -180,12 +186,22 @@ def test_page_policy(client):
     r = client.get("/admin/terminal")
     policy = r.headers["content-security-policy"]
     assert "script-src 'self';" in policy and "frame-ancestors 'none'" in policy
+    assert "style-src 'self' 'unsafe-inline'" in policy  # xterm.js sets its styles itself
     assert "unsafe-inline" not in client.get("/admin").headers["content-security-policy"]
     assert 'href="/admin/terminal"' in client.get("/admin").text
     for part in ("xterm.js", "addon-fit.js", "terminal.js", "xterm.css"):
         assert part in r.text and client.get(f"/static/xterm/{part}").status_code == 200
     assert "http://" not in r.text and "https://" not in r.text
     assert client.post("/admin/terminal/ticket", data={"csrf": "x"}).status_code == 403
+
+
+def test_library_files_are_whole():
+    """xterm.js holds unusual line separators inside its strings: one careless copy breaks the window."""
+    from hashlib import sha256
+    from pathlib import Path
+
+    folder = Path(pages_terminal.__file__).parent / "static" / "xterm"
+    assert {f: sha256((folder / f).read_bytes()).hexdigest() for f in LIBRARY} == LIBRARY
 
 
 def test_two_windows_and_no_more(client):

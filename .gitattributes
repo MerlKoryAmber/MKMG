@@ -8,3 +8,7 @@ deploy/** text eol=lf
 scripts/** text eol=lf
 *.png binary
 *.pdf binary
+# чужие файлы: байт в байт
+src/gw/web/static/xterm/xterm.js -text
+src/gw/web/static/xterm/xterm.css -text
+src/gw/web/static/xterm/addon-fit.js -text

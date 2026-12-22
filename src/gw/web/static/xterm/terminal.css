@@ -1,4 +1,4 @@
-html, body { margin: 0; height: 100%; background: #0b0f16; color: #e6e9ef; font: 14px/1.4 system-ui, sans-serif; overflow: hidden; }
+html, body { color-scheme: dark; margin: 0; height: 100%; background: #0b0f16; color: #e6e9ef; font: 14px/1.4 system-ui, sans-serif; overflow: hidden; }
 #terminal { position: fixed; inset: 6px; }
 #terminal-end { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 14px; background: #3a2a10; z-index: 20; }
 #terminal-end[hidden] { display: none; }
