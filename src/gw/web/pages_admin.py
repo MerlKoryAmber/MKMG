@@ -24,6 +24,7 @@ from gw.web import tracking_rejects as tracked
 from gw.web.core import actor, back, form, need, render, web
 
 # the checked message goes on under a queue id of its own; its cleanup line names our message ID
+_FRACTION = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\.\d+")
 _NEXT_QUEUE_ID = re.compile(r"/cleanup\[\d+\]: ([0-9A-Za-z]{6,20}): info: header X-MKMG-ID: (\S+) from ")
 router = APIRouter()
 
@@ -272,12 +273,14 @@ def _message_log(w, p, gw_id: str, queue_id: str | None) -> list[str]:
     for roles that read the server log."""
     if not p.can("view_server"):
         return []
-    log = system.journal(w.run, "postfix", 2000, gw_id)
+    log = system.journal(w.run, "postfix", 2000, gw_id, precise=True)
     ids = dict.fromkeys(([queue_id] if queue_id else [])
                         + [m[1] for ln in log if (m := _NEXT_QUEUE_ID.search(ln)) and m[2] == gw_id])
     if ids:
-        log += [ln for ln in system.journal(w.run, "postfix", 2000, tuple(ids)[:50]) if ln not in log]
-    return sorted(log)
+        log += [ln for ln in system.journal(w.run, "postfix", 2000, tuple(ids)[:50], precise=True)
+                if ln not in log]
+    # many lines share a second: ordered by microseconds, which are then not shown
+    return [_FRACTION.sub(r"\1", ln, count=1) for ln in sorted(log, key=lambda ln: ln.split(" ", 1)[0])]
 
 
 @router.get("/tracking/{gw_id}")

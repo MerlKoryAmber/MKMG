@@ -470,3 +470,25 @@ def test_saved_is_a_toast_and_static_files_carry_a_version(engine, session, vaul
     v = re.search(r'/static/style\.css\?v=([0-9a-f]{10})"', page)
     assert v and f"/static/app.js?v={v.group(1)}" in page
     assert client.get(f"/static/style.css?v={v.group(1)}").status_code == 200
+
+
+def test_the_log_of_a_message_goes_in_the_order_it_was_written():
+    import subprocess
+    from types import SimpleNamespace
+
+    from gw.web.pages_admin import _message_log
+
+    t = "2026-12-23T00:21:43"
+    by_id = [f"{t}.500000+03:00 h mkmg-filter[1]: gw_id=gw-claude-o1 queue_id=9ABCDEF012"]
+    by_queue = [f"{t}.300000+03:00 h postfix/cleanup[1]: 9ABCDEF012: message-id=<x>",
+                f"{t}.100000+03:00 h postfix/smtpd[2]: 9ABCDEF012: client=c", *by_id,
+                f"{t}.900000+03:00 h postfix/qmgr[1]: 9ABCDEF012: removed"]
+
+    def run(argv, **_kw):
+        out = by_id if "gw" in argv[argv.index("--grep") + 1] else by_queue
+        return subprocess.CompletedProcess(argv, 0, "\n".join(out), "")
+
+    log = _message_log(SimpleNamespace(run=run), SimpleNamespace(can=lambda _x: True), "gw-claude-o1", "9ABCDEF012")
+    assert [ln.split(" ")[2].split("[")[0] for ln in log] == [
+        "postfix/smtpd", "postfix/cleanup", "mkmg-filter", "postfix/qmgr"]
+    assert all(ln.startswith(f"{t}+03:00 ") for ln in log)
