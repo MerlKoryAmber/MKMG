@@ -5,12 +5,13 @@ Built once per message; rules are then evaluated per recipient (PLAN.md §5.3).
 
 from __future__ import annotations
 
-import email
-import email.policy
 import hashlib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.message import EmailMessage
+
+from gw.mail import safe_mime
+from gw.mail.safe_mime import parse
 
 
 @dataclass(frozen=True)
@@ -85,10 +86,6 @@ class Facts:
         return values[0] if values else ""
 
 
-def parse(raw: bytes) -> EmailMessage:
-    return email.message_from_bytes(raw, policy=email.policy.default)
-
-
 def _headers(msg: EmailMessage) -> tuple[tuple[str, str], ...]:
     out = []
     for name, value in msg.raw_items():
@@ -112,10 +109,7 @@ def key_of(filename: str, data: bytes) -> str:
 
 def attachments_of_part(part: EmailMessage, archives: dict[str, Archive] | None = None) -> Attachment | None:
     """The part as an attachment, or None when it is message text (unnamed text/plain or text/html)."""
-    try:
-        name = part.get_filename() or ""
-    except Exception:  # noqa: BLE001 — undecodable name parameter
-        name = str(part.get_param("name", "") or "")
+    name = safe_mime.filename(part)
     ctype = part.get_content_type().lower()
     if not name and ctype in ("text/plain", "text/html") and part.get_content_disposition() != "attachment":
         return None

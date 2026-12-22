@@ -8,6 +8,8 @@ import contextlib
 import gzip
 import io
 import lzma
+import os
+import random
 import socket
 import struct
 import sys
@@ -22,10 +24,11 @@ from sqlalchemy.orm import sessionmaker
 from console_support import add_users, csrf, login, make_client
 from gw.db.models import Message, Verdict
 from gw.db.models_rules import ObjectGroup, QuarantineItem, Rule
-from gw.mail import archive, archive_worker, checks, scanners
+from gw.mail import archive, archive_worker, checks, dkim_sign, safe_mime, scanners
 from gw.mail.scanners import CheckUnavailable, Result
+from gw.quarantine import view
 from gw.rules import facts as F
-from gw.rules import objects, store
+from gw.rules import modify, objects, store
 from gw.settings import SettingsService
 from rules_support import decide, env, run, services
 
@@ -410,12 +413,165 @@ def test_a_crash_costs_one_attachment_only(monkeypatch, tmp_path):
 def test_the_name_in_the_zip_directory_counts():
     data = zipped([("note.txt", b"MZ")])
     i = data.index(b"note.txt", data.index(b"PK\x01\x02"))
-    assert set(look("a.zip", data[:i] + b"evil.exe" + data[i + 8:])[2].files) == {"note.txt", "evil.exe"}
+    a = look("a.zip", data[:i] + b"evil.exe" + data[i + 8:])[2]
+    assert set(a.files) == {"note.txt", "evil.exe"} and a.partial
+
+
+def commented(data, size=20000):
+    """The zip with a long comment: libarchive looks for the end of a zip in the last 16 KB only."""
+    return data[:-2] + struct.pack("<H", size) + b"c" * size
+
+
+def hidden_record():
+    """evil.exe stands inside the contents of note.txt; only the directory at the end knows about it."""
+    cut = EVIL.index(b"PK\x01\x02")
+    outer = zipped([("note.txt", EVIL[:cut])], zipfile.ZIP_STORED)
+    i, j = outer.index(b"PK\x01\x02"), outer.index(b"PK\x05\x06")
+    entry = bytearray(EVIL[cut:EVIL.index(b"PK\x05\x06")])
+    entry[42:46] = struct.pack("<I", outer.index(EVIL[:cut]))
+    both = outer[i:j] + bytes(entry)
+    return commented(outer[:i] + both + struct.pack("<4s4H2IH", b"PK\x05\x06", 0, 0, 2, 2, len(both), i, 0))
+
+
+@pytest.mark.parametrize(("name", "data"), [
+    ("a.zip", tarred("a.txt", b"1") + commented(EVIL)),
+    ("a.docx", b"junk" * 9 + commented(EVIL)),
+    ("a.zip", hidden_record()),
+], ids=("tar", "junk", "inside"))
+def test_a_zip_only_other_programs_find(name, data):
+    v, _av, a = look(name, data)
+    assert a.partial and any(f.endswith("evil.exe") for f in a.files), v
+
+
+def test_a_directory_python_cannot_read_is_not_clean():
+    data = bytearray(zipped([("note.txt", b"MZ")]))
+    data[data.index(b"PK\x01\x02") + 6] = 99  # "needs version 9.9"
+    assert look("a.zip", bytes(data))[0].result == "partial"
+
+
+RAR = base64.b64decode("UmFyIRoHAM+QcwAADQAAAAAAAAA=") + b"q" * 50
+
+
+@pytest.mark.parametrize(("name", "data"), [
+    ("a.rar", zipped([("readme.txt", b"1")]) + RAR), ("a.rar", zipped([]) + RAR),
+    ("a.tar", zipped([]) + tarred("evil.exe", b"1")),
+    ("a.7z", tarred("a.txt", b"1") + b"7z\xbc\xaf\x27\x1c" + b"q" * 50),
+], ids=range(4))
+def test_an_archive_of_the_promised_kind_behind_another(name, data):
+    assert look(name, data)[0].result == "partial"
+
+
+@pytest.mark.parametrize("inner", [
+    ("word/embeddings/x.docx", zipped([("[Content_Types].xml", b"<x/>"), ("evil.exe", b"MZ")])),
+    ("word/embeddings/o.bin", zipped([("evil.exe", b"MZ")])),
+], ids=("docx", "bin"))
+def test_a_program_in_a_document_in_a_document(inner):
+    v, _av, a = look("a.docx", zipped([("[Content_Types].xml", b"<x/>"), inner]))
+    assert a is not None and inner[0] + "/evil.exe" in a.files, v
+
+
+def test_a_document_in_a_document_is_fine():
+    sheet = zipped([("[Content_Types].xml", b"<x/>"), ("xl/workbook.xml", b"1")])
+    assert look("a.pptx", zipped([("[Content_Types].xml", b"<x/>"), ("ppt/embeddings/a.xlsx", sheet)]))[0].result == (
+        "no_archive")
+
+
+@pytest.mark.parametrize("last", ["a.docx", "a.zip"])
+def test_a_tar_that_ends_with_a_stored_zip_is_clean(last):
+    v, _av, _a = look("a.tar", tarred(last, zipped([("[Content_Types].xml", b"<x/>"), ("w.xml", b"1")])))
+    assert v.result == "clean" and "partial" not in v.detail
+    assert v.detail in ("a.tar: a.docx", "a.tar: a.zip/[Content_Types].xml, a.zip/w.xml, a.zip")
+
+
+def test_names_with_digits_at_the_end_are_not_volumes():
+    assert look("schet 12.345", b"text")[0].result == "no_archive"
+    assert look("a.zip", zipped([("data.100", b"1")]))[0].result == "clean"
+    assert look("a.zip.002", b"text")[0].result == "partial"
+
+
+def test_old_names_in_a_zip_from_windows():
+    """cp866 without a flag: libarchive and the directory must read the same name."""
+    data = zipped([("xxxx.txt", b"1")]).replace(b"xxxx", "счёт".encode("cp866"))
+    v, _av, a = look("a.zip", data)
+    if sys.platform != "win32":  # there libarchive takes the code page of the system
+        assert v.result == "clean" and a.files == ("счёт.txt",)
+    assert "счёт.txt" in a.files
+
+
+def test_many_names_for_one_place():
+    data = zipped([("a", b"1")])
+    i, j = data.index(b"PK\x01\x02"), data.index(b"PK\x05\x06")
+    n = 3000
+    end = struct.pack("<4s4H2IH", b"PK\x05\x06", 0, 0, n, n, (j - i) * n, i, 0)
+    v, _av, a = look("a.zip", data[:i] + data[i:j] * n + end)
+    assert v.result == "partial" and len(a.files) <= 1001
+
+
+BAD_NAMES = ("filename*", "filename*=idna''%ff%ff.exe", "filename*=undefined''a.exe", "filename*=\0''a.exe")
+
+
+@pytest.mark.parametrize("bad", BAD_NAMES, ids=range(4))
+@pytest.mark.parametrize("header", ["Content-Disposition: attachment", "Content-Type: application/x"])
+def test_a_name_python_cannot_read_does_not_hold_the_message(engine, starter, monkeypatch, vault, bad, header):
+    """It used to be exit 75 on every attempt. Now: broken MIME, the rule puts it in the quarantine."""
+    raw = (f"From: a@example.org\nSubject: x\nMIME-Version: 1.0\n{header}; {bad}\n\nMZ\n").encode()
+    rc, sm = run(sessionmaker(bind=engine, expire_on_commit=False), monkeypatch, vault, raw, env())
+    assert rc == 0 and sm.calls == []
+    assert starter.scalars(select(Verdict).where(Verdict.source == "mime")).one().result == "broken"
+    assert [q.kind for q in starter.scalars(select(QuarantineItem))] == ["attachment"]
+
+
+@pytest.mark.parametrize("bad", BAD_NAMES, ids=range(4))
+def test_a_name_python_cannot_read_is_shown_as_it_stands(bad):
+    part = safe_mime.parse(f"Content-Disposition: attachment; {bad}\n\nMZ\n".encode())
+    assert safe_mime.unreadable(part)
+    shown = view.view(part.as_bytes()).attachments[0][0]
+    assert shown == ("a.exe" if "a.exe" in bad else shown) and ("exe" in shown) == ("exe" in bad)
+
+
+@pytest.mark.parametrize("header", [
+    b"Message-ID: " + b"x" * 90 + b",\0(\n " + b"x" * 90, b"From: " + b"x" * 90 + b",=?x?Q?\xff",
+], ids=("blank line", "no space"))
+def test_a_header_python_cannot_write_does_not_hold_the_message(header):
+    raw = b"Subject: x\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=b\n\n--b\n" + header + (
+        b"\n\nhello\n--b--\n")
+    body, changed = modify.add_disclaimer(raw, "claude text")
+    assert changed and b"claude text" in body and b"x" * 90 in body
+
+
+def test_no_header_stops_the_filter():
+    """Damaged headers, everything the filter and the console do with a message; the same seed every time."""
+    rnd = random.Random(int(os.environ.get("CLAUDE_SEED", "23")))
+    bits = ("filename", "name", "charset", "boundary", "*", "*0*", "=", ";", "''", "utf-8", "idna", "undefined",
+            "punycode", "%ff", "%00", "\0", "\"", "\\", "=?utf-8?B?", "=?x?Q?", "?=", "=?idna?B?/w==?=", "(", ")", "<", ">",
+            "@", ",", ":", "[", " ", "\t", "\n ", "\r", "é", "\udcff", "attachment", "multipart/mixed", "text/plain", "a.exe",
+            "base64", "x" * 90)
+    names = ("From", "To", "Subject", "Content-Type", "Content-Disposition", "Content-Transfer-Encoding", "Date",
+             "Message-ID", "Content-ID", "MIME-Version")
+    every = (objects.prepare("what", "filename", {"regex": "."}, lambda _k: ""),)
+    signer = dkim_sign.Signer(True, "s", frozenset({"example.local"}), b"")
+    for _ in range(int(os.environ.get("CLAUDE_FUZZ", "1200"))):
+        top, part = ("".join(f"{h}: {''.join(rnd.choices(bits, k=rnd.randint(1, 7)))}\n"
+                             for h in rnd.sample(names, 2)) for _i in range(2))
+        raw = (top + "Content-Type: multipart/mixed; boundary=b\n\n--b\n" + part + "\nhello\n--b--\n").encode(
+            "utf-8", "surrogateescape")
+        try:
+            scanners.mime(raw)
+            f = F.build(raw, "in", "a@example.org", None, {})
+            assert all(isinstance(a.filename, str) for a in f.attachments)
+            archive._attachments(raw)
+            modify.remove_attachments(raw, every, "gw-claude", "ru")
+            modify.add_disclaimer(raw, "text")
+            view.view(raw)
+            signer.domain_for(raw)
+        except Exception as exc:
+            raise AssertionError(repr(raw)) from exc
 
 
 def test_two_archives_glued_together():
-    _v, _av, a = look("a.zip", tarred("a.txt", b"1") + zipped([("evil.exe", b"MZ")]))
-    assert {"a.txt", "evil.exe"} <= set(a.files)
+    with fake_clamd() as (addr, _seen):
+        _v, av, a = look("a.zip", tarred("a.txt", b"1") + EVIL, CLEAN, addr)
+    assert {"a.txt", "evil.exe"} <= set(a.files) and av.result == "virus"
 
 
 def test_the_name_in_gzip_does_not_replace_the_other():
@@ -441,6 +597,10 @@ def test_an_old_tar_under_another_name():
     b[148:156] = b" " * 8
     b[148:156] = b"%06o\0 " % sum(b[:512])
     assert look("photo.dat", bytes(b))[2].files == ("evil.exe",)
+    b[:9] = "évil.exe".encode()  # some programs added the bytes as signed numbers
+    b[148:156] = b" " * 8
+    b[148:156] = b"%06o\0 " % sum(x - 256 if x > 127 else x for x in b[:512])
+    assert look("photo.dat", bytes(b))[0].result == "clean"
 
 
 def test_a_program_in_a_document_is_shown():
@@ -491,6 +651,25 @@ def test_iso_and_an_iso_with_a_second_tree():
     assert v.result == "clean" and a.files == ("README.TXT",)
     v, _av, a = look("a.iso", iso(udf=True))
     assert v.result == "partial" and a.files == ("README.TXT",)
+
+
+# note.txt for Unix (Rock Ridge), evil.exe for Windows (Joliet); made with pycdlib
+TWO_NAMES = (
+    "H4sIAAAAAAACCu3cb0vbQBzA8V+EYVfc2GDIEP8cw4E+sEsLzskeZed1hrVJSKLonoyqHQrVgXZDYQx8tO1N7R3JXsJ2aSxOZSui"
+    "Q6nfT5reXXL/Qgs/Li0RAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjl5w3bIj6pK6/alT"
+    "yT/Gta9sl0JBivmh4qOT08PZ2xMZzUujUsiSgnwZGn5YGBwa6LZXuFbRgd5oba2pKT2tKm55dqbiVlylN3e39lSt0WrsrDfb7Wbf"
+    "XK69uuflSqVSnnNfuHOuO3TugHuGnKvBl/a2I+jgxhg4jv82Yl9uOxP/nz4zF47/j09Oj+Txfywvjf0t/l961myX2yI5EC0b0pIt"
+    "WbPlKVuatmlFXCnLrMx0ctmu7JlN2bX19my+Jg3bpiE7si5Nadut+d/meHWViP8g/qOP/OrGfwAAAAAA0Leczm/srP8BAAAAAOjv"
+    "9b9k/6/nBgAAAAAAAH29/h8Tfv8HAAAAAKDf1/+SPV+HGwAAAAAAAPSxbz2fsZ9Eg86PnxLHd5zDaGXS2fayet72QN5u4GyPaXXE"
+    "uX/cyelEm1FnPK803q19dJy87zUP5womIJ9lIq8zcTdP73bP5KMUgzA1pXQlfVnuXPD3oH7PkZ0P7Wapvd/OBp88zJodTh7fMHEu"
+    "MDgAADdG72fs96zhVHpE1QfSlE+yJS0p2dy+3QEAwHUy8ZFTTL/a1bUfvSvPz5e9dNGoONRvVOwvvDbKD1IT60UvsPkoDtNQh7Us"
+    "s+wvmEQlS1EUxqmqhrGKwsRfUVW/ZlSymqSmrhJT94LU10lUM15ilA6D1NOpWvATraKlVzU/WTRxp3ESGe1Xfe2lfhioJFyKtSkp"
+    "24P5o6Id0nZX9bNsYCfh1714VS2HtaW6UXY62l5EGuYddsfyA1uqd7ot8XEDANBRf6vWW42PG6zJAQC4PX4DhNgEtQAAAQA=")
+
+
+def test_an_iso_that_shows_windows_another_name():
+    a = look("a.iso", gzip.decompress(base64.b64decode(TWO_NAMES)))[2]
+    assert {"note.txt", "evil.exe"} <= set(a.files)
 
 
 def test_nul_is_removed_twice(session):

@@ -9,6 +9,7 @@ Whatever a hostile archive does to the C library happens here: this process has 
 writes no files and starts no programs. Contents go to clamd in pieces and are never stored.
 """
 
+# [RULE-EXCEPTION: 400 lines] one file: it runs alone with "python -I", without the package
 from __future__ import annotations
 
 import contextlib
@@ -34,10 +35,13 @@ MAGIC = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08", b"PK00", b"7z\xbc\xaf\x27\
          b"MSCF")
 UNREADABLE = (b"vhdxfile", b"MSWIM\0\0\0", b"conectix")  # disk images Windows opens and we do not
 ZIP_END = b"PK\x05\x06"
+# {extension: (families of the format, what else in the data says such an archive is in it)}
+CLAIMS = {"rar": ((0xd0000, 0x100000), b"Rar!\x1a\x07"), "7z": ((0xe0000,), b"7z\xbc\xaf\x27\x1c"),
+          "tar": ((0x30000,), b"ustar"), "cab": ((0xc0000,), b"MSCF"), "iso": ((ISO,), b"CD001")}
 ISO_AT, HEAD, TAIL = 0x8001, 0x8001 + 5, 65557  # bytes looked at: the start, the end
 # a file with such a name that cannot be opened is reported as not checked, not as "no archive"
 NAMES = re.compile(r"\.(zipx?|7z|rar|r\d\d|ace|arj|cab|t?gz|t?bz2?|t?xz|zst|lz|lz4|lzh|lha|iso|img|tar|z"
-                   r"|vhdx?|wim|cpio|xar|\d{3}|z\d\d)$", re.I)
+                   r"|vhdx?|wim|cpio|xar|z\d\d|(zip|7z|rar|tar|gz)\.\d{3})$", re.I)
 OFFICE = re.compile(r"\.(do[ct][xm]|xl[st][xmb]|xlam|pp[tsa][xm]|od[tspgf]|ot[tsp]|vs[dst][xm]|xps|oxps)$",
                     re.I)
 PACKED_NAME = re.compile(r"\.(gz|bz2?|xz|lzma|zst|lz4|lz|z)$", re.I)
@@ -84,7 +88,9 @@ def is_old_tar(block: bytes) -> bool:
         said = int(block[148:156].strip(b" \0"), 8)
     except ValueError:
         return False
-    return len(block) == 512 and said > 0 and said == sum(block) - sum(block[148:156]) + 8 * 32
+    rest = block[:148] + b" " * 8 + block[156:]
+    signed = sum(b - 256 if b > 127 else b for b in rest)  # some programs added signed bytes
+    return len(block) == 512 and said > 0 and said in (sum(rest), signed)
 
 
 def is_archive(head: bytes, tail: bytes) -> bool:
@@ -161,7 +167,9 @@ class Clamd:
 class Reader:
     def __init__(self, job: dict):
         self.lib = library()
-        self.files_left, self.max_depth, self.bytes_left = job["files"], job["depth"], job["bytes"]
+        self.max_files = self.files_left = job["files"]
+        self.max_depth, self.bytes_left = job["depth"], job["bytes"]
+        self.known: set[str] = set()  # every name seen inside the item, the ones not listed too
         self.end = time.monotonic() + job["seconds"]
         self.clamd = job.get("clamd")
         self.buf = C.create_string_buffer(CHUNK)
@@ -169,6 +177,7 @@ class Reader:
     def item(self, name: str, data: bytes) -> dict:
         out = {"archive": False, "document": False, "files": [], "encrypted": False, "partial": None,
                "virus": None}
+        self.known = set()
         try:
             self.open(name, data, 1, out, "")
         except Stop as exc:
@@ -196,13 +205,54 @@ class Reader:
             out["partial"] = out["partial"] or "depth"  # the files next to it are still looked at
             return
         family = self._pass(name, data, depth, out, path, FORMATS)
-        if family != ZIP and ZIP_END in data[-TAIL:]:  # glued behind another archive
-            self._pass(name, data, depth, out, path, ("zip",))
+        if ZIP_END in data[-TAIL:]:
+            if family != ZIP:  # glued behind another archive
+                self._again(name, data, depth, out, path, ("zip",))
+            self._directory(data, out, path, family == ZIP)
+        if family == ISO:  # the names Windows shows, when there are others for Unix
+            self._again(name, data, depth, out, path, ("iso9660",), b"iso9660:!rockridge")
+        families, mark = CLAIMS.get(name.rpartition(".")[2].lower(), ((family,), b""))
+        if family not in families and data.find(mark, 1) > 0:  # a program for that format may look further in
+            out["archive"], out["partial"] = True, out["partial"] or "format"
         disk = data[ISO_AT - 1:ISO_AT - 1 + 32 * 2048]
         if disk[1:6] == b"CD001" and (family != ISO or b"NSR0" in disk):  # not read, or a UDF tree too
             out["archive"], out["partial"] = True, out["partial"] or "format"
 
-    def _pass(self, name: str, data: bytes, depth: int, out: dict, path: str, formats: tuple) -> int:
+    def _again(self, name: str, data: bytes, depth: int, out: dict, path: str, formats: tuple,
+               options: bytes = b"") -> None:
+        """Another reading of the same data; only what it adds counts."""
+        known = self._ends()
+        more = {**out, "files": []}
+        try:
+            self._pass(name, data, depth, more, path, formats, options)
+        finally:
+            new = [n for n in more["files"] if n not in known]
+            out.update({k: more[k] for k in ("archive", "encrypted", "partial", "virus")})
+            out["files"] += [n for n in new if n not in out["files"]]
+
+    def _ends(self) -> set[str]:
+        """Names seen so far, whatever archive inside this one they were in."""
+        return {n[i:] for n in self.known for i in [0, *(m.end() for m in re.finditer("/", n))]}
+
+    def _directory(self, data: bytes, out: dict, path: str, read: bool) -> None:
+        """Compare with the central directory of the zip: programs show the names in it, libarchive those next
+        to the contents. A name only the directory has is a file whose contents nobody has seen."""
+        names, hidden = directory(data)
+        if names is None:
+            if read:
+                out["partial"] = out["partial"] or "format"
+            return
+        if len(names) > self.max_files:
+            names, out["partial"] = names[:self.max_files], out["partial"] or "files"
+        ends = self._ends()
+        new = [n for n in dict.fromkeys(names) if n not in ends]
+        if new or hidden:
+            out["archive"], out["document"] = True, out["document"] and not new
+            out["partial"] = out["partial"] or "format"
+            out["files"] += [path + n for n in new]
+
+    def _pass(self, name: str, data: bytes, depth: int, out: dict, path: str, formats: tuple,
+              options: bytes = b"") -> int:
         """One reading of the data; returns the family of the format it was."""
         lib = self.lib
         a = lib.archive_read_new()
@@ -213,6 +263,9 @@ class Reader:
                     if f is not None:
                         f.argtypes = [C.c_void_p]
                         f(a)
+            if options:
+                lib.archive_read_set_options.argtypes = [C.c_void_p, C.c_char_p]
+                lib.archive_read_set_options(a, options)
             packed = data.startswith(PACKED) and formats is FORMATS
             if packed:  # one compressed file without an archive around it
                 lib.archive_read_support_format_raw.argtypes = [C.c_void_p]
@@ -279,16 +332,12 @@ class Reader:
             return
         if not opened and why is None and not out["encrypted"] and not data.startswith(ZIP_END):
             why = "format"  # the library saw its end at once: nothing was read, that is not "clean"
-        if opened and lib.archive_format(a) & 0xff0000 == ZIP:
-            names, hidden = directory(data)
-            found += [n for n in names if n not in found]
-            if hidden:  # the library does not give the contents of such a "folder"
-                out["partial"] = out["partial"] or "format"
+        self.known |= {path + n for n in found}
         if why is not None and not found and not data.startswith(MAGIC) and not NAMES.search(name):
             return  # only looked like an archive: text that begins with "BZh", a PDF with "PK"
         document = OFFICE.search(name) is not None and bool(
             found and ("[Content_Types].xml" in found or found[0] == "mimetype")
-            and all(PARTS.search(n) for n in found))
+            and all(PARTS.search(n) for n in [*found, *out["files"]]))
         if document and depth == 1:
             out["document"] = True
         out["archive"] = True
@@ -351,10 +400,8 @@ class Reader:
         return "memory" if "memory" in said else "format"
 
 
-def directory(data: bytes) -> tuple[list[str], bool]:
-    """(names in the central directory of a zip, is there a folder with contents).
-
-    Programs show these names, libarchive the ones next to the contents."""
+def directory(data: bytes) -> tuple[list[str] | None, bool]:
+    """(names in the central directory of a zip, None: cannot be read; is there a folder with contents)."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             items = z.infolist()
@@ -362,8 +409,8 @@ def directory(data: bytes) -> tuple[list[str], bool]:
                  for i in items if not i.filename.endswith("/")]
         return names, any(i.file_size and (i.filename.endswith("/") or i.external_attr & 0x10
                                            or i.external_attr >> 28 == 4) for i in items)
-    except Exception:  # noqa: BLE001 — a second opinion only; what is damaged the library has said already
-        return [], False
+    except Exception:  # noqa: BLE001 — whatever is wrong with it
+        return None, False
 
 
 def limit(job: dict) -> None:
