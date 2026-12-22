@@ -43,8 +43,8 @@ groups:
     items: [{type: dnsbl_score, value: {setting: dnsbl.mark_threshold}}]
   - name: dmarc-fail
     kind: what
-    description: DMARC did not confirm the domain in From, and its owner asks to quarantine or reject such mail.
-    items: [{type: dmarc, value: {results: [fail_quarantine, fail_reject]}}]
+    description: DMARC did not confirm the domain in From, and its owner asks to quarantine or reject such mail; or From names no single domain.
+    items: [{type: dmarc, value: {results: [fail_quarantine, fail_reject, bad_from]}}]
   - name: spf-fail
     kind: what
     description: SPF fail. Such mail gets this far only when "On SPF fail" (Mail Proxy - Options) is "Only mark (header)".

@@ -81,6 +81,7 @@ def test_author_domain(value, domain):
     # no end of a quote or a comment, nested brackets, a second "@": clients do not agree on the address
     'a@evil.example "<ceo@bank.example>', "a@evil.example (<ceo@bank.example>", "<ceo@bank.example <a@evil.example>",
     "<ceo@bank.example@evil.example>", "ceo@bank.example@evil.example",
+    "ceo@bank.example,\x00 a@evil.example", "ceo@bank.example;\x00a@evil.example", "a@evil.example\x7f",
 ])
 def test_ambiguous_or_missing_from_is_bad(value):
     domain, why = author_domain(message(value))
@@ -93,7 +94,8 @@ def test_from_headers_are_counted_in_the_header_only():
     assert author_domain(message(extra="FROM : b@bank.example\r\n"))[0] is None
     assert author_domain(b"Subject: x\n\nFrom: a@example.org\n")[0] is None
     assert author_domain(b"From: a@example.org\n\nFrom: b@bank.example\n")[0] == "example.org"
-    assert author_domain(b"From: \xff\xfe <a@example.org>\n\nx")[0] is None
+    assert author_domain(b"From: \xc8\xe2\xe0\xed <a@example.org>\n\nx")[0] == "example.org"  # cp1251 name
+    assert author_domain(b"From: a@\xc8xample.org\n\nx")[0] is None
 
 
 def test_ascii_domain():
@@ -344,6 +346,11 @@ def test_an_unreadable_foreign_header_does_not_spoil_the_signature():
     raw = signed(message(), "example.org")
     for junk in (b"X-Foo : bar\r\n", b"X-Foo : bar\r\n folded\r\n", "Тема: x\r\n".encode(), b" lost line\r\n"):
         assert run(b"Received: x\r\n" + junk + raw, with_key("example.org")).result == "pass", junk
+    # a badly written copy of a header that is signed: clients may show it, the signature does not know it
+    twice = dkim.sign(message(), b"s1", b"example.org", PEM, include_headers=[b"from", b"subject", b"subject"]) + message()
+    assert run(twice, with_key("example.org")).result == "pass"
+    for junk in (b"Subject : FORGED\r\n", b"Subject\x0b: FORGED\r\n", b"SUBJECT\t: FORGED\r\n"):
+        assert run(junk + twice, with_key("example.org")).result == "fail_reject", junk
     assert run(b"From : a@example.org\r\n" + raw.replace(b"From: a@example.org\r\n", b""),
                with_key("example.org")).result == "fail_reject"
 
@@ -393,11 +400,15 @@ def test_time_does_not_grow_with_the_square_of_the_input():
         (own + "h=from; b=" + " \t" * 3_500 + "!\r\n").encode() + message(),
         (own + "h=" + "from:" * 1_500 + "x; b=AAAA\r\n").encode() + message(),
         message("a@example.org" + "\u00a0" * 19_000 + "(x)"),
+        (own + "h=" + "z:" * 1_900 + "from; b=AAAA\r\n").encode() + b"z:\r\n" * 80_000 + message(),
+        (own + "h=" + "z:" * 90 + "from; b=AAAA\r\n").encode() + b"z:\r\n" * 200_000 + message(),
+        (own.replace("relaxed/relaxed", "simple/simple") + "h=from; b=AAAA\r\n").encode() * 5 + message()
+        + b"\r\n" * 3_000_000,
     ]
     for i, m in enumerate(slow):
-        start = time.monotonic()
+        start = time.process_time()  # a loaded machine must not fail it
         res = run(m, with_key("example.org"))
-        assert time.monotonic() - start < 2, (i, res)
+        assert time.process_time() - start < 5, (i, res)  # quadratic: minutes to hours
 
 
 def test_body_preparation_gives_the_same_bytes_as_dkimpy():
@@ -405,6 +416,10 @@ def test_body_preparation_gives_the_same_bytes_as_dkimpy():
 
     for body in (b"", b"a", b"a \t", b"a \t\r\n", b" \r\n\t\r\nb  c \r\n \n \r\n", b"x\r\n  y \t"):
         assert dkim.canonicalization.strip_trailing_whitespace(body) == re.sub(b"[\t ]+\r\n", b"\r\n", body)
+    for body, out in ((b"", b"\r\n"), (b"\r\n", b"\r\n"), (b"\r\n\r\n", b"\r\n"), (b"a", b"a\r\n"),
+                      (b"a\r\n", b"a\r\n"), (b"a\r\n\r\n\r\n", b"a\r\n"), (b"a\n", b"a\n\r\n"),
+                      (b"a\n\n\r\n\r\n", b"a\n\n\r\n"), (b"a\r", b"a\r\r\n"), (b"a\r\r\n", b"a\r\r\n")):
+        assert dkim.canonicalization.strip_trailing_lines(body) == out, body
 
 
 def test_the_time_limit_also_ends_the_work_on_signatures():

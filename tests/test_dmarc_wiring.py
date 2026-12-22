@@ -117,7 +117,8 @@ def test_starter_rules_are_off_and_work_when_switched_on(starter):
     assert decide(starter, facts(dmarc="fail_reject", spf="fail")).final == "accept"
     rules["DMARC"].enabled = rules["SPF fail"].enabled = True
     starter.commit()
-    for v, rule in (({"dmarc": "fail_reject"}, "DMARC"), ({"dmarc": "fail_quarantine"}, "DMARC"), ({"spf": "fail"}, "SPF fail")):
+    for v, rule in (({"dmarc": "fail_reject"}, "DMARC"), ({"dmarc": "bad_from"}, "DMARC"),
+                    ({"dmarc": "fail_quarantine"}, "DMARC"), ({"spf": "fail"}, "SPF fail")):
         d = decide(starter, facts(**v))
         assert (d.final, d.kind, d.hits[-1].rule_name) == ("quarantine", "spam", rule)
     for v in ({"dmarc": "fail_none"}, {"dmarc": "temperror"}, {"dmarc": "none"}, {"spf": "softfail"}):
@@ -126,14 +127,14 @@ def test_starter_rules_are_off_and_work_when_switched_on(starter):
 
 def test_object_survives_export_and_import(starter):
     text = store.export_rules(starter)
-    changed = text.replace("- fail_quarantine\n", "- bad_from\n")
+    changed = text.replace("- fail_quarantine\n", "- fail_none\n")
     assert changed != text
     store.import_rules(starter, changed, "test", apply=True)
-    assert "- bad_from\n" in store.export_rules(starter)
+    assert "- fail_none\n" in store.export_rules(starter)
     store.import_rules(starter, text, "test", apply=True)
     assert store.export_rules(starter) == text
     group = next(g for g in yaml.safe_load(text)["groups"] if g["name"] == "dmarc-fail")
-    assert group["items"] == [{"type": "dmarc", "value": {"results": ["fail_quarantine", "fail_reject"]}}]
+    assert group["items"] == [{"type": "dmarc", "value": {"results": ["fail_quarantine", "fail_reject", "bad_from"]}}]
 
 
 def test_model_feature_without_new_version():

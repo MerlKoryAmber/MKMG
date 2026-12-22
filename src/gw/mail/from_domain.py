@@ -15,6 +15,7 @@ _END = re.compile(rb"\r?\n\r?\n")
 _LABEL = re.compile(r"^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$")
 _SPACES = re.compile(r"\s+")
 _SPACED = re.compile(r" ?([@.]) ?")
+_CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
 _ROUTE = re.compile(r"^\s*@[^:]*:")  # <@relay:a@b>: obsolete, still an address of b
 _MAX = 20000  # characters of one From header that are looked at
 
@@ -101,10 +102,10 @@ def author_domain(raw: bytes) -> tuple[str | None, str]:
     values = _values(raw)
     if len(values) != 1:
         return None, "no From header" if not values else f"{len(values)} From headers"
-    try:
-        value = values[0].decode("utf-8")
-    except UnicodeDecodeError:
-        return None, "From is not valid UTF-8"
+    # a name in an old 8-bit charset is common in honest mail; a damaged domain is refused below
+    value = values[0].decode("utf-8", errors="replace")
+    if _CONTROL.search(value):  # clients cut or skip them differently; _parts marks names with one of them
+        return None, "control characters in From"
     if len(value) > _MAX:
         return None, "From is too long"
     parts = _parts(value)

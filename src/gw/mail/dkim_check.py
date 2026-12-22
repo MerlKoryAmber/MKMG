@@ -18,6 +18,8 @@ from gw.mail.txt_dns import Dns, DnsTrouble
 MAX_VERIFIED = 5  # signatures of the author's organisation that are looked into
 MAX_SIGNATURES = 20  # signatures looked at
 MAX_SIGNATURE = 8192  # bytes of one DKIM-Signature header; real ones take about 1 KB
+MAX_SIGNED_NAMES = 100  # names in h=; every one is looked for among all headers
+MAX_HEADERS = 1000
 MAX_KEY_BITS = 4096
 MAX_EXPONENT_BITS = 32
 _FIELD = re.compile(rb"[\x21-\x7e]+?:")  # what dkimpy accepts as the start of a header
@@ -29,27 +31,38 @@ def _strip_trailing_whitespace(content: bytes) -> bytes:
     return b"\r\n".join([*(line.rstrip(b"\t ") for line in lines[:-1]), lines[-1]])
 
 
-canon.strip_trailing_whitespace = _strip_trailing_whitespace  # looked up by name when a body is prepared
+def _strip_trailing_lines(content: bytes) -> bytes:
+    """Same result as in dkimpy, which walks over the empty lines one by one in Python."""
+    tail = content[len(content.rstrip(b"\r\n")):]
+    regular = max(tail.rfind(b"\n\n"), tail.rfind(b"\r\r")) + 1  # from here on CR and LF take turns
+    pairs = (len(tail) - regular) // 2 if tail.endswith(b"\r\n") else 0
+    return content[:len(content) - 2 * (pairs - 1)] if pairs else content + b"\r\n"
 
 
-def _readable(raw: bytes) -> bytes | None:
+# looked up by name when a body is prepared
+canon.strip_trailing_whitespace = _strip_trailing_whitespace
+canon.strip_trailing_lines = _strip_trailing_lines
+
+
+def _readable(raw: bytes) -> tuple[bytes, set[bytes]]:
     """The message without header lines dkimpy refuses (it would refuse the whole message with them).
 
-    None when such a line is a ``From``: the signature would then be checked against another From."""
+    And the names those lines may be read as: a signature over such a name proves nothing."""
     head, sep, body = raw, b"", b""
     m = re.search(rb"\r?\n\r?\n", raw)
     if m:
         head, sep, body = raw[:m.start()], m.group(0), raw[m.end():]
     out = []
+    dropped: set[bytes] = set()
     keep = False
     for line in head.split(b"\n"):
         if line[:1] not in (b" ", b"\t"):
             keep = _FIELD.match(line) is not None
-            if not keep and line[:4].lower() == b"from" and line[4:].lstrip(b"\t ")[:1] == b":":
-                return None
+            if not keep:
+                dropped.add(re.sub(rb"[^\x21-\x7e]", b"", line.partition(b":")[0]).lower())
         if keep:
             out.append(line)
-    return b"\n".join(out) + sep + body
+    return b"\n".join(out) + sep + body, dropped
 
 
 def _usable(record: bytes) -> bool:
@@ -69,11 +82,16 @@ def _covers_body(verifier: dkim.DKIM, tags: dict[bytes, bytes]) -> bool:
     return int(tags[b"l"]) >= len(policy.canonicalize_body(verifier.body))
 
 
-def _refusal(tags: dict[bytes, bytes]) -> str:
+def _refusal(tags: dict[bytes, bytes], dropped: set[bytes]) -> str:
     if tags.get(b"a", b"").lower() == b"rsa-sha1":  # RFC 8301: must not be accepted
         return "rsa-sha1 not accepted"
-    if b"from" not in [h.strip().lower() for h in tags.get(b"h", b"").split(b":")]:
+    names = [h.strip().lower() for h in tags.get(b"h", b"").split(b":")]
+    if b"from" not in names:
         return "does not cover From"
+    if len(names) > MAX_SIGNED_NAMES:
+        return "signs too many names"
+    if dropped.intersection(names):
+        return "covers a header that is written wrongly"
     return ""
 
 
@@ -97,10 +115,10 @@ def check(raw: bytes, dns: Dns, org: str, aligned: Callable[[str, bool], bool],
         return found[0] if found and _usable(found[0]) else None
 
     try:
-        readable = _readable(raw)
-        if readable is None:
-            return False, False, ["DKIM unreadable (From header)"]
+        readable, dropped = _readable(raw)
         verifier = dkim.DKIM(readable)
+        if len(verifier.headers) > MAX_HEADERS:
+            return False, False, ["DKIM not checked: too many headers"]
         signatures = [v for n, v in verifier.headers if n.lower() == b"dkim-signature"]
     except Exception as exc:  # noqa: BLE001 — headers dkimpy cannot read: nothing is signed
         return False, False, [f"DKIM unreadable ({type(exc).__name__})"]
@@ -132,7 +150,7 @@ def check(raw: bytes, dns: Dns, org: str, aligned: Callable[[str, bool], bool],
             trouble = True
             notes.append(f"DKIM {domain} no DNS answer")
             continue
-        refusal = _refusal(tags)
+        refusal = _refusal(tags, dropped)
         if refusal:
             notes.append(f"DKIM {domain} {refusal}")
             continue

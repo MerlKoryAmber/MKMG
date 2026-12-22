@@ -9,6 +9,7 @@ inside it is held and raised right after, so the run never stops between "sendma
 
 from __future__ import annotations
 
+import signal
 from contextlib import contextmanager
 
 
@@ -30,6 +31,12 @@ def on_alarm(_signum, _frame):
 
 def reset() -> None:
     _state["depth"], _state["pending"] = 0, False
+
+
+def disarm() -> None:
+    """No alarm from here on: the outcome is known, only its record is left."""
+    if hasattr(signal, "SIGALRM"):
+        signal.alarm(0)
 
 
 @contextmanager
