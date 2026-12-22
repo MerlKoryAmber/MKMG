@@ -449,6 +449,82 @@ def test_a_late_retry_is_known_as_long_as_the_queue_keeps_it(factory, monkeypatc
     assert out.got == ({a: copies for a in PART_B} if copies else {})
 
 
+def _close(factory, *addresses, status="delivered"):
+    """These recipients were finished before the last attempt failed (its row is the newest one)."""
+    with factory() as s:
+        msg = s.scalars(select(Message).order_by(Message.received_at.desc())).first()
+        for r in msg.recipients:
+            if r.address in addresses:
+                r.status = status
+        s.commit()
+
+
+A, B, C = "a@example.local", "b@example.local", "c@example.local"
+
+
+@pytest.mark.parametrize("sender", ["a@example.org", ""])
+def test_the_split_changes_there_and_back(factory, monkeypatch, sender):
+    out = Copies(monkeypatch)
+    out.fail = True
+    assert _part(factory, (A, B, C), sender=sender) == 75
+    _close(factory, C)
+    assert _part(factory, (A, B), sender=sender) == 75
+    _close(factory, A, status="quarantined")
+    out.fail = False
+    assert _part(factory, (C, B, A, B), sender=sender) == 0  # any order, an address twice
+    assert out.got == {B: 1}
+    with factory() as s:
+        assert len(s.scalars(select(Message)).all()) == 2
+        first = s.scalars(select(Message).order_by(Message.received_at)).first()
+        assert {r.address: r.status for r in first.recipients} == {A: "quarantined", B: "delivered", C: "delivered"}
+
+
+def test_a_retry_in_smaller_parts(factory, monkeypatch):
+    out = Copies(monkeypatch)
+    out.fail = True
+    assert _part(factory, (A, B)) == 75
+    out.fail = False
+    assert _part(factory, (A,)) == 0 and _part(factory, (B,)) == 0
+    assert out.got == {A: 1, B: 1}
+
+
+def test_finished_recipients_of_every_earlier_split_count(factory, monkeypatch):
+    out = Copies(monkeypatch)
+    out.fail = True
+    assert _part(factory, (A,)) == 75
+    _close(factory, A)
+    assert _part(factory, (B,)) == 75
+    _close(factory, B, status="blocked")
+    out.fail = False
+    assert _part(factory, (A, B, C, C)) == 0
+    assert out.got == {C: 1}
+    with factory() as s:
+        last = s.scalars(select(Message).order_by(Message.received_at.desc())).first()
+        assert sorted((r.address, r.status) for r in last.recipients) == [
+            (A, "delivered"), (B, "blocked"), (C, "delivered")]
+
+
+def test_a_killed_run_is_continued(factory, monkeypatch):
+    out = Copies(monkeypatch)
+    out.fail = True
+    assert _part(factory, (A, B)) == 75
+    _close(factory, A)
+    with factory() as s:
+        s.scalars(select(Message)).one().outcome = "filtering"  # killed: nobody wrote the outcome
+        s.commit()
+    out.fail = False
+    assert _part(factory, (A, B)) == 0 and out.got == {B: 1}
+
+
+def test_a_like_message_in_another_queue_file_is_another_message(factory, monkeypatch):
+    out = Copies(monkeypatch)
+    out.fail = True
+    assert _part(factory, (A,)) == 75
+    _close(factory, A)
+    out.fail = False
+    assert _part(factory, (A,), queue_id="FED321CBA") == 0 and out.got == {A: 1}
+
+
 def test_a_message_taken_over_smtp_is_one_filter_run(session):
     main = postfix.render(postfix.MailSettings.from_service(SettingsService(session)), "gw.example.local")["main.cf"]
     limits = {ln.split(" = ")[0]: ln.split(" = ")[1] for ln in main.splitlines() if "recipient_limit = " in ln}

@@ -91,17 +91,23 @@ def record(session: Session, env: Envelope, size: int) -> str:
     since = utcnow() - timedelta(days=SettingsService(session).get("queue.lifetime_days")) - REUSE_MARGIN
     wanted = list(dict.fromkeys(env.recipients))
     finished: dict[str, str] = {}
+    same: Message | None = None
     for earlier in session.scalars(
         select(Message).where(Message.queue_id == env.queue_id, Message.received_at >= since,
                               Message.direction == env.direction, Message.env_from == env.sender,
                               Message.size == size, Message.outcome.in_(("filtering", "deferred")))
         .order_by(Message.received_at.desc())
     ):
-        if {r.address for r in earlier.recipients} == set(wanted):
-            earlier.outcome = "filtering"
-            session.commit()
-            return earlier.gw_id
+        if same is None and {r.address for r in earlier.recipients} == set(wanted):
+            same = earlier
         finished.update({r.address: r.status for r in earlier.recipients if r.status in dispatch.DONE})
+    if same is not None:
+        for r in same.recipients:
+            if r.status not in dispatch.DONE:
+                r.status = finished.get(r.address, r.status)
+        same.outcome = "filtering"
+        session.commit()
+        return same.gw_id
     msg = Message(
         gw_id=new_gw_id(), port=PORT_BY_DIRECTION[env.direction], direction=env.direction,
         client_ip=env.client_ip, env_from=env.sender, size=size, queue_id=env.queue_id,

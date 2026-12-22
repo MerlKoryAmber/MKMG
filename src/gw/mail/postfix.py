@@ -203,7 +203,7 @@ def render_main(ms: MailSettings, hostname: str) -> str:
         # Mail from outside gets no header checks; our verdict headers are acted on only when the filter
         # re-injects (pickup → mkmg-reinject cleanup, see master.cf): log gw_id ↔ queue id, HOLD on request.
         ("header_checks", ""),
-        # the same number: a message taken over SMTP is never split between several filter runs
+        # the same number: a message taken over SMTP normally comes to the filter in one run (ADR-0016)
         ("smtpd_recipient_limit", RECIPIENT_LIMIT),
         ("mkmg-in_destination_recipient_limit", RECIPIENT_LIMIT),
         ("mkmg-out_destination_recipient_limit", RECIPIENT_LIMIT),
