@@ -41,6 +41,14 @@ groups:
     kind: what
     description: Blocklist score at or above the score for the rules (Mail Proxy - DNSBL). Never matches while that score is 0.
     items: [{type: dnsbl_score, value: {setting: dnsbl.mark_threshold}}]
+  - name: dmarc-fail
+    kind: what
+    description: DMARC did not confirm the domain in From, and its owner asks to quarantine or reject such mail; or From names no single domain.
+    items: [{type: dmarc, value: {results: [fail_quarantine, fail_reject, bad_from]}}]
+  - name: spf-fail
+    kind: what
+    description: SPF fail. Such mail gets this far only when "On SPF fail" (Mail Proxy - Options) is "Only mark (header)".
+    items: [{type: spf, value: {result: fail}}]
   - name: external-recipients
     kind: who
     description: Recipients outside our domains (accepted domains in Mail Proxy settings).
@@ -69,6 +77,9 @@ rules:
     what: [dangerous-attachments]
     actions: [{type: remove_attachments, quarantine: true}]
   - {name: Welcomelist, direction: in, priority: 90, from: [welcomelist], actions: [{type: accept}]}
+  # ADR-0021: forged senders. Off after install: mailing lists and forwarding break SPF and DMARC of honest mail too.
+  - {name: DMARC, direction: in, priority: 87, enabled: false, what: [dmarc-fail], actions: [{type: quarantine, kind: spam}]}
+  - {name: SPF fail, direction: in, priority: 86, enabled: false, what: [spf-fail], actions: [{type: quarantine, kind: spam}]}
   # ADR-0020: a client a blocklist knows, below the refusal score. Choose the action: quarantine, block, tag.
   - {name: DNSBL, direction: in, priority: 85, what: [dnsbl], actions: [{type: quarantine, kind: spam}]}
   - {name: Spam high, direction: in, priority: 80, what: [spam-high], actions: [{type: block}]}

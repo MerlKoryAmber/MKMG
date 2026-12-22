@@ -146,9 +146,10 @@ def run(session_factory, env: Envelope, raw: bytes, sendmail: str = SENDMAIL, em
         signal.alarm(int(limit))
     try:
         return _run(session_factory, env, raw, sendmail, emit, services, vault)
+    except FilterTimeout:  # the alarm came outside the part that records it; any other exit code is a bounce
+        return EX_TEMPFAIL
     finally:
-        if alarm:
-            signal.alarm(0)
+        watchdog.disarm()
 
 
 def _run(session_factory, env: Envelope, raw: bytes, sendmail, emit, services, vault) -> int:
@@ -169,14 +170,16 @@ def _run(session_factory, env: Envelope, raw: bytes, sendmail, emit, services, v
                                      lambda body, rcpts: reinject(body, env, sendmail, rcpts), vault,
                                      sendmail)
             set_outcome(session, gw_id, done.outcome)
-    except Exception as exc:  # noqa: BLE001 — any failure must defer, never lose the message
+        watchdog.disarm()
+    except (Exception, FilterTimeout) as exc:  # noqa: BLE001 — any failure must defer, never lose the message
+        watchdog.disarm()
         emit(f"gw_id={gw_id or '-'} queue_id={env.queue_id} direction={env.direction} result=defer "
              f"reason={type(exc).__name__}: {str(exc)[:200]}")
         if gw_id is not None:
             try:
                 with session_factory() as session:
                     set_outcome(session, gw_id, "deferred")
-            except Exception:  # noqa: BLE001, S110 — the DB may be the thing that failed
+            except (Exception, FilterTimeout):  # noqa: BLE001, S110 — the DB may be the thing that failed
                 pass
         return EX_TEMPFAIL
     summary = " ".join(f"{r.source}={r.result}" + (f"/{r.score:.1f}" if r.score is not None else "")

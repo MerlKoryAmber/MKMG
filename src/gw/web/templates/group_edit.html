@@ -52,6 +52,9 @@
   <div class="field" data-for-type="{{ t }}"><label>{{ _("Result") }}</label>
     <select name="result">{% for v in values %}<option value="{{ v }}">{{ result_label(v) }}</option>{% endfor %}</select></div>
   {% endfor %}
+  <div class="field" data-for-type="dmarc"><label>{{ _("Any of these results") }}</label><div class="choice-stack">
+    {% for r in dmarc_results %}<label class="check-row"><input type="checkbox" name="dmarc[]" value="{{ r }}"{% if r in ("fail_quarantine", "fail_reject") %} checked{% endif %}> {{ result_label(r) }}</label>{% endfor %}</div>
+    <div class="field-hint">{{ _("Mailing lists and forwarding break DMARC of honest mail too: quarantine is safer than block.") }}</div></div>
   <div class="field" data-for-type="model_score"><label for="i-model">{{ _("Model probability at least") }}</label>
     <input id="i-model" type="number" step="0.01" min="0" max="1" name="model_min" placeholder="0.9">
     <div class="field-hint">{{ _("From 0 to 1. Matches only while both \"Spam model\" and \"The model may influence mail\" are on (Spam Detector → Model); otherwise never.") }}</div></div>

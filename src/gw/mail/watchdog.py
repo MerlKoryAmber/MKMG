@@ -9,11 +9,14 @@ inside it is held and raised right after, so the run never stops between "sendma
 
 from __future__ import annotations
 
+import signal
 from contextlib import contextmanager
 
 
-class FilterTimeout(Exception):
-    """The whole filter run took longer than ``filter.time_limit_seconds``."""
+class FilterTimeout(BaseException):
+    """The whole filter run took longer than ``filter.time_limit_seconds``.
+
+    Not an ``Exception``: libraries (dnspython, dkimpy) catch those, and the alarm comes only once."""
 
 
 _state = {"depth": 0, "pending": False}
@@ -28,6 +31,12 @@ def on_alarm(_signum, _frame):
 
 def reset() -> None:
     _state["depth"], _state["pending"] = 0, False
+
+
+def disarm() -> None:
+    """No alarm from here on: the outcome is known, only its record is left."""
+    if hasattr(signal, "SIGALRM"):
+        signal.alarm(0)
 
 
 @contextmanager

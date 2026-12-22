@@ -82,6 +82,8 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                     "rules.ndr_on_block",
                     "spf.check",
                     "spf.fail_action",
+                    "dmarc.check",
+                    "dmarc.timeout_seconds",
                     "dns.mode",
                 ],
             ),

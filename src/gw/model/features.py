@@ -1,8 +1,8 @@
 """Features of a message for the shadow model: from the verdicts only, never from the message text
 (ADR-0015 п. 2).
 
-DNSBL (ADR-0020) is a feature, never a label: added without a new VERSION, so earlier labels stay usable
-(a label taken before has no DNSBL features: weight 0)."""
+DNSBL (ADR-0020) and DMARC (ADR-0021) are features, never labels: added without a new VERSION, so earlier
+labels stay usable (a label taken before has no such features: weight 0)."""
 
 from __future__ import annotations
 
@@ -39,6 +39,6 @@ def build(verdicts: Iterable[Row], size: int, direction: str) -> dict[str, float
             for zone in dnsbl_zones(detail):
                 if _ZONE.match(zone):
                     f[f"dnsbl:{zone}"] = 1.0
-        elif source in ("mime", "antivirus", "spf", "dkim"):
+        elif source in ("mime", "antivirus", "spf", "dkim", "dmarc"):
             f[f"{source}:{result}"] = 1.0
     return f

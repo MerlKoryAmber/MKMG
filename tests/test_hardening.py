@@ -313,3 +313,41 @@ def test_alarm_inside_a_hand_over_waits_until_it_is_recorded():
     with pytest.raises(watchdog.FilterTimeout):
         watchdog.on_alarm(14, None)  # outside a hand-over it stops the run at once
     watchdog.reset()
+
+
+@pytest.mark.parametrize("where", ["defer record", "defer line", "success line"])
+def test_alarm_near_the_end_never_leaves_the_run(where, starter, factory, monkeypatch, vault):
+    """Any exit code Postfix does not know is a bounce: the sender would get the message back."""
+    monkeypatch.setattr(mfilter.subprocess, "run",
+                        lambda *a, **k: type("R", (), {"returncode": 0, "stderr": b""})())
+
+    def ring(*_a, **_k):
+        raise mfilter.FilterTimeout("filter time limit reached")
+
+    def down(raw, timeout):
+        raise scanners.CheckUnavailable("clamd down")
+
+    if where == "defer record":
+        monkeypatch.setattr(mfilter, "set_outcome", ring)
+    rc = mfilter.run(
+        factory, env("u@example.local"), b"Subject: claude alarm\n\nhi\n",
+        emit=(lambda _: None) if where == "defer record" else ring,
+        services=checks.Services(clamav=(lambda r, t: scanners.Result("antivirus", "clean"))
+                                 if where == "success line" else down,
+                                 spamassassin=lambda r, t, m: scanners.Result("spam", "scored", 0.0)),
+        vault=lambda: vault)
+    assert rc == mfilter.EX_TEMPFAIL
+
+
+def test_alarm_is_off_once_the_outcome_is_recorded(starter, factory, monkeypatch, vault):
+    """Otherwise a delivered message could be reported as deferred and come again."""
+    order = []
+    monkeypatch.setattr(mfilter.subprocess, "run",
+                        lambda *a, **k: type("R", (), {"returncode": 0, "stderr": b""})())
+    monkeypatch.setattr(mfilter.watchdog, "disarm", lambda: order.append("off"))
+    rc = mfilter.run(
+        factory, env("u@example.local"), b"Subject: claude alarm\n\nhi\n", emit=lambda _: order.append("log"),
+        services=checks.Services(clamav=lambda r, t: scanners.Result("antivirus", "clean"),
+                                 spamassassin=lambda r, t, m: scanners.Result("spam", "scored", 0.0)),
+        vault=lambda: vault)
+    assert rc == 0 and order[:2] == ["off", "log"]

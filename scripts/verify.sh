@@ -34,6 +34,7 @@ ORIG_DKIM_SIGN=$(setting dkim.sign); ORIG_DKIM_SEL=$(setting dkim.selector)
 ORIG_TRANSPORTS=$(setting mail.transports); ORIG_RATE=$(setting out.rate_limit_per_domain)
 ORIG_HOSTS=$(setting mail.delivery_hosts); ORIG_SCORES=$(setting spam.custom_scores)
 ORIG_DNSBL=$(setting dnsbl.sites); ORIG_DNSBL_T=$(setting dnsbl.threshold); ORIG_DNSBL_M=$(setting dnsbl.mark_threshold)
+ORIG_DMARC=$(setting dmarc.check); ORIG_SPF_ACT=$(setting spf.fail_action)
 ORIG_MODEL_SHADOW=$(setting model.shadow); ORIG_MODEL_PATH=$(setting model.path)
 ORIG_LEARN=$(setting learn.enabled); ORIG_LEARN_NETS=$(setting learn.networks); LEARN_PORT=$(setting learn.port)
 LEARN_MAXID=$(runuser -u mkmg -- psql -qtA -d mkmg -c "select coalesce(max(id), 0) from labels" 2>/dev/null)
@@ -95,6 +96,10 @@ cleanup() {
     [[ "$(setting dnsbl.sites)" == "$ORIG_DNSBL" && "$(setting dnsbl.threshold)" == "$ORIG_DNSBL_T" \
        && "$(setting dnsbl.mark_threshold)" == "$ORIG_DNSBL_M" ]] \
       || problems+=("dnsbl.sites / threshold / mark_threshold are not '$ORIG_DNSBL' / $ORIG_DNSBL_T / $ORIG_DNSBL_M")
+    $MKMG settings set spf.fail_action "$ORIG_SPF_ACT" --actor claude-verify >/dev/null 2>&1
+    $MKMG settings set dmarc.check "$ORIG_DMARC" --actor claude-verify >/dev/null 2>&1
+    [[ "$(setting spf.fail_action)" == "$ORIG_SPF_ACT" && "$(setting dmarc.check)" == "$ORIG_DMARC" ]] \
+      || problems+=("spf.fail_action / dmarc.check are not $ORIG_SPF_ACT / $ORIG_DMARC")
     if [[ "$(setting learn.enabled)" != "$ORIG_LEARN" || "$(setting learn.networks)" != "$ORIG_LEARN_NETS" ]]; then
       $MKMG settings set learn.networks "$ORIG_LEARN_NETS" --actor claude-verify >/dev/null 2>&1
       $MKMG settings set learn.enabled "$ORIG_LEARN" --actor claude-verify >/dev/null 2>&1
@@ -120,7 +125,7 @@ cleanup() {
     problems+=("postgresql does not answer: start it, then: mkmg settings set ad.servers '$ORIG_AD_SERVERS'")
   fi
   grep -rl -- "$NONCE" "$SINK" 2>/dev/null | xargs -r rm -f
-  rm -f /etc/mkmg/dkim/claude-verify.key "$RULES_BAK.s6" "$RULES_BAK.ra" /var/lib/mkmg/model/claude-verify.json
+  rm -f /etc/mkmg/dkim/claude-verify.key "$RULES_BAK.s6" "$RULES_BAK.ra" "$RULES_BAK.eml" /var/lib/mkmg/model/claude-verify.json
   [[ ${#problems[@]} -eq 0 ]] && rm -f "$RULES_BAK"
   for u in claude-verify-audit claude-verify-admin; do $MKMG users delete "$u" --actor claude-verify >/dev/null 2>&1; done
   $MKMG users list 2>/dev/null | grep -q '^claude-verify-' && problems+=("console test accounts left (mkmg users list)")
@@ -590,6 +595,57 @@ st=$(runuser -u mkmg -- psql -qtA -d mkmg -v s="$RA-drop@example.org" <<<"select
 ! grep -rqF -- "$RA-drop" "$SINK" 2>/dev/null && [[ "$st" == "blocked" ]] \
   && ok "drop: not delivered, recorded as blocked, no report ($r)" || bad "drop: status '$st' ($r)"
 $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null && ok "rules restored after rule actions" || bad "rules restore"
+
+echo "== ADR-0021: DMARC verdict; rules DMARC and SPF fail (the example domains publish p=reject and SPF -all)"
+DM="$NONCE-dm"
+dmarc_of() { sqlv "select v.result from verdicts v join messages m using (gw_id) where m.env_from = :'a' and v.source = 'dmarc';" "$1"; }
+held_as_spam() {  # waits: is the message of this sender in the spam quarantine?
+  for _ in $(seq 1 30); do
+    [[ "$(sqlv "select count(*) from quarantine_items q join messages m using (gw_id) where m.env_from = :'a' and q.kind = 'spam' and q.state = 'held';" "$1")" == 1 ]] && return 0
+    sleep 1
+  done
+  return 1
+}
+$MKMG settings set dmarc.check on --actor claude-verify >/dev/null
+r=$(send_file "$IP" "$DM-forged@example.invalid" "$RCPT" "$TESTDATA/dkim-bad.eml" "$DM-forged")
+if [[ "$r" == "250 250" ]] && f=$(sink_file "$DM-forged"); then
+  h=$(sed -n 's/^X-MKMG-DMARC: //p' "$f" | tr -d '\r'); v=$(dmarc_of "$DM-forged@example.invalid")
+  [[ "$h" == fail_reject && "$v" == fail_reject ]] && ok "forged From: $v, delivered while the rule is off" \
+    || bad "forged From: header '$h', verdict '$v'"
+else bad "forged From: $r, not in the sink"; fi
+sed 's/^From: .*/From: <claude-verify@dnssec-failed.org>/' "$TESTDATA/clean.eml" > "$RULES_BAK.eml"
+r=$(send_file "$IP" "$DM-dns@example.invalid" "$RCPT" "$RULES_BAK.eml" "$DM-dns"); v=""
+[[ "$r" == "250 250" ]] && sink_file "$DM-dns" >/dev/null && v=$(dmarc_of "$DM-dns@example.invalid")
+[[ "$v" == temperror ]] && ok "DNS failure: $v, the message is delivered" || bad "DNS failure: $r, verdict '$v'"
+only_rule() {  # one of the two rules on and the other off, so a hit cannot come from the wrong one
+  /opt/mkmg/current/venv/bin/python -I - "$RULES_BAK" "$RULES_BAK.ra" "$1" <<'PY'
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+for r in d["rules"]:
+    if r["name"] in ("DMARC", "SPF fail"):
+        r["enabled"] = r["name"] == sys.argv[3]
+yaml.safe_dump(d, open(sys.argv[2], "w", encoding="utf-8"), allow_unicode=True, sort_keys=False)
+PY
+  $MKMG rules import "$RULES_BAK.ra" --apply --actor claude-verify >/dev/null
+}
+hit_of() { sqlv "select count(*) from rule_hits h join messages m using (gw_id) where m.env_from = :'a' and h.rule_name = :'b';" "$1" "$2"; }
+only_rule "DMARC" && ok "rule DMARC switched on" || bad "DMARC: rules import"
+r=$(send_file "$IP" "$DM-rule@example.invalid" "$RCPT" "$TESTDATA/dkim-bad.eml" "$DM-rule")
+[[ "$r" == "250 250" ]] && held_as_spam "$DM-rule@example.invalid" && [[ $(hit_of "$DM-rule@example.invalid" "DMARC") -ge 1 ]] \
+  && ! grep -rlq -- "$DM-rule" "$SINK" \
+  && ok "rule DMARC: forged message in the spam quarantine, not in the sink" || bad "rule DMARC: $r, not quarantined by it"
+only_rule "SPF fail" && ok "rule SPF fail switched on, DMARC off" || bad "SPF fail: rules import"
+$MKMG settings set spf.fail_action tag --actor claude-verify >/dev/null
+for _ in $(seq 1 30); do  # the policy service reads the settings again within its refresh interval
+  r=$(send_file "$IP" "$DM-spf@example.com" "$RCPT" "$TESTDATA/clean.eml" "$DM-spf"); [[ "$r" == 250* ]] && break; sleep 3
+done
+[[ "$r" == "250 250" ]] && held_as_spam "$DM-spf@example.com" && [[ $(hit_of "$DM-spf@example.com" "SPF fail") -ge 1 ]] \
+  && ! grep -rlq -- "$DM-spf" "$SINK" \
+  && ok "rule SPF fail: accepted, in the spam quarantine, not in the sink" || bad "rule SPF fail: $r, not quarantined by it"
+$MKMG settings set spf.fail_action "$ORIG_SPF_ACT" --actor claude-verify >/dev/null
+$MKMG settings set dmarc.check "$ORIG_DMARC" --actor claude-verify >/dev/null
+rm -f "$RULES_BAK.eml"
+$MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null && ok "rules restored after DMARC" || bad "rules restore after DMARC"
 $MKMG settings set mail.delivery_hosts "$ORIG_HOSTS" --actor claude-verify >/dev/null && $MKMG postfix apply >/dev/null
 
 # custom SpamAssassin scores (20.12.2026): written to mkmg.cf, lint passes, spamd answers; a bad file is put back

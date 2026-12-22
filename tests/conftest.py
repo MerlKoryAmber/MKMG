@@ -41,3 +41,11 @@ def vault(tmp_path):
     from gw.quarantine.store import Vault
 
     return Vault(tmp_path / "quarantine", os.urandom(32))
+
+
+@pytest.fixture(autouse=True)
+def _no_dmarc_dns(monkeypatch):
+    """No test asks the real DNS: a domain without records unless the test brings its own resolver."""
+    from gw.mail import dmarc
+
+    monkeypatch.setattr(dmarc, "dns_txt", lambda _name, _timeout: [])

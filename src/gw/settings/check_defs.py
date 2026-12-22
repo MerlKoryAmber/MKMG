@@ -38,8 +38,26 @@ CHECK_DEFS = [
         key="spf.fail_action",
         label="On SPF fail",
         hint="What to do when the sender's domain says the client may not send for it (SPF fail): "
-             "refuse the message, or accept it and only record the result.",
+             "refuse the message, or accept it and only mark it. To quarantine such mail (people can look at "
+             "it, the spam model learns from what they do): switch on the rule \"SPF fail\" first, then "
+             "choose \"Only mark (header)\" here.",
         type=str, default="reject", choices=("reject", "tag"),
+    ),
+    SettingDef(
+        key="dmarc.check",
+        label="DMARC check",
+        hint="Check whether SPF or DKIM confirms the domain the reader sees in From, and what its owner asks "
+             "to do with other mail. Only records the result; the rules decide (What object \"DMARC "
+             "result\", starter rule DMARC). The result is also a feature of the spam model. Needs the SPF "
+             "check; the same networks are not checked.",
+        type=str, default="on", choices=("on", "off"),
+    ),
+    SettingDef(
+        key="dmarc.timeout_seconds",
+        label="DMARC lookup time limit",
+        hint="How long the filter waits for all DNS answers of one message. When they do not come, the "
+             "result is \"temporary error\" (neither pass nor fail) and the message goes on.",
+        type=int, default=10, unit="seconds", min=1, max=60,
     ),
     SettingDef(
         key="dns.mode",
