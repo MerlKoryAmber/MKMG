@@ -253,7 +253,8 @@ def test_tracking_center_shows_and_opens_refusals(engine, session, vault, tmp_pa
     only = client.get("/tracking?status=tempfailed").text
     assert "claude-rate@example.local" in only and "claude-bl@example.org" not in only
     rid = session.scalars(select(Reject.id).where(Reject.dnsbl.is_not(None))).one()
-    card = client.get(f"/tracking?open=r{rid}").text
+    assert f'data-expand="/tracking/r{rid}/log"' in client.get("/tracking").text
+    card = client.get(f"/tracking/r{rid}/log").text
     assert "zen.spamhaus.org" in card and "550 5.7.1" in card
     assert "claude-bl@example.org" not in client.get("/tracking?gw_id=claude-none").text
     login(client, "claude-admin", lang="ru")
@@ -316,7 +317,7 @@ def test_tracking_ignores_an_absurd_refusal_id(engine, session, vault, tmp_path)
     add_users(session)
     client, _host = make_client(engine, vault, tmp_path)
     login(client, "claude-admin")
-    assert client.get("/tracking?open=r99999999999999999999").status_code == 200
+    assert client.get("/tracking/r99999999999999999999/log").status_code == 404
 
 
 def test_dnsbl_time_limit_is_its_own_setting(session):

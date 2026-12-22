@@ -416,7 +416,7 @@ def test_russian_admin_tabs_and_errors(app, session):
     assert r.status_code == 400 and "Соблюдайте порядок" in r.text and "must keep the order" not in r.text
 
 
-def test_tracking_row_opens_the_log_below(engine, starter, vault, tmp_path, monkeypatch):
+def test_tracking_row_opens_its_log_under_it(engine, starter, vault, tmp_path, monkeypatch):
     from console_support import add_users, login, make_client
     from gw.db.models import Message, Recipient
     from gw.web import auth
@@ -429,17 +429,30 @@ def test_tracking_row_opens_the_log_below(engine, starter, vault, tmp_path, monk
     client, host = make_client(engine, vault, tmp_path)
     login(client, "claude-admin")
     page = client.get("/tracking").text
-    assert 'data-href="/tracking?limit=200&amp;open=gw-claude-track1#log"' in page and 'id="log"' not in page
-    page = client.get("/tracking?limit=200&open=gw-claude-track1").text
-    assert 'id="log"' in page and "claude-test line" in page and 'href="/tracking/gw-claude-track1"' in page
+    assert 'data-expand="/tracking/gw-claude-track1/log"' in page and 'href="/tracking/gw-claude-track1"' in page
+    assert "claude-test line" not in page and not any(c[0].endswith("journalctl") for c in host.calls)
+    row = client.get("/tracking/gw-claude-track1/log")
+    assert row.status_code == 200 and '<pre class="logs">' in row.text and "claude-test line" in row.text
+    assert "<html" not in row.text  # only what goes under the row
+    assert client.get("/tracking/gw-claude-none/log").status_code == 404
+    assert client.get("/tracking/gw-claude%00-none/log").status_code == 404
+    monkeypatch.setattr("gw.web.pages_admin._message_log", lambda *_a: ["</pre><img src=x onerror=y>"])
+    row = client.get("/tracking/gw-claude-track1/log").text  # goes into the page as HTML
+    assert "<img" not in row and "&lt;/pre&gt;&lt;img" in row
+    monkeypatch.undo()
     assert any("track1" in " ".join(c) for c in host.calls if c[0].endswith("journalctl"))
     # a role that sees tracking but not the server log: list yes, log no, journalctl never asked
     monkeypatch.setitem(auth.PERMS, "audit", auth.PERMS["audit"] - {"view_server"})
     host.calls.clear()
     login(client, "claude-audit")
-    r = client.get("/tracking?open=gw-claude-track1")
-    assert r.status_code == 200 and "gw-claude-track1" in r.text and "claude-test line" not in r.text
+    assert "gw-claude-track1" in client.get("/tracking").text
+    r = client.get("/tracking/gw-claude-track1/log")
+    assert r.status_code == 200 and "cannot read the server log" in r.text and "claude-test line" not in r.text
     assert not any(c[0].endswith("journalctl") for c in host.calls)
+    monkeypatch.setitem(auth.PERMS, "audit", auth.PERMS["audit"] - {"view_tracking"})
+    assert client.get("/tracking/gw-claude-track1/log").status_code == 403
+    client.cookies.clear()
+    assert client.get("/tracking/gw-claude-track1/log", follow_redirects=False).status_code == 303
 
 
 def test_saved_is_a_toast_and_static_files_carry_a_version(engine, session, vault, tmp_path):

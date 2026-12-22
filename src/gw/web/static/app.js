@@ -224,22 +224,48 @@
         var asc = !th.classList.contains("sort-asc");
         Array.prototype.forEach.call(head.cells, function (c) { c.classList.remove("sort-asc", "sort-desc"); });
         th.classList.add(asc ? "sort-asc" : "sort-desc");
-        var rows = Array.prototype.slice.call(body.rows).filter(function (r) { return r.cells.length > col; });
+        var rows = Array.prototype.slice.call(body.rows).filter(function (r) { return r.cells.length > col && !r.classList.contains("row-log"); });
         rows.sort(function (x, y) {
           var d = compare(sortKey(x.cells[col].textContent), sortKey(y.cells[col].textContent));
           return asc ? d : -d;
         });
-        rows.forEach(function (r) { body.appendChild(r); });
+        rows.forEach(function (r) {
+          var log = r.nextElementSibling;  // an opened log stays under its row
+          body.appendChild(r);
+          if (log && log.classList.contains("row-log")) { body.appendChild(log); }
+        });
       });
     });
   });
 
-  // rows that open something (Tracking Center: the message log under the list);
-  // a link or a control inside the row keeps its own action
-  document.querySelectorAll("tr[data-href]").forEach(function (tr) {
+  // Tracking Center: the log opens under its row, inside the table. "+" opens and closes; a click on
+  // the row only opens; several rows may be open; the log is read anew each time.
+  function expandRow(tr, open) {
+    var body = tr.nextElementSibling;
+    if (body && !body.classList.contains("row-log")) { body = null; }
+    tr.querySelector(".expand-btn").setAttribute("aria-expanded", open ? "true" : "false");
+    if (!open) { if (body) { body.remove(); } return; }
+    if (body) { return; }
+    body = document.createElement("tr");
+    body.className = "row-log";
+    var td = document.createElement("td"), box = document.createElement("div");
+    td.colSpan = tr.cells.length;
+    box.setAttribute("aria-live", "polite");
+    function show(id) { box.replaceChildren(document.getElementById(id).content.cloneNode(true)); }
+    show("expand-loading");
+    td.appendChild(box); body.appendChild(td); tr.after(body);
+    fetch(tr.dataset.expand, {credentials: "same-origin"}).then(function (r) {
+      // signed out: the answer is the sign-in page, not the log
+      if (r.redirected || !(r.ok || r.status === 404)) { throw new Error(String(r.status)); }
+      return r.text();
+    }).then(function (html) { box.innerHTML = html; }).catch(function () { show("expand-failed"); });
+  }
+  document.querySelectorAll("tr[data-expand]").forEach(function (tr) {
     tr.addEventListener("click", function (ev) {
-      if (ev.target.closest("a, button, input, select, label")) { return; }
-      window.location.href = tr.dataset.href;
+      var btn = ev.target.closest(".expand-btn");
+      if (btn) { expandRow(tr, btn.getAttribute("aria-expanded") !== "true"); return; }
+      if (ev.target.closest("a, button, input, select, label") || String(window.getSelection())) { return; }
+      expandRow(tr, true);
     });
   });
 
