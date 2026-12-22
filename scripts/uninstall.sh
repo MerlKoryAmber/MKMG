@@ -16,6 +16,9 @@ log() { echo "[mkmg-uninstall] $*"; }
 if systemctl is-active --quiet postfix; then systemctl disable --now postfix >/dev/null 2>&1 || true; log "postfix stopped"; fi
 systemctl disable --now mkmg-freshclam.timer mkmg-quarantine.timer mkmg-backup.timer mkmg-metrics.timer mkmg-rejects.timer mkmg-report.timer mkmg-spamrules.timer mkmg-root.path >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/mkmg-freshclam.timer /etc/systemd/system/mkmg-quarantine.timer /etc/systemd/system/mkmg-backup.timer /etc/systemd/system/mkmg-metrics.timer /etc/systemd/system/mkmg-rejects.timer /etc/systemd/system/mkmg-report.timer /etc/systemd/system/mkmg-spamrules.timer /etc/systemd/system/mkmg-root.path
+systemctl disable --now mkmg-terminal.socket >/dev/null 2>&1 || true
+systemctl stop 'mkmg-terminal@*.service' >/dev/null 2>&1 || true  # open windows of the server console
+rm -f /etc/systemd/system/mkmg-terminal.socket /etc/systemd/system/mkmg-terminal@.service
 # a running change of the spam rules ends first: cut short, it would leave SpamAssassin without its rules
 flock -w 300 /run/mkmg-spamrules.lock true 2>/dev/null || true
 /opt/mkmg/current/venv/bin/mkmg spamrules recover --files-only 2>/dev/null || true

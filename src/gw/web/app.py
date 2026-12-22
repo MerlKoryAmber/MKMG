@@ -66,6 +66,7 @@ def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, 
         pages_quarantine,
         pages_session,
         pages_stats,
+        pages_terminal,
         pages_users,
     )
     from gw.web.core import Forbidden, LoginRequired, StaleForm, Web, principal, render
@@ -133,6 +134,7 @@ def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, 
         pages_model,
         pages_users,
         pages_admin,
+        pages_terminal,
         pages_quarantine,
         pages_stats,
     ):

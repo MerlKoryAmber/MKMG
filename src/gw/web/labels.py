@@ -44,6 +44,8 @@ def audit_action(code: str, lang: str) -> str:
         "network.return.timeout": tr("Previous network returned: no confirmation in time", lang),
         "network.return.reboot": tr("Previous network returned: restart before the confirmation", lang),
         "network.return.manual": tr("Previous network returned by hand", lang),
+        "terminal.open": tr("Server console opened", lang),
+        "terminal.close": tr("Server console closed", lang),
         "time.zone": tr("Time zone of the server changed", lang),
         "release": tr("Released", lang),
         "delete": tr("Deleted", lang),

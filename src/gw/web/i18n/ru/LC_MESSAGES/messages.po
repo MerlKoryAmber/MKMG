@@ -4216,3 +4216,60 @@ msgstr "синхронизировано"
 
 msgid "the server was restarted before the confirmation: the previous settings returned"
 msgstr "сервер перезагрузили до подтверждения: вернулись прежние настройки"
+
+msgid "Server console"
+msgstr "Консоль сервера"
+
+msgid "Button \"Console\" in Administration: a terminal of the server in its own window. Only for administrators; the server asks for the name and password of its own account."
+msgstr "Кнопка «Консоль» в разделе «Администрирование»: терминал сервера в отдельном окне. Только для администраторов; сервер спросит имя и пароль своей учётной записи."
+
+msgid "Server console idle timeout"
+msgstr "Простой консоли сервера"
+
+msgid "The window is closed when nothing was typed for this long."
+msgstr "Окно закрывается, если столько времени ничего не вводили."
+
+msgid "Closed: nothing was typed for too long."
+msgstr "Закрыто: слишком долго ничего не вводили."
+
+msgid "Closed: the console session has ended."
+msgstr "Закрыто: сеанс консоли завершён."
+
+msgid "Closed: the server console was turned off."
+msgstr "Закрыто: консоль сервера выключена."
+
+msgid "The session has ended."
+msgstr "Сеанс завершён."
+
+msgid "Two windows are open already."
+msgstr "Уже открыто два окна."
+
+msgid "Too many windows in a minute. Wait a little."
+msgstr "Слишком много окон за минуту. Подождите немного."
+
+msgid "The terminal service does not answer (mkmg-terminal.socket)."
+msgstr "Служба терминала не отвечает (mkmg-terminal.socket)."
+
+msgid "The window waited too long. Open it again."
+msgstr "Окно ждало слишком долго. Откройте его ещё раз."
+
+msgid "Console"
+msgstr "Консоль"
+
+msgid "The server console is off: Configuration → Options."
+msgstr "Консоль сервера выключена: «Конфигурация» → «Параметры»."
+
+msgid "The connection is lost."
+msgstr "Соединение потеряно."
+
+msgid "Connect again"
+msgstr "Подключиться снова"
+
+msgid "Off: turn on \"Server console\" in"
+msgstr "Выключено: включите «Консоль сервера» в разделе"
+
+msgid "Server console opened"
+msgstr "Консоль сервера открыта"
+
+msgid "Server console closed"
+msgstr "Консоль сервера закрыта"

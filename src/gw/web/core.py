@@ -77,7 +77,7 @@ def static_version() -> str:
     from importlib import resources
 
     h = hashlib.sha256()
-    for name in ("style.css", "app.js"):
+    for name in ("style.css", "app.js", "xterm/terminal.js", "xterm/terminal.css"):
         h.update((resources.files("gw.web") / "static" / name).read_bytes())
     return h.hexdigest()[:10]
 

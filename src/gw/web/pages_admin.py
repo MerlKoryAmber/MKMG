@@ -120,6 +120,8 @@ def admin_page(request: Request, tab: str = "status", unit: str = "postfix", lin
             "python": platform.python_version(),
         }
         ctx["services"] = system.service_states(w.run)
+        with w.factory() as session:
+            ctx["terminal_on"] = SettingsService(session).get("terminal.enabled") == "on"
     return render(
         request,
         "admin.html",

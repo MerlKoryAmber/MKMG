@@ -54,6 +54,8 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                     "web.lockout_minutes",
                     "web.password_min_length",
                     "web.portal",
+                    "terminal.enabled",
+                    "terminal.idle_minutes",
                 ],
             )
         ],

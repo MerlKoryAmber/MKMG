@@ -54,7 +54,7 @@ UNITS=(mkmg-web mkmg-policy mkmg-console)
 UNIT_DIR=""
 for c in "$HERE" "$HERE/../deploy/systemd"; do [[ -f "$c/mkmg-web.service" ]] && { UNIT_DIR="$c"; break; }; done
 [[ -n "$UNIT_DIR" ]] || { echo "unit files not found next to install.sh or in ../deploy/systemd" >&2; exit 2; }
-for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-root mkmg-backup mkmg-metrics mkmg-rejects mkmg-report mkmg-spamd-kam mkmg-spamrules mkmg-spamrules-recover mkmg-net-recover; do
+for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-root mkmg-backup mkmg-metrics mkmg-rejects mkmg-report mkmg-spamd-kam mkmg-spamrules mkmg-spamrules-recover mkmg-net-recover mkmg-terminal@; do
   [[ -f "$UNIT_DIR/$u.service" ]] || { echo "$u.service missing in $UNIT_DIR" >&2; exit 2; }
 done
 CONF_DIR=""
@@ -236,6 +236,9 @@ install -m 644 "$UNIT_DIR/mkmg-root.path" /etc/systemd/system/mkmg-root.path
 install -m 644 "$UNIT_DIR/mkmg-spamd-kam.service" /etc/systemd/system/mkmg-spamd-kam.service  # started by `checks apply`
 install -m 644 "$UNIT_DIR/mkmg-spamrules-recover.service" /etc/systemd/system/mkmg-spamrules-recover.service
 install -m 644 "$UNIT_DIR/mkmg-net-recover.service" /etc/systemd/system/mkmg-net-recover.service
+# ADR-0030: the server console; the socket is for the console's group, a window is one /bin/login
+install -m 644 "$UNIT_DIR/mkmg-terminal.socket" /etc/systemd/system/mkmg-terminal.socket
+install -m 644 "$UNIT_DIR/mkmg-terminal@.service" /etc/systemd/system/mkmg-terminal@.service
 # the package updates the rules without a check and without a way back: ours does it instead (uninstall unmasks)
 sa_timer="$(systemctl is-enabled sa-update.timer 2>/dev/null || true)"
 if [[ "$sa_timer" != masked ]]; then
@@ -258,6 +261,7 @@ systemctl enable --now mkmg-quarantine.timer >/dev/null 2>&1
 systemctl enable --now mkmg-backup.timer mkmg-metrics.timer mkmg-rejects.timer mkmg-report.timer mkmg-spamrules.timer >/dev/null 2>&1
 systemctl enable mkmg-spamrules-recover.service mkmg-net-recover.service >/dev/null 2>&1
 systemctl enable --now mkmg-root.path >/dev/null 2>&1
+systemctl enable --now mkmg-terminal.socket >/dev/null 2>&1
 
 # --- health; roll the symlink back if the new release does not come up --------------------------
 wait_health() {
@@ -338,7 +342,7 @@ if [[ -n "$PREV" && "$PREV" != "$REL" && -x "$PREV/venv/bin/mkmg" ]]; then
       rm -f /etc/mkmg/sa-update-timer-masked
     fi
   fi
-  "$PREV/venv/bin/mkmg" net --help >/dev/null 2>&1 || systemctl disable mkmg-net-recover.service >/dev/null 2>&1 || true
+  "$PREV/venv/bin/mkmg" net --help >/dev/null 2>&1 || systemctl disable --now mkmg-net-recover.service mkmg-terminal.socket >/dev/null 2>&1 || true
   "$PREV/venv/bin/mkmg" report --help >/dev/null 2>&1 || systemctl disable --now mkmg-report.timer >/dev/null 2>&1 || true
   systemctl restart mkmg-console 2>/dev/null || true  # it may already run the new release
   # an older release may not have the policy command: Postfix then answers 451 (retry), mail waits

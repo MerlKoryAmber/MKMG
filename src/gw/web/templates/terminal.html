@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ _("Console") }} — MK MG</title>
+<link rel="stylesheet" href="/static/xterm/xterm.css">
+<link rel="stylesheet" href="/static/xterm/terminal.css?v={{ static_v }}">
+</head>
+<body>
+<div id="terminal" data-csrf="{{ csrf }}" data-reasons='{{ reasons|tojson }}' data-lost="{{ _("The connection is lost.") }}"></div>
+<div id="terminal-end" role="alert" hidden><span></span> <button type="button">{{ _("Connect again") }}</button></div>
+<script src="/static/xterm/xterm.js"></script>
+<script src="/static/xterm/addon-fit.js"></script>
+<script src="/static/xterm/terminal.js?v={{ static_v }}"></script>
+</body>
+</html>

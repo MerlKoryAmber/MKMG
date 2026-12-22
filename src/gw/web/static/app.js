@@ -452,6 +452,15 @@
     });
   });
 
+  // the server console opens in its own window (a second click opens one more)
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest("a[data-window]");
+    if (!a) { return; }
+    var s = a.dataset.window.split("x");
+    if (window.open(a.href, "_blank", "toolbar=no,location=no,status=no,menubar=no,resizable=yes,width=" + s[0] +
+        ",height=" + s[1])) { ev.preventDefault(); }
+  });
+
   // Network/Time (ADR-0029): wait for the root service; count down the time left to press "Keep"
   function netState(done) {
     fetch("/config/network/state", {credentials: "same-origin"}).then(function (r) {

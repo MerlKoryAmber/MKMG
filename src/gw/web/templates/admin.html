@@ -3,6 +3,12 @@
 {% block content %}
 {{ tabbar(tabs, tab) }}
 {% if tab == "status" %}
+{% if p.can("terminal") %}
+<div class="grid-toolbar">
+  {% if terminal_on %}<a class="btn ghost small" href="/admin/terminal" target="mkmg-terminal" data-window="900x480">{{ _("Console") }}</a>
+  {% else %}<button type="button" class="ghost small" disabled>{{ _("Console") }}</button> <span class="field-hint">{{ _("Off: turn on \"Server console\" in") }} <a href="/config?tab=options">{{ _("Configuration") }} → {{ _("Options") }}</a>.</span>{% endif %}
+</div>
+{% endif %}
 <div class="cols">
   <div class="card"><h2>{{ _("Gateway") }}</h2>
     <table class="grid kv">
