@@ -173,6 +173,8 @@ def test_audit_shows_only_what_changed(app, session):
     new = {**old, "body": {"from": [], "actions": ["block"]}}
     pair = labels.audit_pair("rule.set", json.dumps(old), json.dumps(new), "en")
     assert pair == [("From: a", ""), ("From: —", "")]
+    gone = labels.audit_pair("rule.delete", json.dumps({**old, "direction": "in"}), None, "en")
+    assert gone[1] == ("", "") and "Direction: Inbound" in gone[0][1] and "Action: Block" in gone[0][1]
     # a long list: only what came and went; a cut first line is whole in the details
     many = {"name": "g", "description": "d", "items": [f"d{i}.example" for i in range(300)]}
     more = {**many, "items": [*many["items"][1:], "new.example"]}

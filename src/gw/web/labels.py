@@ -237,13 +237,13 @@ def audit_value(action: str, raw: str | None, lang: str) -> tuple[str, str]:
 
 def audit_pair(action: str, old: str | None, new: str | None, lang: str) -> list[tuple[str, str]]:
     """Was / became of an audit line. A changed rule or group shows only the lines that differ."""
-    if action in ("rule.set", "group.set"):
+    if action in ("rule.set", "group.set", "rule.delete", "group.delete"):
         was, now = _fields(old), _fields(new)
         if was and now:
             changed = [k for k in dict.fromkeys([*was, *now]) if was.get(k) != now.get(k)]
             if changed:
                 return [_short(x) for x in _changes(was, now, changed, lang)]
-        if now:
+        if was or now:
             return [_short(_named(was, lang)), _short(_named(now, lang))]
     return [audit_value(action, v, lang) for v in (old, new)]
 
@@ -349,9 +349,19 @@ def _fields(raw: str | None) -> dict:
 
 
 def _named(fields: dict, lang: str) -> list[str]:
+    from gw.rules.actions import BUILTIN
+
     out = []
     for k, v in fields.items():
-        shown = (tr("Yes", lang) if v else tr("No", lang)) if isinstance(v, bool) else _plain(v)
+        if isinstance(v, bool):
+            shown = tr("Yes", lang) if v else tr("No", lang)
+        elif k == "direction":
+            shown = {"in": tr("Inbound", lang), "out": tr("Outbound", lang),
+                     "both": tr("Both directions", lang)}.get(str(v), _plain(v))
+        elif k == "actions" and isinstance(v, list):
+            shown = _plain([tr(BUILTIN[x][1], lang) if isinstance(x, str) and x in BUILTIN else x for x in v])
+        else:
+            shown = _plain(v)
         out.append(f"{tr(AUDIT_KEYS.get(k, k), lang)}: {shown}")
     return out
 
