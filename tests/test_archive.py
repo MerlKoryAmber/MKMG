@@ -507,3 +507,36 @@ def test_no_password_no_match():
     a = F.Attachment("a.zip", "application/zip", F.Archive(("b.txt",)))
     assert not any(objects.attachment_matches(item(t), a)
                    for t in ("archive_encrypted", "archive_partial", "archive_dangerous"))
+
+
+# with a password; "hdr": the names are hidden too. 7z by py7zr, rar made by hand from the format description
+LOCKED = {
+    "pass.7z": (
+        "N3q8ryccAAQRccvctgAAAAAAAAAWAAAAAAAAAD5ERTYeTmtjX+UeaYuOFOBGYh1d1NKnisyL8mFwkqfwP2mKPuAAnACO"
+        "XQAAgTMHrg/QDv4RSx6sYMbVRgzxm2NzxqW8Lp5nDy3JC8ycklqR0q5k1h+bYqE+VBdDovU8/3MRcm19rghGvWdQmJje"
+        "0PsWNHe53o7hqkXFj3F0H0y9AIOlfVbJFA26JUaRY5DiyDtB143Q10beqk6RLBIAKCTYPinU7AGWZDLbL0PG0BzLsAxw"
+        "hCkAAAAAABcGIAEJgJYABwsBAAEhIQEYDICdAAA="),
+    "passhdr.7z": (
+        "N3q8ryccAARwnclfwAAAAAAAAAAqAAAAAAAAAEVr/gdg9yWCq8rGDxw7KA4L04MCRPbbjaq6Co+/KKwahN285G8bcYHQ"
+        "EYBo8huoCdP+/lQ5CZ/RFNDgCDmsFFUIsXSQcw5alBuNmuTCFkWSwlRN16nBuAlg1RRmxr0GxB9DK28Tl34NtkBnjQaF"
+        "mx6o9msZtoJBT9h6jceGCpH5MBcE3T5sZCxBYIHrzV9mIY5IcttCtDRfhF+qMWg/E1GT4rJTp7IWvrzXxV32nWP9goKR"
+        "cT62cvmy3YCPOJrZo2oIVPcXBiABCYCgAAcLAQABJAbxBwESUw+jkB7PxmbMWYMwtRbW3fepDICdAAA="),
+    "pass4.rar": (
+        "UmFyIRoHAM+QcwAADQAAAAAAAABV/XQEhDYAEAAAABAAAAACVUu77AAAAFodMA4AIAAAAGNsYXVkZS1ydW4uZXhlc2Fs"
+        "dHNhbHQAAAAAAAAAAAAAAAAAAAAAxD17AEAHAA=="),
+    "passhdr4.rar": (
+        "UmFyIRoHAM6Zc4AADQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        "AAAAAAAAAAAAAAAAAAAA"),
+    "pass5.rar": (
+        "UmFyIRoHAQDFGjMyAwEAAG5M0J9BAgMlEAQQIFVLu+wAAQ5jbGF1ZGUtcnVuLmV4ZSQBAAAPAAAAAAAAAAAAAAAAAAAA"
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGbI6NQMFAAA="),
+    "passhdr5.rar": (
+        "UmFyIRoHAQAPOyyeFQQAAAAPAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+}
+
+
+@pytest.mark.parametrize("name", LOCKED)
+def test_password_in_7z_and_rar(name):
+    v, _av, a = look(name, base64.b64decode(LOCKED[name]))
+    assert v.result == "encrypted" and a.encrypted, v

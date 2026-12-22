@@ -271,8 +271,8 @@ class Reader:
                 out["archive"] = True
                 out["files"] += [path + n for n in found]
                 raise
-        # never asked of an archive that was not opened: the library may crash on that
-        if why == "encrypted" or (opened and lib.archive_read_has_encrypted_entries(a) > 0):
+        # never asked when no format was recognised: the library may crash on that
+        if why == "encrypted" or (lib.archive_format(a) and lib.archive_read_has_encrypted_entries(a) > 0):
             out["encrypted"], why = True, None
             out["archive"] = True
         if again and not found:
