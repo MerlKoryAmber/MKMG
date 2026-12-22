@@ -380,7 +380,19 @@ r=$(send_file "$IP" "$NONCE@example.invalid" "$RCPT" "$TESTDATA/clean.eml" "$NON
 for _ in $(seq 1 60); do [[ $(q_items spam held) -ge 1 ]] && break; sleep 1; done
 restore_thresholds
 $MKMG settings set quarantine.public_url "https://quarantine.example.local" --actor claude-verify >/dev/null
+# ADR-0026: two records older than any term, one of them with a message held in the quarantine
+runuser -u mkmg -- psql -qtA -d mkmg -v ON_ERROR_STOP=1 -v nonce="$NONCE" -v a="gw-vold$$" -v b="gw-vheld$$" <<'SQL' >/dev/null || bad "old records not prepared"
+insert into messages (gw_id, received_at, port, direction, env_from, outcome)
+  select g, now() - interval '4000 days', 25, 'in', :'nonce' || '-old@example.org', 'delivered' from unnest(array[:'a', :'b']) g;
+insert into recipients (gw_id, address, status) select g, :'nonce' || '-old@example.local', 'delivered' from unnest(array[:'a', :'b']) g;
+insert into quarantine_items (gw_id, recipient, kind, path, subject, sender, created_at, expires_at, state, reported_at)
+  values (:'b', :'nonce' || '-old@example.local', 'attachment', '/var/lib/mkmg/quarantine/claude-verify-none', '', '',
+          now() - interval '4000 days', now() + interval '1 day', 'held', now());
+SQL
 systemctl start mkmg-quarantine.service && ok "mkmg-quarantine.service ran" || bad "mkmg-quarantine.service failed"
+n=$(sqlv "select string_agg(m.gw_id, ',') || '/' || (select count(*) from recipients where address = :'a') from messages m where m.env_from = :'b';" "$NONCE-old@example.local" "$NONCE-old@example.org")
+[[ "$n" == "gw-vheld$$/1" ]] && ok "an old record is deleted, one with a message in the quarantine stays" || bad "old records left: '$n'"
+runuser -u mkmg -- psql -qtA -d mkmg -v a="gw-vold$$" -v b="gw-vheld$$" <<<"delete from messages where gw_id in (:'a', :'b');" >/dev/null
 rep=""
 for _ in $(seq 1 60); do rep=$(grep -l '^Subject: Quarantine report' $(grep -rl -- "$NONCE-spamlink" "$SINK" 2>/dev/null) 2>/dev/null | head -1); [[ -n "$rep" ]] && break; sleep 1; done
 [[ -n "$rep" ]] && ok "daily report in the sink" || bad "no daily report"

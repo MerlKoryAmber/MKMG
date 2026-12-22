@@ -12,6 +12,7 @@
   {% endif %}
   <noscript><button type="submit" class="ghost">{{ _("Show") }}</button></noscript>
 </form>
+{% if days > keep_days %}<p class="muted">{{ _("Records of messages are kept for %(num)d days, older ones are not in the numbers.", num=keep_days) }}</p>{% endif %}
 
 {% if page == "general" %}
 <div class="tiles">

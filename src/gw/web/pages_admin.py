@@ -355,6 +355,8 @@ def audit(request: Request, who: str = "", what: str = "", limit: int = 300):
             q = q.where(or_(func.lower(Audit.action).contains(text), func.lower(Audit.object).contains(text)))
         rows = list(session.scalars(q.order_by(Audit.id.desc()).limit(limit)))
         acts = list(session.scalars(select(ActionLog).order_by(ActionLog.id.desc()).limit(100)))
+        ids = {a.gw_id for a in acts if a.gw_id}
+        known = set(session.scalars(select(Message.gw_id).where(Message.gw_id.in_(ids))))
     return render(
         request,
         "audit.html",
@@ -362,5 +364,6 @@ def audit(request: Request, who: str = "", what: str = "", limit: int = 300):
         tr("Audit Log", p.language),
         rows=rows,
         acts=acts,
+        known=known,
         q={"who": who, "what": what, "limit": limit},
     )

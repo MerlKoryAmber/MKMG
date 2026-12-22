@@ -39,6 +39,7 @@ def stats_general(request: Request, days: int = 7):
     with web(request).factory() as session:
         total = stats.totals(session, t0, t1)
         per_day = stats.daily(session, t0, t1)
+        keep_days = SettingsService(session).get("tracking.message_days")
     peak = max([d["total"] for d in per_day] or [1]) or 1
     return render(
         request,
@@ -47,6 +48,7 @@ def stats_general(request: Request, days: int = 7):
         tr("Statistics", p.language),
         page="general",
         days=days,
+        keep_days=keep_days,
         periods=PERIODS,
         total=total,
         per_day=per_day,
@@ -96,6 +98,7 @@ def stats_page(request: Request, page: str, days: int = 7, direction: str = "in"
     direction = direction if direction in ("in", "out") else "in"
     ctx: dict = {}
     with web(request).factory() as session:
+        ctx["keep_days"] = SettingsService(session).get("tracking.message_days")
         if page == "spamscores":
             ctx["rows"] = stats.spam_scores(session, t0, t1)
         elif page == "virus":

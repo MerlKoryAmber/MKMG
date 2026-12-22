@@ -56,6 +56,7 @@ def view(session: Session, days: int) -> dict[str, Any]:
     st = manage.status(session)
     st["compare"] = compare(session, days if days in PERIODS else 7)
     st["periods"] = PERIODS
+    st["keep_days"] = SettingsService(session).get("tracking.message_days")
     st["source_names"] = SOURCE_NAMES
     st["sources"] = [(s, st["counts"].get(s, {"spam": 0, "ham": 0})) for s in SOURCES
                      if s in st["counts"] or s == "port"]

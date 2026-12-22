@@ -3,6 +3,17 @@
 {% from "settings_macros.html" import props, list_grid with context %}
 {% block content %}
 {{ tabbar(tabs, tab) }}
+{% if ask %}
+<div class="card" role="alert">
+  <h2>{{ ask.label }}: {{ ask.value }} {{ _("days") }}</h2>
+  <p>{{ ask.text }} {{ _("This cannot be undone. Nothing is saved yet.") }}</p>
+  <form method="post" action="{{ action }}" class="actions">{{ csrf_field() }}
+    <input type="hidden" name="{{ ask.key }}" value="{{ ask.value }}"><input type="hidden" name="confirmed" value="{{ ask.value }}">
+    <button type="submit" class="danger">{{ _("Save and delete") }}</button>
+    <a class="btn ghost" href="{{ action }}">{{ _("Cancel") }}</a>
+  </form>
+</div>
+{% endif %}
 {% if page == "mailproxy" and tab == "ports" %}
 <div class="card">
   <table class="grid kv">

@@ -42,7 +42,9 @@ def collect(session: Session) -> Collected:
     latest: dict[str, tuple[str, str, object]] = {}
     for a in acts:
         latest[a.gw_id] = (LABEL_OF[a.action], source_kind(a.actor), a.at)
-    have = {lb.gw_id: lb for lb in session.scalars(select(Label).where(Label.gw_id.in_(list(latest))))}
+    ids = list(latest)
+    have = {lb.gw_id: lb for i in range(0, len(ids), 1000)  # a query takes a limited number of parameters
+            for lb in session.scalars(select(Label).where(Label.gw_id.in_(ids[i:i + 1000])))}
     for gw_id, (label, actor, at) in latest.items():
         row = have.get(gw_id)
         if row is not None:

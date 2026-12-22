@@ -76,6 +76,7 @@ def view(session: Session, days: int, data_dir: str) -> dict[str, Any]:
                          "checked": _date(st.get("checked_at")), "error": st.get("error")})
     waiting = any(r.get("state") == "pending" for r in rootreq.recent(data_dir, 1))
     return {"mode": mode, "channels": channels, "waiting": waiting, "periods": PERIODS,
+            "keep_days": SettingsService(session).get("tracking.message_days"),
             "compare": compare(session, days if days in PERIODS else 7)}
 
 
