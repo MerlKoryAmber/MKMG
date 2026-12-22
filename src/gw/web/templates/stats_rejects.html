@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% macro bars(rows, peak) %}
+  {% if rows %}<div class="bars">
+    {% for r in rows %}
+    <span>{% if r.href %}<a href="{{ r.href }}">{{ r.label }}</a>{% else %}{{ r.label }}{% endif %}</span><span title="{{ r.label }}: {{ r.n }}"><span class="bar w{{ (r.n * 100) // peak }}"></span></span><span>{{ r.n }}</span>
+    {% endfor %}
+  </div>{% else %}<p class="muted">{{ _("No data for this period.") }}</p>{% endif %}
+{% endmacro %}
+{% block content %}
+<form method="get" class="toolbar">
+  <div class="field"><label for="s-days">{{ _("Period") }}</label>
+    <select id="s-days" name="days" data-autosubmit="1">{% for d in periods %}<option value="{{ d }}"{% if d == days %} selected{% endif %}>{{ ngettext("%(num)d day", "%(num)d days", d) }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="s-dir">{{ _("Direction") }}</label>
+    <select id="s-dir" name="direction" data-autosubmit="1">
+      <option value="in"{% if direction == "in" %} selected{% endif %}>{{ _("Inbound") }}</option>
+      <option value="out"{% if direction == "out" %} selected{% endif %}>{{ _("Outbound") }}</option>
+      <option value="learn"{% if direction == "learn" %} selected{% endif %}>{{ _("Learning port") }}</option>
+    </select></div>
+  <noscript><button type="submit" class="ghost">{{ _("Show") }}</button></noscript>
+</form>
+<p class="muted">{{ _("Mail the gateway did not accept. Every refused recipient and every refused connection counts; when the server tries again, it counts again.") }}
+  {% if days > keep_days %}{{ _("Refusals are kept for %(num)d days, older ones are not in the numbers.", num=keep_days) }}{% endif %}</p>
+<div class="tiles">
+  <div class="tile"><div class="v">{{ total.final }}</div><div class="l">{{ _("Refused for good") }}</div></div>
+  <div class="tile"><div class="v">{{ total.temporary }}</div><div class="l">{{ _("Refused for now, sender retries") }}</div></div>
+  <div class="tile"><div class="v">{{ total.clients }}</div><div class="l">{{ _("Client addresses") }}</div></div>
+</div>
+<div class="card"><h2>{{ _("Reasons") }}</h2>{{ bars(kinds, peaks.kinds) }}</div>
+<div class="card"><h2>{{ _("Refusals per day") }}</h2>
+  <div class="legend"><span><i class="leg-in"></i>{{ _("Refused for good") }}</span><span><i class="leg-out"></i>{{ _("Refused for now, sender retries") }}</span></div>
+  <div class="bars">
+    {% for d in per_day %}
+    <span class="muted">{{ d.day.strftime("%d.%m" if lang == "ru" else "%m-%d") }}</span>
+    <span title="{{ _('Refused for good') }} {{ d.final }}, {{ _('Refused for now, sender retries') }} {{ d.temporary }}"><span class="bar w{{ (d.final * 100) // peaks.days }}"></span><span class="bar b2 w{{ (d.temporary * 100) // peaks.days }}"></span></span>
+    <span>{{ d.total }}</span>
+    {% endfor %}
+  </div>
+</div>
+<div class="cols">
+  <div class="card"><h2>{{ _("Client addresses") }}</h2>{{ bars(ips, peaks.ips) }}</div>
+  {% if direction == "in" %}<div class="card"><h2>{{ _("Blocklists") }}</h2>{{ bars(lists, peaks.lists) }}</div>{% endif %}
+  <div class="card"><h2>{{ _("Senders") }}</h2>{{ bars(senders, peaks.senders) }}</div>
+  <div class="card"><h2>{{ _("Recipients") }}</h2>{{ bars(recipients, peaks.recipients) }}</div>
+</div>
+{% endblock %}

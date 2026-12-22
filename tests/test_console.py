@@ -27,7 +27,7 @@ PAGES = ["/dashboard", "/rules", "/rules?id=1", "/objects/action", "/objects/who
          "/admin?tab=syslog", "/admin?tab=tasks", "/quarantines/spam", "/quarantines/virus",
          "/quarantines/attachment", "/userlists/welcome", "/userlists/block", "/tracking", "/queues", "/audit",
          "/stats", "/stats/spamscores", "/stats/virus", "/stats/hourly", "/stats/domain", "/stats/sender",
-         "/stats/receiver"]
+         "/stats/receiver", "/stats/rejects", "/stats/rejects?days=30&direction=out"]
 
 
 @pytest.fixture()

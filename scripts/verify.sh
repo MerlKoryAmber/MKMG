@@ -410,6 +410,30 @@ for _ in $(seq 1 15); do
   ((n >= 1)) && break; sleep 2
 done
 ((n == 1)) && ok "SPF refusal in the Tracking Center table (rejects: $n)" || bad "SPF refusal in rejects: $n"
+r=$(runuser -u mkmg -- /opt/mkmg/current/venv/bin/python - "$NONCE@example.com" 2>&1 <<'PY'
+# ADR-0024: the summary and the reason filter on the real database give the same refusal
+import sys
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from sqlalchemy.orm import Session
+
+from gw import config
+from gw.db.engine import make_engine
+from gw.web import reject_stats, tracking_rejects
+
+now = datetime.now(UTC)
+t0 = now - timedelta(days=1)
+with Session(make_engine(config.load().database_url)) as s:
+    total = reject_stats.summary(s, t0, now, "in")
+    days = reject_stats.daily(s, t0, now, "in", ZoneInfo("Europe/Moscow"))
+    rows = tracking_rejects.query(s, t0, now, sys.argv[1], "", "", 10, reason="spf")
+whole = total["final"] + total["temporary"]
+same = whole == sum(n for _k, n in total["kinds"]) == sum(d["total"] for d in days)
+print("ok" if same and dict(total["kinds"]).get("spf") and len(rows) == 1 else f"{total} {days} {rows}")
+PY
+)
+[[ "$r" == ok ]] && ok "refusal summary: reasons and days add up, SPF found by reason" || bad "refusal summary: $r"
 st=$(systemctl show -p Result --value mkmg-rejects.service)
 [[ "$st" == success ]] && ok "mkmg-rejects.service result: $st" || bad "mkmg-rejects.service result: $st"
 
