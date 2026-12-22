@@ -8,8 +8,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Request
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from gw import rootreq
 from gw.db.models import Message, Verdict
@@ -43,32 +43,24 @@ def compare(session: Session, days: int, limit: int = 20) -> dict[str, Any]:
     """Inbound mail of the period: what the KAM score changes at the quarantine threshold."""
     since = datetime.now(UTC) - timedelta(days=days)
     line = float(SettingsService(session).get("spam.threshold_mid"))
-    rows = session.execute(
-        select(Verdict.gw_id, Verdict.source, Verdict.result, Verdict.score, Verdict.at)
-        .join(Message, Message.gw_id == Verdict.gw_id)
-        .where(Verdict.source.in_(("kam", "spam")), Verdict.at >= since, Message.direction == "in")
-        .order_by(Verdict.id.desc()).limit(200000))
-    by: dict[str, dict[str, Any]] = {}
-    for gw_id, source, result, score, at in rows:
-        by.setdefault(gw_id, {"at": at})[source] = (result, score)
-    out: dict[str, Any] = {"days": days, "line": line, "total": 0, "errors": 0, "over": 0, "added": 0,
-                           "removed": 0, "recent": []}
-    for gw_id, d in by.items():  # newest first
-        k, s = d.get("kam"), d.get("spam")
-        if k is None:
-            continue
-        if k[0] == "error":
-            out["errors"] += 1
-        if k[1] is None or s is None or s[1] is None:
-            continue
-        out["total"] += 1
-        before, after = s[1] >= line, s[1] + k[1] >= line
-        out["over"] += before
-        if before != after:
-            kind = "added" if after else "removed"
-            out[kind] += 1
-            if len(out["recent"]) < limit:
-                out["recent"].append({"gw_id": gw_id, "at": d["at"], "kind": kind, "sa": s[1], "kam": k[1]})
+    kam, sa = aliased(Verdict), aliased(Verdict)
+    both = and_(kam.score.is_not(None), sa.score.is_not(None))
+    before, after = sa.score >= line, sa.score + kam.score >= line
+    added, removed = and_(both, ~before, after), and_(both, before, ~after)
+
+    def pairs(*what):
+        return (select(*what).select_from(kam).join(Message, Message.gw_id == kam.gw_id)
+                .outerjoin(sa, and_(sa.gw_id == kam.gw_id, sa.source == "spam"))
+                .where(kam.source == "kam", kam.at >= since, Message.direction == "in"))
+
+    names = ("total", "errors", "over", "added", "removed")
+    counts = session.execute(pairs(*(func.count().filter(c) for c in (
+        both, kam.result == "error", and_(both, before), added, removed)))).one()
+    out: dict[str, Any] = {"days": days, "line": line, **dict(zip(names, counts, strict=True))}
+    out["recent"] = [
+        {"gw_id": g, "at": at, "kind": "added" if k + s >= line else "removed", "sa": s, "kam": k}
+        for g, at, s, k in session.execute(pairs(kam.gw_id, kam.at, sa.score, kam.score)
+                                           .where(or_(added, removed)).order_by(kam.id.desc()).limit(limit))]
     return out
 
 
