@@ -25,6 +25,8 @@ STATUS_UNITS = (
     "mkmg-rejects.timer",
     "mkmg-freshclam.timer",
     "mkmg-spamrules.timer",
+    "mkmg-backup.timer",
+    "mkmg-report.timer",
     "postgresql",
 )
 LOG_UNITS = (
@@ -40,6 +42,8 @@ LOG_UNITS = (
     "mkmg-freshclam",
     "mkmg-rejects",
     "mkmg-spamrules",
+    "mkmg-backup",
+    "mkmg-report",
 )
 _SAFE_TEXT = re.compile(r"^[A-Za-z0-9@._+\-]{1,320}$")
 

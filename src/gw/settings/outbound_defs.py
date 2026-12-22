@@ -54,11 +54,57 @@ OUTBOUND_DEFS = [
     SettingDef(
         key="notify.admin_address",
         label="Administrator address for notices",
-        hint="Where rule notices addressed to the administrator go (for example the outbound virus rule). "
-        "Empty: such notices are not sent.",
+        hint="Where the daily report, the result of a backup and rule notices addressed to the administrator "
+        "go (for example the outbound virus rule). Empty: none of them is sent.",
         type=str,
         default="",
         validate=v.email_or_empty,
+    ),
+    SettingDef(
+        key="notify.mail_from",
+        label="Sender of mail to the administrator",
+        hint="Address the daily report and the backup messages come from. Empty: as for the quarantine "
+        "report.",
+        type=str,
+        default="",
+        validate=v.email_or_empty,
+    ),
+    SettingDef(
+        key="notify.daily_report",
+        label="Daily report to the administrator",
+        hint="Mail of the previous day, the queue, the quarantine and the state of the server; what needs "
+        "attention comes first (stopped services, a long queue, a full disk, failed updates and backups).",
+        type=str,
+        default="on",
+        choices=("on", "off"),
+    ),
+    SettingDef(
+        key="notify.report_hour",
+        label="Hour of the daily report",
+        hint="0 to 23, in the time zone for rules. The report is sent within a few minutes after this hour; "
+        "if it could not be sent, it is tried again every hour.",
+        type=int,
+        default=7,
+        min=0,
+        max=23,
+    ),
+    SettingDef(
+        key="notify.disk_percent",
+        label="Report a disk that is full by",
+        hint="The daily report says that a disk needs attention when this much of it is used.",
+        type=int,
+        default=90,
+        unit="%",
+        min=1,
+        max=100,
+    ),
+    SettingDef(
+        key="notify.backup",
+        label="Mail about backups",
+        hint="Send the result of every backup, only of a failed one, or none.",
+        type=str,
+        default="error",
+        choices=("always", "error", "never"),
     ),
     SettingDef(
         key="mail.transports",

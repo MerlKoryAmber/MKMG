@@ -32,6 +32,7 @@ FLASH = {
     "imported": "Rules imported.",
     "added": "Added.",
     "password": "Password changed.",
+    "report": "The report is sent to the administrator.",
 }
 
 

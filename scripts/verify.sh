@@ -37,6 +37,8 @@ ORIG_DNSBL=$(setting dnsbl.sites); ORIG_DNSBL_T=$(setting dnsbl.threshold); ORIG
 ORIG_KAM=$(setting kam.mode); ORIG_KAM_SCORES=$(setting kam.scores); ORIG_KAM_T=$(setting kam.timeout_seconds)
 ORIG_DMARC=$(setting dmarc.check); ORIG_SPF_ACT=$(setting spf.fail_action)
 ORIG_MODEL_SHADOW=$(setting model.shadow); ORIG_MODEL_PATH=$(setting model.path)
+ORIG_ADMIN=$(setting notify.admin_address); ORIG_HOUR=$(setting notify.report_hour); ORIG_BK_MAIL=$(setting notify.backup)
+ORIG_DAILY=$(setting notify.daily_report); REPORT_DAY=$(cat /var/lib/mkmg/report-day 2>/dev/null)
 ORIG_LEARN=$(setting learn.enabled); ORIG_LEARN_NETS=$(setting learn.networks); LEARN_PORT=$(setting learn.port)
 LEARN_MAXID=$(runuser -u mkmg -- psql -qtA -d mkmg -c "select coalesce(max(id), 0) from labels" 2>/dev/null)
 LEARN_MAXID=${LEARN_MAXID:-0}
@@ -106,6 +108,13 @@ cleanup() {
     [[ "$(setting dnsbl.sites)" == "$ORIG_DNSBL" && "$(setting dnsbl.threshold)" == "$ORIG_DNSBL_T" \
        && "$(setting dnsbl.mark_threshold)" == "$ORIG_DNSBL_M" ]] \
       || problems+=("dnsbl.sites / threshold / mark_threshold are not '$ORIG_DNSBL' / $ORIG_DNSBL_T / $ORIG_DNSBL_M")
+    $MKMG settings set notify.admin_address "$ORIG_ADMIN" --actor claude-verify >/dev/null 2>&1
+    $MKMG settings set notify.report_hour "$ORIG_HOUR" --actor claude-verify >/dev/null 2>&1
+    $MKMG settings set notify.backup "$ORIG_BK_MAIL" --actor claude-verify >/dev/null 2>&1
+    $MKMG settings set notify.daily_report "$ORIG_DAILY" --actor claude-verify >/dev/null 2>&1
+    if [[ -n "$REPORT_DAY" ]]; then echo "$REPORT_DAY" > /var/lib/mkmg/report-day; else rm -f /var/lib/mkmg/report-day; fi
+    [[ "$(setting notify.admin_address)" == "$ORIG_ADMIN" && "$(setting notify.report_hour)" == "$ORIG_HOUR" ]] \
+      || problems+=("notify.admin_address / report_hour are not '$ORIG_ADMIN' / $ORIG_HOUR")
     $MKMG settings set spf.fail_action "$ORIG_SPF_ACT" --actor claude-verify >/dev/null 2>&1
     $MKMG settings set dmarc.check "$ORIG_DMARC" --actor claude-verify >/dev/null 2>&1
     [[ "$(setting spf.fail_action)" == "$ORIG_SPF_ACT" && "$(setting dmarc.check)" == "$ORIG_DMARC" ]] \
@@ -1007,6 +1016,21 @@ out=$($MKMG backup run --dir "$BK" --keep-days 1 2>&1) && b=$(ls -d "$BK"/mkmg-*
   && $MKMG backup check "$b" >/dev/null && [[ "$(stat -c %a "$BK")" == "700" && "$(stat -c %a "$b/db.dump")" == "600" ]] \
   && ok "backup written and checked (700/600): $(cut -c1-90 <<<"$out")" || bad "backup: $out"
 rm -rf "$BK"
+# ADR-0027: mail to the administrator (the sink takes it)
+systemctl is-enabled --quiet mkmg-report.timer && systemctl is-active --quiet mkmg-report.timer \
+  && ok "mkmg-report.timer enabled and active" || bad "mkmg-report.timer not active"
+rm -f /var/lib/mkmg/report-day
+for kv in "notify.admin_address=$NONCE-adm@example.org" notify.report_hour=0 notify.daily_report=on notify.backup=error; do
+  $MKMG settings set "${kv%%=*}" "${kv#*=}" --actor claude-verify >/dev/null
+done
+systemctl start mkmg-report.service && f=$(sink_file "$NONCE-adm@example.org") && grep -q '^Auto-Submitted: auto-generated' "$f" \
+  && ok "daily report in the sink: $(journalctl -u mkmg-report.service -n 20 -o cat --no-pager | grep '^daily report' | tail -1)" || bad "no daily report to the administrator"
+systemctl start mkmg-report.service && [[ $(grep -rl -- "$NONCE-adm@example.org" "$SINK" | wc -l) -eq 1 ]] \
+  && ok "the report goes once a day" || bad "a second report on the same day"
+$MKMG settings set notify.admin_address "$NONCE-bkp@example.org" --actor claude-verify >/dev/null
+out=$($MKMG backup run --dir /proc/claude-verify-none --keep-days 1 2>&1); rc=$?
+f=$(sink_file "$NONCE-bkp@example.org"); [[ $rc -eq 1 && -n "$f" ]] \
+  && ok "a failed backup: exit 1 and a mail to the administrator" || bad "failed backup: exit $rc, mail '$f': $out"
 labels=$(for d in quarantine metrics model tls requests; do stat -c %C "/var/lib/mkmg/$d" | cut -d: -f3; done | sort -u)
 [[ "$labels" == "mkmg_var_lib_t" ]] && semodule -l | grep -qw mkmg \
   && ok "SELinux: module mkmg, quarantine/metrics/model/tls/requests labelled mkmg_var_lib_t" || bad "SELinux label or module: $labels"

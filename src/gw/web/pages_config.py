@@ -10,9 +10,10 @@ from typing import Any
 
 from fastapi import APIRouter, Request
 
-from gw import rootreq
+from gw import admin_mail, rootreq
 from gw.i18n import N_, tr
 from gw.mail import dkim_sign, dnsbl_catalog, retention
+from gw.rules.store import _audit
 from gw.settings import REGISTRY, SettingError, SettingsService
 from gw.settings.validators import items
 from gw.web import labels, pages_kam, pages_model, setting_forms
@@ -34,6 +35,11 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                     "rules.timezone",
                     "notify.language",
                     "notify.admin_address",
+                    "notify.mail_from",
+                    "notify.daily_report",
+                    "notify.report_hour",
+                    "notify.disk_percent",
+                    "notify.backup",
                     "check.timeout_seconds",
                     "tracking.subject",
                     "tracking.subject_days",
@@ -177,6 +183,9 @@ CHOICE_LABELS = {
     "reject": "Reject",
     "tag": "Only mark (header)",
     "daily": "Daily",
+    "always": "Always",
+    "error": "Only when it failed",
+    "never": "Never",
 }
 PATHS = {
     "system": "/config",
@@ -221,6 +230,7 @@ def _page(
     grid_post: dict | None = None,
     days: int = 7,
     ask: dict | None = None,
+    problem: str = "",
 ):
     title, tabs, _apply = PAGES[page]
     tab_keys = {t: (label, keys) for t, label, keys in tabs}
@@ -275,7 +285,8 @@ def _page(
         domains=domains,
         dkim=dkim,
         grids=grids,
-        error=tr("Nothing was saved: correct the marked fields.", p.language) if errors or grid_error else "",
+        error=(tr("Nothing was saved: correct the marked fields.", p.language) if errors or grid_error
+               else problem),
     )
 
 
@@ -337,6 +348,27 @@ async def dkim_keygen(request: Request):
         selector, bits = svc.get("dkim.selector"), svc.get("dkim.key_bits")
     rootreq.submit(w.data_dir, "dkim-keygen", {"selector": selector, "bits": bits}, actor(p))
     return back("/config/mailproxy?tab=dkim&ok=requested")
+
+
+@router.post("/config/report/send")
+async def report_send(request: Request):
+    """The daily report right now: the way to try the address (ADR-0027)."""
+    p = need(request, "edit_config")
+    await form(request, p)
+    w = web(request)
+    with w.factory() as session:
+        address = SettingsService(session).get("notify.admin_address")
+        problem = "" if address else tr("Set the administrator address first.", p.language)
+        if address:
+            try:
+                admin_mail.send_report(session, w.run, w.sendmail, mailer=w.extra.get("sendmail_run"))
+                _audit(session, actor(p), "report.send", address, None, None)
+                session.commit()
+            except admin_mail.NotSent as exc:
+                problem = tr("The report is not sent: %(error)s", p.language) % {"error": exc}
+    if problem:
+        return _page(request, p, "system", "options", status=400, problem=problem)
+    return back("/config?tab=options&ok=report")
 
 
 def _route(page: str):

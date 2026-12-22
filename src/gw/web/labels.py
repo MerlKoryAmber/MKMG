@@ -26,6 +26,7 @@ def audit_action(code: str, lang: str) -> str:
         "rule.delete": tr("Rule deleted", lang),
         "rule.order": tr("Order of rules changed", lang),
         "model.forget": tr("Model labels deleted", lang),
+        "report.send": tr("Daily report sent by hand", lang),
         "group.set": tr("Object group saved", lang),
         "group.delete": tr("Object group deleted", lang),
         "setting.set": tr("Setting changed", lang),
