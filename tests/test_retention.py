@@ -301,6 +301,17 @@ def test_a_shorter_queue_lifetime_is_asked_about_too(client, session):
     assert save(client, "queue.lifetime_days", "20", tab="mailproxy").status_code == 303  # two of 20 cover it
 
 
+def test_a_shorter_queue_lifetime_deletes_actions_too(client, session):
+    s = SettingsService(session)
+    s.set(retention.ACTIONS, 7, "test")
+    s.set("queue.lifetime_days", 30, "test")
+    act(session, "gw-1", 40)
+    r = save(client, "queue.lifetime_days", "5", tab="mailproxy")
+    assert r.status_code == 200 and "Records of actions to be deleted at the next daily maintenance: 1." in r.text
+    assert "Records of messages to be deleted" not in r.text
+    assert save(client, "queue.lifetime_days", "5", tab="mailproxy", confirmed="5").status_code == 303
+
+
 def test_nothing_to_ask(client, session):
     add(session, "gw-1", 60)
     add(session, "gw-very-old", 500)

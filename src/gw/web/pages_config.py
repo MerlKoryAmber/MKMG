@@ -289,13 +289,11 @@ def _catalog(svc: SettingsService, lang: str) -> list[dict[str, Any]]:
 def _shorter_term(session, posted: dict[str, str], data: dict, lang: str) -> dict[str, Any] | None:
     """A shorter term deletes records for good: say how many and ask (ADR-0026). The queue lifetime counts
     too: no record goes before two of them."""
-    of_messages = N_("Records of messages to be deleted at the next daily maintenance: %(num)d.")
-    for key, records, question in (
-        (retention.MESSAGES, retention.MESSAGES, of_messages),
-        ("queue.lifetime_days", retention.MESSAGES, of_messages),
-        (retention.ACTIONS, retention.ACTIONS,
-         N_("Records of actions to be deleted at the next daily maintenance: %(num)d.")),
-    ):
+    questions = {
+        retention.MESSAGES: N_("Records of messages to be deleted at the next daily maintenance: %(num)d."),
+        retention.ACTIONS: N_("Records of actions to be deleted at the next daily maintenance: %(num)d."),
+    }
+    for key in (*questions, "queue.lifetime_days"):
         if key not in posted:
             continue
         try:
@@ -304,10 +302,14 @@ def _shorter_term(session, posted: dict[str, str], data: dict, lang: str) -> dic
             continue  # the registry refuses it when saving
         if data.get("confirmed") == str(value):
             continue
-        n = retention.count(session, records, **{"days" if key == records else "lifetime": value})
-        if n > retention.count(session, records):
+        text = []
+        for records in ([key] if key in questions else questions):
+            n = retention.count(session, records, **{"days" if key in questions else "lifetime": value})
+            if n > retention.count(session, records):
+                text.append(tr(questions[records], lang) % {"num": n})
+        if text:
             return {"key": key, "value": value, "label": tr(REGISTRY[key].label, lang),
-                    "text": tr(question, lang) % {"num": n}}
+                    "text": " ".join(text)}
     return None
 
 
