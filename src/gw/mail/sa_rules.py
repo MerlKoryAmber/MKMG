@@ -148,12 +148,12 @@ class Store:
         return place
 
     def prepare_site(self, place: Path | None = None, ours: bool = True) -> Path:
-        """Site folder of the KAM instance: the plugins of the main one and, with ``ours``, our settings."""
+        """Site folder of the KAM instance: the plugins of the main one and, with ``ours``, its settings."""
         place = place or self.kam_site
         place.mkdir(parents=True, exist_ok=True)
         want = {p.name: p for p in self.site.glob("*.pre")}
         if ours:
-            want["mkmg.cf"] = self.site / "mkmg.cf"
+            want |= {p.name: p for p in self.site.glob("*.cf")}  # the same settings, or the difference lies
         for old in place.iterdir():
             if old.is_symlink():
                 old.unlink()
