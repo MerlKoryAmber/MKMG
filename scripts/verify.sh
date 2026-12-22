@@ -208,6 +208,9 @@ if path == "EXE":  # a message with a (harmless, truncated) Windows executable a
 elif path == "EICAR":  # assembled here: the repository never stores the EICAR string
     data = (b"Subject: claude-verify EICAR\r\nFrom: <" + sender.encode() + b">\r\n\r\n"
             + b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*\r\n")
+elif path == "BADNAME":  # Python's email raises on this name; it used to be a retry until the queue lifetime
+    data = (b"Subject: claude-verify name\r\nFrom: <" + sender.encode() + b">\r\nMIME-Version: 1.0\r\n"
+            b"Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename*=idna''%ff%ff\r\n\r\nx\r\n")
 elif path.startswith("ARC-"):  # ADR-0023: archives built here
     import base64, io, zipfile
     out = io.BytesIO()
@@ -345,6 +348,11 @@ r=$(send_file 127.0.0.1 "$FROM" "$RCPT" ARC-EICAR "$NONCE-arcvirus"); [[ "$r" ==
 for _ in $(seq 1 60); do [[ $(q_items virus held) -ge 2 ]] && break; sleep 1; done
 [[ $(q_items virus held) -eq 2 ]] && ok "EICAR in an LZMA zip: virus quarantine" || bad "EICAR in an LZMA zip: virus quarantine $(q_items virus held)"
 grep -rlq -- "$NONCE-arcvirus" "$SINK" && bad "EICAR in an LZMA zip reached the sink" || ok "EICAR in an LZMA zip not delivered"
+
+r=$(send_file 127.0.0.1 "$FROM" "$RCPT" BADNAME "$NONCE-badname"); [[ "$r" == "250 250" ]] || bad "unreadable attachment name: $r"
+for _ in $(seq 1 60); do [[ $(q_items attachment held) -ge 3 ]] && break; sleep 1; done
+[[ $(q_items attachment held) -eq 3 && $(in_queue "$NONCE") -eq 0 ]] && ok "unreadable attachment name: quarantined, not waiting in the queue" \
+  || bad "unreadable attachment name: held $(q_items attachment held), in queue $(in_queue "$NONCE")"
 
 echo "== stage 4: spam quarantine and release (thresholds 0 for one message from an outside address)"
 $MKMG settings set spam.threshold_low 0 --actor claude-verify >/dev/null && $MKMG settings set spam.threshold_mid 0 --actor claude-verify >/dev/null \
@@ -521,10 +529,10 @@ grep -q '"state": "rejected"' "/var/lib/mkmg/requests-done/$FRID.json" 2>/dev/nu
 rm -f "/var/lib/mkmg/requests/$FRID.json" "/var/lib/mkmg/requests-done/$FRID.json"
 rm -f "$CJ" "$CJA"
 
-echo "== count: sink 15 (1b: 4, .exe, 3 archives, 2 released spam, report, DKIM, DNSBL verdict, 2 after recovery); blocked 1 (+1 web rule); held 4; queue 0"
+echo "== count: sink 15 (1b: 4, .exe, 3 archives, 2 released spam, report, DKIM, DNSBL verdict, 2 after recovery); blocked 1 (+1 web rule); held 5; queue 0"
 n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 15 ]] && ok "sink has 15 of 15" || bad "sink has $n of 15"
 [[ $(hits "Spam high") -eq 1 ]] && ok "blocked 1" || bad "blocked $(hits "Spam high")"
-held=$(( $(q_items virus held) + $(q_items attachment held) )); [[ "$held" -eq 4 ]] && ok "quarantine held 4" || bad "quarantine held $held"
+held=$(( $(q_items virus held) + $(q_items attachment held) )); [[ "$held" -eq 5 ]] && ok "quarantine held 5" || bad "quarantine held $held"
 q=$(in_queue "$NONCE"); [[ "$q" -eq 0 ]] && ok "queue: 0 test messages" || bad "queue: $q test messages"
 
 echo "== stage 6: outbound — DKIM, disclaimer, notify, routes, rate limit (all to the sink)"
