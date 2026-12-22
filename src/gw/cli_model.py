@@ -5,6 +5,7 @@ Everything here also has a place in the web (Spam Detector → Model); the root 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 from pathlib import Path
 
@@ -142,8 +143,9 @@ def cmd_learn(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
     except Exception as exc:  # noqa: BLE001 — Postfix keeps the sample and retries
         syslog.syslog(f"mkmg-learn queue_id={args.queue_id} result=defer reason={type(exc).__name__}")
         return 75
-    syslog.syslog(f"mkmg-learn queue_id={args.queue_id} client={args.client} result=learnt "
-                  f"label={label} spam")
+    with contextlib.suppress(Exception):  # learnt already: a retry would add the label again
+        syslog.syslog(f"mkmg-learn queue_id={args.queue_id} client={args.client} result=learnt "
+                      f"label={label} spam")
     return 0
 
 

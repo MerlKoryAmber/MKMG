@@ -1,6 +1,6 @@
 """Mail commands of ``mkmg`` (stage 1b).
 
-    mkmg filter --direction in|out --queue-id ID [--client IP] -f SENDER -- RCPT...   (run by Postfix)
+    mkmg filter --direction in|out --queue-id ID [--client IP] --sender=ADDR -- RCPT...   (run by Postfix)
     mkmg policy                                                                       (systemd service)
     mkmg postfix render | apply
     mkmg trace GW_ID
@@ -239,7 +239,7 @@ def add_parsers(sub) -> None:
     f.add_argument("--direction", required=True, choices=("in", "out"))
     f.add_argument("--queue-id", required=True)
     f.add_argument("--client", default="")
-    f.add_argument("-f", dest="sender", required=True)
+    f.add_argument("-f", "--sender", dest="sender", required=True)  # -f: master.cf before 0.8.0
     f.add_argument("recipients", nargs="+")
     f.set_defaults(func=cmd_filter)
 

@@ -15,6 +15,7 @@ The message is never lost and never silently dropped (PLAN.md §1.2 п. 4).
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import signal
@@ -124,7 +125,16 @@ def _syslog(text: str) -> None:
     import syslog  # POSIX only; imported here so unit tests run anywhere
 
     syslog.openlog("mkmg-filter", syslog.LOG_PID, syslog.LOG_MAIL)
-    syslog.syslog(syslog.LOG_INFO, text)
+    # addresses come from outside: syslog refuses a NUL and bytes that are not UTF-8
+    syslog.syslog(syslog.LOG_INFO, text.encode("utf-8", "backslashreplace").decode().replace("\0", "\\0"))
+
+
+def _say(emit, text) -> None:
+    """A journal that fails changes nothing: a delivered message stays delivered, a deferred one deferred.
+
+    ``text``: a string, or a function that makes it (then its errors change nothing either)."""
+    with contextlib.suppress(Exception, FilterTimeout):
+        emit(text() if callable(text) else text)
 
 
 def _no_vault() -> Vault:
@@ -154,9 +164,10 @@ def run(session_factory, env: Envelope, raw: bytes, sendmail: str = SENDMAIL, em
 
 def _run(session_factory, env: Envelope, raw: bytes, sendmail, emit, services, vault) -> int:
     if env.direction not in PORT_BY_DIRECTION or not env.recipients:
-        emit(f"queue_id={env.queue_id} result=defer reason=bad invocation")
+        _say(emit, f"queue_id={env.queue_id} result=defer reason=bad invocation")
         return EX_TEMPFAIL
     gw_id = None
+    finished = False
     try:
         with session_factory() as session:
             gw_id = record(session, env, len(raw))
@@ -169,22 +180,28 @@ def _run(session_factory, env: Envelope, raw: bytes, sendmail, emit, services, v
             done = dispatch.dispatch(session, gw_id, env, raw, results,
                                      lambda body, rcpts: reinject(body, env, sendmail, rcpts), vault,
                                      sendmail)
+            watchdog.disarm()  # every copy is handed over and recorded: nothing left worth interrupting
             set_outcome(session, gw_id, done.outcome)
-        watchdog.disarm()
+            finished = True
     except (Exception, FilterTimeout) as exc:  # noqa: BLE001 — any failure must defer, never lose the message
         watchdog.disarm()
-        emit(f"gw_id={gw_id or '-'} queue_id={env.queue_id} direction={env.direction} result=defer "
-             f"reason={type(exc).__name__}: {str(exc)[:200]}")
-        if gw_id is not None:
-            try:
-                with session_factory() as session:
-                    set_outcome(session, gw_id, "deferred")
-            except (Exception, FilterTimeout):  # noqa: BLE001, S110 — the DB may be the thing that failed
-                pass
-        return EX_TEMPFAIL
-    summary = " ".join(f"{r.source}={r.result}" + (f"/{r.score:.1f}" if r.score is not None else "")
-                       for r in results)
-    outcome = f"{done.outcome} ({done.summary})"
-    emit(f"gw_id={gw_id} queue_id={env.queue_id} direction={env.direction} client={env.client_ip or '-'} "
-         f"from=<{env.sender}> rcpt={len(env.recipients)} size={len(raw)} {summary} result={outcome}")
+        if not finished:  # otherwise only closing the session failed: a retry would send a second copy
+            _say(emit, f"gw_id={gw_id or '-'} queue_id={env.queue_id} direction={env.direction} result=defer "
+                       f"reason={type(exc).__name__}: {str(exc)[:200]}")
+            if gw_id is not None:
+                try:
+                    with session_factory() as session:
+                        set_outcome(session, gw_id, "deferred")
+                except (Exception, FilterTimeout):  # noqa: BLE001, S110 — the DB may be the thing that failed
+                    pass
+            return EX_TEMPFAIL
+
+    def line() -> str:
+        summary = " ".join(f"{r.source}={r.result}" + (f"/{r.score:.1f}" if r.score is not None else "")
+                           for r in results)
+        return (f"gw_id={gw_id} queue_id={env.queue_id} direction={env.direction} "
+                f"client={env.client_ip or '-'} from=<{env.sender}> rcpt={len(env.recipients)} "
+                f"size={len(raw)} {summary} result={done.outcome} ({done.summary})")
+
+    _say(emit, line)
     return EX_OK
