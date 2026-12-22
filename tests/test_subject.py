@@ -100,7 +100,7 @@ def test_no_text_of_a_stranger_is_refused_by_the_database(tmp_path, monkeypatch,
     engine.dispose()
 
 
-@pytest.mark.parametrize("bad", ["sender", "recipient"])
+@pytest.mark.parametrize("bad", ["sender", "all", "first", "last"])
 def test_an_address_the_database_cannot_keep_is_deferred_never_altered(tmp_path, monkeypatch, vault, bad):
     """Kept as "iv?@…" and read back, two recipients became one wrong address and the run said "delivered"."""
     import gc
@@ -108,6 +108,7 @@ def test_an_address_the_database_cannot_keep_is_deferred_never_altered(tmp_path,
     from gw.db import make_session_factory
     from gw.db.models import Base
     from gw.mail import checks
+    from gw.mail import filter as mfilter
 
     engine = make_engine(f"sqlite:///{tmp_path / 'a.db'}")
     Base.metadata.create_all(engine)
@@ -115,9 +116,11 @@ def test_an_address_the_database_cannot_keep_is_deferred_never_altered(tmp_path,
     real = checks.run_checks
     monkeypatch.setattr(checks, "run_checks", lambda *a, **k: (gc.collect(), real(*a, **k))[1])
     raw_ = ("iv\udcff@example.org", "iv\udcfe@example.org")
-    e = env(sender=raw_[0]) if bad == "sender" else env(*raw_)
-    rc, sm = run(factory, monkeypatch, vault, raw(b"x"), e)
-    assert rc == 75 and not sm.calls
+    e = {"sender": env(sender=raw_[0]), "all": env(*raw_), "first": env(raw_[0], "u@example.org"),
+         "last": env("u@example.org", raw_[0])}[bad]
+    lines = []
+    rc = mfilter.run(factory, e, raw(b"x"), sendmail="/nowhere", emit=lines.append, vault=lambda: vault)
+    assert rc == 75 and "address is not UTF-8" in lines[0]
     rc, sm = run(factory, monkeypatch, vault, raw(b"x"), env("иван@example.org", "u@example.org"))
     assert rc == 0 and sm.rcpts() == [["иван@example.org", "u@example.org"]]
     engine.dispose()
