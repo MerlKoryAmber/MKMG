@@ -336,7 +336,76 @@ def test_alarm_near_the_end_never_leaves_the_run(where, starter, factory, monkey
                                  if where == "success line" else down,
                                  spamassassin=lambda r, t, m: scanners.Result("spam", "scored", 0.0)),
         vault=lambda: vault)
-    assert rc == mfilter.EX_TEMPFAIL
+    assert rc == (mfilter.EX_OK if where == "success line" else mfilter.EX_TEMPFAIL)
+
+
+def _deliver(factory, monkeypatch, vault, **kw):
+    sent = []
+
+    def sendmail(*a, **k):
+        sent.append(a)
+        return type("R", (), {"returncode": 0, "stderr": b""})()
+
+    monkeypatch.setattr(mfilter.subprocess, "run", sendmail)
+    rc = mfilter.run(
+        factory, env("u@example.local"), b"Subject: claude exit\n\nhi\n",
+        services=checks.Services(clamav=lambda r, t: scanners.Result("antivirus", "clean"),
+                                 spamassassin=lambda r, t, m: scanners.Result("spam", "scored", 0.0)),
+        vault=lambda: vault, **{"emit": lambda _: None, **kw})
+    return rc, len(sent)
+
+
+def test_a_failing_journal_changes_nothing(starter, factory, monkeypatch, vault):
+    def broken(_text):
+        raise OSError("no syslog")
+
+    assert _deliver(factory, monkeypatch, vault, emit=broken) == (mfilter.EX_OK, 1)
+    with factory() as s:
+        assert s.scalars(select(Message.outcome)).one() == "delivered"
+
+
+def test_a_failure_after_the_outcome_is_recorded_is_no_retry(starter, factory, monkeypatch, vault):
+    class Closing:
+        def __init__(self):
+            self.cm = factory()
+
+        def __enter__(self):
+            return self.cm.__enter__()
+
+        def __exit__(self, *exc):
+            self.cm.__exit__(*exc)
+            raise OSError("connection lost on close")
+
+    assert _deliver(Closing, monkeypatch, vault) == (mfilter.EX_OK, 1)
+
+
+@pytest.mark.parametrize("argv", [
+    ["filter"], ["filter", "--no-such"], ["filter", "--direction", "in", "--queue-id", "Q", "-f", "-a@example.org", "--", "u"],
+    ["learn", "--no-such"], ["filter", "--help"],
+])
+def test_a_command_run_by_postfix_only_ever_defers(argv, capsys):
+    from gw import cli
+
+    assert cli.main(argv) == 75
+
+
+def test_a_broken_bootstrap_file_defers(monkeypatch, capsys):
+    from gw import cli
+
+    monkeypatch.setenv("MKMG_WEB_PORT", "claude-bad")
+    args = ["filter", "--direction", "in", "--queue-id", "Q", "--sender=-a@example.org", "--", "u@example.local"]
+    assert cli.main(args) == 75 and cli.main(["learn"]) == 75
+    assert cli.build_parser().parse_args(args).sender == "-a@example.org"
+    assert cli.main(["settings", "list"]) == 2  # other commands still say what is wrong
+
+
+def test_every_pipe_keeps_the_message_when_the_command_fails(session):
+    ms = postfix.MailSettings.from_service(SettingsService(session))
+    master = postfix.render(ms, "gw.example.local")["master.cf"]
+    services = [s for s in master.replace("\n  ", " ").splitlines() if " pipe " in s]
+    assert sorted(s.split()[0] for s in services) == ["mkmg-in", "mkmg-learn", "mkmg-out"]
+    assert all("-o soft_bounce=yes" in s for s in services)
+    assert sum("--sender=${sender} -- ${recipient}" in s for s in services) == 2
 
 
 def test_alarm_is_off_once_the_outcome_is_recorded(starter, factory, monkeypatch, vault):

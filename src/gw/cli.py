@@ -147,8 +147,29 @@ def _reexec_as_service_user(argv: list[str], args: argparse.Namespace) -> int:
                           input=stdin, check=False).returncode
 
 
+# Run by Postfix pipe(8): there any exit code it does not know is a bounce, so every failure is "try later".
+PIPE_COMMANDS = ("filter", "learn")
+EX_TEMPFAIL = 75
+
+
+def _pipe_main(argv: list[str]) -> int:
+    try:
+        args = build_parser().parse_args(argv)
+        return args.func(config.load_for_cli(), args)
+    except BaseException as exc:  # noqa: BLE001 — argparse leaves with SystemExit, a bad mkmg.env with ValueError
+        try:
+            from gw.mail.filter import _syslog
+
+            _syslog(f"command={argv[0]} result=defer reason={type(exc).__name__}: {str(exc)[:200]}")
+        except Exception:  # noqa: BLE001, S110 — the code matters more than the line
+            pass
+        return EX_TEMPFAIL
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in PIPE_COMMANDS:
+        return _pipe_main(argv)
     args = build_parser().parse_args(argv)
     if args.cmd in DB_COMMANDS and cli_mail._is_root():
         return _reexec_as_service_user(argv, args)

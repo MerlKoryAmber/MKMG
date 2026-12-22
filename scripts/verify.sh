@@ -225,6 +225,9 @@ actions() { sqlv "select count(*) from actions_log l join messages m using (gw_i
 echo "== listeners"
 for p in 25 26 10040 8600 8006 2526 5353 3310 783; do ss -Hltn "sport = :$p" | grep -q . && ok "port $p listening" || bad "port $p not listening"; done
 
+sb=$(postconf -P 2>/dev/null | awk '$1 ~ /^mkmg-(in|out|learn)\/unix\/soft_bounce$/ && $3 == "yes"' | wc -l)
+[[ "$sb" -eq 3 ]] && ok "all 3 pipes to mkmg keep the message when the command fails (soft_bounce)" || bad "soft_bounce on $sb of 3 pipes"
+
 echo "== inbound to an existing mailbox → sink, X-MKMG-ID, DB direction=in"
 r=$(smtp 25 "$FROM" "$RCPT" "$NONCE-in"); [[ "$r" == "250 250" ]] && ok "accepted ($r)" || bad "inbound: $r"
 if f=$(sink_file "$NONCE-in"); then
