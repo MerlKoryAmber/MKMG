@@ -46,7 +46,7 @@ def reject_kind(code: str, lang: str) -> str:
         "limit": tr("Too many connections or messages", lang),
         "greeting": tr("Client broke the SMTP rules at the greeting", lang),
         "spf": tr("SPF: the client may not send for this domain", lang),
-        "unavailable": tr("A check could not be made (database, mailbox list, SPF)", lang),
+        "unavailable": tr("Check not possible (database, mailbox list, SPF)", lang),
         "no_mailbox": tr("No such mailbox", lang),
         "not_yet": tr("Mailbox not in the list yet", lang),
         "sender_domain": tr("Sender domain does not exist", lang),

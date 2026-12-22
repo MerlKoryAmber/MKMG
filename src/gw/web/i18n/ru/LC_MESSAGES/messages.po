@@ -3478,7 +3478,7 @@ msgstr "архивов нет"
 msgid "10.0.0.5 or 10.0.0."
 msgstr "10.0.0.5 или 10.0.0."
 
-msgid "A check could not be made (database, mailbox list, SPF)"
+msgid "Check not possible (database, mailbox list, SPF)"
 msgstr "Проверка не удалась (база, список ящиков, SPF)"
 
 msgid "Blocklists"

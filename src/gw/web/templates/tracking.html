@@ -27,7 +27,7 @@
   {% for r in rows %}
   {% set key = r.gw_id or ("r" ~ r.reject_id) %}
   <tr class="row-link{% if (opened and opened.gw_id == r.gw_id) or (refused and r.reject_id == refused.id) %} selected{% endif %}" data-href="/tracking?{{ base_query }}{% if base_query %}&amp;{% endif %}open={{ key }}#log"><td>{{ when(r.at, True) }}</td><td>{{ direction(r.direction) }}</td><td>{{ r.sender or "<>" }}</td><td>{{ r.recipient }}</td>
-    <td>{{ status(r.status) }}{% if r.kind %} <span class="muted">{{ why[r.kind] }}</span>{% endif %}</td><td>{{ r.size or "" }}</td><td>{% if r.gw_id %}<a class="mono" href="/tracking/{{ r.gw_id }}">{{ r.gw_id }}</a>{% else %}<span class="muted">{{ _("not accepted") }}</span>{% endif %}</td></tr>
+    <td class="result">{{ status(r.status) }}{% if r.kind %}<div class="muted">{{ why[r.kind] }}</div>{% endif %}</td><td>{{ r.size or "" }}</td><td>{% if r.gw_id %}<a class="mono" href="/tracking/{{ r.gw_id }}">{{ r.gw_id }}</a>{% else %}<span class="muted">{{ _("not accepted") }}</span>{% endif %}</td></tr>
   {% else %}<tr><td colspan="7" class="muted">{{ _("Nothing found.") }}</td></tr>{% endfor %}
   </tbody>
 </table>

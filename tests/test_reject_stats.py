@@ -172,7 +172,7 @@ def test_tracking_filters(engine, session, vault, tmp_path):
     assert seen("reason=spf") == {"spf"} and seen("reason=spf&status=delivered") == set()
     assert seen("reason=nonsense&direction=nonsense") == {"spf", "box", "ok"}
     assert seen("direction=in") == {"spf", "box", "ok"} and seen("direction=out") == set()
-    assert "SPF: the client may not send for this domain</span>" in client.get("/tracking").text
+    assert "SPF: the client may not send for this domain</div>" in client.get("/tracking").text
 
 
 def test_a_role_without_tracking_gets_no_links(engine, session, vault, tmp_path, monkeypatch):
