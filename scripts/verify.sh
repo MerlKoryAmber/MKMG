@@ -637,7 +637,7 @@ async def main():
         await ws.send(json.dumps({"d": "claude-verify-term\r"}))
         await until(ws, "assword: ")
         await ws.send(json.dumps({"d": os.environ["TPW"] + "\r"}))
-        await until(ws, "$ ")
+        await until(ws, "claude-verify-term@")  # the prompt; its end may be coloured
         await ws.send(json.dumps({"d": "echo id=$(id -un) size=$(stty size) end; sleep 987 & exit\r"}))
         print(await until(ws, "size=33 111 end"))
         try:
