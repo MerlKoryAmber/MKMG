@@ -233,7 +233,10 @@ install -m 644 "$UNIT_DIR/mkmg-root.service" /etc/systemd/system/mkmg-root.servi
 install -m 644 "$UNIT_DIR/mkmg-root.path" /etc/systemd/system/mkmg-root.path
 install -m 644 "$UNIT_DIR/mkmg-spamd-kam.service" /etc/systemd/system/mkmg-spamd-kam.service  # started by `checks apply`
 # the package updates the rules without a check and without a way back: ours does it instead (uninstall unmasks)
-systemctl mask --now sa-update.timer >/dev/null 2>&1 || true
+if [[ "$(systemctl is-enabled sa-update.timer 2>/dev/null)" != masked ]]; then
+  touch /etc/mkmg/sa-update-timer-masked  # by us: uninstall and a rollback give it back
+  systemctl mask --now sa-update.timer >/dev/null 2>&1 || true
+fi
 systemctl daemon-reload
 for u in mkmg-unbound mkmg-clamd spamassassin; do systemctl enable --now "$u" >/dev/null 2>&1; done
 for u in "${CHANGED_SVC[@]}"; do systemctl restart "$u"; done
@@ -310,6 +313,13 @@ echo "health check failed for $VERSION" >&2
 journalctl -u mkmg-web -u mkmg-policy -n 30 --no-pager >&2 || true
 if [[ -n "$PREV" && "$PREV" != "$REL" && -x "$PREV/venv/bin/mkmg" ]]; then
   log "rolling back to $PREV"; ln -sfn "$PREV" "$PREFIX/current"; systemctl restart mkmg-web
+  if ! "$PREV/venv/bin/mkmg" spamrules --help >/dev/null 2>&1; then  # that release leaves the rules to the package
+    systemctl disable --now mkmg-spamrules.timer >/dev/null 2>&1 || true
+    if [[ -f /etc/mkmg/sa-update-timer-masked ]]; then
+      systemctl unmask sa-update.timer >/dev/null 2>&1; systemctl start sa-update.timer >/dev/null 2>&1 || true
+      rm -f /etc/mkmg/sa-update-timer-masked
+    fi
+  fi
   systemctl restart mkmg-console 2>/dev/null || true  # it may already run the new release
   # an older release may not have the policy command: Postfix then answers 451 (retry), mail waits
   systemctl restart mkmg-policy || true

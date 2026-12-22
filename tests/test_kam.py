@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import argparse
+import contextlib
 import json
 import os
 import shutil
+import subprocess
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -12,10 +15,12 @@ from pathlib import Path
 import pytest
 
 from console_support import add_users, csrf, login, make_client
+from gw import cli_mail, cli_ops, cli_spamrules
 from gw.db.models import Message, Verdict
 from gw.mail import checks, kam, sa_rules, services_conf
 from gw.mail.dispatch import _verdicts
 from gw.mail.scanners import CheckUnavailable, Result
+from gw.model import learn
 from gw.rules import objects
 from gw.rules.facts import Verdict as FV
 from gw.settings import SettingsService
@@ -29,8 +34,13 @@ MAIN = Result("spam", "scored", 3.0, "A,B")
 
 # --- the second scan ---------------------------------------------------------------------------------------
 def test_kam_score_is_the_difference_and_only_new_tests_are_named():
-    got = kam.ask(RAW, 5, 1000, lambda r, t, m: Result("spam", "scored", 5.5, "A,B,KAM_X,KAM_Y"))(MAIN)
-    assert (got.source, got.result, got.score, got.detail) == ("kam", "scored", 2.5, "KAM_X,KAM_Y")
+    def ask(score, tests):
+        got = kam.ask(RAW, 5, 1000, lambda r, t, m: Result("spam", "scored", score, tests), lambda: {"B", "C"})(MAIN)
+        return got.source, got.result, got.score, got.detail
+
+    assert ask(5.5, "A,B,KAM_X,KAM_Y") == ("kam", "scored", 2.5, "KAM_X,KAM_Y,B*")
+    assert ask(2.0, "A,B") == ("kam", "scored", -1.0, "B*")
+    assert ask(1.0, "A") == ("kam", "scored", 0.0, "-B")  # a list that did not answer lowers nothing
 
 
 def test_kam_failure_or_silence_is_a_verdict_never_an_exception():
@@ -60,7 +70,7 @@ def _with_kam(score=5.0, **kw):
 def test_kam_is_asked_only_when_it_is_on(session):
     asked = []
     sv = services()
-    sv.spamassassin_kam = lambda r, t, m: asked.append(1) or Result("spam", "scored", 1.0, "")
+    sv.spamassassin_kam = lambda r, t, m: asked.append(1) or Result("spam", "scored", 1.0, "TEST")
     assert "kam" not in {r.source for r in checks.run_checks(RAW, "out", None, _cfg(session), sv)}
     assert asked == []
     cfg = _cfg(session, kam__mode="shadow")
@@ -80,12 +90,25 @@ def test_shadow_changes_nothing_and_outbound_only_by_its_own_object(direction, a
     assert f.spam_score == total and objects.match_what(item, f) is matches
 
 
+def test_the_model_learns_without_kam_and_no_spam_check_means_no_kam(session, monkeypatch):
+    asked = []
+    sv = services()
+    sv.spamassassin_kam = lambda r, t, m: asked.append(1) or Result("spam", "scored", 9.0, "")
+    cfg = _cfg(session, kam__mode="on")
+    checks.run_checks(RAW, "in", None, replace(cfg, spam=False), sv)
+    learn.learn(session, RAW, sv)
+    assert asked == []
+
+
 def test_kam_error_never_matches_and_adds_nothing():
     f = replace(facts(), verdicts={"spam": FV("scored", 3.0), "kam": FV("error")})
     item = objects.prepare("what", "kam_score", {"min": -100}, lambda k: None)
     assert f.spam_score == 3.0 and not objects.match_what(item, f)
     with pytest.raises(objects.ObjectError):
         objects.prepare("what", "kam_score", {"min": "x"}, lambda k: None)
+    for bad in ("nan", "-inf"):
+        with pytest.raises(objects.ObjectError):
+            objects.prepare("what", "kam_score", {"min": bad}, lambda k: None)
 
 
 @pytest.mark.parametrize(("mode", "status"), [("shadow", "delivered"), ("on", "quarantined")])
@@ -113,6 +136,13 @@ def test_dmarc_rules_are_as_without_kam_unless_the_owner_sets_a_score():
     assert lines == ["score KAM_DMARC_REJECT 0", "score DMARC_PASS -0.001", "score KAM_X 1.5"]
     assert "score KAM_DMARC_REJECT 2" in services_conf.render_kam("on", "KAM_DMARC_REJECT=2", INDEX).splitlines()
     assert services_conf.render_kam("off", "KAM_X=1.5", INDEX) is None
+    both = services_conf.render_kam("on", "", INDEX, both="DMARC_PASS=-5")  # mkmg.cf sets it for both instances
+    assert "DMARC_PASS" not in both and "score KAM_DMARC_REJECT 0" in both
+
+
+def test_kam_waits_for_a_part_of_the_filter_limit_only(session):
+    cfg = _cfg(session, kam__timeout_seconds=120, filter__time_limit_seconds=60)
+    assert cfg.kam_timeout == 20
 
 
 # --- updates -----------------------------------------------------------------------------------------------
@@ -121,7 +151,7 @@ class FakeSA:
 
     def __init__(self):
         self.new = {"stock": "100", "kam": "200"}
-        self.lint_ok = True
+        self.lint_ok = self.perl_ok = True
         self.calls = []
 
     def __call__(self, cmd, **_kw):
@@ -131,6 +161,8 @@ class FakeSA:
             out = "SpamAssassin version 4.0.1\n"
         elif cmd[0] == "spamassassin":
             rc = 0 if self.lint_ok else 1
+        elif cmd[0] == "perl" and not self.perl_ok:
+            rc = 2
         elif cmd[0] == "perl":
             out = "A\t1\tstock rule\n" + ("KAM_X\t5\tnew rule\n" if Path(cmd[2]).name == "rules" else "")
         elif "--import" not in cmd:
@@ -214,6 +246,180 @@ def test_an_update_that_does_not_work_is_put_back(store, channel):
         store.update(channel, activate, by_hand=True)  # the button does
 
 
+@pytest.mark.parametrize("exc", [RuntimeError("database"), ValueError("json"), subprocess.TimeoutExpired("x", 1)])
+@pytest.mark.parametrize("channel", ["stock", "kam"])
+def test_any_failure_puts_the_old_version_back(store, channel, exc):
+    store.update("kam", lambda: None)
+    before = versions(store, channel)
+    store.run.new[channel] = "300"
+
+    def activate():
+        if versions(store, channel)[0] == "300":
+            raise exc
+
+    with pytest.raises(sa_rules.RulesError, match="is back"):
+        store.update(channel, activate)
+    st = store.state()[channel]
+    assert versions(store, channel) == before and st["held"] == "300" and st["pending"] is None and st["error"]
+
+
+class Killed(BaseException):
+    """The process is gone: nothing after it runs, not even the handlers of Exception."""
+
+
+@pytest.mark.parametrize("first", [False, True])
+@pytest.mark.parametrize("step", range(1, 9))
+def test_a_killed_update_is_undone_or_finished(store, monkeypatch, step, first):
+    channel = "kam"
+    if not first:
+        store.update("kam", lambda: None)
+        store.run.new["kam"] = "201"
+        store.update("kam", lambda: None)
+    old = versions(store, "kam")
+    store.run.new["kam"] = "300"
+    count, real = [0], os.rename
+
+    def tick():
+        count[0] += 1
+        if count[0] == step:
+            raise Killed
+
+    def rename(a, b):
+        tick()
+        real(a, b)
+        tick()
+
+    monkeypatch.setattr(sa_rules.os, "rename", rename)
+    done = False
+    try:
+        store.update(channel, tick)
+        done = True
+    except Killed:
+        pass
+    monkeypatch.setattr(sa_rules.os, "rename", real)
+    committed = done or store.state()["kam"].get("pending") is None
+    ran = []
+    text = store.recover("kam", lambda: ran.append(1))
+    if committed:
+        assert versions(store, "kam") == ("300", old[0]) and text is None
+    else:
+        assert versions(store, "kam") == old and "interrupted" in text and len(ran) == (0 if first else 1)
+    assert store.recover("kam", lambda: pytest.fail("again")) is None
+    assert not store.keep("kam").exists()
+    store.run.new["kam"] = "301"
+    store.update("kam", lambda: None)  # and the next update works
+    assert versions(store, "kam")[0] == "301"
+
+
+def test_kam_trouble_does_not_stop_the_stock_rules(store):
+    store.update("kam", lambda: None)
+    store.run.perl_ok = False
+    store.run.new["stock"] = "300"
+    store.update("stock", lambda: None)
+    assert versions(store, "stock") == ("300", "100") and "cannot list" in store.state()["kam"]["error"]
+
+
+# --- mkmg spamrules / checks apply: services of the host ---------------------------------------------------
+@pytest.fixture()
+def host(store, monkeypatch):
+    """The commands of cli_spamrules on the fake folders; ``log`` has every systemctl call and probe."""
+    h = type("Host", (), {})()
+    h.log, h.mode, h.bad, h.kam_on, h.store = [], "shadow", set(), False, store
+
+    def systemctl(*a):
+        h.log.append(" ".join(a))
+        if a[0] == "is-active":
+            return 0 if h.kam_on else 3
+        if a == ("restart", cli_spamrules.UNIT):
+            h.kam_on = True
+        if a[0] == "disable":
+            h.kam_on = False
+        return 0
+
+    def probe(addr, name):
+        h.log.append(f"probe {name}")
+        if name in h.bad:
+            raise sa_rules.RulesError(f"{name} does not answer")
+
+    def files(_cfg=None):
+        return {str(services_conf.KAM_CF): None if h.mode == "off" else "x"}
+
+    def apply(got):
+        cf = store.kam_site / "zz-kam.cf"
+        store.kam_site.mkdir(exist_ok=True)
+        if got[str(services_conf.KAM_CF)] is None:
+            cf.unlink(missing_ok=True)
+        else:
+            cf.write_text(got[str(services_conf.KAM_CF)])
+        return True, "ok"
+
+    h.apply = lambda: cli_spamrules.apply_kam(None, (apply(files()), files())[1])
+    monkeypatch.setattr(cli_spamrules, "_systemctl", systemctl)
+    monkeypatch.setattr(cli_spamrules, "_probe", probe)
+    monkeypatch.setattr(cli_spamrules, "lock", contextlib.nullcontext)
+    monkeypatch.setattr(cli_spamrules, "_need_root", lambda: True)
+    monkeypatch.setattr(cli_mail, "_render_checks", files)
+    monkeypatch.setattr(services_conf, "apply", apply)
+    monkeypatch.setattr(sa_rules, "Store", lambda: store)
+    monkeypatch.setattr(cli_ops, "_setting_as_service_user",
+                        lambda k: {"kam.mode": h.mode, "spamrules.auto_update": h.auto}[k])
+    h.auto = "on"
+    h.update = lambda auto=False: cli_spamrules.cmd_update(None, argparse.Namespace(auto=auto))
+    return h
+
+
+def test_apply_installs_kam_once_and_restarts_only_after_a_change(host):
+    restart = f"restart {cli_spamrules.UNIT}"
+    assert "none -> 200" in host.apply() and host.log.count(restart) == 1
+    assert host.apply() == "KAM running" and host.log.count(restart) == 1  # nothing changed: no gap in the check
+    (host.store.site / "mkmg.cf").write_text("score A 2\n")
+    assert host.apply() == "KAM running" and host.log.count(restart) == 2
+    host.mode = "off"
+    assert host.apply() == "KAM off" and f"disable --now {cli_spamrules.UNIT}" in host.log
+
+
+def test_apply_on_a_new_host_installs_the_stock_rules_first(host):
+    shutil.rmtree(host.store.live())
+    assert "none -> 200" in host.apply() and versions(host.store, "stock")[0] == "100"
+
+
+def test_kam_that_does_not_answer_is_reported_and_never_fails_the_apply(host):
+    host.bad = {cli_spamrules.UNIT}
+    assert "NOT" in host.apply() and "does not answer" in host.store.state()["kam"]["error"]
+
+
+def test_stock_update_restarts_probes_and_survives_a_broken_kam(host):
+    host.apply()
+    host.log.clear()
+    host.store.run.new["stock"] = "300"
+    host.bad = {cli_spamrules.UNIT}
+    assert host.update() == 1 and versions(host.store, "stock") == ("300", "100")
+    assert host.log.index("restart spamassassin") < host.log.index("probe spamassassin")
+    assert "does not answer" in host.store.state()["kam"]["error"]
+    host.bad = set()
+    assert host.update() == 0 and host.store.state()["kam"]["error"] is None  # the next run repairs it
+
+
+def test_stock_rules_that_do_not_answer_go_back_and_the_service_is_started_again(host):
+    host.mode = "off"
+    host.store.run.new["stock"] = "300"
+    host.bad = {"spamassassin"}
+    assert host.update() == 1 and versions(host.store, "stock") == ("100", None)
+    assert host.log.count("restart spamassassin") == 2 and host.log.count("reset-failed spamassassin") == 2
+
+
+def test_the_timer_obeys_the_setting_and_the_held_version(host):
+    host.mode, host.auto = "off", "off"
+    host.store.run.new["stock"] = "300"
+    assert host.update(auto=True) == 0 and versions(host.store, "stock")[0] == "100"
+    host.store.note("stock", held="300")
+    host.auto = "on"
+    host.update(auto=True)
+    assert versions(host.store, "stock")[0] == "100"
+    host.update()
+    assert versions(host.store, "stock")[0] == "300"
+
+
 def test_rules_that_fail_the_lint_are_never_used(store):
     store.run.lint_ok = False
     store.run.new["stock"] = "300"
@@ -275,6 +481,9 @@ def test_scores_page_lists_searches_and_saves(console):
     assert all(r["name"] in page for r in INDEX) and "claude bad thing" in page
     assert "FH_FROM_CASH" not in client.get(url + "&q=claude").text
     assert "KAM_X" not in client.get(url + "&show=changed").text
+    SettingsService(session).set("spam.custom_scores", "KAM_X=9", "test")
+    assert "Custom Scores tab is used" in client.get(url).text
+    SettingsService(session).set("spam.custom_scores", "", "test")
     token = csrf(client, url)
 
     def post(**data):

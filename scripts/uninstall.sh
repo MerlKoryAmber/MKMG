@@ -16,13 +16,18 @@ log() { echo "[mkmg-uninstall] $*"; }
 if systemctl is-active --quiet postfix; then systemctl disable --now postfix >/dev/null 2>&1 || true; log "postfix stopped"; fi
 systemctl disable --now mkmg-freshclam.timer mkmg-quarantine.timer mkmg-backup.timer mkmg-metrics.timer mkmg-rejects.timer mkmg-spamrules.timer mkmg-root.path >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/mkmg-freshclam.timer /etc/systemd/system/mkmg-quarantine.timer /etc/systemd/system/mkmg-backup.timer /etc/systemd/system/mkmg-metrics.timer /etc/systemd/system/mkmg-rejects.timer /etc/systemd/system/mkmg-spamrules.timer /etc/systemd/system/mkmg-root.path /etc/mail/spamassassin/mkmg.cf
+# a running change of the spam rules ends first: cut short, it would leave SpamAssassin without its rules
+flock -w 300 /run/mkmg-spamrules.lock true 2>/dev/null || true
 systemctl disable --now spamassassin >/dev/null 2>&1 || true  # installed for MK MG; the package stays
 for u in mkmg-console mkmg-root mkmg-web mkmg-policy mkmg-test-sink mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-backup mkmg-metrics mkmg-rejects mkmg-spamrules mkmg-spamd-kam; do
   systemctl disable --now "$u" >/dev/null 2>&1 || true
   rm -f "/etc/systemd/system/$u.service"
 done
 rm -rf /etc/mail/spamassassin/mkmg-kam /var/lib/spamassassin/mkmg  # KAM rules and previous versions (ADR-0022)
-systemctl unmask sa-update.timer >/dev/null 2>&1 || true
+if [[ -f /etc/mkmg/sa-update-timer-masked ]]; then  # masked by install.sh: the package updates its rules again
+  systemctl unmask sa-update.timer >/dev/null 2>&1 || true; systemctl start sa-update.timer >/dev/null 2>&1 || true
+  rm -f /etc/mkmg/sa-update-timer-masked
+fi
 systemctl daemon-reload
 if [[ -f /etc/mkmg/firewall-ports ]]; then  # only ports that install.sh --open-firewall added
   if systemctl is-active --quiet firewalld; then

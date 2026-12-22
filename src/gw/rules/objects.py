@@ -104,7 +104,10 @@ def _prepare_what(type_: str, value: Any, setting: Callable[[str], Any]) -> Item
             raise ObjectError(f"{type_}: expected {{min: number}} or {{setting: key}}") from exc
     if type_ == "kam_score":
         try:
-            return Item(type_, value, float(value["min"]))
+            low = float(value["min"])
+            if not -1000 <= low <= 1000:  # also refuses nan and inf
+                raise ValueError(low)
+            return Item(type_, value, low)
         except (KeyError, TypeError, ValueError) as exc:
             raise ObjectError("kam_score: expected {min: number}") from exc
     if type_ == "model_score":

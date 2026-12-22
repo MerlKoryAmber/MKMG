@@ -9,11 +9,15 @@ Everything lives under ``/var/lib/spamassassin/mkmg`` (root only writes, everybo
 An update is downloaded into a copy (sa-update checks the signature), tried with ``spamassassin --lint`` and
 only then swapped in; the services are restarted and asked about a sample message, and if one does not
 answer the previous version comes back. A version somebody went back from is not installed again by itself.
+
+Until a version has proved itself the one before it waits in ``<channel>/keep`` and ``state.json`` says
+``pending``: whatever stops the process in between (kill, reboot), ``recover`` puts the old version back.
 """
 
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -32,7 +36,7 @@ DUMP = Path(__file__).with_name("sa_dump.pl")
 KAM_KEY = Path(__file__).with_name("kam_channel.asc")
 KAM_FINGERPRINT = "21D97142272C9066FCAA792B4A156DA524C063D8"
 CHANNELS = {"stock": "updates.spamassassin.org", "kam": "kam.sa-channels.mcgrail.com"}
-TIMEOUT = 600  # seconds for one external command
+TIMEOUT = 180  # seconds for one external command
 SAMPLE = (b"From: claude-probe <probe@example.org>\r\nTo: <probe@example.local>\r\nSubject: probe\r\n"
           b"Date: Tue, 22 Dec 2026 12:00:00 +0300\r\nMessage-ID: <probe@example.org>\r\n\r\nprobe\r\n")
 
@@ -57,6 +61,20 @@ def version_of(place: Path, channel: str) -> str | None:
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _dir(path: Path) -> Path:
+    """A folder the service user can read whatever the umask of the caller is."""
+    path.mkdir(parents=True, exist_ok=True)
+    path.chmod(0o755)
+    return path
+
+
+def _remove(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
 
 
 def _write(path: Path, text: str) -> None:
@@ -100,6 +118,9 @@ class Store:
     def previous(self, channel: str) -> Path:
         return self.root / channel / "previous"
 
+    def keep(self, channel: str) -> Path:
+        return self.root / channel / "keep"
+
     def _run(self, cmd: list[str]) -> Any:
         try:
             return self.run(cmd, capture_output=True, text=True, check=False, timeout=TIMEOUT, cwd="/")
@@ -113,31 +134,58 @@ class Store:
     def note(self, channel: str, **changes: Any) -> None:
         st = self.state()
         st[channel] = {**st.get(channel, {}), **changes}
-        self.root.mkdir(parents=True, exist_ok=True)
+        _dir(self.root)
         _write(self.root / "state.json", json.dumps(st, indent=1))
 
     # --- pieces ----------------------------------------------------------------------------------------
-    def _swap(self, channel: str, incoming: Path, keep: Path) -> None:
-        """``incoming`` becomes the version in use, the one in use goes to ``keep``; put back on an error."""
-        cur, names = self.current(channel), (folder(channel), f"{folder(channel)}.cf")
-        cur.mkdir(parents=True, exist_ok=True)
-        keep.mkdir(parents=True, exist_ok=True)
-        done: list[tuple[Path, Path]] = []
-        try:
-            for name in names:
-                for src, dst in ((cur / name, keep / name), (incoming / name, cur / name)):
-                    if src.exists():
-                        os.rename(src, dst)
-                        done.append((src, dst))
-        except OSError as exc:
-            for src, dst in reversed(done):
-                os.rename(dst, src)
-            raise RulesError(f"cannot replace the rules: {exc}") from exc
+    def _swap(self, channel: str, incoming: Path) -> None:
+        """``incoming`` becomes the version in use, the one in use goes to ``keep``."""
+        cur, keep = _dir(self.current(channel)), _dir(self.keep(channel))
+        for name in (folder(channel), f"{folder(channel)}.cf"):
+            if (cur / name).exists():
+                os.rename(cur / name, keep / name)
+            os.rename(incoming / name, cur / name)
+
+    def _restore(self, channel: str, before: str | None) -> None:
+        """Undo ``_swap``, complete or not; may be repeated after being interrupted itself."""
+        cur, keep = self.current(channel), self.keep(channel)
+        for name in (folder(channel), f"{folder(channel)}.cf"):
+            if before is None:
+                _remove(cur / name)
+            elif (keep / name).exists():  # otherwise the old one has not left its place
+                _remove(cur / name)
+                os.rename(keep / name, cur / name)
+        shutil.rmtree(keep, ignore_errors=True)
+
+    def _settle(self, channel: str) -> None:
+        """The new version works: the kept one becomes the previous version."""
+        keep, prev = self.keep(channel), self.previous(channel)
+        if version_of(keep, channel) is None:
+            shutil.rmtree(keep, ignore_errors=True)
+            return
+        shutil.rmtree(prev, ignore_errors=True)
+        os.rename(keep, prev)
+
+    def recover(self, channel: str, activate: Callable[[], None]) -> str | None:
+        """Finish what a killed process left behind; call it before any other change of the rules."""
+        shutil.rmtree(self.root / channel / "stage", ignore_errors=True)
+        pending = self.state().get(channel, {}).get("pending")
+        if not pending:
+            self._settle(channel)
+            return None
+        before = pending["before"]
+        self._restore(channel, before)
+        text = f"the change to {pending['version']} was interrupted, {before or 'nothing'} is back"
+        self.note(channel, pending=None, error=text)
+        self._refresh(channel)
+        if before is not None:
+            activate()
+        return f"{channel}: {text}"
 
     def link_kam(self, place: Path | None = None, kam: Path | None = None) -> Path:
         """The folder with the stock rules in use and one KAM version side by side."""
         place = place or self.kam_rules
-        place.mkdir(parents=True, exist_ok=True)
+        _dir(place)
         for old in place.iterdir():
             old.unlink()
         for channel, src in (("stock", self.live()), ("kam", kam or self.current("kam"))):
@@ -150,7 +198,7 @@ class Store:
     def prepare_site(self, place: Path | None = None, ours: bool = True) -> Path:
         """Site folder of the KAM instance: the plugins of the main one and, with ``ours``, its settings."""
         place = place or self.kam_site
-        place.mkdir(parents=True, exist_ok=True)
+        _dir(place)
         want = {p.name: p for p in self.site.glob("*.pre")}
         if ours:
             want |= {p.name: p for p in self.site.glob("*.cf")}  # the same settings, or the difference lies
@@ -193,7 +241,8 @@ class Store:
     def _download(self, channel: str, stage: Path) -> bool:
         """True: a newer version is in ``stage`` (signature checked by sa-update); False: nothing newer."""
         shutil.rmtree(stage, ignore_errors=True)
-        stage.mkdir(parents=True)
+        _dir(stage.parent)
+        _dir(stage)
         cur = self.current(channel)
         for name in (folder(channel), f"{folder(channel)}.cf"):  # sa-update reads the present version here
             if (cur / name).is_dir():
@@ -231,8 +280,9 @@ class Store:
             self._try(channel, stage)
             self._put(channel, stage, version, before, activate)
             return f"{channel}: {before or 'none'} -> {version}"
-        except (RulesError, OSError) as exc:
-            self.note(channel, checked_at=_now(), error=str(exc)[:600])
+        except Exception as exc:  # whatever it is, the console must show it
+            with contextlib.suppress(OSError):
+                self.note(channel, checked_at=_now(), error=str(exc)[:600])
             raise RulesError(str(exc)) from exc
         finally:
             shutil.rmtree(stage, ignore_errors=True)
@@ -246,36 +296,44 @@ class Store:
 
     def _put(self, channel: str, incoming: Path, version: str | None, before: str | None,
              activate: Callable[[], None], held: str | None = None) -> None:
-        keep = self.root / channel / "keep"
-        shutil.rmtree(keep, ignore_errors=True)
-        self._swap(channel, incoming, keep)
+        shutil.rmtree(self.keep(channel), ignore_errors=True)
+        self.note(channel, pending={"version": version, "before": before})
         try:
+            self._swap(channel, incoming)
             self._refresh(channel)
             activate()
-        except (RulesError, OSError) as exc:
+        except Exception as exc:  # any failure at all: unproved rules never stay in use
+            self._restore(channel, before)
+            self.note(channel, pending=None, held=version if before else None)
             if before is None:
-                shutil.rmtree(self.current(channel), ignore_errors=True)
                 raise RulesError(f"{version} does not work: {exc}") from exc
-            self._swap(channel, keep, incoming)
-            self.note(channel, held=version)  # before the restart: even if that fails, not tried every night
             self._refresh(channel)
             activate()
             raise RulesError(f"{version} does not work, {before} is back: {exc}") from exc
-        prev = self.previous(channel)
-        shutil.rmtree(prev, ignore_errors=True)
-        if before is not None:
-            prev.parent.mkdir(parents=True, exist_ok=True)
-            os.rename(keep, prev)
-        shutil.rmtree(keep, ignore_errors=True)
         self.note(channel, version=version, previous=before, installed_at=_now(), checked_at=_now(),
-                  held=held, error=None)
+                  held=held, error=None, pending=None)
+        self._settle(channel)
 
     def _refresh(self, channel: str) -> None:
         """After any change of the files: the KAM folder and the rule list follow."""
         if version_of(self.root / "kam" / "current", "kam") is None:
             return
-        self.link_kam()
-        self.build_index()
+        try:
+            self.link_kam()
+            self.build_index()
+        except (RulesError, OSError) as exc:
+            if channel == "kam":
+                raise
+            self.note("kam", error=str(exc)[:600])  # trouble with KAM does not stop the stock rules
+
+    def kam_signature(self) -> str:
+        """Changes when the KAM service has to read its files again."""
+        h = hashlib.sha256()
+        for ch in CHANNELS:
+            h.update(f"{ch}={version_of(self.current(ch), ch)}\n".encode())
+        for p in sorted(self.kam_site.iterdir()):
+            h.update(p.name.encode() + b"\0" + p.read_bytes() + b"\0")
+        return h.hexdigest()
 
     def go_back(self, channel: str, activate: Callable[[], None]) -> str:
         """Swap the version in use and the previous one; the newer of the two is then held back."""
@@ -314,10 +372,12 @@ def is_dmarc(name: str) -> bool:
     return "DMARC" in name
 
 
-def render_scores(index: list[dict[str, Any]], own: dict[str, float]) -> str:
-    """Site file of the KAM instance: DMARC rules as without KAM (ADR-0021 decides on DMARC), own scores."""
+def render_scores(index: list[dict[str, Any]], own: dict[str, float], both: set[str] = frozenset()) -> str:
+    """Site file of the KAM instance: DMARC rules as without KAM (ADR-0021 decides on DMARC), own scores.
+
+    ``both``: rules with a score for both instances (spam.custom_scores, mkmg.cf) — left alone here."""
     lines = ["# Generated by `mkmg checks apply` (kam.scores). Do not edit: changes are overwritten."]
     lines += [f"score {r['name']} {float(r['stock'] or 0):g}" for r in index
-              if is_dmarc(r["name"]) and r["name"] not in own]
+              if is_dmarc(r["name"]) and r["name"] not in own and r["name"] not in both]
     lines += [f"score {n} {v:g}" for n, v in sorted(own.items())]
     return "\n".join(lines) + "\n"

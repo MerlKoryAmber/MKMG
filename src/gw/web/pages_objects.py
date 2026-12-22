@@ -268,7 +268,10 @@ def item_from_form(kind: str, data: dict[str, Any]) -> dict[str, Any]:
         return {"type": t, "value": {"min": low}}
     if t == "kam_score":
         try:
-            return {"type": t, "value": {"min": float(str(data.get("kam_min", "")).replace(",", "."))}}
+            low = float(str(data.get("kam_min", "")).replace(",", "."))
+            if not -1000 <= low <= 1000:
+                raise ValueError(low)
+            return {"type": t, "value": {"min": low}}
         except ValueError as exc:
             raise RuleError("KAM score: a number") from exc
     if t == "dnsbl_score":

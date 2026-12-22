@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from gw import rootreq
 from gw.db.models import Message, Verdict
 from gw.mail import sa_rules
+from gw.mail.services_conf import scores_of
 from gw.settings import SettingsService
 from gw.settings.validators import items
 from gw.web import labels
@@ -88,12 +89,12 @@ def view(session: Session, days: int, data_dir: str) -> dict[str, Any]:
 
 
 def own_scores(svc: SettingsService) -> dict[str, float]:
-    return {n: float(v) for n, _eq, v in (e.partition("=") for e in items(svc.get("kam.scores")))}
+    return scores_of(svc.get("kam.scores"))
 
 
 def scores(svc: SettingsService, query: Mapping[str, str]) -> dict[str, Any]:
     """One page of the rule list: name, description, stock score, KAM score, own score, score in use."""
-    own, index = own_scores(svc), sa_rules.read_index()
+    own, both, index = own_scores(svc), scores_of(svc.get("spam.custom_scores")), sa_rules.read_index()
     known = {r["name"] for r in index}
     rows = [{**r, "own": own.get(r["name"]), "gone": False} for r in index]
     # an own score of a rule that left the set does nothing now, but it is still stored: show it
@@ -101,7 +102,9 @@ def scores(svc: SettingsService, query: Mapping[str, str]) -> dict[str, Any]:
              for n, v in own.items() if n not in known]
     for r in rows:
         r["dmarc"] = sa_rules.is_dmarc(r["name"])
+        r["both"] = both.get(r["name"])  # Custom Scores tab: for both checks
         base = (r["stock"] or 0.0) if r["dmarc"] else r["score"]
+        base = base if r["both"] is None else r["both"]
         r["used"] = None if r["gone"] else (r["own"] if r["own"] is not None else base)
     words = str(query.get("q", "")).strip()[:100]
     show = query.get("show") if query.get("show") in SHOW else "all"

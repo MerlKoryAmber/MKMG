@@ -3,6 +3,8 @@ Description=MK MG: daily update of the SpamAssassin and KAM rules
 
 [Timer]
 OnCalendar=daily
+# an update cut short by a reboot is undone soon after it (mkmg spamrules update, recovery)
+OnBootSec=3min
 RandomizedDelaySec=2h
 Persistent=true
 

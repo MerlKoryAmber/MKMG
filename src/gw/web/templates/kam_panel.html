@@ -1,4 +1,4 @@
-{% from "macros.html" import csrf_field with context %}
+{% from "macros.html" import csrf_field, confirm_button with context %}
 <h2 class="spaced">{{ _("Rule sets") }}</h2>
 <div class="card">
 <div class="table-wrap"><table class="grid">
@@ -10,7 +10,7 @@
     <td>{% if c.checked %}{{ when(c.checked) }}{% else %}—{% endif %}
       {% if c.error %}<div class="err">{{ _("Error") }}: {{ c.error }}</div>{% endif %}
       {% if c.held %}<div class="field-hint">{{ _("Not installed by itself again") }}: <span class="mono">{{ c.held }}</span></div>{% endif %}</td>
-    <td>{% if editable and c.previous %}<form method="post" action="/config/kam/rollback/{{ c.key }}">{{ csrf_field() }}<button type="submit" class="ghost small">{{ _("Go back to the previous version") }}</button></form>{% endif %}</td></tr>
+    <td>{% if editable and c.previous and not kam.waiting %}<form method="post" action="/config/kam/rollback/{{ c.key }}">{{ csrf_field() }}{{ confirm_button(_("Go back to the previous version"), _("Use the previous version of these rules?"), danger=False, cls="ghost small") }}</form>{% endif %}</td></tr>
   {% endfor %}</tbody>
 </table></div>
 {% if editable %}<form method="post" action="/config/kam/update">{{ csrf_field() }}<button type="submit"{% if kam.waiting %} disabled{% endif %}>{{ _("Update now") }}</button>

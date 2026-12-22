@@ -8,6 +8,7 @@ setgid postdrop; ``journalctl`` needs the ``systemd-journal`` group, given at in
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -56,7 +57,8 @@ def service_states(run: Callable[..., Any]) -> list[tuple[str, str]]:
     except (OSError, ValueError):
         states = []
     states += ["unknown"] * (len(STATUS_UNITS) - len(states))
-    off = {} if KAM_CF.exists() else {"mkmg-spamd-kam": "off"}  # stopped by "KAM rules": off, not a fault
+    # os.path: False, not an exception, when the folder cannot be read
+    off = {} if os.path.exists(KAM_CF) else {"mkmg-spamd-kam": "off"}  # off by "KAM rules", not a fault
     return [(n, off.get(n, st) if st == "inactive" else st)
             for n, st in zip(STATUS_UNITS, states, strict=False)]
 

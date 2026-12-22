@@ -53,7 +53,9 @@ class CheckConfig:
             dnsbl_mark=s.get("dnsbl.mark_threshold"),
             dnsbl_timeout=float(s.get("dnsbl.timeout_seconds")),
             dmarc=s.get("dmarc.check") == "on", dmarc_timeout=float(s.get("dmarc.timeout_seconds")),
-            kam=s.get("kam.mode") != "off", kam_timeout=float(s.get("kam.timeout_seconds")),
+            kam=s.get("kam.mode") != "off",
+            # never the reason why the whole check runs out of time and the message has to wait
+            kam_timeout=min(float(s.get("kam.timeout_seconds")), s.get("filter.time_limit_seconds") / 3),
         )
 
 

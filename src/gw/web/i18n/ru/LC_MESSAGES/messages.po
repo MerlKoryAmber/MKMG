@@ -3287,7 +3287,7 @@ msgid "Your score instead of the one of the KAM set, only for the KAM check; kep
 msgstr "Ваш балл вместо балла из набора KAM, только для проверки KAM; при обновлениях сохраняется. Меняется на вкладке «Баллы KAM»."
 
 msgid "What the KAM rules add to the score of SpamAssassin, inbound and outbound. Matches only while \"KAM rules\" is on (Spam Detector → KAM); in shadow and when the check did not answer it never matches."
-msgstr "Сколько правила KAM добавляют к баллу SpamAssassin, для входящих и исходящих. Срабатывает, только когда «Правила KAM» включены (Антиспам → KAM); в тени и если проверка не ответила — никогда."
+msgstr "Сколько правила KAM добавляют к баллу SpamAssassin, для входящих и исходящих. Срабатывает, только когда «Правила KAM» включены (Детектор спама → KAM); в тени и если проверка не ответила — никогда."
 
 msgid "Rule sets"
 msgstr "Наборы правил"
@@ -3405,3 +3405,12 @@ msgstr "Далее"
 
 msgid "Previous"
 msgstr "Назад"
+
+msgid "The score of the Custom Scores tab is used, for both checks."
+msgstr "Действует балл с вкладки «Свои баллы», для обеих проверок."
+
+msgid "Works with the score without KAM: the gateway checks DMARC itself."
+msgstr "Работает с баллом «Без KAM»: DMARC шлюз проверяет сам."
+
+msgid "Use the previous version of these rules?"
+msgstr "Перейти на прежнюю версию этих правил?"
