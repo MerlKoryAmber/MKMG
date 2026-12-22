@@ -10,6 +10,7 @@ import html
 import re
 from dataclasses import dataclass
 
+from gw.mail import safe_mime
 from gw.rules import facts as F
 
 MAX_TEXT = 64 * 1024
@@ -37,7 +38,7 @@ def view(raw: bytes) -> MessageView:
         if part.is_multipart():
             continue
         ctype = part.get_content_type()
-        name = part.get_filename()
+        name = safe_mime.filename(part)
         disposition = part.get_content_disposition()
         if name or disposition == "attachment":
             payload = part.get_payload(decode=True) or b""

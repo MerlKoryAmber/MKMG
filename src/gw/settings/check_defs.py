@@ -15,6 +15,51 @@ CHECK_DEFS = [
         type=str, default="on", choices=("on", "off"),
     ),
     SettingDef(
+        key="archive.check",
+        label="Archive check",
+        hint="Open the archives among the attachments (zip, 7z, rar, tar, gz, cab, iso and others, also one "
+             "inside another), list the files in them and note a password. Only records the result; the "
+             "rules decide (What objects \"File in an archive\", \"Dangerous file in an archive\", "
+             "\"Archive with a password\", \"Archive not checked in full\"). Off: these objects never match.",
+        type=str, default="on", choices=("on", "off"),
+    ),
+    SettingDef(
+        key="archive.scan",
+        label="Scan unpacked files with ClamAV",
+        hint="Unpack the archives and give every file inside to ClamAV as well. ClamAV calls some archives "
+             "it cannot open (zip64, LZMA) clean; with this on a virus in them is found, and a message with "
+             "an archive that could not be unpacked or has a password is marked as only partly scanned. "
+             "Needs the archive check and the antivirus check.",
+        type=str, default="on", choices=("on", "off"),
+    ),
+    SettingDef(
+        key="archive.max_files",
+        label="Largest number of files",
+        hint="Files in all archives of one message together. Above it the rest is not checked and the "
+             "archive counts as not checked in full; so with the limits below.",
+        type=int, default=1000, min=1, max=100000,
+    ),
+    SettingDef(
+        key="archive.max_depth",
+        label="Largest nesting",
+        hint="How many archives one inside another are opened. 1: only the attachment itself.",
+        type=int, default=5, min=1, max=20,
+    ),
+    SettingDef(
+        key="archive.max_unpacked_mb",
+        label="Largest unpacked size",
+        hint="All files of one message together, unpacked: protection against archives that grow a "
+             "thousandfold. The filter may need twice as much memory for a message with such an archive.",
+        type=int, default=200, unit="MB", min=1, max=1024,
+    ),
+    SettingDef(
+        key="archive.timeout_seconds",
+        label="Archive check time limit",
+        hint="For all archives of one message. When it runs out the message goes on, the archive counts as "
+             "not checked in full. Never more than a third of the filter time limit.",
+        type=int, default=30, unit="seconds", min=1, max=300,
+    ),
+    SettingDef(
         key="checks.spam",
         label="Spam check",
         hint="Score every message (inbound and outbound) with SpamAssassin; the score is recorded and "

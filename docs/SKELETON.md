@@ -39,6 +39,8 @@
 | `mail/kam.py`, `mail/sa_rules.py`, `mail/sa_dump.pl` | KAM (ADR-0022): второй запрос к SpamAssassin и разница баллов; хранилище наборов правил — обновление, проба, `keep`/`pending`, `recover`, откат, список правил `index.json`; `kam_channel.asc` — открытый ключ канала |
 | `cli_spamrules.py` | `mkmg spamrules update / rollback / recover / status` (root), `apply_checks` для `checks apply`, `_follow` — служба по подписи файлов, общая блокировка `lock` |
 | `settings/kam_defs.py`, `web/pages_kam.py` | `kam.mode`, `kam.timeout_seconds`, `kam.scores`, `spamrules.auto_update`; вкладки «KAM» (версии, сравнение) и «Баллы KAM» |
+| `mail/archive.py`, `mail/archive_worker.py` | архивы (ADR-0023): вердикт `archive`, поправка вердикта антивируса; отдельный процесс с libarchive через `ctypes`, пределы, файлы из архива — в clamd |
+| `mail/safe_mime.py` | разбор письма, который не падает ни на каком заголовке: `parse`, `filename`, `unreadable`; им пользуются фильтр, правила, карантин |
 | `mail/watchdog.py` | сторож фильтра: SIGALRM → `FilterTimeout` (75); `critical()` откладывает сигнал до записи сдачи письма, уведомления, NDR |
 | `mail/dkim_sign.py` | DKIM-подпись исходящих (dkimpy), ключ `/etc/mkmg/dkim/<селектор>.key`, `generate`, `dns_record` |
 | `mail/side.py` | действия notify / bcc: один раз на письмо (отметка в `actions_log`) |

@@ -6,13 +6,14 @@ check into exit 75 (the message waits in the Postfix queue) — never into "clea
 
 from __future__ import annotations
 
-import email
-import email.policy
 import re
 import socket
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from email import errors
+from typing import Any
+
+from gw.mail import safe_mime
 
 CLAMD = ("127.0.0.1", 3310)
 SPAMD = ("127.0.0.1", 783)
@@ -47,6 +48,7 @@ class Result:
     result: str
     score: float | None = None
     detail: str | None = None
+    data: Any = field(default=None, compare=False, repr=False)  # for the rules, not stored
 
 
 def _connect(addr: tuple[str, int], timeout: float) -> socket.socket:
@@ -142,12 +144,25 @@ def _shape(msg) -> tuple[int, int]:
     return parts, deepest
 
 
+_BARE_CR = re.compile(rb"\r(?!\n)")
+
+
+def _outline(msg) -> list[tuple[str, str]]:
+    return [(p.get_content_type(), safe_mime.filename(p)) for p in msg.walk()]
+
+
 def mime(raw: bytes, max_parts: int = 500, max_depth: int = 20) -> Result:
     """``broken`` (held in quarantine) also when a message has more parts or deeper nesting than
-    the limits: such a message is a scanner bomb, not mail (stage 8, ADR-0016)."""
+    the limits: such a message is a scanner bomb, not mail (stage 8, ADR-0016).
+
+    Also when the parts depend on a lone CR: Python ends a line there, other programs do not, so they would
+    see other attachments than the rules (ADR-0023)."""
     try:
-        msg = email.message_from_bytes(raw, policy=email.policy.default)
+        msg = safe_mime.parse(raw)
         parts, depth = _shape(msg)
+        if (m := _BARE_CR.search(raw)) and _outline(msg) != _outline(
+                safe_mime.parse(_BARE_CR.sub(b" ", raw))):
+            return Result("mime", "broken", detail=f"BareCR (at {m.start()})")
         return _mime(msg, parts, depth, max_parts, max_depth)
     except RecursionError:  # nesting deeper than the parser can follow: a bomb, never a retry loop
         return Result("mime", "broken", detail="TooDeep (beyond the parser)")
@@ -165,8 +180,10 @@ def _mime(msg, parts: int, depth: int, max_parts: int, max_depth: int) -> Result
                 part.get_content()  # decodes base64 / quoted-printable, records decoding defects
             except LookupError:  # unknown charset: clients fall back to a default one
                 tolerated.add("UnknownCharset")
-            except (ValueError, AssertionError) as exc:
+            except Exception as exc:  # noqa: BLE001 — never a retry loop: the message is held and visible
                 broken.add(type(exc).__name__)
+        if safe_mime.unreadable(part):
+            broken.add("UnreadableHeader")
         for name in ("content-type", "content-transfer-encoding"):
             if len(part.get_all(name) or ()) > 1:  # clients disagree on which one wins
                 broken.add(f"Duplicate-{name}")

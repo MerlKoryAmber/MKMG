@@ -23,8 +23,16 @@ groups:
     items: [{type: mime, value: {result: broken}}]
   - name: dangerous-attachments
     kind: what
-    description: Attachments with an extension from the list of dangerous extensions (Mail Filter settings).
+    description: Attachments with an extension from the list of dangerous extensions (Virus Detector settings).
     items: [{type: dangerous_attachment, value: null}]
+  - name: archive-dangerous
+    kind: what
+    description: An archive with a file from the list of dangerous extensions inside (Virus Detector settings).
+    items: [{type: archive_dangerous, value: null}]
+  - name: archive-password
+    kind: what
+    description: An archive with a password - the antivirus cannot look inside.
+    items: [{type: archive_encrypted, value: null}]
   - name: spam-high
     kind: what
     description: Spam score at or above the high spam threshold (Spam Detector settings).
@@ -76,6 +84,19 @@ rules:
     priority: 94
     what: [dangerous-attachments]
     actions: [{type: remove_attachments, quarantine: true}]
+  # ADR-0023: off after install (owner, 22.12.2026). Choose the action: remove, quarantine, tag the subject.
+  - name: Dangerous file in archive
+    direction: in
+    priority: 93
+    enabled: false
+    what: [archive-dangerous]
+    actions: [{type: remove_attachments, quarantine: true}]
+  - name: Archive with password
+    direction: in
+    priority: 92
+    enabled: false
+    what: [archive-password]
+    actions: [{type: quarantine, kind: attachment}]
   - {name: Welcomelist, direction: in, priority: 90, from: [welcomelist], actions: [{type: accept}]}
   # ADR-0021: forged senders. Off after install: mailing lists and forwarding break SPF and DMARC of honest mail too.
   - {name: DMARC, direction: in, priority: 87, enabled: false, what: [dmarc-fail], actions: [{type: quarantine, kind: spam}]}

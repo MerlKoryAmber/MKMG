@@ -208,6 +208,26 @@ if path == "EXE":  # a message with a (harmless, truncated) Windows executable a
 elif path == "EICAR":  # assembled here: the repository never stores the EICAR string
     data = (b"Subject: claude-verify EICAR\r\nFrom: <" + sender.encode() + b">\r\n\r\n"
             + b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*\r\n")
+elif path == "BADNAME":  # Python's email raises on this name; it used to be a retry until the queue lifetime
+    data = (b"Subject: claude-verify name\r\nFrom: <" + sender.encode() + b">\r\nMIME-Version: 1.0\r\n"
+            b"Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename*=idna''%ff%ff\r\n\r\nx\r\n")
+elif path.startswith("ARC-"):  # ADR-0023: archives built here
+    import base64, io, zipfile
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_LZMA if path == "ARC-EICAR" else zipfile.ZIP_DEFLATED) as z:
+        if path == "ARC-EICAR":
+            z.writestr("note.txt", b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*")
+        elif path == "ARC-BOMB":
+            z.writestr("zeros.bin", bytes(300 << 20))
+        else:
+            z.writestr("claude-run.exe", b"MZ claude")
+    zipped = bytearray(out.getvalue())
+    if path == "ARC-PASS":  # the password flag in both headers
+        zipped[6] |= 1
+        zipped[zipped.find(b"PK\x01\x02") + 8] |= 1
+    data = (b"Subject: claude-verify archive\r\nFrom: <" + sender.encode() + b">\r\nMIME-Version: 1.0\r\n"
+            b"Content-Type: application/zip; name=claude.zip\r\nContent-Disposition: attachment; filename=claude.zip\r\n"
+            b"Content-Transfer-Encoding: base64\r\n\r\n" + base64.encodebytes(bytes(zipped)).replace(b"\n", b"\r\n"))
 else:
     data = open(path, "rb").read()
 data = data.replace(b"Subject: ", b"Subject: " + tag.encode() + b" ", 1)
@@ -311,6 +331,28 @@ if f=$(sink_file "$NONCE-exe"); then
   grep -q 'removed by the mail gateway' "$f" && ! grep -q 'TVqQAAMAAAAEAAAA' "$f" && ok "attachment replaced by a notice" || bad "attachment not removed"
 else bad "message with .exe not in the sink"; fi
 [[ $(q_items attachment held) -eq 2 ]] && ok "attachment quarantine: 2 (original of the .exe message)" || bad "attachment quarantine: $(q_items attachment held)"
+
+echo "== ADR-0023: archives (what is inside, a password, a bomb, a virus ClamAV does not see in LZMA)"
+for k in EXE:clean PASS:encrypted BOMB:partial; do
+  r=$(send_file 127.0.0.1 "$FROM" "$RCPT" "ARC-${k%%:*}" "$NONCE-arc${k%%:*}"); [[ "$r" == "250 250" ]] || bad "archive ${k%%:*}: $r"
+  if f=$(sink_file "$NONCE-arc${k%%:*}"); then
+    h=$(sed -n 's/^X-MKMG-Archive: //p' "$f" | tr -d '\r'); v=$(sed -n 's/^X-MKMG-Virus: //p' "$f" | tr -d '\r')
+    [[ "$h" == "${k##*:}" ]] && ok "archive ${k%%:*}: delivered, X-MKMG-Archive: $h" || bad "archive ${k%%:*}: '$h', expected ${k##*:}"
+    want=clean; [[ "$h" == clean ]] || want=partial
+    [[ "$v" == "$want" ]] && ok "archive ${k%%:*}: antivirus $v" || bad "archive ${k%%:*}: antivirus '$v', expected $want"
+  else bad "archive ${k%%:*} not in the sink"; fi
+done
+n=$(sqlv "select count(*) from verdicts v join messages m using (gw_id) where m.env_from like :'nonce' and v.source = 'archive' and v.detail like '%claude-run.exe%';")
+((n == 2)) && ok "the files inside are in the verdict" || bad "files inside: $n verdicts"
+r=$(send_file 127.0.0.1 "$FROM" "$RCPT" ARC-EICAR "$NONCE-arcvirus"); [[ "$r" == "250 250" ]] || bad "archive EICAR: $r"
+for _ in $(seq 1 60); do [[ $(q_items virus held) -ge 2 ]] && break; sleep 1; done
+[[ $(q_items virus held) -eq 2 ]] && ok "EICAR in an LZMA zip: virus quarantine" || bad "EICAR in an LZMA zip: virus quarantine $(q_items virus held)"
+grep -rlq -- "$NONCE-arcvirus" "$SINK" && bad "EICAR in an LZMA zip reached the sink" || ok "EICAR in an LZMA zip not delivered"
+
+r=$(send_file 127.0.0.1 "$FROM" "$RCPT" BADNAME "$NONCE-badname"); [[ "$r" == "250 250" ]] || bad "unreadable attachment name: $r"
+for _ in $(seq 1 60); do [[ $(q_items attachment held) -ge 3 ]] && break; sleep 1; done
+[[ $(q_items attachment held) -eq 3 && $(in_queue "$NONCE") -eq 0 ]] && ok "unreadable attachment name: quarantined, not waiting in the queue" \
+  || bad "unreadable attachment name: held $(q_items attachment held), in queue $(in_queue "$NONCE")"
 
 echo "== stage 4: spam quarantine and release (thresholds 0 for one message from an outside address)"
 $MKMG settings set spam.threshold_low 0 --actor claude-verify >/dev/null && $MKMG settings set spam.threshold_mid 0 --actor claude-verify >/dev/null \
@@ -487,10 +529,10 @@ grep -q '"state": "rejected"' "/var/lib/mkmg/requests-done/$FRID.json" 2>/dev/nu
 rm -f "/var/lib/mkmg/requests/$FRID.json" "/var/lib/mkmg/requests-done/$FRID.json"
 rm -f "$CJ" "$CJA"
 
-echo "== count: sink 12 (1b: 4, .exe, 2 released spam, report, DKIM, DNSBL verdict, 2 after recovery); blocked 1 (+1 web rule); held 3; queue 0"
-n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 12 ]] && ok "sink has 12 of 12" || bad "sink has $n of 12"
+echo "== count: sink 15 (1b: 4, .exe, 3 archives, 2 released spam, report, DKIM, DNSBL verdict, 2 after recovery); blocked 1 (+1 web rule); held 5; queue 0"
+n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 15 ]] && ok "sink has 15 of 15" || bad "sink has $n of 15"
 [[ $(hits "Spam high") -eq 1 ]] && ok "blocked 1" || bad "blocked $(hits "Spam high")"
-held=$(( $(q_items virus held) + $(q_items attachment held) )); [[ "$held" -eq 3 ]] && ok "quarantine held 3" || bad "quarantine held $held"
+held=$(( $(q_items virus held) + $(q_items attachment held) )); [[ "$held" -eq 5 ]] && ok "quarantine held 5" || bad "quarantine held $held"
 q=$(in_queue "$NONCE"); [[ "$q" -eq 0 ]] && ok "queue: 0 test messages" || bad "queue: $q test messages"
 
 echo "== stage 6: outbound — DKIM, disclaimer, notify, routes, rate limit (all to the sink)"
@@ -763,7 +805,7 @@ $MKMG settings set dnsbl.threshold 3 --actor claude-verify >/dev/null
 out=$($MKMG postfix apply 2>&1)
 [[ "$(postconf -h postscreen_dnsbl_sites)" == "$ZEN" && "$(postconf -h postscreen_dnsbl_threshold)" == "3" ]] \
   && ok "DNSBL entry with return codes and weight in postscreen ($(tail -1 <<<"$out"))" || bad "DNSBL: $out"
-t=$(dig +short +time=3 +tries=1 @127.0.0.1 -p 5353 2.0.0.127.zen.spamhaus.org A | tr '\n' ' ')
+t=$(dig +short +time=10 +tries=2 @127.0.0.1 -p 5353 2.0.0.127.zen.spamhaus.org A | tr '\n' ' ')
 # 127.0.0.x: listed; 127.255.255.x: Spamhaus refuses this resolver (dns.mode forward) — outside the return codes,
 # so it never counts as a listing (the reason the codes are there)
 if grep -q '127\.0\.0\.2' <<<"$t"; then ok "own resolver answers the Spamhaus test point ($t)"

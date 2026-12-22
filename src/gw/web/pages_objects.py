@@ -34,6 +34,10 @@ TYPE_LABELS = {
     "content_type": "Attachment content type",
     "filename": "Attachment file name",
     "dangerous_attachment": "Dangerous attachment (extension list in settings)",
+    "archive_filename": "File in an archive, by name",
+    "archive_dangerous": "Dangerous file in an archive (extension list in settings)",
+    "archive_encrypted": "Archive with a password",
+    "archive_partial": "Archive not checked in full",
     "external": "Outside our domains",
     "internal": "In our domains",
     "size_over": "Message larger than",
@@ -117,7 +121,7 @@ def describe(type_: str, value: Any, lang: str) -> str:
         return f"{label}: {'; '.join(names)}"
     if type_ == "header":
         return f"{label}: {(value or {}).get('field')} ~ {(value or {}).get('regex')}"
-    if type_ in ("content_type", "filename"):
+    if type_ in ("content_type", "filename", "archive_filename"):
         return f"{label}: {(value or {}).get('regex')}"
     if type_ == "timeframe":
         v = value or {}
@@ -251,7 +255,8 @@ def item_from_form(kind: str, data: dict[str, Any]) -> dict[str, Any]:
                 "end": data.get("end") or "24:00",
             },
         }
-    if t in ("virus", "av_partial", "dangerous_attachment"):
+    if t in ("virus", "av_partial", "dangerous_attachment", "archive_dangerous", "archive_encrypted",
+             "archive_partial"):
         return {"type": t, "value": None}
     if t == "size_over":
         try:

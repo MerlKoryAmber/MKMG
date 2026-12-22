@@ -13,7 +13,7 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from gw.db.models import Verdict
-from gw.mail import dmarc, dnsbl, kam, sa_rules, scanners
+from gw.mail import archive, dmarc, dnsbl, kam, sa_rules, scanners
 from gw.mail.scanners import Result
 from gw.mail.spf import in_networks
 from gw.settings import SettingsService
@@ -39,6 +39,9 @@ class CheckConfig:
     kam_timeout: float = 20.0
     kam_scores: str = ""  # own scores: of KAM rules, of both instances
     custom_scores: str = ""
+    archives: bool = False  # ADR-0023
+    archive_scan: bool = True  # their contents to ClamAV once more, unpacked
+    archive_limits: archive.Limits = archive.Limits()
 
     @classmethod
     def load(cls, session: Session) -> CheckConfig:
@@ -59,6 +62,11 @@ class CheckConfig:
             # never the reason why the whole check runs out of time and the message has to wait
             kam_timeout=min(float(s.get("kam.timeout_seconds")), s.get("filter.time_limit_seconds") / 3),
             kam_scores=s.get("kam.scores"), custom_scores=s.get("spam.custom_scores"),
+            archives=s.get("archive.check") == "on", archive_scan=s.get("archive.scan") == "on",
+            archive_limits=archive.Limits(
+                files=s.get("archive.max_files"), depth=s.get("archive.max_depth"),
+                unpacked=s.get("archive.max_unpacked_mb") * archive.MB,
+                seconds=min(float(s.get("archive.timeout_seconds")), s.get("filter.time_limit_seconds") / 3)),
         )
 
 
@@ -71,17 +79,23 @@ class Services:
     spamassassin_kam: object = None  # the KAM instance
     dns_resolve: object = None  # DNSBL lookups (name, timeout) -> A records
     dns_txt: object = None  # DMARC lookups (name, timeout) -> TXT records
+    clamd: tuple | None = None  # for the contents of archives; with a fake ``clamav`` and no address: no scan
 
 
 def run_checks(raw: bytes, direction: str, client_ip: str | None, cfg: CheckConfig,
                services: Services | None = None) -> list[Result]:
     """All verdicts. Raises ``scanners.CheckUnavailable`` when a switched-on check cannot answer."""
     sv = services or Services()
+    from gw.mail.filter import add_headers  # filter imports this module
+
     clamav = sv.clamav or scanners.clamav
     spamassassin = sv.spamassassin or scanners.spamassassin
-    out = [scanners.mime(raw, cfg.mime_max_parts, cfg.mime_max_depth)]
+    # the message as it is delivered: a planted X-MKMG-* header must not change what the checks see
+    shown = add_headers(raw, [])
+    out = [scanners.mime(shown, cfg.mime_max_parts, cfg.mime_max_depth)]
     out.append(clamav(raw, cfg.timeout) if cfg.antivirus
                else Result("antivirus", "not_checked", detail="switched off"))
+    out += _archives(shown, cfg, sv, out.pop())
     kam_result = (kam.ask(raw, cfg.kam_timeout, cfg.spam_max_bytes, sv.spamassassin_kam,
                           lambda: sa_rules.tables(sa_rules.scores_of(cfg.kam_scores),
                                                   sa_rules.scores_of(cfg.custom_scores)))
@@ -105,6 +119,20 @@ def run_checks(raw: bytes, direction: str, client_ip: str | None, cfg: CheckConf
     out.append(_dmarc(raw, client_ip, cfg, sv, out[-1]))
     out.append(_dnsbl(client_ip, cfg, sv))
     return out
+
+
+def _archives(raw: bytes, cfg: CheckConfig, sv: Services, antivirus: Result) -> list[Result]:
+    """[antivirus, archive]: a virus or something unreadable in an archive changes the antivirus verdict."""
+    if not cfg.archives:
+        return [antivirus, Result("archive", "not_checked", detail="switched off")]
+    scan = cfg.archive_scan and (sv.clamav is None or sv.clamd is not None)
+    verdict, changed = archive.inspect(raw, cfg.archive_limits, antivirus if scan else None, sv.clamd)
+    return [changed or antivirus, verdict]
+
+
+def archives_of(results: list[Result]) -> dict:
+    """What the rules need to know about each archive."""
+    return next((r.data for r in results if r.source == "archive" and r.data), {})
 
 
 def _dmarc(raw: bytes, client_ip: str | None, cfg: CheckConfig, sv: Services,
@@ -141,6 +169,8 @@ def headers(results: list[Result], hold: str | None) -> list[tuple[str, str]]:
     av = by["antivirus"]
     out = [("X-MKMG-Virus", av.detail if av.result == "virus" else av.result),
            ("X-MKMG-MIME", by["mime"].result)]
+    if "archive" in by:
+        out.append(("X-MKMG-Archive", by["archive"].result))
     spam = by.get("spam")
     if spam is not None and spam.result == "scored":
         out.append(("X-MKMG-Spam-Score", f"{spam.score:.1f}"))
@@ -169,5 +199,5 @@ def store(session: Session, gw_id: str, results: list[Result]) -> None:
     """Replace the verdicts of this message (a retry recomputes them)."""
     session.execute(delete(Verdict).where(Verdict.gw_id == gw_id))
     session.add_all(Verdict(gw_id=gw_id, source=r.source, result=r.result, score=r.score,
-                            detail=(r.detail or "")[:2000] or None) for r in results)
+                            detail=(r.detail or "").replace("\0", "?")[:2000] or None) for r in results)
     session.commit()

@@ -6,7 +6,10 @@ addresses), ``ad_group`` (cn or DN; nested membership).
 What: ``spam_score`` ({min} or {setting}), ``virus``, ``av_partial``, ``mime`` ({result}), ``spf`` /
 ``dkim`` ({result}), ``dmarc`` ({results: [...]}, ADR-0021),
 ``header`` ({field, regex}), ``content_type`` ({regex}), ``filename`` ({regex}),
-``dangerous_attachment`` (extensions from the setting ``rules.dangerous_extensions``), ``model_score``
+``dangerous_attachment`` (extensions from the setting ``rules.dangerous_extensions``),
+``archive_filename`` ({regex}: a file in an archive), ``archive_dangerous`` (the same extensions, in an
+archive), ``archive_encrypted``, ``archive_partial`` (only while "Archive check" is on, ADR-0023),
+``model_score``
 ({min} 0..1: the model's probability of spam; present only when the model may influence mail, ADR-0018),
 ``dnsbl_score`` ({min} or {setting}: sum of the blocklist weights asked by the filter, ADR-0020; a threshold
 of 0 or less never matches), ``kam_score`` ({min}: what the KAM rules add; present only when
@@ -29,12 +32,15 @@ from gw.rules.facts import Attachment, Facts
 
 WHO_TYPES = ("email", "domain", "regex", "network", "ad_user", "ad_group", "external", "internal")
 WHAT_TYPES = ("spam_score", "virus", "av_partial", "mime", "spf", "dkim", "dmarc", "header", "size_over",
-              "content_type",
-              "filename", "dangerous_attachment", "model_score", "dnsbl_score", "kam_score")
+              "content_type", "filename", "dangerous_attachment",
+              "archive_filename", "archive_dangerous", "archive_encrypted", "archive_partial",
+              "model_score", "dnsbl_score", "kam_score")
 WHEN_TYPES = ("timeframe",)
 TYPES = {"who": WHO_TYPES, "what": WHAT_TYPES, "when": WHEN_TYPES}
 # what-items that describe attachments: remove_attachments removes the parts they match
-ATTACHMENT_TYPES = ("content_type", "filename", "dangerous_attachment")
+ATTACHMENT_TYPES = ("content_type", "filename", "dangerous_attachment", "archive_filename",
+                    "archive_dangerous", "archive_encrypted", "archive_partial")
+DANGEROUS = ("dangerous_attachment", "archive_dangerous")
 _HHMM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 
@@ -92,9 +98,9 @@ def prepare(kind: str, type_: str, value: Any, setting: Callable[[str], Any]) ->
 
 
 def _prepare_what(type_: str, value: Any, setting: Callable[[str], Any]) -> Item:
-    if type_ in ("virus", "av_partial"):
+    if type_ in ("virus", "av_partial", "archive_encrypted", "archive_partial"):
         return Item(type_, None)
-    if not isinstance(value, dict) and type_ != "dangerous_attachment":
+    if not isinstance(value, dict) and type_ not in DANGEROUS:
         raise ObjectError(f"{type_}: expected a mapping, got {value!r}")
     if type_ in ("spam_score", "dnsbl_score"):
         if "setting" in value:
@@ -134,7 +140,7 @@ def _prepare_what(type_: str, value: Any, setting: Callable[[str], Any]) -> Item
         if not field:
             raise ObjectError("header: expected {field: name, regex: pattern}")
         return Item(type_, value, (field, _regex(str(value.get("regex", "")))))
-    if type_ in ("content_type", "filename"):
+    if type_ in ("content_type", "filename", "archive_filename"):
         return Item(type_, value, _regex(str(value.get("regex", ""))))
     if type_ == "size_over":
         try:
@@ -207,9 +213,22 @@ def attachment_matches(item: Item, att: Attachment) -> bool:
     if item.type == "filename":
         return bool(att.filename) and item.compiled.search(att.filename) is not None
     if item.type == "dangerous_attachment":
-        ext = att.filename.rpartition(".")[2].lower() if "." in att.filename else ""
-        return ext in item.compiled
+        return _ext(att.filename) in item.compiled
+    if att.archive is None:
+        return False
+    if item.type == "archive_filename":
+        return any(item.compiled.search(n) for n in att.archive.files)
+    if item.type == "archive_dangerous":
+        return any(_ext(n.rstrip(". ")) in item.compiled for n in att.archive.files)
+    if item.type == "archive_encrypted":
+        return att.archive.encrypted
+    if item.type == "archive_partial":
+        return att.archive.partial
     return False
+
+
+def _ext(name: str) -> str:
+    return name.rpartition(".")[2].lower() if "." in name else ""
 
 
 def match_what(item: Item, facts: Facts) -> bool:

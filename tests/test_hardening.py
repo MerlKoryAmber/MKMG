@@ -286,7 +286,7 @@ def test_parser_recursion_is_broken_mime_not_a_retry_loop(monkeypatch):
     def deep(*_a, **_k):
         raise RecursionError("maximum recursion depth exceeded")
 
-    monkeypatch.setattr(scanners.email, "message_from_bytes", deep)
+    monkeypatch.setattr(scanners.safe_mime, "parse", deep)
     r = scanners.mime(b"Subject: s\n\nx\n")
     assert r.result == "broken" and r.detail.startswith("TooDeep")
 

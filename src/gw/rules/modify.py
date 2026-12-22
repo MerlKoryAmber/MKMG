@@ -83,14 +83,14 @@ def substitute(value: str, facts: F.Facts) -> str:
 
 
 def remove_attachments(raw: bytes, items: tuple[objects.Item, ...], gw_id: str,
-                       lang: str) -> tuple[bytes, list[str]]:
+                       lang: str, archives: dict[str, F.Archive] | None = None) -> tuple[bytes, list[str]]:
     """Replace attachments selected by ``items`` (all attachments when empty) with a notice."""
     msg = F.parse(raw)
     removed: list[str] = []
     for part in msg.walk():
         if part.is_multipart():
             continue
-        att = F.attachments_of_part(part)
+        att = F.attachments_of_part(part, archives)
         if att is None:
             continue
         if items and not any(objects.attachment_matches(i, att) for i in items):
@@ -164,7 +164,7 @@ def apply(raw: bytes, changes: tuple[Change, ...], facts: F.Facts, gw_id: str,
                                        str(params.get("position", "prefix")))
         elif c.type == "remove_attachments":
             items = () if params.get("all") else c.items
-            raw, removed = remove_attachments(raw, items, gw_id, lang)
+            raw, removed = remove_attachments(raw, items, gw_id, lang, facts.archives)
             removed_all += removed
         elif c.type == "disclaimer":
             raw, _changed = add_disclaimer(raw, substitute(str(params["text"]), facts),
