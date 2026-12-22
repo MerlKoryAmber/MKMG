@@ -17,7 +17,7 @@
 </div>
 
 <h2 class="spaced">{{ _("What KAM changes") }}</h2>
-<p>{% for d in kam.periods %}{% if d == kam.compare.days %}<strong>{{ d }} {{ _("days") }}</strong>{% else %}<a href="/config/spam?tab=kam&days={{ d }}">{{ d }} {{ _("days") }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+<p>{% for d in kam.periods %}{% if d == kam.compare.days %}<strong>{{ d }} {{ _("days") }}</strong>{% else %}<a href="/config/spam?tab=kam&days={{ d }}">{{ d }} {{ _("days") }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% if kam.compare.days > kam.keep_days %}<p class="muted">{{ _("Records of messages are kept for %(num)d days, older ones are not in the numbers.", num=kam.keep_days) }}</p>{% endif %}
 {% set c = kam.compare %}
 <div class="tiles">
   <div class="tile"><div class="v">{{ c.total }}</div><div class="l">{{ _("Inbound messages with a KAM score") }}</div></div>

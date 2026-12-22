@@ -141,6 +141,21 @@ MAIL_DEFS = [
              "deleted.",
         type=int, default=30, unit="days", min=1, max=365,
     ),
+    SettingDef(
+        key="tracking.message_days",
+        label="Keep records of messages for",
+        hint="Then the record is deleted once a day with its recipients, check results and rule hits: the "
+             "message is gone from the Tracking Center and the statistics. A message held in the quarantine "
+             "or possibly still in the queue keeps its record. The statistics show up to 90 days.",
+        type=int, default=90, unit="days", min=7, max=3650,
+    ),
+    SettingDef(
+        key="tracking.action_days",
+        label="Keep actions on messages for",
+        hint="Who released or deleted a quarantined message and when (Audit Log, lower table). What the spam "
+             "model learned from these actions stays.",
+        type=int, default=365, unit="days", min=7, max=3650,
+    ),
     # --- SMTP session options Mail Proxy → Options (pmg.conf, section mail) ---------------
     SettingDef(
         key="smtp.greeting_name_in",

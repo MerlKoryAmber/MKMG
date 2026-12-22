@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, aliased
 
 from gw import rootreq
 from gw.db.models import Verdict
+from gw.mail import retention
 from gw.model import manage
 from gw.rules.store import _audit
 from gw.settings import SettingsService
@@ -56,6 +57,7 @@ def view(session: Session, days: int) -> dict[str, Any]:
     st = manage.status(session)
     st["compare"] = compare(session, days if days in PERIODS else 7)
     st["periods"] = PERIODS
+    st["keep_days"] = retention.effective_days(session)
     st["source_names"] = SOURCE_NAMES
     st["sources"] = [(s, st["counts"].get(s, {"spam": 0, "ham": 0})) for s in SOURCES
                      if s in st["counts"] or s == "port"]

@@ -11,9 +11,9 @@ from typing import Any
 from fastapi import APIRouter, Request
 
 from gw import rootreq
-from gw.i18n import tr
-from gw.mail import dkim_sign, dnsbl_catalog
-from gw.settings import REGISTRY, SettingsService
+from gw.i18n import N_, tr
+from gw.mail import dkim_sign, dnsbl_catalog, retention
+from gw.settings import REGISTRY, SettingError, SettingsService
 from gw.settings.validators import items
 from gw.web import labels, pages_kam, pages_model, setting_forms
 from gw.web.core import actor, back, form, need, render, web
@@ -37,6 +37,8 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                     "check.timeout_seconds",
                     "tracking.subject",
                     "tracking.subject_days",
+                    "tracking.message_days",
+                    "tracking.action_days",
                     "backup.dir",
                     "backup.keep_days",
                     "queue.alert_deferred",
@@ -218,6 +220,7 @@ def _page(
     grid_error: str = "",
     grid_post: dict | None = None,
     days: int = 7,
+    ask: dict | None = None,
 ):
     title, tabs, _apply = PAGES[page]
     tab_keys = {t: (label, keys) for t, label, keys in tabs}
@@ -268,6 +271,7 @@ def _page(
         action=f"{base}?tab={tab}",
         page=page,
         note=note,
+        ask=ask,
         domains=domains,
         dkim=dkim,
         grids=grids,
@@ -280,6 +284,33 @@ def _catalog(svc: SettingsService, lang: str) -> list[dict[str, Any]]:
     have = {r[0].lower() for r in setting_forms.rows(setting_forms.DNSBL, svc.get(setting_forms.DNSBL))}
     return [{"zone": k.zone, "codes": k.codes, "weight": k.weight, "note": tr(k.note, lang),
              "allow": k.weight < 0} for k in dnsbl_catalog.missing(have)]
+
+
+def _shorter_term(session, posted: dict[str, str], data: dict, lang: str) -> dict[str, Any] | None:
+    """A shorter term deletes records for good: say how many and ask (ADR-0026). The queue lifetime counts
+    too: no record goes before two of them."""
+    questions = {
+        retention.MESSAGES: N_("Records of messages to be deleted at the next daily maintenance: %(num)d."),
+        retention.ACTIONS: N_("Records of actions to be deleted at the next daily maintenance: %(num)d."),
+    }
+    for key in (*questions, "queue.lifetime_days"):
+        if key not in posted:
+            continue
+        try:
+            value = REGISTRY[key].coerce(posted[key])
+        except SettingError:
+            continue  # the registry refuses it when saving
+        if data.get("confirmed") == str(value):
+            continue
+        text = []
+        for records in ([key] if key in questions else questions):
+            n = retention.count(session, records, **{"days" if key in questions else "lifetime": value})
+            if n > retention.count(session, records):
+                text.append(tr(questions[records], lang) % {"num": n})
+        if text:
+            return {"key": key, "value": value, "label": tr(REGISTRY[key].label, lang),
+                    "text": " ".join(text)}
+    return None
 
 
 def _dkim_view(svc: SettingsService) -> dict:
@@ -324,6 +355,9 @@ def _route(page: str):
             posted = setting_forms.collect(data, keys, svc.get)
             if not posted:  # a grid operation on an entry that no longer exists: nothing to do
                 return back(f"{PATHS[page]}?tab={tab}")
+            ask = _shorter_term(session, posted, data, p.language)
+            if ask:
+                return _page(request, p, page, tab, ask=ask)
             errors = svc.set_many(posted, actor(p))
         if errors:
             if "__op" in data:  # a grid entry: the reason above its grid, its window open again

@@ -3725,3 +3725,33 @@ msgstr "Хранить темы"
 
 msgid "Then the subject is erased once a day; the record of the message stays. Also applies to messages that have left the quarantine. Backups keep subjects until the backup itself is deleted."
 msgstr "Потом тема стирается (раз в сутки), запись о письме остаётся. Относится и к письмам, вышедшим из карантина. В резервной копии темы живут, пока не удалена сама копия."
+
+msgid "Keep records of messages for"
+msgstr "Хранить записи о письмах"
+
+msgid "Then the record is deleted once a day with its recipients, check results and rule hits: the message is gone from the Tracking Center and the statistics. A message held in the quarantine or possibly still in the queue keeps its record. The statistics show up to 90 days."
+msgstr "Потом запись удаляется (раз в сутки) вместе с получателями, результатами проверок и сработавшими правилами: письма больше нет в Центре отслеживания и в статистике. Запись остаётся, пока письмо удерживается в карантине или ещё может быть в очереди. Статистика показывает не больше 90 дней."
+
+msgid "Keep actions on messages for"
+msgstr "Хранить действия с письмами"
+
+msgid "Who released or deleted a quarantined message and when (Audit Log, lower table). What the spam model learned from these actions stays."
+msgstr "Кто и когда выпустил или удалил письмо из карантина (Журнал аудита, нижняя таблица). То, чему модель спама научилась на этих действиях, остаётся."
+
+#, python-format
+msgid "Records of messages to be deleted at the next daily maintenance: %(num)d."
+msgstr "При ближайшем суточном обслуживании будет удалено записей о письмах: %(num)d."
+
+#, python-format
+msgid "Records of actions to be deleted at the next daily maintenance: %(num)d."
+msgstr "При ближайшем суточном обслуживании будет удалено записей о действиях: %(num)d."
+
+msgid "This cannot be undone. Nothing is saved yet."
+msgstr "Отменить это нельзя. Пока ничего не сохранено."
+
+msgid "Save and delete"
+msgstr "Сохранить и удалить"
+
+#, python-format
+msgid "Records of messages are kept for %(num)d days, older ones are not in the numbers."
+msgstr "Записи о письмах хранятся (дней): %(num)d. Более старых в числах нет."

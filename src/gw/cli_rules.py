@@ -184,8 +184,8 @@ def cmd_q_delete(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
 
 
 def cmd_q_daily(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
-    """Timer job: expire old items, then send the daily reports."""
-    from gw.mail import subject
+    """Timer job: erase and delete what is past its time, expire old items, send the daily reports."""
+    from gw.mail import retention, subject
     from gw.quarantine import report
     from gw.quarantine import store as q
 
@@ -196,6 +196,13 @@ def cmd_q_daily(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
     except Exception as exc:  # noqa: BLE001
         erased = False
         print(f"subjects: not erased: {type(exc).__name__}")
+    try:
+        with _session(cfg) as session:
+            n = retention.purge(session)
+            print(f"records deleted: messages {n[retention.MESSAGES]}, actions {n[retention.ACTIONS]}")
+    except Exception as exc:  # noqa: BLE001
+        erased = False
+        print(f"records: not deleted: {type(exc).__name__}")
     with _session(cfg) as session:
         expired = q.purge(session)
         sent = report.send_daily(session, _vault(cfg).key)
