@@ -268,7 +268,7 @@ class Killed(BaseException):
 
 
 @pytest.mark.parametrize("first", [False, True])
-@pytest.mark.parametrize("step", range(1, 9))
+@pytest.mark.parametrize("step", range(1, 13))
 def test_a_killed_update_is_undone_or_finished(store, monkeypatch, step, first):
     channel = "kam"
     if not first:

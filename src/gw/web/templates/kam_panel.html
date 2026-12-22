@@ -2,18 +2,17 @@
 <h2 class="spaced">{{ _("Rule sets") }}</h2>
 <div class="card">
 <div class="table-wrap"><table class="grid">
-  <thead><tr><th>{{ _("Rule set") }}</th><th>{{ _("Version in use") }}</th><th>{{ _("Installed") }}</th><th>{{ _("Previous version") }}</th><th>{{ _("Last check for updates") }}</th><th></th></tr></thead>
+  <thead><tr><th>{{ _("Rule set") }}</th><th>{{ _("Version in use") }}</th><th>{{ _("Installed") }}</th><th>{{ _("Previous version") }}</th><th>{{ _("Last check for updates") }}</th></tr></thead>
   <tbody>{% for c in kam.channels %}
   <tr><td>{{ _(c.name) }}{% if c.key == "kam" and kam.mode == "off" %} <span class="badge">{{ _("Off") }}</span>{% endif %}</td>
     <td class="mono">{{ c.version or "—" }}</td><td>{% if c.installed %}{{ when(c.installed) }}{% else %}—{% endif %}</td>
-    <td class="mono">{{ c.previous or "—" }}</td>
+    <td><div class="mono">{{ c.previous or "—" }}</div>{% if editable and c.previous and not kam.waiting %}<form method="post" action="/config/kam/rollback/{{ c.key }}">{{ csrf_field() }}{{ confirm_button(_("Go back to the previous version"), _("Use the previous version of these rules?"), danger=False, cls="ghost small") }}</form>{% endif %}</td>
     <td>{% if c.checked %}{{ when(c.checked) }}{% else %}—{% endif %}
       {% if c.error %}<div class="err">{{ _("Error") }}: {{ c.error }}</div>{% endif %}
-      {% if c.held %}<div class="field-hint">{{ _("Not installed by itself again") }}: <span class="mono">{{ c.held }}</span></div>{% endif %}</td>
-    <td>{% if editable and c.previous and not kam.waiting %}<form method="post" action="/config/kam/rollback/{{ c.key }}">{{ csrf_field() }}{{ confirm_button(_("Go back to the previous version"), _("Use the previous version of these rules?"), danger=False, cls="ghost small") }}</form>{% endif %}</td></tr>
+      {% if c.held %}<div class="field-hint">{{ _("Not installed by itself again") }}: <span class="mono">{{ c.held }}</span></div>{% endif %}</td></tr>
   {% endfor %}</tbody>
 </table></div>
-{% if editable %}<form method="post" action="/config/kam/update">{{ csrf_field() }}<button type="submit"{% if kam.waiting %} disabled{% endif %}>{{ _("Update now") }}</button>
+{% if editable %}<form method="post" action="/config/kam/update" class="spaced">{{ csrf_field() }}<button type="submit"{% if kam.waiting %} disabled{% endif %}>{{ _("Update now") }}</button>
   <span class="muted">{% if kam.waiting %}{{ _("A root task is running; reload the page in a minute.") }}{% else %}{{ _("A root task; the result appears here in a minute. An update that does not work is put back.") }}{% endif %}</span></form>{% endif %}
 </div>
 

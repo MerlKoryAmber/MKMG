@@ -19,7 +19,7 @@
     <td>{% if editable %}<form method="post" action="/config/kam/score" class="inline">{{ csrf_field() }}
       <input type="hidden" name="rule" value="{{ r.name }}"><input type="hidden" name="q" value="{{ s.q }}"><input type="hidden" name="show" value="{{ s.show }}"><input type="hidden" name="p" value="{{ s.page }}">
       <input type="number" step="0.001" min="-100" max="100" name="score" value="{{ '%g'|format(r.own) if r.own is not none else '' }}" aria-label="{{ _('My score') }}: {{ r.name }}">
-      <button type="submit" class="small">{{ _("Save") }}</button>{% if r.own is not none %}
+      <button type="submit" class="ghost small">{{ _("Save") }}</button>{% if r.own is not none %}
       <button type="submit" class="ghost small" name="op" value="reset">{{ _("Reset") }}</button>{% endif %}</form>
       {% else %}{{ "%g"|format(r.own) if r.own is not none else "—" }}{% endif %}</td></tr>
   {% else %}<tr class="empty"><td colspan="5" class="muted">{{ _("Nothing found.") }}</td></tr>{% endfor %}</tbody>
