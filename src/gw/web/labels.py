@@ -39,6 +39,28 @@ def audit_action(code: str, lang: str) -> str:
     return code
 
 
+def reject_kind(code: str, lang: str) -> str:
+    """Why a message was refused on receipt (reject_stats.KINDS)."""
+    labels = {
+        "dnsbl": tr("Client is on a DNS blocklist", lang),
+        "limit": tr("Too many connections or messages", lang),
+        "greeting": tr("Client broke the SMTP rules at the greeting", lang),
+        "spf": tr("SPF: the client may not send for this domain", lang),
+        "unavailable": tr("A check could not be made (database, mailbox list, SPF)", lang),
+        "no_mailbox": tr("No such mailbox", lang),
+        "not_yet": tr("Mailbox not in the list yet", lang),
+        "sender_domain": tr("Sender domain does not exist", lang),
+        "helo": tr("Wrong HELO name", lang),
+        "client_name": tr("Client has no host name", lang),
+        "access": tr("Client is not in the allowed networks", lang),
+        "relay": tr("Recipient domain is not ours", lang),
+        "bad_address": tr("Recipient address is malformed", lang),
+        "size": tr("Message is too large", lang),
+        "other": tr("Other", lang),
+    }
+    return labels.get(code, code)
+
+
 def task(kind: str, lang: str) -> str:
     labels = {
         "apply": tr("Apply the configuration", lang),

@@ -1,14 +1,17 @@
 """Statistics (the other gateway tree): general view, Spam Scores, Virus Charts, Hourly Distribution, Domain, Sender,
-Receiver. A period selector (days) above every page; numbers are always shown next to the bars."""
+Receiver, Refusals. A period selector (days) above every page; numbers are always shown next to the bars."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Request
 
 from gw.i18n import tr
-from gw.web import stats
+from gw.settings import SettingsService
+from gw.web import labels, reject_stats, stats
 from gw.web.core import need, render, web
 
 router = APIRouter()
@@ -49,6 +52,37 @@ def stats_general(request: Request, days: int = 7):
         per_day=per_day,
         peak=peak,
     )
+
+
+@router.get("/stats/rejects")
+def stats_rejects(request: Request, days: int = 7, direction: str = "in"):
+    p = need(request, "view_stats")
+    t0, t1, days = _window(days)
+    t0 = t0.replace(second=0, microsecond=0)  # the links open the same period, their times are in minutes
+    direction = direction if direction in reject_stats.SERVICES else "in"
+    with web(request).factory() as session:
+        settings = SettingsService(session)
+        tz, keep_days = ZoneInfo(settings.get("rules.timezone")), settings.get("tracking.reject_days")
+        total = reject_stats.summary(session, t0, t1, direction)
+        per_day = reject_stats.daily(session, t0, t1, direction, tz)
+    start = t0.astimezone(tz).strftime("%Y-%m-%dT%H:%M")
+
+    def rows(name: str, param: str = "", **fixed: str) -> list[dict]:
+        """Lines with a link to the same refusals in the Tracking Center, for those who may open it."""
+        out = []
+        for key, n in total[name]:
+            args = {"start": start, "direction": direction, **fixed, **({param: key} if param else {})}
+            label = labels.reject_kind(key, p.language) if name == "kinds" else key or "—"
+            out.append({"label": label, "n": n, "href": f"/tracking?{urlencode(args)}"
+                        if param and key and p.can("view_tracking") else ""})
+        return out
+
+    data = {"kinds": rows("kinds", "reason"), "lists": rows("lists"), "ips": rows("ips", "ip"),
+            "senders": rows("senders", "sender"), "recipients": rows("recipients", "rcpt")}
+    peaks = {k: max([r["n"] for r in v] or [1]) for k, v in data.items()}
+    peaks["days"] = max([d["total"] for d in per_day] or [1]) or 1
+    return render(request, "stats_rejects.html", p, tr("Refusals", p.language), days=days, periods=PERIODS,
+                  direction=direction, keep_days=keep_days, total=total, per_day=per_day, peaks=peaks, **data)
 
 
 @router.get("/stats/{page}")

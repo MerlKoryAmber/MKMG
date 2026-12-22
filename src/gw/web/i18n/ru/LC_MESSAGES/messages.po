@@ -3474,3 +3474,88 @@ msgstr "Без значения: наши домены — принимаемы�
 
 msgid "no archives"
 msgstr "архивов нет"
+
+msgid "10.0.0.5 or 10.0.0."
+msgstr "10.0.0.5 или 10.0.0."
+
+msgid "A check could not be made (database, mailbox list, SPF)"
+msgstr "Проверка не удалась (база, список ящиков, SPF)"
+
+msgid "Blocklists"
+msgstr "Блок-листы"
+
+msgid "Client address"
+msgstr "Адрес клиента"
+
+msgid "Client addresses"
+msgstr "Адреса клиентов"
+
+msgid "Client broke the SMTP rules at the greeting"
+msgstr "Клиент нарушил правила SMTP при приветствии"
+
+msgid "Client has no host name"
+msgstr "У клиента нет имени в DNS"
+
+msgid "Client is not in the allowed networks"
+msgstr "Клиент не из разрешённых сетей"
+
+msgid "Client is on a DNS blocklist"
+msgstr "Клиент в блок-листе DNS"
+
+msgid "Mail the gateway did not accept. Each refused recipient of each attempt counts once: a server that tries again is counted again."
+msgstr "Письма, которые шлюз не принял. Каждый отказанный получатель в каждой попытке считается один раз: если сервер пробует снова, отказ считается снова."
+
+msgid "Mailbox not in the list yet"
+msgstr "Ящика пока нет в списке"
+
+msgid "Message is too large"
+msgstr "Письмо слишком большое"
+
+msgid "No such mailbox"
+msgstr "Нет такого ящика"
+
+msgid "Other"
+msgstr "Другое"
+
+msgid "Reasons"
+msgstr "Причины"
+
+msgid "Recipient address is malformed"
+msgstr "Адрес получателя записан неверно"
+
+msgid "Recipient domain is not ours"
+msgstr "Домен получателя не наш"
+
+msgid "Refusal reason"
+msgstr "Причина отказа"
+
+msgid "Refusals"
+msgstr "Отказы при приёме"
+
+#, python-format
+msgid "Refusals are kept for %(num)d days, older ones are not in the numbers."
+msgstr "Отказы хранятся (дней): %(num)d. Более старых в числах нет."
+
+msgid "Refusals per day"
+msgstr "Отказов по дням"
+
+msgid "Refused for good"
+msgstr "Отказано окончательно"
+
+msgid "Refused for now, sender retries"
+msgstr "Временный отказ, отправитель повторит"
+
+msgid "SPF: the client may not send for this domain"
+msgstr "SPF: клиенту нельзя отправлять от этого домена"
+
+msgid "Sender domain does not exist"
+msgstr "Домен отправителя не существует"
+
+msgid "Senders"
+msgstr "Отправители"
+
+msgid "Too many connections or messages"
+msgstr "Слишком много подключений или писем"
+
+msgid "Wrong HELO name"
+msgstr "Неверное имя в HELO"

@@ -18,7 +18,7 @@ from gw.db.models_rules import ActionLog, QuarantineItem, RuleHit
 from gw.i18n import tr
 from gw.mail import ad
 from gw.settings import SettingsService
-from gw.web import stats, system
+from gw.web import labels, reject_stats, stats, system
 from gw.web import tracking_rejects as tracked
 from gw.web.core import actor, back, form, need, render, web
 
@@ -152,12 +152,18 @@ def tracking(
     gw_id: str = "",
     status: str = "",
     tag: str = "",
+    ip: str = "",
+    reason: str = "",
+    direction: str = "",
     limit: int = 200,
     open: str = "",  # noqa: A002 — the message whose log is shown under the list
 ):
     p = need(request, "view_tracking")
     now = datetime.now(UTC)
     limit = min(max(limit, 10), 2000)
+    ip = ip.strip()
+    reason = reason if reason in reject_stats.KINDS else ""
+    direction = direction if direction in reject_stats.SERVICES else ""
     with web(request).factory() as session:
         tz = ZoneInfo(SettingsService(session).get("rules.timezone"))
         t0, t1 = _parse_dt(start, now - timedelta(hours=24), tz), _parse_dt(end, now, tz)
@@ -170,19 +176,23 @@ def tracking(
             q = q.where(func.lower(Message.env_from).contains(sender.strip().lower()))
         if rcpt.strip():
             q = q.where(func.lower(Recipient.address).contains(rcpt.strip().lower()))
+        if ip:
+            q = q.where(tracked.by_ip(Message.client_ip, ip))
+        if direction:
+            q = q.where(Message.direction == direction)
         if status and status not in tracked.STATUSES:
             q = q.where(Recipient.status == status)
         if tag.strip():  # rule action "tag", kept with the rule hit
             q = q.where(Message.gw_id.in_(select(RuleHit.gw_id).where(
                 func.lower(RuleHit.action) == f"tag:{tag.strip().lower()}")))
-        rows = [] if status in tracked.STATUSES else [
+        rows = [] if reason or status in tracked.STATUSES else [
             tracked.Row(at=tracked.aware(m.received_at), direction=m.direction, sender=m.env_from or "",
                         recipient=r.address, status=r.status, size=m.size, gw_id=m.gw_id)
             for m, r in session.execute(q.order_by(Message.received_at.desc()).limit(limit)).all()]
         # ADR-0020: refused before acceptance; a message ID, a tag or an accepted-mail outcome excludes them
         if not gw_id.strip() and not tag.strip() and (not status or status in tracked.STATUSES):
             rows = tracked.merge(rows, tracked.query(session, t0, t1, sender.strip(), rcpt.strip(), status,
-                                                     limit), limit)
+                                                     limit, ip, reason, direction), limit)
         key = open.strip()
         short_id = key[:1] == "r" and key[1:].isdigit() and len(key) <= 10  # 10 digits: no int overflow
         refused = (session.get(Reject, int(key[1:])) if short_id
@@ -191,7 +201,7 @@ def tracking(
     w = web(request)
     log = _message_log(w, p, opened.gw_id, opened.queue_id) if opened is not None else []
     query = {"start": start, "end": end, "sender": sender, "rcpt": rcpt, "gw_id": gw_id, "status": status,
-             "tag": tag, "limit": limit}
+             "tag": tag, "ip": ip, "reason": reason, "direction": direction, "limit": limit}
     return render(
         request,
         "tracking.html",
@@ -206,8 +216,12 @@ def tracking(
             "gw_id": gw_id,
             "status": status,
             "tag": tag,
+            "ip": ip,
+            "reason": reason,
+            "direction": direction,
             "limit": limit,
         },
+        reasons=[(k, labels.reject_kind(k, p.language)) for k in reject_stats.KINDS],
         statuses=("delivered", "passed", "blocked", "quarantined", "held", "pending", "split",
                   *tracked.STATUSES),
         opened=opened,

@@ -67,6 +67,7 @@ TREE: tuple[Node, ...] = (
             Node("/stats/domain", "Domain", "view_stats"),
             Node("/stats/sender", "Sender", "view_stats"),
             Node("/stats/receiver", "Receiver", "view_stats"),
+            Node("/stats/rejects", "Refusals", "view_stats"),
         ),
     ),
 )

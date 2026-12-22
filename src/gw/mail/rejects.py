@@ -3,8 +3,8 @@
 A message refused during the SMTP session (postscreen: DNS blocklists, pregreet; smtpd: unknown recipient,
 SPF, limits, access) never reaches the filter, so the database does not know it. ``mkmg rejects collect``
 (timer ``mkmg-rejects``, every minute) reads the Postfix journal after the cursor it stored last time,
-keeps the lines ``NOQUEUE: reject`` and writes one row per refused recipient. Rows older than
-``tracking.reject_days`` are deleted on the same run.
+keeps the lines ``NOQUEUE: reject`` and the warnings about limits per client, and writes one row per refused
+recipient. Rows older than ``tracking.reject_days`` are deleted on the same run.
 
 Reading only: nothing here changes Postfix or a message.
 """
@@ -36,6 +36,17 @@ _TAIL = re.compile(_HEAD + r"(?P<reason>.*?); from=<(?P<sender>[^<>]*)>(?:,? to=
 _BARE = re.compile(_HEAD + r"(?P<reason>.*)$")  # no tail (CONNECT) or one we do not trust: no addresses
 # only postscreen's own reply names the list (the rest of a reply is the client's text)
 _LIST = re.compile(r"^Service unavailable; client \[[^\]]+\] blocked using ([A-Za-z0-9.\-]{1,253})$")
+# Limits per client address: smtpd logs only a warning, without NOQUEUE and without the reply it gave
+_LIMIT = re.compile(r"^warning: (?P<what>Connection concurrency|Connection rate|"
+                    r"Message delivery request rate|Recipient address rate|"
+                    r"New TLS session rate|AUTH command rate) limit exceeded: \d+ "
+                    r"from [^\[\s]*\[(?P<ip>[^\]]+)\] for service \S+$")
+_LIMIT_CODE = {"Connection concurrency": "421 4.7.0", "Connection rate": "421 4.7.0",
+               "New TLS session rate": "421 4.7.0"}  # the rest: 450 4.7.1
+# postscreen: no code in the line
+_BUSY = re.compile(r"NOQUEUE: reject: CONNECT from \[(?P<ip>[^\]]+)\]:\d+: "
+                   r"(?P<reason>too many connections|all server ports busy)$")
+GREP = "NOQUEUE: reject|^warning: .* limit exceeded: "
 NO_MATCH = 1  # journalctl --grep: nothing matched (stderr empty)
 
 
@@ -67,6 +78,8 @@ def parse(entry: dict[str, Any]) -> Parsed | None:
     if not isinstance(message, str):
         return None
     m = _TAIL.search(message) or _BARE.search(message)
+    limit, busy = _LIMIT.match(message), _BUSY.match(message)
+    m = m or limit or busy
     ident = str(entry.get("SYSLOG_IDENTIFIER", ""))
     if m is None or not ident.startswith("postfix"):
         return None
@@ -75,8 +88,14 @@ def parse(entry: dict[str, Any]) -> Parsed | None:
         at = datetime.fromtimestamp(int(entry["__REALTIME_TIMESTAMP"]) / 1_000_000, UTC)
     except (KeyError, TypeError, ValueError):
         return None
-    reason = m.group("reason")
     service = service_of(ident)
+    if m is limit or m is busy:
+        code = (_LIMIT_CODE.get(limit["what"], "450 4.7.1") if m is limit
+                else "421 4.7.0" if busy["reason"].startswith("too") else "421 4.3.2")
+        reason = message.removeprefix("warning: ") if m is limit else busy["reason"]
+        return Parsed(at=at, service=service, client_ip=m["ip"][:64], sender="", recipient="", code=code,
+                      reason=reason[:1000], dnsbl=None)
+    reason = m.group("reason")
     found = _LIST.match(reason) if service == "postscreen" else None
     return Parsed(at=at, service=service, client_ip=m.group("ip")[:64],
                   sender=(groups.get("sender") or "")[:320], recipient=(groups.get("rcpt") or "")[:320],
@@ -86,12 +105,12 @@ def parse(entry: dict[str, Any]) -> Parsed | None:
 @dataclass(frozen=True)
 class Report:
     added: int
-    skipped: int  # journal lines with "NOQUEUE: reject" that did not parse
+    skipped: int  # lines found by GREP that did not parse
     purged: int
 
 
 def _read(run: Callable[..., Any], cursor: str | None) -> tuple[int, str, str]:
-    argv = [JOURNALCTL, "--no-pager", "-o", "json", "-u", "postfix", "--grep", "NOQUEUE: reject"]
+    argv = [JOURNALCTL, "--no-pager", "-o", "json", "-u", "postfix", "--grep", GREP]
     argv += ["--after-cursor", cursor] if cursor else ["--since", FIRST_SINCE]
     done = run(argv, capture_output=True, text=True, timeout=120, check=False)
     return done.returncode, done.stdout or "", str(done.stderr or "")
