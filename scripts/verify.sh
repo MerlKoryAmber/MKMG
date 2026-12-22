@@ -34,6 +34,7 @@ ORIG_DKIM_SIGN=$(setting dkim.sign); ORIG_DKIM_SEL=$(setting dkim.selector)
 ORIG_TRANSPORTS=$(setting mail.transports); ORIG_RATE=$(setting out.rate_limit_per_domain)
 ORIG_HOSTS=$(setting mail.delivery_hosts); ORIG_SCORES=$(setting spam.custom_scores)
 ORIG_DNSBL=$(setting dnsbl.sites); ORIG_DNSBL_T=$(setting dnsbl.threshold); ORIG_DNSBL_M=$(setting dnsbl.mark_threshold)
+ORIG_KAM=$(setting kam.mode); ORIG_KAM_SCORES=$(setting kam.scores)
 ORIG_DMARC=$(setting dmarc.check); ORIG_SPF_ACT=$(setting spf.fail_action)
 ORIG_MODEL_SHADOW=$(setting model.shadow); ORIG_MODEL_PATH=$(setting model.path)
 ORIG_LEARN=$(setting learn.enabled); ORIG_LEARN_NETS=$(setting learn.networks); LEARN_PORT=$(setting learn.port)
@@ -85,6 +86,13 @@ cleanup() {
       $MKMG checks apply >/dev/null 2>&1
     fi
     [[ "$(setting spam.custom_scores)" == "$ORIG_SCORES" ]] || problems+=("spam.custom_scores is not '$ORIG_SCORES'")
+    if [[ "$(setting kam.mode)" != "$ORIG_KAM" || "$(setting kam.scores)" != "$ORIG_KAM_SCORES" ]]; then
+      $MKMG settings set kam.scores "$ORIG_KAM_SCORES" --actor claude-verify >/dev/null 2>&1
+      $MKMG settings set kam.mode "$ORIG_KAM" --actor claude-verify >/dev/null 2>&1
+      $MKMG checks apply >/dev/null 2>&1
+    fi
+    [[ "$(setting kam.mode)" == "$ORIG_KAM" && "$(setting kam.scores)" == "$ORIG_KAM_SCORES" ]] \
+      || problems+=("kam.mode / kam.scores are not '$ORIG_KAM' / '$ORIG_KAM_SCORES'")
     if [[ "$(setting dnsbl.sites)" != "$ORIG_DNSBL" || "$(setting dnsbl.threshold)" != "$ORIG_DNSBL_T" \
           || "$(setting dnsbl.mark_threshold)" != "$ORIG_DNSBL_M" ]]; then
       $MKMG settings set dnsbl.mark_threshold 0 --actor claude-verify >/dev/null 2>&1
@@ -659,6 +667,45 @@ out=$($MKMG checks apply 2>&1); grep -qx 'score CLAUDE_VERIFY_NONE 2.5' "$SA_FIL
 systemctl is-active --quiet spamassassin && ok "spamassassin running after the custom score" || bad "spamassassin not active"
 $MKMG settings set spam.custom_scores "$ORIG_SCORES" --actor claude-verify >/dev/null && $MKMG checks apply >/dev/null
 ! grep -q CLAUDE_VERIFY_NONE "$SA_FILE" && ok "custom score removed again" || bad "custom score left in $SA_FILE"
+
+echo "== ADR-0022: KAM rules in a second SpamAssassin: shadow, own score, influence, failure, updates"
+KM="$NONCE-km"
+kam_get() { sqlv "select v.$2 from verdicts v join messages m using (gw_id) where m.env_from = :'a' and v.source = '${3:-kam}';" "$1"; }
+kam_set() { $MKMG settings set "$1" "$2" --actor claude-verify >/dev/null; }
+[[ "$(systemctl is-enabled sa-update.timer 2>/dev/null)" == masked ]] && systemctl is-active --quiet mkmg-spamrules.timer \
+  && ok "rule updates by mkmg-spamrules.timer, the timer of the package is masked" || bad "timers of the rule updates"
+kam_set kam.scores ""; kam_set kam.mode shadow
+out=$($MKMG checks apply 2>&1); systemctl is-active --quiet mkmg-spamd-kam && ok "KAM shadow: $(tail -1 <<<"$out" | tail -c 60)" || bad "KAM shadow: $out"
+out=$($MKMG spamrules status 2>&1); n=$(sed -n 's/^ "rules_listed": \([0-9]*\).*/\1/p' <<<"$out")
+((${n:-0} > 500)) && ok "rule list for the console: $n rules" || bad "rule list: $out"
+r=$(smtp 25 "$KM-shadow@example.org" "$RCPT" "$KM-shadow 12345"); f=$(sink_file "$KM-shadow")
+main=$(kam_get "$KM-shadow@example.org" score spam); extra=$(kam_get "$KM-shadow@example.org" score); names=$(kam_get "$KM-shadow@example.org" detail)
+[[ "$r" == "250 250" && -n "$f" && -n "$extra" ]] && grep -q '^X-MKMG-KAM: ' "$f" \
+  && ok "shadow: delivered, main score $main, KAM adds $extra ($names)" || bad "shadow: $r, kam '$extra' ($names)"
+rule=${names%%,*}
+if [[ -n "$rule" ]]; then  # 50 points for a rule this message hits: only the mode decides what happens to it
+  kam_set kam.scores "$rule=50"; $MKMG checks apply >/dev/null 2>&1
+  r=$(smtp 25 "$KM-own@example.org" "$RCPT" "$KM-own 12345"); f=$(sink_file "$KM-own")
+  got=$(kam_get "$KM-own@example.org" score); after=$(kam_get "$KM-own@example.org" score spam)
+  [[ -n "$f" ]] && awk -v g="${got:-0}" 'BEGIN{exit !(g > 45)}' && [[ "$after" == "$main" ]] \
+    && ok "own score $rule=50: KAM adds $got, the main score is still $after, in shadow it is delivered" || bad "own score in shadow: $r, kam '$got', main '$after'"
+  kam_set kam.mode on; $MKMG checks apply >/dev/null 2>&1
+  r=$(smtp 25 "$KM-on@example.org" "$RCPT" "$KM-on 12345")
+  [[ "$r" == "250 250" ]] && held_as_spam "$KM-on@example.org" && ! grep -rlq -- "$KM-on" "$SINK" \
+    && ok "KAM on: the same message is in the spam quarantine" || bad "KAM on: $r, not in the quarantine"
+else bad "no KAM rule hit the probe message: own score and influence not checked"; fi
+systemctl stop mkmg-spamd-kam
+r=$(smtp 25 "$KM-down@example.org" "$RCPT" "$KM-down 12345"); f=$(sink_file "$KM-down")
+[[ "$r" == "250 250" && -n "$f" && "$(kam_get "$KM-down@example.org" result)" == error ]] \
+  && ok "KAM service stopped: delivered without it, verdict error" || bad "KAM stopped: $r, $(kam_get "$KM-down@example.org" result)"
+out=$($MKMG spamrules update 2>&1) && ok "rules updated by hand: $(tr '\n' ';' <<<"$out")" || bad "spamrules update: $out"
+kam_set kam.scores "$ORIG_KAM_SCORES"; kam_set kam.mode off; $MKMG checks apply >/dev/null 2>&1
+if systemctl is-active --quiet mkmg-spamd-kam || ss -Hltn 'sport = :10027' | grep -q .; then bad "KAM off: still running"
+else ok "KAM off: stopped, port 10027 free"; fi
+r=$(smtp 25 "$KM-off@example.org" "$RCPT" "$KM-off 12345"); f=$(sink_file "$KM-off")
+[[ -n "$f" && -z "$(kam_get "$KM-off@example.org" result)" ]] && ! grep -q '^X-MKMG-KAM' "$f" \
+  && ok "KAM off: no verdict and no header" || bad "KAM off: $r"
+kam_set kam.mode "$ORIG_KAM"; $MKMG checks apply >/dev/null 2>&1
 
 # DNS blocklists (20.12.2026): a catalogue entry reaches postscreen with its codes and weight, then goes back
 ZEN='zen.spamhaus.org=127.0.0.[2..11]*3'

@@ -1,0 +1,10 @@
+[Unit]
+Description=MK MG: update of the SpamAssassin and KAM rules (setting spamrules.auto_update)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/mkmg/mkmg.env
+ExecStart=/opt/mkmg/current/venv/bin/mkmg spamrules update --auto
+TimeoutStartSec=30min

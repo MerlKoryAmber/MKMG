@@ -67,10 +67,13 @@ class Outcome:
         return keys[0] if len(keys) == 1 else "split"
 
 
-def _verdicts(results: list[Result], model_allowed: bool = False) -> dict[str, F.Verdict]:
+def _verdicts(results: list[Result], model_allowed: bool = False,
+              kam_allowed: bool = False) -> dict[str, F.Verdict]:
     # the model is a fact for the rules only when "the model may influence mail" is on (ADR-0018 п. 3)
     return {r.source: F.Verdict(r.result, r.score, r.detail) for r in results
-            if r.source != "model" or (model_allowed and r.result in ("spam", "ham") and r.score is not None)}
+            if (r.source != "kam" or kam_allowed)  # ADR-0022: in shadow the rules do not see it
+            and (r.source != "model"
+                 or (model_allowed and r.result in ("spam", "ham") and r.score is not None))}
 
 
 def _mark(session: Session, rows: list[Recipient], status: str, out: Outcome) -> None:
@@ -110,7 +113,7 @@ def dispatch(session: Session, gw_id: str, env, raw: bytes, results: list[Result
     # facts from the message without any X-MKMG-* planted by the sender (they are removed on delivery too)
     allowed = s.get("model.influence") == "on" and s.get("model.shadow") == "on"
     facts = F.build(add_headers(raw, []), env.direction, env.sender, env.client_ip,
-                    _verdicts(results, allowed), received_at=received)
+                    _verdicts(results, allowed, s.get("kam.mode") == "on"), received_at=received)
     directory = DbDirectory(session)
     decisions, listed = {}, {}
     for r in pending:

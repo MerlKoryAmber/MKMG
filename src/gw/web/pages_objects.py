@@ -39,6 +39,7 @@ TYPE_LABELS = {
     "size_over": "Message larger than",
     "model_score": "Model probability of spam at least",
     "dnsbl_score": "Blocklist score at least",
+    "kam_score": "KAM score at least",
     "timeframe": "Time frame",
 }
 RESULTS = {
@@ -101,7 +102,7 @@ def describe(type_: str, value: Any, lang: str) -> str:
         return label
     if type_ == "size_over":
         return f"{label} {(value or {}).get('mb')} {tr('MB', lang)}"
-    if type_ == "model_score":
+    if type_ in ("model_score", "kam_score"):
         return f"{label} {(value or {}).get('min')}"
     if type_ in objects.WHO_TYPES:
         return f"{label}: {value}"
@@ -265,6 +266,11 @@ def item_from_form(kind: str, data: dict[str, Any]) -> dict[str, Any]:
         if not 0 <= low <= 1:
             raise RuleError("model probability: a number from 0 to 1")
         return {"type": t, "value": {"min": low}}
+    if t == "kam_score":
+        try:
+            return {"type": t, "value": {"min": float(str(data.get("kam_min", "")).replace(",", "."))}}
+        except ValueError as exc:
+            raise RuleError("KAM score: a number") from exc
     if t == "dnsbl_score":
         if data.get("dnsbl_setting") == "dnsbl.mark_threshold":
             return {"type": t, "value": {"setting": "dnsbl.mark_threshold"}}

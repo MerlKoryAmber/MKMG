@@ -77,6 +77,7 @@ class SettingDef:
 from gw.settings.check_defs import CHECK_DEFS  # noqa: E402
 from gw.settings.console_defs import CONSOLE_DEFS  # noqa: E402
 from gw.settings.hardening_defs import HARDENING_DEFS  # noqa: E402
+from gw.settings.kam_defs import KAM_DEFS  # noqa: E402
 from gw.settings.mail_defs import MAIL_DEFS  # noqa: E402
 from gw.settings.model_defs import MODEL_DEFS  # noqa: E402
 from gw.settings.outbound_defs import OUTBOUND_DEFS  # noqa: E402
@@ -127,7 +128,7 @@ _DEFS = [
         hint="Colour theme of the console for users who have not chosen one in their menu (as in MK 2FA).",
         type=str, default="standard", choices=("standard", "forest", "steampunk", "itheme"),
     ),
-] + MAIL_DEFS + CHECK_DEFS + RULE_DEFS + CONSOLE_DEFS + OUTBOUND_DEFS + MODEL_DEFS + HARDENING_DEFS
+] + MAIL_DEFS + CHECK_DEFS + RULE_DEFS + CONSOLE_DEFS + OUTBOUND_DEFS + MODEL_DEFS + HARDENING_DEFS + KAM_DEFS
 
 REGISTRY: dict[str, SettingDef] = {d.key: d for d in _DEFS}
 

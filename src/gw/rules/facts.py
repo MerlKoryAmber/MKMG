@@ -43,7 +43,13 @@ class Facts:
         v = self.verdicts.get("spam")
         if v is None or v.result != "scored" or v.score is None:
             return None
-        return v.score + self.score_adjust
+        return v.score + self.score_adjust + ((self.kam_score or 0.0) if self.direction == "in" else 0.0)
+
+    @property
+    def kam_score(self) -> float | None:
+        """What the KAM rules add (ADR-0022); None unless "KAM rules" is on and the check answered."""
+        v = self.verdicts.get("kam")
+        return v.score if v is not None and v.result == "scored" else None
 
     @property
     def dnsbl_score(self) -> float | None:

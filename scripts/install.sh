@@ -54,7 +54,7 @@ UNITS=(mkmg-web mkmg-policy mkmg-console)
 UNIT_DIR=""
 for c in "$HERE" "$HERE/../deploy/systemd"; do [[ -f "$c/mkmg-web.service" ]] && { UNIT_DIR="$c"; break; }; done
 [[ -n "$UNIT_DIR" ]] || { echo "unit files not found next to install.sh or in ../deploy/systemd" >&2; exit 2; }
-for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-root mkmg-backup mkmg-metrics mkmg-rejects; do
+for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-root mkmg-backup mkmg-metrics mkmg-rejects mkmg-spamd-kam mkmg-spamrules; do
   [[ -f "$UNIT_DIR/$u.service" ]] || { echo "$u.service missing in $UNIT_DIR" >&2; exit 2; }
 done
 CONF_DIR=""
@@ -76,7 +76,7 @@ fi
 if ss -Hltn "sport = :10040" | grep -q . && ! systemctl is-active --quiet mkmg-policy; then
   echo "port 10040 is busy and not by mkmg-policy — refusing to continue" >&2; exit 1
 fi
-for pu in 5353:mkmg-unbound 3310:mkmg-clamd 783:spamassassin; do
+for pu in 5353:mkmg-unbound 3310:mkmg-clamd 783:spamassassin 10027:mkmg-spamd-kam; do
   if ss -Hltn "sport = :${pu%%:*}" | grep -q . && ! systemctl is-active --quiet "${pu##*:}"; then
     echo "port ${pu%%:*} is busy and not by ${pu##*:} — refusing to continue" >&2; exit 1
   fi
@@ -221,7 +221,8 @@ install -m 644 "$UNIT_DIR/mkmg-quarantine.service" /etc/systemd/system/mkmg-quar
 install -m 644 "$UNIT_DIR/mkmg-quarantine.timer" /etc/systemd/system/mkmg-quarantine.timer
 # stage 8 (ADR-0016): daily backup (root), queue metrics every minute (mkmg)
 # ADR-0020: refusals on receipt from the Postfix journal every minute (mkmg, group systemd-journal)
-for u in mkmg-backup mkmg-metrics mkmg-rejects; do
+# ADR-0022: daily update of the spam rules (root)
+for u in mkmg-backup mkmg-metrics mkmg-rejects mkmg-spamrules; do
   install -m 644 "$UNIT_DIR/$u.service" "/etc/systemd/system/$u.service"
   install -m 644 "$UNIT_DIR/$u.timer" "/etc/systemd/system/$u.timer"
 done
@@ -230,12 +231,15 @@ install -d -o mkmg -g mkmg -m 755 /var/lib/mkmg/metrics
 if command -v selinuxenabled >/dev/null && selinuxenabled; then restorecon -R /var/lib/mkmg; fi
 install -m 644 "$UNIT_DIR/mkmg-root.service" /etc/systemd/system/mkmg-root.service
 install -m 644 "$UNIT_DIR/mkmg-root.path" /etc/systemd/system/mkmg-root.path
+install -m 644 "$UNIT_DIR/mkmg-spamd-kam.service" /etc/systemd/system/mkmg-spamd-kam.service  # started by `checks apply`
+# the package updates the rules without a check and without a way back: ours does it instead (uninstall unmasks)
+systemctl mask --now sa-update.timer >/dev/null 2>&1 || true
 systemctl daemon-reload
 for u in mkmg-unbound mkmg-clamd spamassassin; do systemctl enable --now "$u" >/dev/null 2>&1; done
 for u in "${CHANGED_SVC[@]}"; do systemctl restart "$u"; done
 systemctl enable --now mkmg-freshclam.timer >/dev/null 2>&1
 systemctl enable --now mkmg-quarantine.timer >/dev/null 2>&1
-systemctl enable --now mkmg-backup.timer mkmg-metrics.timer mkmg-rejects.timer >/dev/null 2>&1
+systemctl enable --now mkmg-backup.timer mkmg-metrics.timer mkmg-rejects.timer mkmg-spamrules.timer >/dev/null 2>&1
 systemctl enable --now mkmg-root.path >/dev/null 2>&1
 
 # --- health; roll the symlink back if the new release does not come up --------------------------

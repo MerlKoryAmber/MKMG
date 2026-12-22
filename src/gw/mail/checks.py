@@ -13,7 +13,7 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from gw.db.models import Verdict
-from gw.mail import dmarc, dnsbl, scanners
+from gw.mail import dmarc, dnsbl, kam, scanners
 from gw.mail.scanners import Result
 from gw.mail.spf import in_networks
 from gw.settings import SettingsService
@@ -35,6 +35,8 @@ class CheckConfig:
     dnsbl_timeout: float = 10.0  # all lists of one message, seconds
     dmarc: bool = False  # ADR-0021
     dmarc_timeout: float = 10.0  # all DNS lookups of one message, seconds
+    kam: bool = False  # the second SpamAssassin with the KAM rules (ADR-0022): shadow or on
+    kam_timeout: float = 20.0
 
     @classmethod
     def load(cls, session: Session) -> CheckConfig:
@@ -51,6 +53,7 @@ class CheckConfig:
             dnsbl_mark=s.get("dnsbl.mark_threshold"),
             dnsbl_timeout=float(s.get("dnsbl.timeout_seconds")),
             dmarc=s.get("dmarc.check") == "on", dmarc_timeout=float(s.get("dmarc.timeout_seconds")),
+            kam=s.get("kam.mode") != "off", kam_timeout=float(s.get("kam.timeout_seconds")),
         )
 
 
@@ -60,6 +63,7 @@ class Services:
 
     clamav: object = None  # None: the real scanner (looked up at call time)
     spamassassin: object = None
+    spamassassin_kam: object = None  # the KAM instance
     dns_resolve: object = None  # DNSBL lookups (name, timeout) -> A records
     dns_txt: object = None  # DMARC lookups (name, timeout) -> TXT records
 
@@ -73,10 +77,14 @@ def run_checks(raw: bytes, direction: str, client_ip: str | None, cfg: CheckConf
     out = [scanners.mime(raw, cfg.mime_max_parts, cfg.mime_max_depth)]
     out.append(clamav(raw, cfg.timeout) if cfg.antivirus
                else Result("antivirus", "not_checked", detail="switched off"))
+    kam_result = (kam.ask(raw, cfg.kam_timeout, cfg.spam_max_bytes, sv.spamassassin_kam)
+                  if cfg.kam and cfg.spam and len(raw) <= cfg.spam_max_bytes else None)
     # spam is scored both ways (outbound spam rule, PLAN.md §5.4)
     spam = (spamassassin(raw, cfg.timeout, cfg.spam_max_bytes) if cfg.spam
             else Result("spam", "not_checked", detail="switched off"))
     out.append(spam)
+    if kam_result is not None:
+        out.append(kam_result(spam))
     if direction != "in":
         out += [Result(s, "not_checked", detail="outbound") for s in ("dkim", "spf", "dmarc", "dnsbl")]
         return out
@@ -130,6 +138,10 @@ def headers(results: list[Result], hold: str | None) -> list[tuple[str, str]]:
     if spam is not None and spam.result == "scored":
         out.append(("X-MKMG-Spam-Score", f"{spam.score:.1f}"))
         out.append(("X-MKMG-Spam-Tests", (spam.detail or "")[:900]))
+    extra = by.get("kam")
+    if extra is not None:
+        out.append(("X-MKMG-KAM", extra.result if extra.score is None
+                    else f"{extra.score:.1f} {(extra.detail or '')[:900]}".strip()))
     for src in ("spf", "dkim", "dmarc"):
         if src in by:
             out.append((f"X-MKMG-{src.upper()}", by[src].result))
