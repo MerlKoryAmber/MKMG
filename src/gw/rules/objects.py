@@ -69,7 +69,8 @@ def prepare(kind: str, type_: str, value: Any, setting: Callable[[str], Any]) ->
         allowed = ", ".join(TYPES.get(kind, ()))
         raise ObjectError(f"{type_!r} is not a {kind} object (expected one of: {allowed})")
     if kind == "who" and type_ in ("external", "internal"):
-        # our domains: mail.relay_domains, a subdomain counts as ours (as Postfix relay_domains)
+        # our domains: exactly those of mail.relay_domains, as Postfix routes them; a subdomain that is
+        # not listed is outside: its mail goes to the Internet
         ours = re.split(r"[\s,]+", setting("mail.relay_domains") or "")
         domains = frozenset(d.strip().lower() for d in ours if d.strip())
         return Item(type_, None, domains)
@@ -168,6 +169,7 @@ def _timeframe(value: Any) -> tuple[frozenset[int], int, int]:
 
 # --- matching ----------------------------------------------------------------------------------------------
 def is_ours(address: str, domains: frozenset[str]) -> bool:
+    """For DKIM signing: a domain or any subdomain of it."""
     domain = address.lower().rpartition("@")[2]
     return bool(domain) and any(domain == d or domain.endswith("." + d) for d in domains)
 
@@ -175,7 +177,7 @@ def is_ours(address: str, domains: frozenset[str]) -> bool:
 def match_address(item: Item, address: str, client_ip: str | None, directory: Directory | None) -> bool:
     a = address.lower()
     if item.type in ("external", "internal"):
-        return bool(a) and is_ours(a, item.compiled) == (item.type == "internal")
+        return bool(a) and (a.rpartition("@")[2] in item.compiled) == (item.type == "internal")
     if item.type == "email":
         return a == item.compiled
     if item.type == "domain":
