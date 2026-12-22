@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 def storable(value):
     """Text PostgreSQL takes: no NUL, no half of a surrogate pair. Names and subjects come from strangers;
-    a refused row would be exit 75 on every attempt, until the queue lifetime ends."""
+    a refused row would be exit 75 on every attempt, until the queue lifetime ends. Envelope addresses never
+    change here: the filter defers a message whose addresses this would alter (``filter._run``)."""
     if not isinstance(value, str) or (value.isascii() and "\0" not in value):
         return value
     return value.replace("\0", "").encode("utf-8", "replace").decode("utf-8")

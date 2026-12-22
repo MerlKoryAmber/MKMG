@@ -26,6 +26,7 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from gw.db.engine import storable
 from gw.db.models import Message, Recipient, utcnow
 from gw.gwid import new_gw_id
 from gw.mail import checks, dispatch, subject, watchdog
@@ -182,6 +183,10 @@ def run(session_factory, env: Envelope, raw: bytes, sendmail: str = SENDMAIL, em
 def _run(session_factory, env: Envelope, raw: bytes, sendmail, emit, services, vault) -> int:
     if env.direction not in PORT_BY_DIRECTION or not env.recipients:
         _say(emit, f"queue_id={env.queue_id} result=defer reason=bad invocation")
+        return EX_TEMPFAIL
+    if any(storable(a) != a for a in (env.sender, *env.recipients)):
+        # kept altered and read back, it would be somebody else's address: never deliver by a guess
+        _say(emit, f"queue_id={env.queue_id} result=defer reason=address is not UTF-8")
         return EX_TEMPFAIL
     gw_id = None
     finished = False

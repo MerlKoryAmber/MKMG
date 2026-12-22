@@ -674,9 +674,9 @@ if f=$(sink_file "$RA-route"); then
   # ADR-0025: the subject as received (no tag of the rule)
   n=$(runuser -u mkmg -- psql -qtA -d mkmg -v g="$g" <<<"select subject from messages where gw_id = :'g';")
   [[ "$n" == "$RA-route" ]] && ok "subject kept as received" || bad "subject in the database: '$n'"
-  send_file 127.0.0.1 "$NONCE-nul@example.org" "$RCPT" EICAR-NUL "$NONCE-nul" >/dev/null
+  r=$(send_file 127.0.0.1 "$NONCE-nul@example.org" "$RCPT" EICAR-NUL "$NONCE-nul")
   n=0; for _ in $(seq 1 30); do n=$(sqlv "select count(*) from quarantine_items q join messages m using (gw_id) where m.env_from = :'a' and q.state = 'held' and q.subject = :'b' and m.subject = q.subject;" "$NONCE-nul@example.org" "$NONCE-nul Сч ёт"); [[ "$n" == 1 ]] && break; sleep 1; done
-  [[ "$n" == 1 ]] && ok "a zero byte in the subject: quarantined, the subject is readable" || bad "zero byte in the subject: items $n"
+  [[ "$n" == 1 ]] && ok "a zero byte in the subject: quarantined, the subject is readable" || bad "zero byte in the subject: items $n, SMTP: $r"
   n=$(runuser -u mkmg -- psql -qtA -d mkmg <<<"select lower('СЧЁТ') = 'счёт';")
   [[ "$n" == t ]] && ok "the search by subject ignores case in Russian" || bad "lower() of the database leaves Cyrillic as it is"
 else bad "deliver via: message not in the sink ($r)"; fi
