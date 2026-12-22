@@ -94,6 +94,7 @@ def result(code: str, lang: str) -> str:
         "clean": tr("clean", lang),
         "virus": tr("virus found", lang),
         "partial": tr("not fully scanned", lang),
+        "encrypted": tr("with a password", lang),
         "scored": tr("scored", lang),
         "skipped": tr("skipped", lang),
         "not_checked": tr("not checked", lang),
@@ -112,6 +113,7 @@ def check(source: str, lang: str) -> str:
     labels = {
         "mime": tr("Message structure (MIME)", lang),
         "antivirus": tr("Antivirus", lang),
+        "archive": tr("Archives", lang),
         "spam": tr("Spam filter", lang),
         "kam": tr("KAM rules", lang),
         "spf": "SPF",

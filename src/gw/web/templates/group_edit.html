@@ -36,7 +36,7 @@
   {% if g.kind == "who" %}
   <div class="field" data-for-type="email domain regex network ad_user ad_group"><label for="i-val">{{ _("Value") }}</label><input id="i-val" type="text" name="value">
     <div class="field-hint">{{ _("Address: user@example.org. Domain: example.org, or *.example.org with subdomains. Network: 10.0.0.0/8. AD user: login, UPN or address. AD group: group name.") }}</div></div>
-  <p class="field-hint" data-for-type="external internal">{{ _("No value: our domains are the accepted domains (Configuration → Mail Proxy → Relay Domains), with their subdomains.") }}</p>
+  <p class="field-hint" data-for-type="external internal">{{ _("No value: our domains are the accepted domains (Configuration → Mail Proxy → Relay Domains). A subdomain that is not in the list is outside.") }}</p>
   {% elif g.kind == "when" %}
   <div class="field"><label>{{ _("Days") }}</label><div class="choice-stack">
     {% for d in days %}<label class="check-row"><input type="checkbox" name="days[]" value="{{ loop.index }}" checked> {{ _(d) }}</label>{% endfor %}</div></div>
@@ -68,8 +68,9 @@
   <div class="field" data-for-type="size_over"><label for="i-mb">{{ _("Size above") }}</label><input id="i-mb" type="number" step="0.1" min="0.1" name="mb"> {{ _("MB") }}
     <div class="field-hint">{{ _("The whole message as received, attachments included.") }}</div></div>
   <div class="field" data-for-type="header"><label for="i-field">{{ _("Header name") }}</label><input id="i-field" type="text" name="field"></div>
-  <div class="field" data-for-type="header content_type filename"><label for="i-re">{{ _("Regular expression") }}</label><input id="i-re" type="text" name="regex">
+  <div class="field" data-for-type="header content_type filename archive_filename"><label for="i-re">{{ _("Regular expression") }}</label><input id="i-re" type="text" name="regex">
     <div class="field-hint">{{ _("Case is ignored. Example for file names: \\.(zip|rar)$") }}</div></div>
+  <p class="field-hint" data-for-type="archive_filename archive_dangerous archive_encrypted archive_partial">{{ _("Matches only while \"Archive check\" is on (Virus Detector → Archives). The action Remove attachments removes the whole archive.") }}</p>
   {% endif %}
   <button type="submit">{{ _("Add") }}</button>
 </form>

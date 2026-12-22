@@ -56,7 +56,7 @@ def learn(session: Session, raw: bytes, services: checks.Services | None = None)
 
     Raises ``CheckUnavailable`` (Postfix retries) when a check is down."""
     body = sample_of(raw)
-    cfg = replace(checks.CheckConfig.load(session), kam=False)
+    cfg = replace(checks.CheckConfig.load(session), kam=False, archives=False)
     results = [r for r in checks.run_checks(body, "in", None, cfg, services) if r.source in SOURCES]
     f = feat.build([(r.source, r.result, r.score, r.detail) for r in results], len(body), "in")
     now = datetime.now(UTC)

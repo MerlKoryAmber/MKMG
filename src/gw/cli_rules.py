@@ -112,7 +112,8 @@ def cmd_rules_test(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int
         if at is not None and at.tzinfo is None:
             raise ValueError("--at needs a time zone, e.g. 2026-12-21T01:30+03:00")
         facts = F.build(raw, args.direction, args.sender, args.client or None,
-                        _verdicts(results, allowed, kam), received_at=at)
+                        _verdicts(results, allowed, kam), received_at=at,
+                        archives=checks.archives_of(results))
         shown = (f"{r.source}={r.result}"
                  + (f"/{r.score:.{2 if r.source == 'model' else 1}f}" if r.score is not None else "")
                  for r in results)

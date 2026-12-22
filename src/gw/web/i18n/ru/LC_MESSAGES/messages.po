@@ -1846,13 +1846,6 @@ msgstr "Имя ключа в DNS: запись публикуется как <с
 msgid "No domain to sign: set the accepted domains or the domains to sign."
 msgstr "Нет доменов для подписи: задайте принимаемые домены или подписываемые домены."
 
-msgid ""
-"No value: our domains are the accepted domains (Configuration → Mail Proxy → Relay Domains), with their "
-"subdomains."
-msgstr ""
-"Значение не нужно: наши домены — принимаемые домены (Конфигурация → Почтовый прокси → Домены ретрансляции) "
-"с поддоменами."
-
 msgid "Notify"
 msgstr "Уведомить"
 
@@ -3418,3 +3411,63 @@ msgstr "Работает с баллом «Без KAM»: DMARC шлюз пров
 
 msgid "Use the previous version of these rules?"
 msgstr "Перейти на прежнюю версию этих правил?"
+
+msgid "Archive check"
+msgstr "Проверка архивов"
+
+msgid "Open the archives among the attachments (zip, 7z, rar, tar, gz, cab, iso and others, also one inside another), list the files in them and note a password. Only records the result; the rules decide (What objects \"File in an archive\", \"Dangerous file in an archive\", \"Archive with a password\", \"Archive not checked in full\"). Off: these objects never match."
+msgstr "Открывать архивы среди вложений (zip, 7z, rar, tar, gz, cab, iso и другие, в том числе вложенные один в другой), составлять список файлов в них и отмечать пароль. Проверка только записывает результат; решают правила (объекты «Что»: «Файл в архиве, по имени», «Опасный файл в архиве», «Архив с паролем», «Архив проверен не полностью»). Выключено: эти объекты никогда не срабатывают."
+
+msgid "Scan unpacked files with ClamAV"
+msgstr "Проверять распакованные файлы в ClamAV"
+
+msgid "Unpack the archives and give every file inside to ClamAV as well. ClamAV calls some archives it cannot open (zip64, LZMA) clean; with this on a virus in them is found, and a message with an archive that could not be unpacked or has a password is marked as only partly scanned. Needs the archive check and the antivirus check."
+msgstr "Распаковывать архивы и отдавать ClamAV ещё и каждый файл из них. Некоторые архивы, которые ClamAV открыть не может (zip64, LZMA), он называет чистыми; с этой настройкой вирус в них находится, а письмо с архивом, который не удалось распаковать или который под паролем, отмечается как проверенное частично. Нужны включённые проверка архивов и антивирус."
+
+msgid "Largest number of files"
+msgstr "Предел числа файлов"
+
+msgid "Files in all archives of one message together. Above it the rest is not checked and the archive counts as not checked in full; so with the limits below."
+msgstr "Файлы во всех архивах одного письма вместе. Сверх предела остальное не проверяется, а архив считается проверенным не полностью; так же и с пределами ниже."
+
+msgid "Largest nesting"
+msgstr "Предел вложенности"
+
+msgid "How many archives one inside another are opened. 1: only the attachment itself."
+msgstr "Сколько архивов, вложенных один в другой, открывать. 1 — только само вложение."
+
+msgid "Largest unpacked size"
+msgstr "Предел распакованного размера"
+
+msgid "All files of one message together, unpacked: protection against archives that grow a thousandfold. The filter may need twice as much memory for a message with such an archive."
+msgstr "Все файлы одного письма вместе после распаковки: защита от архивов, которые вырастают в тысячу раз. На письмо с таким архивом фильтру может понадобиться вдвое больше памяти."
+
+msgid "Archive check time limit"
+msgstr "Предел времени на проверку архивов"
+
+msgid "For all archives of one message. When it runs out the message goes on, the archive counts as not checked in full. Never more than a third of the filter time limit."
+msgstr "На все архивы одного письма. Когда время вышло, письмо идёт дальше, а архив считается проверенным не полностью. Никогда не больше трети предела времени фильтра."
+
+msgid "Archives"
+msgstr "Архивы"
+
+msgid "with a password"
+msgstr "под паролем"
+
+msgid "File in an archive, by name"
+msgstr "Файл в архиве, по имени"
+
+msgid "Dangerous file in an archive (extension list in settings)"
+msgstr "Опасный файл в архиве (список расширений в настройках)"
+
+msgid "Archive with a password"
+msgstr "Архив с паролем"
+
+msgid "Archive not checked in full"
+msgstr "Архив проверен не полностью"
+
+msgid "Matches only while \"Archive check\" is on (Virus Detector → Archives). The action Remove attachments removes the whole archive."
+msgstr "Срабатывает, только пока включена «Проверка архивов» (Детектор вирусов → Архивы). Действие «Снять вложения» удаляет архив целиком."
+
+msgid "No value: our domains are the accepted domains (Configuration → Mail Proxy → Relay Domains). A subdomain that is not in the list is outside."
+msgstr "Без значения: наши домены — принимаемые домены (Конфигурация → Почтовый прокси → Домены пересылки). Поддомен, которого нет в списке, — внешний."

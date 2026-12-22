@@ -113,7 +113,8 @@ def dispatch(session: Session, gw_id: str, env, raw: bytes, results: list[Result
     # facts from the message without any X-MKMG-* planted by the sender (they are removed on delivery too)
     allowed = s.get("model.influence") == "on" and s.get("model.shadow") == "on"
     facts = F.build(add_headers(raw, []), env.direction, env.sender, env.client_ip,
-                    _verdicts(results, allowed, s.get("kam.mode") == "on"), received_at=received)
+                    _verdicts(results, allowed, s.get("kam.mode") == "on"), received_at=received,
+                    archives=checks.archives_of(results))
     directory = DbDirectory(session)
     decisions, listed = {}, {}
     for r in pending:

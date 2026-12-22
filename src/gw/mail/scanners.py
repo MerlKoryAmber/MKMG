@@ -11,8 +11,9 @@ import email.policy
 import re
 import socket
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from email import errors
+from typing import Any
 
 CLAMD = ("127.0.0.1", 3310)
 SPAMD = ("127.0.0.1", 783)
@@ -47,6 +48,7 @@ class Result:
     result: str
     score: float | None = None
     detail: str | None = None
+    data: Any = field(default=None, compare=False, repr=False)  # for the rules, not stored
 
 
 def _connect(addr: tuple[str, int], timeout: float) -> socket.socket:
