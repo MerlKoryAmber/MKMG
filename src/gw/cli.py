@@ -160,7 +160,10 @@ def _pipe_main(argv: list[str]) -> int:
         try:
             from gw.mail.filter import _syslog
 
-            _syslog(f"command={argv[0]} result=defer reason={type(exc).__name__}: {str(exc)[:200]}")
+            why = f"{type(exc).__name__}: {str(exc)[:200]}"
+            if isinstance(exc, SystemExit):
+                why = "bad arguments"
+            _syslog(f"command={argv[0]} result=defer reason={why}")
         except Exception:  # noqa: BLE001, S110 — the code matters more than the line
             pass
         return EX_TEMPFAIL

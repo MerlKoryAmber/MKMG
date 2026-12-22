@@ -26,18 +26,28 @@ bad() { echo "FAIL  $*"; FAIL=$((FAIL+1)); }
 setting() { $MKMG settings get "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin))'; }
 db() { runuser -u mkmg -- psql -qtA -d mkmg -c "$1"; }
 
+SCENARIOS="ad db disk clam dns env program"
+for w in ${ONLY//,/ }; do [[ " $SCENARIOS " == *" $w "* ]] || { echo "unknown scenario: $w (one of: $SCENARIOS)" >&2; exit 2; }; done
+exec 9>/run/claude-failtest.lock; flock -n 9 || { echo "another failtest.sh is running" >&2; exit 2; }
 want() { [[ -z "$ONLY" || ",$ONLY," == *",$1,"* ]]; }
 ENV_FILE=/etc/mkmg/mkmg.env
-ENV_BAK=$(mktemp /root/claude-failtest-env.XXXXXX); cp -p "$ENV_FILE" "$ENV_BAK" || exit 2
 BIN=$(readlink -f /opt/mkmg/current)/venv/bin/mkmg; BIN_OFF="$BIN.claude-off"
+# what a killed run left behind must never be taken for the state to come back to
+if [[ -e "$BIN_OFF" ]] || grep -q claude-bad "$ENV_FILE"; then
+  echo "an earlier run was killed: put back $BIN_OFF -> $BIN and /root/claude-failtest-env.* -> $ENV_FILE first" >&2; exit 2
+fi
+BIN_SUM=$(sha256sum < "$BIN")
 restore_program() {  # the same file with its owner, mode and SELinux label
   [[ -e "$BIN_OFF" ]] && mv -f "$BIN_OFF" "$BIN"
   cmp -s "$ENV_BAK" "$ENV_FILE" || cat "$ENV_BAK" > "$ENV_FILE"
 }
-ORIG_AD=$(setting ad.servers); ORIG_TIMEOUT=$(setting check.timeout_seconds)
+ORIG_AD=$(setting ad.servers) && ORIG_TIMEOUT=$(setting check.timeout_seconds) \
+  || { echo "the settings cannot be read: nothing started" >&2; exit 2; }
+ENV_BAK=$(mktemp /root/claude-failtest-env.XXXXXX) && cp -p "$ENV_FILE" "$ENV_BAK" || exit 2
 CLEANED=0
 cleanup() {
   ((CLEANED)) && return 0; CLEANED=1
+  trap '' INT TERM HUP  # a second Ctrl-C must not stop the restoring
   restore_program
   mountpoint -q "$QDIR" && umount "$QDIR"
   systemctl kill -s SIGCONT mkmg-clamd >/dev/null 2>&1
@@ -56,7 +66,7 @@ for l in sys.stdin:
     | xargs -r rm -f
   db "delete from actions_log where gw_id in (select gw_id from messages where env_from like '$TAG%');
       delete from messages where env_from like '$TAG%';" >/dev/null 2>&1 || echo "WARN synthetic rows left ($TAG)" >&2
-  local left=(); [[ -x "$BIN" && ! -e "$BIN_OFF" ]] || left+=("$BIN")
+  local left=(); [[ -x "$BIN" && ! -e "$BIN_OFF" && "$(sha256sum < "$BIN")" == "$BIN_SUM" ]] || left+=("$BIN")
   cmp -s "$ENV_BAK" "$ENV_FILE" && rm -f "$ENV_BAK" || left+=("$ENV_FILE (copy: $ENV_BAK)")
   [[ "$(setting ad.servers)" == "$ORIG_AD" ]] || left+=("ad.servers")
   [[ "$(setting check.timeout_seconds)" == "$ORIG_TIMEOUT" ]] || left+=("check.timeout_seconds")
@@ -106,6 +116,12 @@ reconcile() {
   b=$(bounced "$s"); d=$((d - b))
   local line="sent $N: accepted $acc, refused 4xx $r4, refused 5xx $r5 | after recovery: delivered $d, quarantined $qr, returned to the sender $b, queue $q"
   if [[ "$r5" -eq 0 && "$b" -eq 0 && "$q" -eq 0 && $((d + qr)) -eq "$acc" && $((acc + r4)) -eq "$N" ]]; then ok "$1: $line"; else bad "$1: $line"; fi
+}
+# stuck SCENARIO ACCEPTED → the failure really happened: everything accepted waits, nothing went on or back
+stuck() {
+  local s="$TAG-$1" q d b; q=$(qcount "$s"); d=$(delivered "$s"); b=$(bounced "$s")
+  [[ "$2" -eq "$N" && "$q" -eq "$N" && "$d" -eq 0 && "$b" -eq 0 ]] && ok "$1: all $N messages wait in the queue during the failure" \
+    || bad "$1: during the failure accepted $2, queue $q, delivered $d, returned $b of $N"
 }
 during() { echo "      during the failure: queue $(qcount "$TAG-$1"), delivered $(delivered "$TAG-$1"), quarantined $(quarantined "$TAG-$1"), returned $(bounced "$TAG-$1")"; }
 
@@ -163,7 +179,7 @@ fi
 if want env; then
 echo "== 6. mkmg.env is broken (a port that is not a number): every start of the filter fails"
 printf '\nMKMG_WEB_PORT=claude-bad\n' >> "$ENV_FILE"
-read -r a r4 r5 < <(send env clean); sleep 8; during env
+read -r a r4 r5 < <(send env clean); sleep 8; stuck env "$a"
 restore_program
 reconcile env "$a" "$r4" "$r5"
 fi
@@ -171,8 +187,8 @@ fi
 if want program; then
 echo "== 7. the mkmg program crashes with exit code 1 (a broken installation): only Postfix can keep the message"
 # (a program that is missing altogether is deferred by Postfix itself)
-mv "$BIN" "$BIN_OFF" && printf '#!/bin/sh\nexit 1\n' > "$BIN" && chmod 755 "$BIN" && chcon --reference="$BIN_OFF" "$BIN" 2>/dev/null
-read -r a r4 r5 < <(send program clean); sleep 8; during program
+mv -n "$BIN" "$BIN_OFF" && printf '#!/bin/sh\nexit 1\n' > "$BIN" && chmod 755 "$BIN" && chcon --reference="$BIN_OFF" "$BIN" 2>/dev/null
+read -r a r4 r5 < <(send program clean); sleep 8; stuck program "$a"
 restore_program
 reconcile program "$a" "$r4" "$r5"
 fi
@@ -180,4 +196,4 @@ fi
 echo "== result: $PASS passed, $FAIL failed ($TAG)"
 cleanup || FAIL=$((FAIL+1))
 for u in linuxops-web nginx cockpit.socket sshd; do printf "%s=%s " "$u" "$(systemctl is-active "$u")"; done; echo
-exit $(( FAIL > 0 ))
+exit $(( FAIL > 0 || PASS == 0 ))

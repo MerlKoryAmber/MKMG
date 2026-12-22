@@ -129,10 +129,12 @@ def _syslog(text: str) -> None:
     syslog.syslog(syslog.LOG_INFO, text.encode("utf-8", "backslashreplace").decode().replace("\0", "\\0"))
 
 
-def _say(emit, text: str) -> None:
-    """A journal that fails changes nothing: a delivered message stays delivered, a deferred one deferred."""
+def _say(emit, text) -> None:
+    """A journal that fails changes nothing: a delivered message stays delivered, a deferred one deferred.
+
+    ``text``: a string, or a function that makes it (then its errors change nothing either)."""
     with contextlib.suppress(Exception, FilterTimeout):
-        emit(text)
+        emit(text() if callable(text) else text)
 
 
 def _no_vault() -> Vault:
@@ -193,10 +195,13 @@ def _run(session_factory, env: Envelope, raw: bytes, sendmail, emit, services, v
                 except (Exception, FilterTimeout):  # noqa: BLE001, S110 — the DB may be the thing that failed
                     pass
             return EX_TEMPFAIL
-    summary = " ".join(f"{r.source}={r.result}" + (f"/{r.score:.1f}" if r.score is not None else "")
-                       for r in results)
-    outcome = f"{done.outcome} ({done.summary})"
-    _say(emit, f"gw_id={gw_id} queue_id={env.queue_id} direction={env.direction} "
-               f"client={env.client_ip or '-'} from=<{env.sender}> "
-               f"rcpt={len(env.recipients)} size={len(raw)} {summary} result={outcome}")
+
+    def line() -> str:
+        summary = " ".join(f"{r.source}={r.result}" + (f"/{r.score:.1f}" if r.score is not None else "")
+                           for r in results)
+        return (f"gw_id={gw_id} queue_id={env.queue_id} direction={env.direction} "
+                f"client={env.client_ip or '-'} from=<{env.sender}> rcpt={len(env.recipients)} size={len(raw)} {summary} "
+                f"result={done.outcome} ({done.summary})")
+
+    _say(emit, line)
     return EX_OK

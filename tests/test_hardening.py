@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import types
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -362,6 +363,39 @@ def test_a_failing_journal_changes_nothing(starter, factory, monkeypatch, vault)
     assert _deliver(factory, monkeypatch, vault, emit=broken) == (mfilter.EX_OK, 1)
     with factory() as s:
         assert s.scalars(select(Message.outcome)).one() == "delivered"
+    monkeypatch.setattr(mfilter.checks, "run_checks", broken)
+    assert _deliver(factory, monkeypatch, vault, emit=broken) == (mfilter.EX_TEMPFAIL, 0)
+
+
+class FakeSyslog(types.ModuleType):
+    """As strict as the real one: no NUL, only text that can be UTF-8."""
+
+    LOG_PID = LOG_MAIL = LOG_INFO = 0
+
+    def __init__(self):
+        super().__init__("syslog")
+        self.lines = []
+
+    def openlog(self, *_a):
+        pass
+
+    def syslog(self, *a):
+        a[-1].encode("utf-8")
+        if "\0" in a[-1]:
+            raise ValueError("embedded null character")
+        self.lines.append(a[-1])
+
+
+@pytest.fixture()
+def journal(monkeypatch):
+    fake = FakeSyslog()
+    monkeypatch.setitem(sys.modules, "syslog", fake)
+    return fake
+
+
+def test_journal_takes_any_address(journal):
+    mfilter._syslog("from=<\udcffa\0b@example.org> почта")
+    assert journal.lines == ["from=<\\udcffa\\0b@example.org> почта"]
 
 
 def test_a_failure_after_the_outcome_is_recorded_is_no_retry(starter, factory, monkeypatch, vault):
@@ -383,18 +417,19 @@ def test_a_failure_after_the_outcome_is_recorded_is_no_retry(starter, factory, m
     ["filter"], ["filter", "--no-such"], ["filter", "--direction", "in", "--queue-id", "Q", "-f", "-a@example.org", "--", "u"],
     ["learn", "--no-such"], ["filter", "--help"],
 ])
-def test_a_command_run_by_postfix_only_ever_defers(argv, capsys):
+def test_a_command_run_by_postfix_only_ever_defers(argv, capsys, journal):
     from gw import cli
 
-    assert cli.main(argv) == 75
+    assert cli.main(argv) == 75 and journal.lines == [f"command={argv[0]} result=defer reason=bad arguments"]
 
 
-def test_a_broken_bootstrap_file_defers(monkeypatch, capsys):
+def test_a_broken_bootstrap_file_defers(monkeypatch, capsys, journal):
     from gw import cli
 
     monkeypatch.setenv("MKMG_WEB_PORT", "claude-bad")
     args = ["filter", "--direction", "in", "--queue-id", "Q", "--sender=-a@example.org", "--", "u@example.local"]
     assert cli.main(args) == 75 and cli.main(["learn"]) == 75
+    assert len(journal.lines) == 2 and all("MKMG_WEB_PORT must be an integer" in x for x in journal.lines)
     assert cli.build_parser().parse_args(args).sender == "-a@example.org"
     assert cli.main(["settings", "list"]) == 2  # other commands still say what is wrong
 
@@ -414,9 +449,11 @@ def test_alarm_is_off_once_the_outcome_is_recorded(starter, factory, monkeypatch
     monkeypatch.setattr(mfilter.subprocess, "run",
                         lambda *a, **k: type("R", (), {"returncode": 0, "stderr": b""})())
     monkeypatch.setattr(mfilter.watchdog, "disarm", lambda: order.append("off"))
+    record = mfilter.set_outcome
+    monkeypatch.setattr(mfilter, "set_outcome", lambda *a: (order.append("outcome"), record(*a)))
     rc = mfilter.run(
         factory, env("u@example.local"), b"Subject: claude alarm\n\nhi\n", emit=lambda _: order.append("log"),
         services=checks.Services(clamav=lambda r, t: scanners.Result("antivirus", "clean"),
                                  spamassassin=lambda r, t, m: scanners.Result("spam", "scored", 0.0)),
         vault=lambda: vault)
-    assert rc == 0 and order[:2] == ["off", "log"]
+    assert rc == 0 and order[:3] == ["off", "outcome", "log"]
