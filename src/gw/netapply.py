@@ -187,7 +187,7 @@ class Net:
                       "--timer-property=AccuracySec=1s", self.mkmg, "net", "settle", "--id", p["id"]])
             self._json(PENDING, p, 0o600)
             try:
-                self._public(p, "pending")  # known to the console before anything is touched
+                self._public(p, "applying")  # known to the console before anything is touched
                 if conns:  # no device would mean "all devices"
                     out = self._nm("CheckpointCreate", "aouu", str(len(conns)), *(c["path"] for c in conns),
                                    str(wait), "0")
@@ -199,6 +199,9 @@ class Net:
                     self._bring_up(c)
                 if hostname:
                     self._do(["/usr/bin/hostnamectl", "set-hostname", hostname])
+                p["ready"] = True  # only now there is something to confirm
+                self._json(PENDING, p, 0o600)
+                self._public(p, "pending")
             except (Failed, OSError, ValueError, KeyError, IndexError) as exc:
                 self._return(p, "failed")
                 self._stop_timer()
@@ -216,11 +219,13 @@ class Net:
             self._do([NMCLI, "--wait", "45", "connection", "up", "uuid", c["uuid"]])
 
     # --- keep and return
-    def keep(self, actor: str) -> tuple[str, bool]:
-        """Confirm; returns (text, the files of the mail services depend on what changed)."""
+    def keep(self, actor: str, change_id: str) -> tuple[str, bool]:
+        """Confirm the change the administrator has seen in force, no other.
+
+        Returns (text, the files of the mail services depend on what changed)."""
         with self._lock():
             p = self.pending()
-            if p is None:
+            if p is None or not p.get("ready") or p["id"] != change_id:
                 raise NetError(N_("There is no change waiting for confirmation."))
             late = False
             if p["checkpoint"]:
@@ -292,9 +297,10 @@ class Net:
                 errors.append(str(exc))
         if errors:  # pending.json stays: the timer and "Return now" try again, a reboot puts the files back
             if not p.get("told"):  # one line, not one for every try
-                p["told"] = True
+                p["told"], p["ready"] = True, False  # half returned: nothing to confirm any more
                 with contextlib.suppress(OSError):
                     self._json(PENDING, p, 0o600)
+                    self._public(p, "returning")
                 self._tell(p["actor"], "network.return.error", None, errors)
             raise Failed("the previous settings are not fully back: " + "; ".join(errors))
         self._public(p, "returned", reason)
@@ -330,11 +336,12 @@ class Net:
     def audit_boot(self) -> str:
         """The audit line of a return at boot, once the database answers."""
         path = self.dir / UNAUDITED
-        if not path.exists():
-            return "nothing to record"
-        p = json.loads(path.read_text(encoding="utf-8"))
-        self.audit("root", "network.return.reboot", self._texts(p, "new"), self._texts(p, "old"))
-        path.unlink()
+        with self._lock():  # both root services may come here at boot
+            if not path.exists():
+                return "nothing to record"
+            p = json.loads(path.read_text(encoding="utf-8"))
+            self.audit("root", "network.return.reboot", self._texts(p, "new"), self._texts(p, "old"))
+            path.unlink()
         return "return at boot recorded"
 
     def timezone(self, zone: str, actor: str) -> str:

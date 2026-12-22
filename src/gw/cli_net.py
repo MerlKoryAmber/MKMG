@@ -38,8 +38,8 @@ def net() -> Net:
     return Net(str(Path(sys.executable).with_name("mkmg")), audit=audit)
 
 
-def _keep(n: Net, actor: str, data_dir: str) -> str:
-    text, mail = n.keep(actor)
+def _keep(n: Net, change_id: str, actor: str, data_dir: str) -> str:
+    text, mail = n.keep(actor, change_id)
     if mail:  # the mail services take the new DNS and host name in the queue of the long tasks
         rootreq.submit_root(data_dir, "apply")
         text += "\nthe mail services take the new values: task \"apply\""
@@ -62,7 +62,7 @@ def handlers(data_dir: str, make=net) -> dict[str, Any]:
 
     return {
         "net-apply": guard(lambda n, a, who: n.apply(a, who)),
-        "net-keep": guard(lambda n, _a, who: _keep(n, who, data_dir)),
+        "net-keep": guard(lambda n, a, who: _keep(n, a["id"], who, data_dir)),
         "net-revert": guard(lambda n, _a, who: n.revert(who)),
         "net-audit": guard(lambda n, _a, _who: n.audit_boot()),
         "timezone": guard(lambda n, a, who: n.timezone(a["zone"], who)),

@@ -4289,3 +4289,6 @@ msgstr "Сеть изменить не удалось, прежняя сеть �
 
 msgid "Previous network could not be returned, trying again"
 msgstr "Вернуть прежнюю сеть не удалось, попытки продолжаются"
+
+msgid "The network of the server is being changed."
+msgstr "Сеть сервера меняется."

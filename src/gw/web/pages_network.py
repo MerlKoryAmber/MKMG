@@ -130,13 +130,14 @@ def probe(server: str) -> bool:
 
 # --- the page ----------------------------------------------------------------------------------------------
 def pending(net_dir: Path) -> dict[str, Any] | None:
-    """The change that waits for "Keep", with the seconds left; None when nothing waits."""
+    """The change that is not final yet, with the seconds left; ``ready``: it is in force and may be kept."""
     st = netconf.public_state(net_dir)
-    if st.get("phase") != "pending":
+    if st.get("phase") not in ("applying", "pending", "returning"):
         return None
     try:
         left = (datetime.fromisoformat(st["deadline"]) - datetime.now(UTC)).total_seconds()
-        return {"id": str(st["id"]), "left": max(0, int(left)), "rows": st["rows"]}
+        return {"id": str(st["id"]), "ready": st["phase"] == "pending",
+                "left": max(0, int(left)), "rows": st["rows"]}
     except (KeyError, TypeError, ValueError):
         return None
 
@@ -272,7 +273,7 @@ def network_state(request: Request):
     need(request, "view_config")
     now = pending(_net_dir(request))
     return JSONResponse({"wait": Draft(web(request).data_dir).answer()[0] == "wait",
-                         "pending": now["id"] if now else ""})
+                         "pending": now["id"] if now and now["ready"] else ""})
 
 
 def _posted_family(data: dict[str, Any], key: str) -> dict[str, str]:
@@ -332,8 +333,11 @@ def _post(request: Request, p, data: dict[str, Any]):
     w, action = web(request), str(data.get("action", ""))
     draft = Draft(w.data_dir)
     if action in ("keep", "revert"):  # never blocked by anything else on the page
+        now = pending(_net_dir(request))
+        if action == "keep" and not (now and now["ready"] and now["id"] == data.get("id")):
+            return back(PATH)  # not in force yet, or a page of another change
         draft.args = {}  # these edits are the change being decided
-        draft.rid = rootreq.submit(w.data_dir, f"net-{action}", {}, actor(p))
+        draft.rid = rootreq.submit(w.data_dir, f"net-{action}", {"id": data.get("id")}, actor(p))
         draft.save()
         return back(PATH)
     phase, res = draft.answer()

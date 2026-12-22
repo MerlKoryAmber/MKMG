@@ -118,6 +118,10 @@ def check(kind: str, args: dict[str, Any]) -> dict[str, Any]:
             return netconf.clean(args)
         except netconf.NetError as exc:
             raise RequestError(str(exc)) from exc
+    if kind == "net-keep":
+        if not isinstance(args.get("id"), str) or not re.fullmatch(r"[0-9a-f]{16}", args["id"]):
+            raise RequestError("net-keep: the id of the change")
+        return {"id": args["id"]}
     if kind == "timezone":
         zone = args.get("zone")
         if not isinstance(zone, str) or len(zone) > 64 or not netconf.ZONE.fullmatch(zone):

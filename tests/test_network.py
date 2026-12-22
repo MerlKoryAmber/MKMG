@@ -274,7 +274,9 @@ def test_apply_then_keep(net, host):
     assert order == sorted(order)
     timer = next(c for c in host.calls if c[0].endswith("systemd-run"))
     assert "--on-active=185" in timer and timer[-4:-1] == ["net", "settle", "--id"]
-    text, mail = net.keep("web:claude-admin")
+    with pytest.raises(NetError):
+        net.keep("web:claude-admin", "0" * 16)  # a page of another change
+    text, mail = net.keep("web:claude-admin", net.pending()["id"])
     assert mail and not (net.dir / netapply.PENDING).exists() and host.checkpoint is None
     assert netconf.public_state(net.dir)["phase"] == "kept"
     assert net.settle(timer[-1]) == "nothing waits" and host.live[U1] == "10.0.0.7/24"
@@ -284,7 +286,7 @@ def test_apply_then_keep(net, host):
 
 def test_address_change_alone_leaves_the_mail_files(net):
     net.apply(change(), "a")
-    assert net.keep("a")[1] is False
+    assert net.keep("a", net.pending()["id"])[1] is False
 
 
 def test_not_confirmed_returns(net, host):
@@ -312,7 +314,7 @@ def test_keep_too_late(net, host):
     net.apply(change(), "a")
     host.expire()
     with pytest.raises(NetError, match="Too late"):
-        net.keep("a")
+        net.keep("a", net.pending()["id"])
     assert netconf.public_state(net.dir)["phase"] == "returned" and net.pending() is None
 
 
@@ -322,7 +324,7 @@ def test_return_by_hand(net, host):
     assert host.live[U1] == "10.0.0.5/24"
     assert net.lines[-1][:2] == ("web:claude-admin", "network.return.manual")
     with pytest.raises(NetError):
-        net.keep("a")
+        net.keep("a", timer_call(host)[-1])
 
 
 @pytest.mark.parametrize("word", ["connection modify", "reapply|connection up", "set-hostname mail", "CheckpointCreate"])
@@ -345,7 +347,9 @@ def test_return_that_fails_inside_apply_is_known_to_the_console(net, host):
     host.fail = {"reapply", "connection up", "CheckpointRollback", "connection load"}
     with pytest.raises(Failed, match="not fully back"):
         net.apply(change(), "a")
-    assert netconf.public_state(net.dir)["phase"] == "pending" and net.pending() is not None
+    assert netconf.public_state(net.dir)["phase"] == "returning" and net.pending() is not None
+    with pytest.raises(NetError):
+        net.keep("a", net.pending()["id"])
     assert not any("stop" in c for c in host.calls[host.calls.index(timer_call(host)):])
     host.fail = set()
     net.settle(net.pending()["id"])
@@ -382,7 +386,7 @@ def test_stop_between_the_two_files_leaves_no_dead_banner(net, act, monkeypatch)
 
     monkeypatch.setattr(net, "_done", stop)
     with pytest.raises(OSError):
-        getattr(net, act)("a")
+        net.keep("a", net.pending()["id"]) if act == "keep" else net.revert("a")
     assert netconf.public_state(net.dir)["phase"] != "pending"
     monkeypatch.undo()
     assert net.settle(net.pending()["id"]) and net.pending() is None
@@ -400,7 +404,23 @@ def test_change_is_known_before_anything_is_touched(net, host):
 
     net.run = watch
     net.apply(change(), "a")
-    assert seen == [(True, "pending")]
+    assert seen == [(True, "applying")]
+
+
+def test_keep_before_the_change_is_in_force_confirms_nothing(net, host):
+    """Root itself refuses: the new address has not been tried by anybody."""
+    real, tried = host.__call__, []
+
+    def watch(argv, **kw):
+        if "modify" in argv:
+            with pytest.raises(NetError):
+                net.keep("a", net.pending()["id"])
+            tried.append(1)
+        return real(argv, **kw)
+
+    net.run = watch
+    net.apply(change(), "a")
+    assert tried and net.pending()["ready"] and host.checkpoint is not None
 
 
 def test_a_return_that_fails_keeps_waiting(net, host):
@@ -518,9 +538,12 @@ def test_draft_apply_keep(console, host):
     assert not state["wait"] and state["pending"]
     page = console.get("/dashboard").text  # asked on every page
     assert "data-net-pending" in page and 'value="keep"' in page
+    console.act(action="keep")  # without the id of the change shown
+    console.act(action="keep", id="0" * 16)
+    assert console.root() == 0
     page = console.get("/config/network").text
     assert "Changes not applied yet" not in page and 'data-open="dns"' not in page
-    console.act(action="keep")
+    console.act(action="keep", id=state["pending"])
     console.root()
     page = console.get("/config/network").text
     assert "data-net-pending" not in page and "confirmed, in force" in page and "nothing to apply" not in page and "10.0.0.7/24" in page
@@ -533,7 +556,7 @@ def test_first_press_on_another_page_counts(console, host, tmp_path, action, add
     console.act(action="apply")
     console.root()
     assert "data-net-pending" in console.get("/dashboard").text
-    console.act(action=action)
+    console.act(action=action, id=console.get("/config/network/state").json()["pending"])
     assert console.root() == 1
     assert host.live[U1] == address and "data-net-pending" not in console.get("/dashboard").text
     draft = tmp_path / "data" / "net-draft.json"
@@ -541,6 +564,17 @@ def test_first_press_on_another_page_counts(console, host, tmp_path, action, add
     # and the next edit counts at once, although nobody has read the answer
     page = console.act(**iface("10.0.0.8/24")).text
     assert "10.0.0.8/24, gateway 10.0.0.1" in page and "Changes not applied yet" in page
+
+
+def test_no_keep_button_while_the_change_is_being_made(console, net):
+    state = {"phase": "applying", "id": "a" * 16, "deadline": "2099-01-01T00:00:00+00:00", "rows": []}
+    for phase in ("applying", "returning"):
+        (net.dir / netconf.STATE).write_text(json.dumps({**state, "phase": phase}))
+        page = console.get("/dashboard").text
+        assert "is being changed" in page and 'value="keep"' not in page and 'value="revert"' in page
+        assert console.get("/config/network/state").json()["pending"] == ""
+        console.act(action="keep", id="a" * 16)
+        assert console.root() == 0
 
 
 def test_discard_takes_back_a_request_nobody_started(console, host, monkeypatch):
@@ -560,7 +594,9 @@ def test_network_has_its_own_queue(tmp_path, net, host):
     special = cli_net.handlers(data, lambda: net)
     assert rootreq.run_all(data, "/opt/mkmg", run=host, special=special, net=True) == 1
     assert rootreq.result(data, rid)["rc"] == 0
-    rootreq.submit(data, "net-keep", {}, "a")
+    with pytest.raises(rootreq.RequestError):
+        rootreq.submit(data, "net-keep", {}, "a")
+    rootreq.submit(data, "net-keep", {"id": net.pending()["id"]}, "a")
     rootreq.run_all(data, "/opt/mkmg", run=host, special=special, net=True)
     kinds = [json.loads(p.read_text())["kind"] for p in (tmp_path / "data" / "requests").glob("*.json")]
     assert sorted(kinds) == ["apply", "model-train"]  # the mail services follow in the other queue
