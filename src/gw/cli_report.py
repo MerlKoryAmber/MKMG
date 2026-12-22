@@ -19,7 +19,7 @@ def cmd_daily(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
 
     with _session(cfg) as s:
         if args.show:
-            r = admin_mail.build(s)
+            r = admin_mail.build(s, cfg.data_dir)
             print(admin_mail.compose(admin_mail.SettingsService(s), str(r.day), r.problems, r.sections)
                   .get_body(("plain",)).get_content(), end="")
             return 0
@@ -35,6 +35,10 @@ def cmd_backup(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
     from gw import admin_mail
 
     text = sys.stdin.read()
+    try:  # before the database: it may be what is broken
+        admin_mail.note_backup(cfg.data_dir, args.result == "ok")
+    except OSError as exc:
+        print(f"the time of the backup is not kept: {exc}", file=sys.stderr)
     with _session(cfg) as s:
         try:
             print(f"mail about the backup: {admin_mail.backup_result(s, args.result == 'ok', text)}")

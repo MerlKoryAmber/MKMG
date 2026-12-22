@@ -32,16 +32,22 @@ class Host:
         self.results: dict[str, str] = {}
         self.deferred = 0
         self.queue_error = ""
+        self.no_systemd = False
+        self.hang = ""
         self.mail_code = 0
         self.mails: list[tuple[list[str], bytes]] = []
 
     def __call__(self, argv, input=None, **_kw):  # noqa: A002 — mirrors subprocess.run
         code, out, err = 0, "", ""
+        if self.hang and self.hang in " ".join(argv):
+            raise subprocess.TimeoutExpired(argv, 60)
         if argv[0].endswith("sendmail"):
             self.mails.append((list(argv), input))
             return subprocess.CompletedProcess(argv, self.mail_code, b"", b"claude-no")
         if "is-active" in argv:
             out = "\n".join(self.states.get(u, "active") for u in argv[2:])
+        elif "show" in argv and self.no_systemd:
+            code = 1
         elif "show" in argv:
             out = "\n\n".join(
                 f"Id={u}\nResult={self.results.get(u.removesuffix('.service'), 'success')}\n"
@@ -68,12 +74,14 @@ def host(monkeypatch):
 
 
 @pytest.fixture()
-def s(session):
+def s(session, tmp_path):
     s = SettingsService(session)
     s.set("notify.admin_address", ADMIN, "test")
     s.set("rules.timezone", "Europe/Moscow", "test")
     session.merge(AdSyncState(id=1, last_ok_at=NOW - timedelta(minutes=5), last_attempt_at=NOW))
     session.commit()
+    admin_mail.note_backup(str(tmp_path), True, NOW - timedelta(hours=3))
+    s.data_dir = str(tmp_path)
     return s
 
 
@@ -86,7 +94,7 @@ def daily(s, host, tmp_path, now=NOW):
 
 
 def problems(s, host, d=disks):
-    return admin_mail.build(s.session, host, NOW, d).problems
+    return admin_mail.build(s.session, s.data_dir, host, NOW, d).problems
 
 
 def add(session, gw_id, at, status="delivered"):
@@ -105,7 +113,7 @@ def test_the_report_of_a_healthy_server(s, session, host, tmp_path):
     session.add(Reject(at=midnight, service="in", client_ip="192.0.2.1", code="550 5.1.1",
                        reason="x", sender="", recipient="u@example.local"))
     session.commit()
-    assert daily(s, host, tmp_path) == "sent, problems 0"
+    assert daily(s, host, tmp_path) == "sent for 2026-12-21, problems 0"
     argv, _raw = host.mails[0]
     assert argv == ["/x/sendmail", "-G", "-i", "-f", "", "--", ADMIN]
     m = host.mail()
@@ -113,7 +121,8 @@ def test_the_report_of_a_healthy_server(s, session, host, tmp_path):
     assert "Daily report for 21.12.2026" in m["Subject"] and "attention" not in m["Subject"]
     text = re.sub(" +", " ", host.text())
     for line in ("Inbound 2", "Outbound 0", "Megabytes 2.0", "Refused on receipt 1", "Blocked (recipients) 1",
-                 "Virus Quarantine 1", "Postfix queue 0", "Disk / 50%, 10.0 GB free", "Last backup 22.12.2026 06:05"):
+                 "Viruses 1", "Messages 0", "Disk / 50%, 10.0 GB free",
+                 "Last successful backup 22.12.2026 04:05"):
         assert f" {line}\n" in text, line
     assert "Needs attention" not in text
     assert "<b>50%, 10.0 GB free</b>" in m.get_body(("html",)).get_content()
@@ -121,15 +130,14 @@ def test_the_report_of_a_healthy_server(s, session, host, tmp_path):
 
 def test_what_needs_attention_comes_first(s, host, tmp_path):
     host.states["postfix"] = "failed"
-    host.results["mkmg-backup"] = "exit-code"
+    host.results["mkmg-freshclam"] = "exit-code"
     host.deferred = 101
-    assert daily(s, host, tmp_path) == "sent, problems 3"
+    assert daily(s, host, tmp_path) == "sent for 2026-12-21, problems 3"
     assert host.mail()["Subject"].endswith("Needs attention: 3")
     text = host.text()
     assert text.startswith("Needs attention:\n  ! Service postfix: failed\n")
-    assert "The last run of mkmg-backup failed (22.12.2026 06:05)" in text
+    assert "The last run of mkmg-freshclam failed (22.12.2026 06:05)" in text
     assert "Deferred messages: 101, the limit is 100" in text
-    assert "22.12.2026 06:05 (failed)" in text
 
 
 def test_the_limits(s, host):
@@ -148,7 +156,7 @@ def test_the_queue_that_cannot_be_read(s, host, tmp_path):
     host.queue_error = "claude-<b>broken"
     assert problems(s, host) == ["The mail queue cannot be read: claude-<b>broken"]
     daily(s, host, tmp_path)
-    assert re.search(r"Postfix queue +—", host.text())
+    assert re.search(r"Messages +—", host.text())
     assert "<li>The mail queue cannot be read: claude-&lt;b&gt;broken</li>" in (
         host.mail().get_body(("html",)).get_content())
 
@@ -192,6 +200,90 @@ def test_a_report_that_was_not_sent_is_tried_again(s, host, tmp_path):
         daily(s, host, tmp_path)
     host.mail_code = 0
     assert daily(s, host, tmp_path, NOW + timedelta(hours=1)).startswith("sent")
+
+
+def test_a_late_report_is_tried_after_midnight_for_its_own_day(s, host, tmp_path):
+    s.set("notify.report_hour", 23, "test")
+    evening = NOW.replace(hour=20)  # 23:05 in Moscow
+    assert daily(s, host, tmp_path, evening - timedelta(days=1)).startswith("sent for 2026-12-20")
+    host.mail_code = 75
+    with pytest.raises(admin_mail.NotSent):
+        daily(s, host, tmp_path, evening)
+    host.mail_code = 0
+    assert daily(s, host, tmp_path, evening + timedelta(hours=1)).startswith("sent for 2026-12-21")
+    assert "Daily report for 21.12.2026" in host.mail()["Subject"]
+    assert daily(s, host, tmp_path, evening + timedelta(hours=2)) == "not yet"
+    assert daily(s, host, tmp_path, evening + timedelta(days=1)).startswith("sent for 2026-12-22")
+    # long off: nothing before the chosen hour
+    assert daily(s, host, tmp_path, evening + timedelta(days=5, hours=1)) == "not yet"
+
+
+def test_nothing_is_sent_when_the_day_cannot_be_kept(s, host, tmp_path, monkeypatch):
+    def full(*_a, **_k):
+        raise OSError("claude-disk-full")
+
+    monkeypatch.setattr(admin_mail.Path, "write_text", full)
+    with pytest.raises(OSError, match="claude-disk-full"):
+        daily(s, host, tmp_path)
+    assert not host.mails  # else a mail every hour
+
+
+def test_a_part_that_breaks_does_not_take_the_report_with_it(s, host, tmp_path, monkeypatch):
+    host.hang = "postqueue"
+    assert "timed out" in problems(s, host)[0]
+    host.hang = "is-active"
+    assert "Service postfix: unknown" in problems(s, host)
+    host.hang = "systemctl show"
+    assert problems(s, host) == [f"The state of {j} cannot be read" for j in admin_mail.JOBS]
+    host.hang, host.no_systemd = "", True
+    assert problems(s, host) == [f"The state of {j} cannot be read" for j in admin_mail.JOBS]
+    host.no_systemd = False
+
+    def broken(*_a):
+        raise ValueError("x")
+
+    monkeypatch.setattr("gw.web.stats.totals", broken)
+    assert daily(s, host, tmp_path).endswith("problems 1")
+    text = host.text()
+    assert "Not checked: Mail of the day (ValueError)" in text and "Messages" in text and "Server" in text
+
+
+def test_the_backup_that_did_not_run(s, host, tmp_path):
+    data = str(tmp_path)
+    admin_mail.note_backup(data, False, NOW - timedelta(hours=1))
+    assert problems(s, host) == ["The last backup failed (22.12.2026 06:05)"]
+    admin_mail.note_backup(data, True, NOW - timedelta(hours=26))
+    assert problems(s, host) == ["The last backup failed (22.12.2026 06:05)"]
+    admin_mail.note_backup(data, True, NOW - timedelta(hours=26, minutes=1))
+    assert problems(s, host) == ["No successful backup for more than a day, the last one: 21.12.2026 05:04"]
+    (tmp_path / admin_mail.BACKUP_FILE).write_text("[]")
+    assert problems(s, host)[0].endswith("the last one: —")
+
+
+def test_a_disk_that_cannot_be_read(s, host, monkeypatch, tmp_path):
+    assert problems(s, host, lambda _p: [("/mnt/claude", -1, 0)]) == ["Disk /mnt/claude cannot be read"]
+    assert admin_mail._disks((str(tmp_path / "none"),)) == []
+
+    def denied(_p):
+        raise PermissionError
+
+    monkeypatch.setattr(admin_mail.shutil, "disk_usage", denied)
+    assert admin_mail._disks((str(tmp_path),)) == [(str(tmp_path), -1, 0)]
+
+
+def test_the_result_of_a_backup_is_kept_without_the_database(monkeypatch, tmp_path):
+    import io
+
+    from gw import cli_report
+
+    def down(_cfg):
+        raise RuntimeError("claude-db-down")
+
+    monkeypatch.setattr(cli_report, "_session", down)
+    monkeypatch.setattr("sys.stdin", io.StringIO("x"))
+    with pytest.raises(RuntimeError):
+        cli_report.cmd_backup(argparse.Namespace(data_dir=str(tmp_path)), argparse.Namespace(result="error"))
+    assert admin_mail.read_backup(str(tmp_path))[1] is not None
 
 
 def test_not_wanted_or_nowhere_to_send(s, host, tmp_path):

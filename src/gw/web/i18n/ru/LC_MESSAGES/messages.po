@@ -1013,9 +1013,6 @@ msgstr "Ничего не найдено."
 msgid "Nothing was saved: correct the marked fields."
 msgstr "Ничего не сохранено: исправьте отмеченные поля."
 
-msgid "Now"
-msgstr "Сейчас"
-
 msgid "Object"
 msgstr "Объект"
 
@@ -3767,9 +3764,6 @@ msgstr "Почта за прошлые сутки, очередь, карант�
 msgid "Hour of the daily report"
 msgstr "Час ежедневного отчёта"
 
-msgid "0 to 23, in the time zone for rules. The report is sent within a few minutes after this hour; if it could not be sent, it is tried again every hour."
-msgstr "От 0 до 23, в часовом поясе правил. Отчёт уходит в первые минуты этого часа; если отправить не удалось, попытка повторяется каждый час."
-
 msgid "Report a disk that is full by"
 msgstr "Сообщать о диске, заполненном на"
 
@@ -3790,9 +3784,6 @@ msgstr "Только при ошибке"
 
 msgid "Never"
 msgstr "Никогда"
-
-msgid "The report is sent to the administrator."
-msgstr "Отчёт отправлен администратору."
 
 msgid "Daily report sent by hand"
 msgstr "Ежедневный отчёт отправлен вручную"
@@ -3867,9 +3858,6 @@ msgstr "Диск %(path)s"
 msgid "free"
 msgstr "свободно"
 
-msgid "Last backup"
-msgstr "Последняя резервная копия"
-
 msgid "Needs attention"
 msgstr "Требует внимания"
 
@@ -3882,3 +3870,41 @@ msgstr "Резервная копия создана"
 
 msgid "Backup FAILED"
 msgstr "ОШИБКА резервного копирования"
+
+msgid "0 to 23, in the time zone for rules. The report is sent during this hour; if it could not be sent, it is tried again every hour."
+msgstr "От 0 до 23, в часовом поясе правил. Отчёт уходит в течение этого часа; если отправить не удалось, попытка повторяется каждый час."
+
+msgid "The report is handed over to the mail service."
+msgstr "Отчёт передан почтовой службе."
+
+msgid "Rule updates"
+msgstr "Обновление правил"
+
+msgid "Mailbox list"
+msgstr "Список ящиков"
+
+#, python-format
+msgid "Not checked: %(part)s (%(error)s)"
+msgstr "Не проверено: %(part)s (%(error)s)"
+
+#, python-format
+msgid "The state of %(name)s cannot be read"
+msgstr "Состояние %(name)s не удалось прочитать"
+
+msgid "Last successful backup"
+msgstr "Последняя удачная резервная копия"
+
+#, python-format
+msgid "No successful backup for more than a day, the last one: %(time)s"
+msgstr "Больше суток нет удачной резервной копии, последняя: %(time)s"
+
+#, python-format
+msgid "The last backup failed (%(time)s)"
+msgstr "Последнее резервное копирование закончилось ошибкой (%(time)s)"
+
+#, python-format
+msgid "Disk %(path)s cannot be read"
+msgstr "Диск %(path)s не удалось прочитать"
+
+msgid "Now"
+msgstr "Сейчас"

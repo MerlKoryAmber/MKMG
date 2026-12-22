@@ -336,6 +336,7 @@ if [[ -n "$PREV" && "$PREV" != "$REL" && -x "$PREV/venv/bin/mkmg" ]]; then
       rm -f /etc/mkmg/sa-update-timer-masked
     fi
   fi
+  "$PREV/venv/bin/mkmg" report --help >/dev/null 2>&1 || systemctl disable --now mkmg-report.timer >/dev/null 2>&1 || true
   systemctl restart mkmg-console 2>/dev/null || true  # it may already run the new release
   # an older release may not have the policy command: Postfix then answers 451 (retry), mail waits
   systemctl restart mkmg-policy || true

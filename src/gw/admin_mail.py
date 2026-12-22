@@ -5,6 +5,7 @@ Nothing here touches the mail path: a report that cannot be built or sent is an 
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -33,7 +34,10 @@ from gw.settings import SettingsService
 
 SENDMAIL = "/usr/sbin/sendmail"
 # jobs of the timers: "failed" shows only in the result of the last run
-JOBS = ("mkmg-backup", "mkmg-freshclam", "mkmg-spamrules", "mkmg-quarantine", "mkmg-rejects", "mkmg-metrics")
+JOBS = ("mkmg-freshclam", "mkmg-spamrules", "mkmg-spamrules-recover", "mkmg-quarantine", "mkmg-rejects",
+        "mkmg-metrics", "mkmg-root")
+BACKUP_FILE = "last-backup.json"
+BACKUP_AGE = timedelta(hours=26)  # the backup runs every night
 DISKS = ("/", "/var/lib/mkmg", "/var/spool/postfix", "/var/lib/pgsql", "/var/log")
 
 
@@ -60,17 +64,22 @@ def _jobs(run: Callable[..., Any]) -> dict[str, tuple[str, datetime | None]]:
         v = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
         stamp = v.get("ExecMainExitTimestamp", "").lstrip("@")
         at = datetime.fromtimestamp(int(stamp), UTC) if stamp.isdecimal() and int(stamp) else None
-        out[v.get("Id", "").removesuffix(".service")] = (v.get("Result", ""), at)
+        if not v.get("Id"):
+            continue
+        out[v["Id"].removesuffix(".service")] = (v.get("Result", ""), at)
     return out
 
 
 def _disks(paths: tuple[str, ...]) -> list[tuple[str, int, int]]:
-    """(path, percent used, bytes free), one per file system."""
+    """(path, percent used, bytes free), one per file system; -1 percent: there, but cannot be read."""
     seen, out = set(), []
     for p in paths:
         try:
             dev, u = os.stat(p).st_dev, shutil.disk_usage(p)
+        except FileNotFoundError:
+            continue
         except OSError:
+            out.append((p, -1, 0))
             continue
         if dev not in seen and u.used + u.free:
             seen.add(dev)
@@ -95,93 +104,165 @@ def _host(lang: str, proc: Path = Path("/proc")) -> list[tuple[str, str]]:
     return rows
 
 
-def _day(now: datetime, tz: ZoneInfo) -> tuple[date, datetime, datetime]:
-    """Yesterday in the console time zone."""
-    day = now.astimezone(tz).date() - timedelta(days=1)
-    start, end = (datetime(d.year, d.month, d.day, tzinfo=tz).astimezone(UTC)
-                  for d in (day, day + timedelta(days=1)))
-    return day, start, end - timedelta(microseconds=1)
+def _utc(t: datetime | None) -> datetime | None:
+    return t.replace(tzinfo=UTC) if t is not None and t.tzinfo is None else t  # SQLite returns naive UTC
 
 
-def build(session: Session, run: Callable[..., Any] = subprocess.run, now: datetime | None = None,
-          disks: Callable[[tuple[str, ...]], list[tuple[str, int, int]]] = _disks) -> Report:
-    from gw.web import labels, reject_stats, stats, system  # the console and the report show the same numbers
+class _Builder:
+    """Every part on its own: one that breaks is named under "needs attention", the others still go."""
 
-    s = SettingsService(session)
-    lang, tz, now = s.get("notify.language"), ZoneInfo(s.get("rules.timezone")), now or utcnow()
+    def __init__(self, session: Session, run: Callable[..., Any], now: datetime, day: date | None,
+                 disks: Callable[[tuple[str, ...]], list[tuple[str, int, int]]], data_dir: str) -> None:
+        self.session, self.run, self.now, self.disks, self.data_dir = session, run, now, disks, data_dir
+        self.s = SettingsService(session)
+        self.lang, self.tz = self.s.get("notify.language"), ZoneInfo(self.s.get("rules.timezone"))
+        day = day or now.astimezone(self.tz).date() - timedelta(days=1)  # yesterday
+        self.t0, end = (datetime(d.year, d.month, d.day, tzinfo=self.tz).astimezone(UTC)
+                        for d in (day, day + timedelta(days=1)))
+        self.t1 = end - timedelta(microseconds=1)
+        self.out = Report(day)
 
-    def when(t: datetime | None) -> str:
-        return "—" if t is None else f"{t.astimezone(tz):%d.%m.%Y %H:%M}"
+    def bad(self, text: str) -> None:
+        self.out.problems.append(text)
 
-    day, t0, t1 = _day(now, tz)
-    out = Report(day)
-    bad = out.problems.append
+    def when(self, t: datetime | None) -> str:
+        return "—" if t is None else f"{t.astimezone(self.tz):%d.%m.%Y %H:%M}"
 
-    for name, state in system.service_states(run):
-        if state not in ("active", "off"):
-            bad(tr("Service %(name)s: %(state)s", lang)
-                % {"name": name, "state": labels.service(state, lang)})
-    jobs = _jobs(run)
-    for name, (result, at) in jobs.items():
-        if result != "success":
-            bad(tr("The last run of %(name)s failed (%(time)s)", lang) % {"name": name, "time": when(at)})
+    def build(self) -> Report:
+        lang = self.lang
+        parts = ((tr("Services", lang), self.services), (tr("Postfix queue", lang), self.queue),
+                 (tr("Rule updates", lang), self.updates), (tr("Mailbox list", lang), self.mailboxes),
+                 (tr("Mail of the day", lang), self.mail), (tr("Quarantine", lang), self.quarantine),
+                 (tr("Server", lang), self.server))
+        for title, part in parts:
+            try:
+                part()
+            except Exception as exc:  # noqa: BLE001 — said in the report
+                self.session.rollback()
+                self.bad(tr("Not checked: %(part)s (%(error)s)", lang)
+                         % {"part": title, "error": type(exc).__name__})
+        return self.out
 
-    queued, error = system.queue(run)
-    counts = Counter(m.queue for m in queued)
-    limit = s.get("queue.alert_deferred")
-    if error:
-        bad(tr("The mail queue cannot be read: %(error)s", lang) % {"error": error})
-    if limit and counts["deferred"] > limit:
-        bad(tr("Deferred messages: %(num)d, the limit is %(limit)d", lang)
-            % {"num": counts["deferred"], "limit": limit})
+    def services(self) -> None:
+        from gw.web import labels, system
 
-    space = disks((*DISKS, s.get("backup.dir")))
-    for path, used, _free in space:
-        if used >= s.get("notify.disk_percent"):
-            bad(tr("Disk %(path)s is %(num)d%% full", lang) % {"path": path, "num": used})
+        for name, state in system.service_states(self.run):
+            if state not in ("active", "off"):
+                self.bad(tr("Service %(name)s: %(state)s", self.lang)
+                         % {"name": name, "state": labels.service(state, self.lang)})
+        jobs = _jobs(self.run)
+        for name in JOBS:
+            result, at = jobs.get(name, ("", None))
+            if not result:
+                self.bad(tr("The state of %(name)s cannot be read", self.lang) % {"name": name})
+            elif result != "success":
+                self.bad(tr("The last run of %(name)s failed (%(time)s)", self.lang)
+                         % {"name": name, "time": self.when(at)})
 
-    names = {"stock": tr("SpamAssassin rules", lang), "kam": tr("KAM rules", lang)}
-    for channel, st in sa_rules.read_state().items():
-        if st.get("error") and channel in names and (channel != "kam" or s.get("kam.mode") != "off"):
-            bad(tr("%(name)s are not updated: %(error)s", lang)
-                % {"name": names[channel], "error": str(st["error"])[:300]})
+    def queue(self) -> None:
+        from gw.web import system
 
-    if s.get("ad.recipient_check") == "on":
-        st = ad.state(session)
-        last = st.last_ok_at
-        if last is not None and last.tzinfo is None:
-            last = last.replace(tzinfo=UTC)  # SQLite returns naive UTC
-        if last is None or now - last > timedelta(hours=s.get("ad.max_list_age_hours")):
-            bad(tr("The list of mailboxes from Active Directory is out of date: %(time)s", lang)
-                % {"time": when(last)})
+        queued, error = system.queue(self.run)
+        deferred, limit = Counter(m.queue for m in queued)["deferred"], self.s.get("queue.alert_deferred")
+        if error:
+            self.bad(tr("The mail queue cannot be read: %(error)s", self.lang) % {"error": error})
+        if limit and deferred > limit:
+            self.bad(tr("Deferred messages: %(num)d, the limit is %(limit)d", self.lang)
+                     % {"num": deferred, "limit": limit})
+        self.out.sections.append((tr("Postfix queue", self.lang), [
+            (tr("Messages", self.lang), "—" if error else str(len(queued))),
+            (tr("Deferred messages", self.lang), "—" if error else str(deferred))]))
+
+    def updates(self) -> None:
+        names = {"stock": tr("SpamAssassin rules", self.lang), "kam": tr("KAM rules", self.lang)}
+        for channel, st in sa_rules.read_state().items():
+            if st.get("error") and channel in names and (channel != "kam" or self.s.get("kam.mode") != "off"):
+                self.bad(tr("%(name)s are not updated: %(error)s", self.lang)
+                         % {"name": names[channel], "error": str(st["error"])[:300]})
+
+    def mailboxes(self) -> None:
+        if self.s.get("ad.recipient_check") != "on":
+            return
+        st = ad.state(self.session)
+        last = _utc(st.last_ok_at)
+        if last is None or self.now - last > timedelta(hours=self.s.get("ad.max_list_age_hours")):
+            self.bad(tr("The list of mailboxes from Active Directory is out of date: %(time)s", self.lang)
+                     % {"time": self.when(last)})
         elif st.last_error:
-            bad(tr("The last download from Active Directory failed: %(error)s", lang)
-                % {"error": st.last_error[:300]})
+            self.bad(tr("The last download from Active Directory failed: %(error)s", self.lang)
+                     % {"error": st.last_error[:300]})
 
-    t = stats.totals(session, t0, t1)
-    refused = session.scalar(select(func.count()).select_from(Reject).where(
-        Reject.at >= t0, Reject.at <= t1, Reject.service.in_(reject_stats.SERVICES["in"])))
-    out.sections.append((tr("Mail of the day", lang), [
-        (tr("Inbound", lang), str(t["in"])), (tr("Outbound", lang), str(t["out"])),
-        (tr("Megabytes", lang), f"{t['bytes'] / 1048576:.1f}"),
-        (tr("Refused on receipt", lang), str(refused or 0)),
-        (tr("Spam", lang), str(t["spam"])), (tr("Viruses", lang), str(t["virus"])),
-        (tr("Blocked (recipients)", lang), str(t["blocked"])),
-        (tr("Quarantined (recipients)", lang), str(t["quarantined"]))]))
-    held = dict(session.execute(select(QuarantineItem.kind, func.count())
-                                .where(QuarantineItem.state == "held").group_by(QuarantineItem.kind)).all())
-    out.sections.append((tr("Now", lang), [
-        (tr("Postfix queue", lang), "—" if error else str(len(queued))),
-        (tr("Deferred messages", lang), "—" if error else str(counts["deferred"])),
-        (tr("Spam Quarantine", lang), str(held.get("spam", 0))),
-        (tr("Virus Quarantine", lang), str(held.get("virus", 0))),
-        (tr("Attachment Quarantine", lang), str(held.get("attachment", 0)))]))
-    result, at = jobs.get("mkmg-backup", ("", None))
-    backup = when(at) + ("" if result == "success" or at is None else f" ({tr('failed', lang)})")
-    full = [(tr("Disk %(path)s", lang) % {"path": p}, f"{u}%, {f / 1073741824:.1f} GB {tr('free', lang)}")
-            for p, u, f in space]
-    out.sections.append((tr("Server", lang), [*_host(lang), *full, (tr("Last backup", lang), backup)]))
-    return out
+    def mail(self) -> None:
+        from gw.web import reject_stats, stats  # the console and the report show the same numbers
+
+        t, lang = stats.totals(self.session, self.t0, self.t1), self.lang
+        refused = self.session.scalar(select(func.count()).select_from(Reject).where(
+            Reject.at >= self.t0, Reject.at <= self.t1, Reject.service.in_(reject_stats.SERVICES["in"])))
+        self.out.sections.append((tr("Mail of the day", lang), [
+            (tr("Inbound", lang), str(t["in"])), (tr("Outbound", lang), str(t["out"])),
+            (tr("Megabytes", lang), f"{t['bytes'] / 1048576:.1f}"),
+            (tr("Refused on receipt", lang), str(refused or 0)),
+            (tr("Spam", lang), str(t["spam"])), (tr("Viruses", lang), str(t["virus"])),
+            (tr("Blocked (recipients)", lang), str(t["blocked"])),
+            (tr("Quarantined (recipients)", lang), str(t["quarantined"]))]))
+
+    def quarantine(self) -> None:
+        held = dict(self.session.execute(select(QuarantineItem.kind, func.count()).where(
+            QuarantineItem.state == "held").group_by(QuarantineItem.kind)).all())
+        self.out.sections.append((tr("Quarantine", self.lang), [
+            (tr("Spam", self.lang), str(held.get("spam", 0))),
+            (tr("Viruses", self.lang), str(held.get("virus", 0))),
+            (tr("Attachments", self.lang), str(held.get("attachment", 0)))]))
+
+    def server(self) -> None:
+        lang, rows = self.lang, _host(self.lang)
+        self.out.sections.append((tr("Server", lang), rows))
+        ok_at, failed_at = read_backup(self.data_dir)
+        if ok_at is None or self.now - ok_at > BACKUP_AGE:
+            self.bad(tr("No successful backup for more than a day, the last one: %(time)s", lang)
+                     % {"time": self.when(ok_at)})
+        elif failed_at and failed_at > ok_at:
+            self.bad(tr("The last backup failed (%(time)s)", lang) % {"time": self.when(failed_at)})
+        rows.append((tr("Last successful backup", lang), self.when(ok_at)))
+        for path, used, free in self.disks((*DISKS, self.s.get("backup.dir"))):
+            if used < 0:
+                self.bad(tr("Disk %(path)s cannot be read", lang) % {"path": path})
+                continue
+            if used >= self.s.get("notify.disk_percent"):
+                self.bad(tr("Disk %(path)s is %(num)d%% full", lang) % {"path": path, "num": used})
+            rows.append((tr("Disk %(path)s", lang) % {"path": path},
+                         f"{used}%, {free / 1073741824:.1f} GB {tr('free', lang)}"))
+
+
+def build(session: Session, data_dir: str, run: Callable[..., Any] = subprocess.run,
+          now: datetime | None = None, disks=_disks, day: date | None = None) -> Report:
+    return _Builder(session, run, now or utcnow(), day, disks, data_dir).build()
+
+
+def _replace(path: Path, text: str) -> Path:
+    """Text next to ``path``, ready to take its place: fails before anything is sent, not after."""
+    tmp = path.with_name(path.name + ".new")
+    tmp.unlink(missing_ok=True)
+    tmp.write_text(text, encoding="ascii")
+    return tmp
+
+
+def read_backup(data_dir: str) -> tuple[datetime | None, datetime | None]:
+    """When a backup last succeeded and last failed. systemd forgets the result of a job at a reboot."""
+    try:
+        d = json.loads((Path(data_dir) / BACKUP_FILE).read_text(encoding="ascii"))
+        ok_at, failed_at = (datetime.fromisoformat(d[k]) if d.get(k) else None for k in ("ok", "failed"))
+        return _utc(ok_at), _utc(failed_at)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None, None
+
+
+def note_backup(data_dir: str, ok: bool, now: datetime | None = None) -> None:
+    ok_at, failed_at = read_backup(data_dir)
+    ok_at, failed_at = (now or utcnow(), failed_at) if ok else (ok_at, now or utcnow())
+    path = Path(data_dir) / BACKUP_FILE
+    os.replace(_replace(path, json.dumps({k: t.isoformat() for k, t in (("ok", ok_at), ("failed", failed_at))
+                                          if t is not None})), path)
 
 
 def compose(s: SettingsService, subject: str, problems: list[str],
@@ -222,12 +303,12 @@ def send(msg: EmailMessage, run: Callable[..., Any] = subprocess.run, sendmail: 
         raise NotSent(f"sendmail exit {done.returncode}: {why}")
 
 
-def send_report(session: Session, run: Callable[..., Any] = subprocess.run, sendmail: str = SENDMAIL,
-                now: datetime | None = None, disks=_disks,
-                mailer: Callable[..., Any] | None = None) -> Report:
+def send_report(session: Session, data_dir: str, run: Callable[..., Any] = subprocess.run,
+                sendmail: str = SENDMAIL, now: datetime | None = None, disks=_disks,
+                mailer: Callable[..., Any] | None = None, day: date | None = None) -> Report:
+    r = build(session, data_dir, run, now, disks, day)
     s = SettingsService(session)
     lang = s.get("notify.language")
-    r = build(session, run, now, disks)
     subject = tr("Daily report for %(day)s", lang) % {"day": f"{r.day:%d.%m.%Y}"}
     if r.problems:
         subject += f" — {tr('Needs attention', lang)}: {len(r.problems)}"
@@ -237,24 +318,29 @@ def send_report(session: Session, run: Callable[..., Any] = subprocess.run, send
 
 def daily(session: Session, data_dir: str, run: Callable[..., Any] = subprocess.run, sendmail: str = SENDMAIL,
           now: datetime | None = None, disks=_disks) -> str:
-    """Hourly timer: once a day, from the chosen hour on. A report that was not sent is tried next hour."""
+    """Hourly timer: once a day, from the chosen hour on. A report that was not sent is tried next hour, also
+    after midnight. The file keeps the day of the last report sent."""
     s, now = SettingsService(session), now or utcnow()
     if s.get("notify.daily_report") != "on":
         return "off"
     if not s.get("notify.admin_address"):
         return "no administrator address"
     local, mark = now.astimezone(ZoneInfo(s.get("rules.timezone"))), Path(data_dir) / "report-day"
-    today = local.date().isoformat()
-    if local.hour < s.get("notify.report_hour"):
-        return "not yet"
     try:
-        if mark.read_text(encoding="ascii").strip() == today:
-            return "already sent today"
+        last = date.fromisoformat(mark.read_text(encoding="ascii").strip())
     except (OSError, ValueError):
-        pass  # never sent, or damaged: send
-    r = send_report(session, run, sendmail, now, disks)
-    mark.write_text(today + "\n", encoding="ascii")
-    return f"sent, problems {len(r.problems)}"
+        last = None  # never sent, or damaged
+    day = local.date() - timedelta(days=1)
+    if local.hour < s.get("notify.report_hour"):
+        day -= timedelta(days=1)  # today's is not due: only the one that could not be sent the day before
+        if last != day - timedelta(days=1):
+            return "not yet"
+    elif last is not None and last >= day:
+        return "already sent today"
+    done = _replace(mark, day.isoformat() + "\n")
+    r = send_report(session, data_dir, run, sendmail, now, disks, day=day)
+    os.replace(done, mark)
+    return f"sent for {day.isoformat()}, problems {len(r.problems)}"
 
 
 def backup_result(session: Session, ok: bool, text: str, run: Callable[..., Any] = subprocess.run,

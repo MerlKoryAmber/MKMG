@@ -81,8 +81,8 @@ OUTBOUND_DEFS = [
     SettingDef(
         key="notify.report_hour",
         label="Hour of the daily report",
-        hint="0 to 23, in the time zone for rules. The report is sent within a few minutes after this hour; "
-        "if it could not be sent, it is tried again every hour.",
+        hint="0 to 23, in the time zone for rules. The report is sent during this hour; if it "
+        "could not be sent, it is tried again every hour.",
         type=int,
         default=7,
         min=0,

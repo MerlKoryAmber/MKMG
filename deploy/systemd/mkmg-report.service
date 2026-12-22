@@ -5,6 +5,7 @@ Wants=postgresql.service
 
 [Service]
 Type=oneshot
+TimeoutStartSec=5min
 User=mkmg
 Group=mkmg
 EnvironmentFile=/etc/mkmg/mkmg.env

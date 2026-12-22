@@ -38,7 +38,8 @@ ORIG_KAM=$(setting kam.mode); ORIG_KAM_SCORES=$(setting kam.scores); ORIG_KAM_T=
 ORIG_DMARC=$(setting dmarc.check); ORIG_SPF_ACT=$(setting spf.fail_action)
 ORIG_MODEL_SHADOW=$(setting model.shadow); ORIG_MODEL_PATH=$(setting model.path)
 ORIG_ADMIN=$(setting notify.admin_address); ORIG_HOUR=$(setting notify.report_hour); ORIG_BK_MAIL=$(setting notify.backup)
-ORIG_DAILY=$(setting notify.daily_report); REPORT_DAY=$(cat /var/lib/mkmg/report-day 2>/dev/null)
+ORIG_DAILY=$(setting notify.daily_report); STATE_BAK=$(mktemp -d /root/claude-verify-state.XXXXXX)
+cp -p /var/lib/mkmg/report-day /var/lib/mkmg/last-backup.json "$STATE_BAK/" 2>/dev/null  # with owner and mode
 ORIG_LEARN=$(setting learn.enabled); ORIG_LEARN_NETS=$(setting learn.networks); LEARN_PORT=$(setting learn.port)
 LEARN_MAXID=$(runuser -u mkmg -- psql -qtA -d mkmg -c "select coalesce(max(id), 0) from labels" 2>/dev/null)
 LEARN_MAXID=${LEARN_MAXID:-0}
@@ -112,9 +113,11 @@ cleanup() {
     $MKMG settings set notify.report_hour "$ORIG_HOUR" --actor claude-verify >/dev/null 2>&1
     $MKMG settings set notify.backup "$ORIG_BK_MAIL" --actor claude-verify >/dev/null 2>&1
     $MKMG settings set notify.daily_report "$ORIG_DAILY" --actor claude-verify >/dev/null 2>&1
-    if [[ -n "$REPORT_DAY" ]]; then echo "$REPORT_DAY" > /var/lib/mkmg/report-day; else rm -f /var/lib/mkmg/report-day; fi
-    [[ "$(setting notify.admin_address)" == "$ORIG_ADMIN" && "$(setting notify.report_hour)" == "$ORIG_HOUR" ]] \
-      || problems+=("notify.admin_address / report_hour are not '$ORIG_ADMIN' / $ORIG_HOUR")
+    rm -f /var/lib/mkmg/report-day /var/lib/mkmg/last-backup.json
+    cp -p "$STATE_BAK"/* /var/lib/mkmg/ 2>/dev/null; rm -rf "$STATE_BAK"
+    [[ "$(setting notify.admin_address)" == "$ORIG_ADMIN" && "$(setting notify.report_hour)" == "$ORIG_HOUR" \
+       && "$(setting notify.backup)" == "$ORIG_BK_MAIL" && "$(setting notify.daily_report)" == "$ORIG_DAILY" ]] \
+      || problems+=("notify.admin_address / report_hour / backup / daily_report are not as before the run")
     $MKMG settings set spf.fail_action "$ORIG_SPF_ACT" --actor claude-verify >/dev/null 2>&1
     $MKMG settings set dmarc.check "$ORIG_DMARC" --actor claude-verify >/dev/null 2>&1
     [[ "$(setting spf.fail_action)" == "$ORIG_SPF_ACT" && "$(setting dmarc.check)" == "$ORIG_DMARC" ]] \
@@ -1023,10 +1026,14 @@ rm -f /var/lib/mkmg/report-day
 for kv in "notify.admin_address=$NONCE-adm@example.org" notify.report_hour=0 notify.daily_report=on notify.backup=error; do
   $MKMG settings set "${kv%%=*}" "${kv#*=}" --actor claude-verify >/dev/null
 done
-systemctl start mkmg-report.service && f=$(sink_file "$NONCE-adm@example.org") && grep -q '^Auto-Submitted: auto-generated' "$f" \
-  && ok "daily report in the sink: $(journalctl -u mkmg-report.service -n 20 -o cat --no-pager | grep '^daily report' | tail -1)" || bad "no daily report to the administrator"
-systemctl start mkmg-report.service && [[ $(grep -rl -- "$NONCE-adm@example.org" "$SINK" | wc -l) -eq 1 ]] \
-  && ok "the report goes once a day" || bad "a second report on the same day"
+report_log() { journalctl -u mkmg-report.service -n 5 -o cat --no-pager | grep '^daily report' | tail -1; }
+systemctl start mkmg-report.service; f=$(sink_file "$NONCE-adm@example.org"); body=$(tr -s ' ' < "${f:-/dev/null}")
+grep -q '^Auto-Submitted: auto-generated' <<<"$body" && grep -qE '^ (Messages|Писем) [0-9]+' <<<"$body" \
+  && grep -qE '^ (Disk|Диск) / [0-9]+%' <<<"$body" && ! grep -qE 'cannot be read|Not checked|не удалось прочитать|Не проверено' <<<"$body" \
+  && ok "daily report in the sink: $(report_log)" || bad "daily report: file '$f', $(report_log)"
+systemctl start mkmg-report.service; second=$(report_log); sleep 3
+[[ "$second" == *"already sent today"* && $(grep -rl -- "$NONCE-adm@example.org" "$SINK" | wc -l) -eq 1 ]] \
+  && ok "the report goes once a day" || bad "second start: $second"
 $MKMG settings set notify.admin_address "$NONCE-bkp@example.org" --actor claude-verify >/dev/null
 out=$($MKMG backup run --dir /proc/claude-verify-none --keep-days 1 2>&1); rc=$?
 f=$(sink_file "$NONCE-bkp@example.org"); [[ $rc -eq 1 && -n "$f" ]] \

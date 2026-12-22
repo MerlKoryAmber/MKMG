@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Request
+from fastapi.concurrency import run_in_threadpool
 
 from gw import admin_mail, rootreq
 from gw.i18n import N_, tr
@@ -356,16 +357,22 @@ async def report_send(request: Request):
     p = need(request, "edit_config")
     await form(request, p)
     w = web(request)
-    with w.factory() as session:
-        address = SettingsService(session).get("notify.admin_address")
-        problem = "" if address else tr("Set the administrator address first.", p.language)
-        if address:
+
+    def work() -> str:
+        with w.factory() as session:
+            address = SettingsService(session).get("notify.admin_address")
+            if not address:
+                return tr("Set the administrator address first.", p.language)
             try:
-                admin_mail.send_report(session, w.run, w.sendmail, mailer=w.extra.get("sendmail_run"))
-                _audit(session, actor(p), "report.send", address, None, None)
-                session.commit()
+                admin_mail.send_report(session, w.data_dir, w.run, w.sendmail,
+                                       mailer=w.extra.get("sendmail_run"))
             except admin_mail.NotSent as exc:
-                problem = tr("The report is not sent: %(error)s", p.language) % {"error": exc}
+                return tr("The report is not sent: %(error)s", p.language) % {"error": exc}
+            _audit(session, actor(p), "report.send", address, None, None)
+            session.commit()
+            return ""
+
+    problem = await run_in_threadpool(work)  # systemctl, postqueue and a network disk may be slow
     if problem:
         return _page(request, p, "system", "options", status=400, problem=problem)
     return back("/config?tab=options&ok=report")
