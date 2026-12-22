@@ -200,8 +200,8 @@ def _run(session_factory, env: Envelope, raw: bytes, sendmail, emit, services, v
         summary = " ".join(f"{r.source}={r.result}" + (f"/{r.score:.1f}" if r.score is not None else "")
                            for r in results)
         return (f"gw_id={gw_id} queue_id={env.queue_id} direction={env.direction} "
-                f"client={env.client_ip or '-'} from=<{env.sender}> rcpt={len(env.recipients)} size={len(raw)} {summary} "
-                f"result={done.outcome} ({done.summary})")
+                f"client={env.client_ip or '-'} from=<{env.sender}> rcpt={len(env.recipients)} "
+                f"size={len(raw)} {summary} result={done.outcome} ({done.summary})")
 
     _say(emit, line)
     return EX_OK
