@@ -277,6 +277,8 @@ class Reader:
             out["archive"] = True
         if again and not found:
             return
+        if not opened and why is None and not out["encrypted"] and not data.startswith(ZIP_END):
+            why = "format"  # the library saw its end at once: nothing was read, that is not "clean"
         if opened and lib.archive_format(a) & 0xff0000 == ZIP:
             names, hidden = directory(data)
             found += [n for n in names if n not in found]

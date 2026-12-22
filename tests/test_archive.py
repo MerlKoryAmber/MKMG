@@ -540,3 +540,9 @@ LOCKED = {
 def test_password_in_7z_and_rar(name):
     v, _av, a = look(name, base64.b64decode(LOCKED[name]))
     assert v.result == "encrypted" and a.encrypted, v
+
+
+def test_an_archive_that_gives_nothing_is_not_clean():
+    assert look("x.dat", b"Rar!\x1a\x07\x01\0" + b"q" * 99)[0].result == "partial"
+    assert look("empty.zip", zipped([]))[0].result == "clean"
+    assert look("a.zip", zipped([("empty/", b"")]))[0].result == "clean"
