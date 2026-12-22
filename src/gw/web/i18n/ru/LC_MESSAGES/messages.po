@@ -2070,14 +2070,8 @@ msgstr "Текст после имени хоста в приветствии SM
 msgid "Text after the host name in the SMTP greeting on port 26."
 msgstr "Текст после имени хоста в приветствии SMTP на порту 26."
 
-msgid "Click a row to see the log of that message below; the message ID opens its card."
-msgstr "Щёлкните по строке — ниже появится журнал этого письма; идентификатор письма открывает его карточку."
-
 msgid "Log"
 msgstr "Журнал"
-
-msgid "Open the message card"
-msgstr "Открыть карточку письма"
 
 msgid "Your role cannot read the server log."
 msgstr "Вашей роли журнал сервера недоступен."
@@ -2340,8 +2334,8 @@ msgstr ""
 "через»): имя, узел и порт (пусто — 25). Если узел недоступен, письмо "
 "ждёт в очереди."
 
-msgid "Marks the message; the Tracking Center can search by the tag."
-msgstr "Помечает письмо; в Центре отслеживания можно искать по метке."
+msgid "Marks the message: its card in the Tracking Center shows the tag, a click on it lists the messages with the same tag."
+msgstr "Помечает письмо: метка видна в его карточке в Центре отслеживания, щелчок по ней показывает письма с той же меткой."
 
 msgid "Notification sent"
 msgstr "Уведомление отправлено"
@@ -2378,9 +2372,6 @@ msgstr "для смены получателя нужен адрес"
 
 msgid "route needs a delivery host from the list"
 msgstr "нужен узел доставки из списка"
-
-msgid "set by a rule"
-msgstr "ставит правило"
 
 msgid "subject_tag needs a tag of one line, at most 64 characters"
 msgstr "метка темы — одна строка, не длиннее 64 символов"
@@ -3015,17 +3006,11 @@ msgstr "действий пока нет"
 msgid "the kind of a group (who / what / when / action) cannot change"
 msgstr "вид группы (кто / что / когда / действие) менять нельзя"
 
-msgid "unknown part of a rule"
-msgstr "неизвестная часть правила"
-
 msgid "unknown request"
 msgstr "неизвестный запрос"
 
 msgid "Action objects"
 msgstr "Объекты действий"
-
-msgid "Nothing more to add."
-msgstr "Добавить больше нечего."
 
 msgid "Create objects"
 msgstr "Создать объекты"
@@ -3124,9 +3109,6 @@ msgstr "Отказы при приёме читаются из почтовог�
 
 msgid "Reason"
 msgstr "Причина"
-
-msgid "Refused by"
-msgstr "Кто отказал"
 
 msgid "Refused on receipt"
 msgstr "Отказано при приёме"
@@ -3571,9 +3553,6 @@ msgstr "Отправители"
 msgid "Gateway out of resources (receiving processes or disk space)"
 msgstr "Шлюзу не хватает ресурсов (процессы приёма или место на диске)"
 
-msgid "Refusals only"
-msgstr "Только отказы"
-
 msgid "part, or <whole address>"
 msgstr "часть или <адрес>"
 
@@ -3589,20 +3568,6 @@ msgstr "Неверное имя в HELO"
 
 msgid "Added. This mailbox is not in the list from Active Directory: check the address."
 msgstr "Добавлено. Такого ящика нет в списке из Active Directory: проверьте адрес."
-
-msgid "Not saved yet"
-msgstr "Ещё не сохранено"
-
-msgid "Not added yet"
-msgstr "Ещё не добавлено"
-
-#, python-format
-msgid "The rule is on. Without this object the block means: %(any)s. Continue?"
-msgstr "Правило включено. Без этого объекта блок означает: %(any)s. Продолжить?"
-
-#, python-format
-msgid "The rule is on. All objects of the block will be removed, it will mean: %(any)s. Continue?"
-msgstr "Правило включено. Все объекты блока будут убраны, он будет означать: %(any)s. Продолжить?"
 
 msgid "An address has the form user@example.org; for a whole domain choose the type Domain"
 msgstr "Адрес пишется как user@example.org; для целого домена выберите тип «Домен»"
@@ -3688,9 +3653,6 @@ msgstr "изменились только порядок или повторы"
 msgid "Every block is set to any: the rule will work on all mail of its direction. Continue?"
 msgstr "Во всех блоках «любой»: правило будет действовать на всю почту своего направления. Продолжить?"
 
-msgid "The rule is on and every block is set to any: the action will work on all mail of its direction. Continue?"
-msgstr "Правило включено, во всех блоках «любой»: действие будет применяться ко всей почте своего направления. Продолжить?"
-
 msgid "part of the subject"
 msgstr "часть темы"
 
@@ -3745,6 +3707,28 @@ msgstr "Сохранить и удалить"
 #, python-format
 msgid "Records of messages are kept for %(num)d days, older ones are not in the numbers."
 msgstr "Записи о письмах хранятся (дней): %(num)d. Более старых в числах нет."
+
+msgid "Changes of the name, direction and blocks start to work after Save."
+msgstr "Изменения имени, направления и блоков начнут действовать после «Сохранить»."
+
+msgid "Not saved yet: mail is checked by the rule as it was"
+msgstr "Ещё не сохранено: почта проверяется по прежнему правилу"
+
+msgid "Save anyway"
+msgstr "Всё равно сохранить"
+
+msgid "Discard the changes"
+msgstr "Отбросить изменения"
+
+msgid "The changes of this rule are not saved and will be lost. Continue?"
+msgstr "Изменения правила не сохранены и пропадут. Продолжить?"
+
+#, python-format
+msgid "The rule is on. The blocks left without objects will mean: %(any)s. Continue?"
+msgstr "Правило включено. Блоки, оставшиеся без объектов, будут означать: %(any)s. Продолжить?"
+
+msgid "The rule was changed by someone else meanwhile. Nothing is saved: press Cancel to see the rule as it is now."
+msgstr "Правило тем временем изменил кто-то другой. Ничего не сохранено: нажмите «Отмена», чтобы увидеть правило, каким оно стало."
 
 msgid "Where the daily report, the result of a backup and rule notices addressed to the administrator go (for example the outbound virus rule). Empty: none of them is sent."
 msgstr "Куда идут ежедневный отчёт, результат резервного копирования и уведомления правил для администратора (например, правило о вирусе в исходящей почте). Пусто: ничего из этого не отправляется."
@@ -3908,3 +3892,24 @@ msgstr "Диск %(path)s не удалось прочитать"
 
 msgid "Now"
 msgstr "Сейчас"
+
+msgid "The new order of the rules is not saved and will be lost. Continue?"
+msgstr "Новый порядок правил не сохранён и пропадёт. Продолжить?"
+
+msgid "Give the rule a name"
+msgstr "Введите название правила"
+
+msgid "Click a row or its + to see the log of that message under the row; the message ID opens its card."
+msgstr "Нажмите на строку или на её «+», чтобы раскрыть под ней журнал этого письма; ID письма открывает его карточку."
+
+msgid "Loading…"
+msgstr "Загрузка…"
+
+msgid "The log could not be loaded. Close the row and open it again."
+msgstr "Не удалось загрузить журнал. Закройте строку и откройте снова."
+
+msgid "Remove this filter"
+msgstr "Убрать этот отбор"
+
+msgid "Refusals only"
+msgstr "Только отказы"

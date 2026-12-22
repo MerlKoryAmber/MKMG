@@ -62,10 +62,10 @@ for l in sys.stdin:
     m = json.loads(l)
     if sys.argv[1] in json.dumps(m): print(m["queue_id"])' "$TAG" | xargs -r -n1 postsuper -d >/dev/null 2>&1
   grep -rl -- "$TAG" "$SINK" 2>/dev/null | xargs -r rm -f
-  db "select q.path from quarantine_items q join messages m using (gw_id) where m.env_from like '$TAG%'" 2>/dev/null \
-    | xargs -r rm -f
-  db "delete from actions_log where gw_id in (select gw_id from messages where env_from like '$TAG%');
-      delete from messages where env_from like '$TAG%';" >/dev/null 2>&1 || echo "WARN synthetic rows left ($TAG)" >&2
+  # what is in the quarantine stays there with its records until its term ends (owner 22.12.2026)
+  db "delete from actions_log where gw_id in (select gw_id from messages where env_from like '$TAG%')
+        and gw_id not in (select gw_id from quarantine_items);
+      delete from messages where env_from like '$TAG%' and gw_id not in (select gw_id from quarantine_items);" >/dev/null 2>&1 || echo "WARN synthetic rows left ($TAG)" >&2
   local left=(); [[ -x "$BIN" && ! -e "$BIN_OFF" && "$(sha256sum < "$BIN")" == "$BIN_SUM" ]] || left+=("$BIN")
   cmp -s "$ENV_BAK" "$ENV_FILE" && rm -f "$ENV_BAK" || left+=("$ENV_FILE (copy: $ENV_BAK)")
   [[ "$(setting ad.servers)" == "$ORIG_AD" ]] || left+=("ad.servers")

@@ -178,13 +178,14 @@ def test_tag_is_searchable_in_the_tracking_center(engine, session, factory, monk
     with factory() as s:
         (gw_id,) = s.scalars(select(RuleHit.gw_id).where(RuleHit.action == "tag:claude-finance")).all()
     assert gw_id in client.get("/tracking?tag=claude-finance").text
+    assert '<a href="/tracking?tag=claude-finance">' in client.get(f"/tracking/{gw_id}").text
     assert gw_id not in client.get("/tracking?tag=claude-other").text
     card = client.get(f"/tracking/{gw_id}").text
     assert "Метка: claude-finance" in card or "Tag: claude-finance" in card
 
 
 def test_rule_editor_round_trip_of_new_actions(engine, session, vault, tmp_path):
-    from console_support import add_users, csrf, login, make_client
+    from console_support import add_users, csrf, login, make_client, save_rule
     from gw.db.models_rules import ObjectGroup, Rule
     from gw.rules import actions
 
@@ -207,10 +208,8 @@ def test_rule_editor_round_trip_of_new_actions(engine, session, vault, tmp_path)
     r = client.post("/rules", data={"csrf": token, "action": "create", "name": "claude-all", "direction": "in"},
                     follow_redirects=False)
     rid = int(r.headers["location"].split("id=")[1].split("&")[0])
-    for name in [n for n, _ in made] + ["bounce"]:
-        r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": "actions",
-                                        "name": name}, follow_redirects=False)
-        assert r.status_code == 303, (name, r.text[:300])
+    r = save_rule(client, rid, add=[("actions", n) for n in [n for n, _ in made] + ["bounce"]])
+    assert r.status_code == 303, r.text[:300]
     session.expire_all()
     rule = session.get(Rule, rid)
     objs = {g.name: actions.describe(g.items[0].type, g.items[0].value)
@@ -222,7 +221,7 @@ def test_rule_editor_round_trip_of_new_actions(engine, session, vault, tmp_path)
     page = client.get(f"/rules?id={rid}").text
     assert "X-Mailer" in page and "claude-review@example.local" in page
     # a final action is offered only while the rule has none
-    assert '<option value="drop">' not in page
+    assert '<option value="drop" data-final="1" hidden disabled>' in page
     # a refused object: the window opens again with what was typed and the reason without technical text
     bad = client.post("/objects/action", data={"csrf": token, "name": "claude-bad", "type": "header_remove",
                                                "field": "From"})

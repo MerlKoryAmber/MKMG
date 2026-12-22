@@ -24,6 +24,7 @@ from gw.web import tracking_rejects as tracked
 from gw.web.core import actor, back, form, need, render, web
 
 # the checked message goes on under a queue id of its own; its cleanup line names our message ID
+_FRACTION = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\.\d+")
 _NEXT_QUEUE_ID = re.compile(r"/cleanup\[\d+\]: ([0-9A-Za-z]{6,20}): info: header X-MKMG-ID: (\S+) from ")
 router = APIRouter()
 
@@ -170,7 +171,6 @@ def tracking(
     reason: str = "",
     direction: str = "",
     limit: int = 200,
-    open: str = "",  # noqa: A002 — the message whose log is shown under the list
 ):
     p = need(request, "view_tracking")
     now = datetime.now(UTC)
@@ -178,7 +178,9 @@ def tracking(
     ip = ip.strip()
     reason = reason if reason in (tracked.ANY, *reject_stats.KINDS) else ""
     direction = direction if direction in reject_stats.SERVICES else ""
-    subject = subject.replace("\0", "").strip()
+    # PostgreSQL has no NUL in text
+    sender, rcpt, subject, gw_id, status, tag = (
+        v.replace("\0", "").strip() for v in (sender, rcpt, subject, gw_id, status, tag))
     with web(request).factory() as session:
         settings = SettingsService(session)
         tz = ZoneInfo(settings.get("rules.timezone"))
@@ -221,16 +223,12 @@ def tracking(
         if not accepted_only and (not status or status in tracked.STATUSES):
             rows = tracked.merge(rows, tracked.query(session, t0, t1, sender.strip(), rcpt.strip(), status,
                                                      limit, ip, reason, direction), limit)
-        key = open.strip()
-        short_id = key[:1] == "r" and key[1:].isdigit() and len(key) <= 10  # 10 digits: no int overflow
-        refused = (session.get(Reject, int(key[1:])) if short_id
-                   else None)
-        opened = session.get(Message, key) if key and refused is None else None
-    w = web(request)
-    log = _message_log(w, p, opened.gw_id, opened.queue_id) if opened is not None else []
-    query = {"start": start, "end": end, "sender": sender, "rcpt": rcpt, "subject": subject,
-             "gw_id": gw_id, "status": status, "tag": tag, "ip": ip, "reason": reason,
-             "direction": direction, "limit": limit}
+    # filters without a field on the page (owner 22.12.2026): links open the list with them, e.g. from the
+    # refusal summary; each is shown above the table and can be taken off
+    query = {k: v for k, v in request.query_params.items() if v}
+    hidden = {"gw_id": gw_id.strip(), "status": status, "reason": reason, "tag": tag.strip()}
+    extra = [(k, v, "/tracking?" + urlencode({a: b for a, b in query.items() if a != k}))
+             for k, v in hidden.items() if v]
     return render(
         request,
         "tracking.html",
@@ -243,25 +241,31 @@ def tracking(
             "sender": sender,
             "rcpt": rcpt,
             "subject": subject,
-            "gw_id": gw_id,
-            "status": status,
-            "tag": tag,
             "ip": ip,
-            "reason": reason,
             "direction": direction,
             "limit": limit,
         },
         more=len(rows) >= limit,
         subject_days=subject_days,
         reasons=[(k, labels.reject_kind(k, p.language)) for k in reject_stats.KINDS],
-        statuses=("delivered", "passed", "blocked", "quarantined", "held", "pending", "split",
-                  *tracked.STATUSES),
-        opened=opened,
-        refused=refused,
-        log=log,
-        can_log=p.can("view_server"),
-        base_query=urlencode({k: v for k, v in query.items() if v not in ("", None)}),
+        extra=extra,
     )
+
+
+@router.get("/tracking/{key}/log")
+def tracking_log(request: Request, key: str):
+    """The log of one row, shown under it. ``key``: a message ID or ``r<number>`` of a refusal."""
+    p = need(request, "view_tracking")
+    w = web(request)
+    refused = msg = None
+    with w.factory() as session:
+        if key[:1] == "r" and key[1:].isdecimal() and len(key) <= 10:  # 10 digits: no int overflow
+            refused = session.get(Reject, int(key[1:]))
+        else:
+            msg = session.get(Message, key.replace("\0", ""))  # PostgreSQL has no NUL in text
+    return render(request, "tracking_log.html", p, "", status=200 if msg or refused else 404, refused=refused,
+                  msg=msg, can_log=p.can("view_server"),
+                  log=_message_log(w, p, msg.gw_id, msg.queue_id) if msg else [])
 
 
 def _message_log(w, p, gw_id: str, queue_id: str | None) -> list[str]:
@@ -269,12 +273,14 @@ def _message_log(w, p, gw_id: str, queue_id: str | None) -> list[str]:
     for roles that read the server log."""
     if not p.can("view_server"):
         return []
-    log = system.journal(w.run, "postfix", 2000, gw_id)
+    log = system.journal(w.run, "postfix", 2000, gw_id, precise=True)
     ids = dict.fromkeys(([queue_id] if queue_id else [])
                         + [m[1] for ln in log if (m := _NEXT_QUEUE_ID.search(ln)) and m[2] == gw_id])
     if ids:
-        log += [ln for ln in system.journal(w.run, "postfix", 2000, tuple(ids)[:50]) if ln not in log]
-    return sorted(log)
+        log += [ln for ln in system.journal(w.run, "postfix", 2000, tuple(ids)[:50], precise=True)
+                if ln not in log]
+    # many lines share a second: ordered by microseconds, which are then not shown
+    return [_FRACTION.sub(r"\1", ln, count=1) for ln in sorted(log, key=lambda ln: ln.split(" ", 1)[0])]
 
 
 @router.get("/tracking/{gw_id}")
@@ -282,7 +288,7 @@ def tracking_detail(request: Request, gw_id: str):
     p = need(request, "view_tracking")
     w = web(request)
     with w.factory() as session:
-        msg = session.get(Message, gw_id)
+        msg = session.get(Message, gw_id.replace("\0", ""))
         if msg is None:
             return back("/tracking")
         rcpts = list(msg.recipients)

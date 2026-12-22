@@ -42,7 +42,7 @@ def test_reorder_refuses_a_stale_list(starter):
 
 
 def test_console_new_rule_goes_last_drag_order_saved(engine, starter, vault, tmp_path):
-    from console_support import add_users, csrf, login, make_client
+    from console_support import add_users, csrf, login, make_client, save_rule
 
     add_users(starter)
     client, _host = make_client(engine, vault, tmp_path)
@@ -58,10 +58,8 @@ def test_console_new_rule_goes_last_drag_order_saved(engine, starter, vault, tmp
     # edit keeps the place
     rid = starter.scalars(select(Rule.id).where(Rule.name == "claude-last")).one()
     before = _names(starter)
-    client.post("/rules", data={"csrf": token, "action": "props", "id": str(rid), "name": "claude-last",
-                                "direction": "both", "enabled": "1", "priority": "100"})
-    client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": "actions",
-                                "name": "accept"})
+    save_rule(client, rid, add=[("actions", "accept")], direction="both", enabled="1", priority="100",
+              confirmed="all")
     assert _names(starter) == before
     starter.expire_all()
     assert starter.get(Rule, rid).direction == "both"

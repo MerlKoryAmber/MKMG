@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from console_support import add_users, csrf, login, make_client
 from gw.db.models import Audit, Message, Recipient, Verdict, utcnow
 from gw.db.models_rejects import Reject
-from gw.db.models_rules import ActionLog, ObjectGroup, QuarantineItem, Rule, RuleHit
+from gw.db.models_rules import ActionLog, ObjectGroup, QuarantineItem, RuleHit
 from gw.settings import SettingsService
 from gw.web import labels, pages_admin, reject_stats
 
@@ -58,34 +58,6 @@ def test_an_error_never_says_saved_and_keeps_what_was_typed(app, session):
         r = client.post(url, data={"csrf": token, "action": "add_item", "type": type_, "value": value},
                         follow_redirects=False)
         assert r.status_code == 303, value
-
-
-def test_widening_a_rule_that_is_on_asks_first(app, session):
-    client, _ = app
-    rule = next(r for r in session.scalars(select(Rule)) if len(r.body["from"]) == 1 and r.body["actions"])
-    token = csrf(client, "/rules")
-
-    def page(on: bool) -> str:
-        data = {"csrf": token, "action": "props", "id": str(rule.id), "name": rule.name, "direction": rule.direction}
-        client.post("/rules", data={**data, **({"enabled": "1"} if on else {})})
-        return client.get(f"/rules?id={rule.id}").text.split('id="block-from"')[1].split('id="block-to"')[0]
-
-    on, off = page(True), page(False)
-    assert "Without this object the block means: Any sender" in on and "data-any-confirm" in on
-    assert "data-confirm" not in off and "data-any-confirm" not in off
-    # a rule that catches everything asks when it is switched on, and when it is on and gets an action
-    client.post("/rules", data={"csrf": token, "action": "create", "name": "claude-all", "direction": "in"})
-    rid = session.scalars(select(Rule.id).where(Rule.name == "claude-all")).one()
-    assert "data-on-confirm" not in client.get(f"/rules?id={rid}").text  # no action: it does nothing
-    client.post("/rules", data={"csrf": token, "action": "props", "id": str(rid), "name": "claude-all",
-                                "direction": "in", "enabled": "1"})
-    assert "the action will work on all mail" in client.get(f"/rules?id={rid}").text
-    client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": "actions", "name": "accept"})
-    assert "data-on-confirm" in client.get(f"/rules?id={rid}").text
-    # "any" where it is any already: nothing is saved, so nothing says "Saved."
-    r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rule.id), "field": "when",
-                                    "name": "*any*"}, follow_redirects=False)
-    assert r.status_code == 303 and "ok=" not in r.headers["location"]
 
 
 def test_the_log_of_a_message_follows_it_to_the_delivery(engine, starter, vault, tmp_path):

@@ -70,14 +70,14 @@ def service_states(run: Callable[..., Any]) -> list[tuple[str, str]]:
 
 
 def journal(run: Callable[..., Any], unit: str, lines: int = 300,
-            grep: str | tuple[str, ...] = "") -> list[str]:
+            grep: str | tuple[str, ...] = "", precise: bool = False) -> list[str]:
     if unit not in LOG_UNITS:
         return []
     argv = [
         "/usr/bin/journalctl",
         "--no-pager",
         "-o",
-        "short-iso",
+        "short-iso-precise" if precise else "short-iso",
         "-n",
         str(min(max(lines, 10), 2000)),
         "-u",

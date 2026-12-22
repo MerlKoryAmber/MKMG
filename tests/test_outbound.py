@@ -290,7 +290,7 @@ def test_rule_list_shows_no_raw_action_codes(engine, starter, vault, tmp_path):
 def test_console_dkim_tab_keygen_and_rule_side_actions(engine, starter, vault, tmp_path):
     import json
 
-    from console_support import add_users, csrf, login, make_client
+    from console_support import add_users, csrf, login, make_client, save_rule
     from gw.db.models_rules import Rule
 
     add_users(starter)
@@ -314,9 +314,7 @@ def test_console_dkim_tab_keygen_and_rule_side_actions(engine, starter, vault, t
     r = client.post("/rules", data={"csrf": token, "action": "create", "name": "claude-side", "direction": "out"},
                     follow_redirects=False)
     rid = int(r.headers["location"].split("id=")[1].split("&")[0])
-    for name in ("claude-disc", "claude-tell", "claude-copy"):
-        client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": "actions",
-                                    "name": name})
+    save_rule(client, rid, add=[("actions", n) for n in ("claude-disc", "claude-tell", "claude-copy")])
     starter.expire_all()
     rule = starter.get(Rule, rid)
     assert rule.body["actions"] == ["claude-disc", "claude-tell", "claude-copy"]

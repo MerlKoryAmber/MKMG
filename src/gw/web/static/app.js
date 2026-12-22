@@ -8,59 +8,106 @@
   // a POST form brings its page back where it was (no jump to the top after each change)
   function saveScroll(form) {
     if ((form.method || "").toLowerCase() !== "post") { return; }
-    saveDraft(form);
     try {
       sessionStorage.setItem(SCROLL_KEY,
         JSON.stringify({path: location.pathname, y: window.scrollY, at: Date.now()}));
     } catch (e) { /* storage off: the page simply opens at the top */ }
   }
 
-  // Mail Filter: every block is a form of its own, so what is chosen in the others but not added yet is
-  // marked, and it is still there after the page comes back
-  var DRAFT_KEY = "mkmg-rule-draft";
-  function draftBox() { return document.querySelector("[data-rule-draft]"); }
-  function draftFields(box) {
-    return Array.prototype.slice.call(box.querySelectorAll(
-      "form.rule-add select, form.rule-props input:not([type=hidden]), form.rule-props select"));
+  // Mail Filter: what is changed in a rule waits for its Save; leaving the page with changes asks first
+  var ANY = "*any*";
+  var ruleForm = document.getElementById("rule-form");
+  function ruleState() { return new URLSearchParams(new FormData(ruleForm)).toString(); }
+  function pending(sel) {  // chosen in the list, "Add" not pressed
+    if (!sel.value) { return false; }
+    return sel.value !== ANY || !!inBlock(sel.closest("[data-block]")).length;
   }
-  function draftName(c) { return (c.form.elements.field ? c.form.elements.field.value : "props") + ":" + c.name; }
-  function draftChanged(c) {
-    if (c.type === "checkbox") { return c.checked !== c.defaultChecked; }
-    if (c.tagName !== "SELECT") { return c.value !== c.defaultValue; }
-    var first = Array.prototype.filter.call(c.options, function (o) { return o.defaultSelected; })[0] || c.options[0];
-    return !!first && c.value !== first.value;
-  }
-  function saveDraft(form) {
-    var box = draftBox();
-    if (!box || !(box.contains(form) || form.id === "rule-order")) { return; }
-    var kept = {};
-    draftFields(box).forEach(function (c) {
-      // own: a value of the form being sent, needed again only when the server refuses it
-      if (draftChanged(c)) { kept[draftName(c)] = {own: c.form === form, v: c.type === "checkbox" ? c.checked : c.value}; }
+  function inBlock(block) { return block.querySelectorAll("tr[data-object]:not(.hidden)"); }
+  function syncBlock(block) {
+    var rows = Array.prototype.slice.call(inBlock(block));
+    var names = rows.map(function (r) { return r.dataset.object; });
+    var hasFinal = rows.some(function (r) { return r.dataset.final; });
+    block.querySelector("tr.empty").classList.toggle("hidden", rows.length > 0);
+    var sel = block.querySelector("[data-add-list]");
+    var any = null;
+    Array.prototype.forEach.call(sel.options, function (o) {
+      if (o.value === ANY) { any = o; return; }
+      if (!o.value) { return; }
+      o.hidden = o.disabled = names.indexOf(o.value) >= 0 || (hasFinal && !!o.dataset.final);
     });
-    try {
-      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({id: box.dataset.ruleDraft, at: Date.now(), values: kept}));
-    } catch (e) { /* storage off: the choices are lost, the change itself is sent */ }
+    if (any) { any.textContent = rows.length ? any.dataset.filled : any.dataset.empty; }
+    sel.value = any && !rows.length ? ANY : "";
   }
-  function markDraft(form) {
-    var changed = Array.prototype.some.call(form.querySelectorAll("select, input:not([type=hidden])"), draftChanged);
-    var mark = form.querySelector("[data-unsaved]");
-    if (mark) { mark.classList.toggle("hidden", !changed); }
-    // "any" on a rule that is on empties the block: ask first
-    var on = form.querySelector("[data-on-confirm]");
-    if (on) {
-      var el = form.elements;
-      if (el.enabled.checked && (draftChanged(el.enabled) || draftChanged(el.direction))) {
-        on.dataset.confirm = on.dataset.onConfirm; on.dataset.confirmLabel = on.dataset.onLabel; on.dataset.danger = "1";
-      } else { delete on.dataset.confirm; }
+  function putObject(row, on) {
+    if (on) { row.parentNode.insertBefore(row, row.parentNode.querySelector("tr.empty")); }
+    row.classList.toggle("hidden", !on);
+    row.querySelector("input[type=hidden]").disabled = !on;
+  }
+  function addChosen(sel) {
+    if (!pending(sel)) { return; }
+    var block = sel.closest("[data-block]"), v = sel.value;
+    if (v === ANY) {
+      Array.prototype.forEach.call(inBlock(block), function (r) { putObject(r, false); });
+    } else {
+      Array.prototype.forEach.call(block.querySelectorAll("tr[data-object]"), function (r) {
+        if (r.dataset.object === v) { putObject(r, true); }
+      });
     }
-    var btn = form.querySelector("[data-any-confirm]");
-    if (!btn) { return; }
-    if (form.elements.name.value === btn.dataset.anyValue) {
-      btn.dataset.confirm = btn.dataset.anyConfirm; btn.dataset.danger = "1";
-      btn.dataset.confirmLabel = btn.dataset.anyLabel;
-    } else { delete btn.dataset.confirm; }
+    syncBlock(block);
   }
+  var ruleSaved = null;
+  function ruleDirty() {
+    return !!ruleForm && ruleSaved !== null && (ruleForm.dataset.dirty === "1" || ruleState() !== ruleSaved ||
+      Array.prototype.some.call(ruleForm.querySelectorAll("[data-add-list]"), pending));
+  }
+  function markRule() {
+    var dirty = ruleDirty();
+    var mark = ruleForm.querySelector("[data-unsaved]");
+    if (!mark) { return; }  // a question is shown: it has its own buttons
+    mark.classList.toggle("hidden", !dirty);
+    ruleForm.querySelector("[data-discard]").classList.toggle("hidden", !dirty);
+    ruleForm.querySelector("[data-when-saved]").hidden = dirty;
+  }
+  // what would be lost: the open rule, the dragged order, or null. "form" / "link" is what the user goes on with
+  var orderForm = document.getElementById("rule-order");
+  function leaveQuestion(form, link) {
+    var lost = null;
+    if (form !== ruleForm && !(link && link.hasAttribute("data-discard")) && ruleDirty()) { lost = ruleForm; }
+    else if (orderForm && form !== orderForm && !orderForm.classList.contains("hidden") &&
+             !(link && link.hasAttribute("data-discard-order"))) { lost = orderForm; }
+    return lost && {dataset: {confirm: lost.dataset.leave, confirmLabel: lost.dataset.leaveLabel, danger: "1"}};
+  }
+  if (ruleForm) {
+    ruleForm.querySelectorAll("[data-block]").forEach(syncBlock);
+    ruleSaved = ruleState();
+    ruleForm.addEventListener("input", markRule);
+    ruleForm.addEventListener("change", markRule);
+    ruleForm.addEventListener("click", function (ev) {
+      var out = ev.target.closest("[data-take-out]"), add = ev.target.closest("[data-add]");
+      if (!out && !add) { return; }
+      var block = (out || add).closest("[data-block]");
+      if (out) { putObject(out.closest("tr"), false); syncBlock(block); }
+      else { addChosen(block.querySelector("[data-add-list]")); }
+      block.querySelector("[data-add-list]").focus({preventScroll: true});
+      markRule();
+    });
+    // an object chosen in a list goes with Save even without "Add"
+    ruleForm.addEventListener("submit", function () {
+      ruleForm.querySelectorAll("[data-add-list]").forEach(addChosen);
+    });
+    var askBox = ruleForm.querySelector("[data-ask]");
+    if (askBox) { askBox.scrollIntoView({block: "center"}); }
+  }
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest ? ev.target.closest("a[href]") : null;
+    if (!a || ev.defaultPrevented || ev.button || ev.ctrlKey || ev.metaKey || ev.shiftKey || a.target ||
+        a.hasAttribute("data-keeps-page") || a.getAttribute("href").charAt(0) === "#") { return; }
+    var q = leaveQuestion(null, a);
+    if (!q) { return; }
+    ev.preventDefault();
+    q = q.dataset;
+    confirmDialog("", q.confirm, q.confirmLabel, true).then(function (yes) { if (yes) { location.href = a.href; } });
+  });
 
   function confirmDialog(title, message, label, danger) {
     return new Promise(function (resolve) {
@@ -88,12 +135,17 @@
   document.addEventListener("submit", function (ev) {
     var form = ev.target;
     var btn = ev.submitter || form.querySelector("[data-confirm]");
+    if (btn && btn.form && btn.form !== form) { btn = null; }  // a button of another form drawn inside this one
     var src = btn && btn.dataset && btn.dataset.confirm ? btn : (form.dataset.confirm ? form : null);
+    if (!src) { src = leaveQuestion(form, null); }
     if (!src || form.dataset.confirmed === "1") { return; }
     ev.preventDefault();
     confirmDialog(src.dataset.confirmTitle || "", src.dataset.confirm, src.dataset.confirmLabel || "OK",
       src.dataset.danger === "1").then(function (yes) {
-      if (!yes) { return; }
+      if (!yes) {
+        if (form.querySelector("[data-autosubmit]")) { form.reset(); }  // the list shows what is in force
+        return;
+      }
       form.dataset.confirmed = "1";
       saveScroll(form);
       if (btn && btn.name) {
@@ -112,7 +164,7 @@
         c.checked = t.checked;
       });
     }
-    if (t.dataset && t.dataset.autosubmit) { t.form.submit(); }
+    if (t.dataset && t.dataset.autosubmit) { t.form.requestSubmit(); }
     if (t.type === "file" && t.closest(".file-pick")) {
       var label = t.closest(".file-pick").querySelector(".file-pick-name");
       if (t.files && t.files.length) { label.textContent = t.files[0].name; }
@@ -165,6 +217,7 @@
     var head = table.tHead ? table.tHead.rows[0] : table.rows[0];
     var body = table.tBodies[0];
     if (!head || !body || body.rows.length < 2) { return; }
+    if (!table.tHead && head.cells[0].tagName !== "TH") { return; }  // no headings: the first row is data
     Array.prototype.forEach.call(head.cells, function (th, col) {
       if (!th.textContent.trim() || th.querySelector("input") || th.colSpan > 1) { return; }
       th.classList.add("sortable");
@@ -172,22 +225,48 @@
         var asc = !th.classList.contains("sort-asc");
         Array.prototype.forEach.call(head.cells, function (c) { c.classList.remove("sort-asc", "sort-desc"); });
         th.classList.add(asc ? "sort-asc" : "sort-desc");
-        var rows = Array.prototype.slice.call(body.rows).filter(function (r) { return r.cells.length > col; });
+        var rows = Array.prototype.slice.call(body.rows).filter(function (r) { return r.cells.length > col && !r.classList.contains("row-log"); });
         rows.sort(function (x, y) {
           var d = compare(sortKey(x.cells[col].textContent), sortKey(y.cells[col].textContent));
           return asc ? d : -d;
         });
-        rows.forEach(function (r) { body.appendChild(r); });
+        rows.forEach(function (r) {
+          var log = r.nextElementSibling;  // an opened log stays under its row
+          body.appendChild(r);
+          if (log && log.classList.contains("row-log")) { body.appendChild(log); }
+        });
       });
     });
   });
 
-  // rows that open something (Tracking Center: the message log under the list);
-  // a link or a control inside the row keeps its own action
-  document.querySelectorAll("tr[data-href]").forEach(function (tr) {
+  // Tracking Center: the log opens under its row, inside the table. "+" opens and closes; a click on
+  // the row only opens; several rows may be open; the log is read anew each time.
+  function expandRow(tr, open) {
+    var body = tr.nextElementSibling;
+    if (body && !body.classList.contains("row-log")) { body = null; }
+    tr.querySelector(".expand-btn").setAttribute("aria-expanded", open ? "true" : "false");
+    if (!open) { if (body) { body.remove(); } return; }
+    if (body) { return; }
+    body = document.createElement("tr");
+    body.className = "row-log";
+    var td = document.createElement("td"), box = document.createElement("div");
+    td.colSpan = tr.cells.length;
+    box.setAttribute("aria-live", "polite");
+    function show(id) { box.replaceChildren(document.getElementById(id).content.cloneNode(true)); }
+    show("expand-loading");
+    td.appendChild(box); body.appendChild(td); tr.after(body);
+    fetch(tr.dataset.expand, {credentials: "same-origin"}).then(function (r) {
+      // signed out: the answer is the sign-in page, not the log
+      if (r.redirected || !(r.ok || r.status === 404)) { throw new Error(String(r.status)); }
+      return r.text();
+    }).then(function (html) { box.innerHTML = html; }).catch(function () { show("expand-failed"); });
+  }
+  document.querySelectorAll("tr[data-expand]").forEach(function (tr) {
     tr.addEventListener("click", function (ev) {
-      if (ev.target.closest("a, button, input, select, label")) { return; }
-      window.location.href = tr.dataset.href;
+      var btn = ev.target.closest(".expand-btn");
+      if (btn) { expandRow(tr, btn.getAttribute("aria-expanded") !== "true"); return; }
+      if (ev.target.closest("a, button, input, select, label") || String(window.getSelection())) { return; }
+      expandRow(tr, true);
     });
   });
 
@@ -227,27 +306,6 @@
     var listBox = chosenRule.closest(".table-wrap");
     var a = chosenRule.getBoundingClientRect(), b = listBox.getBoundingClientRect();
     if (a.top < b.top || a.bottom > b.bottom) { listBox.scrollTop += a.top - b.top - b.height / 2; }
-  }
-  var draftHost = draftBox();
-  if (draftHost) {
-    var draft = null;
-    try { draft = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "null"); sessionStorage.removeItem(DRAFT_KEY); }
-    catch (e) { draft = null; }
-    if (draft && draft.id === draftHost.dataset.ruleDraft && Date.now() - draft.at < 15000) {
-      draftFields(draftHost).forEach(function (c) {
-        var saved = draft.values[draftName(c)];
-        if (saved === undefined || (saved.own && !failed)) { return; }
-        var v = saved.v;
-        if (c.type === "checkbox") { c.checked = v; return; }
-        if (c.tagName === "SELECT" && !Array.prototype.some.call(c.options, function (o) { return o.value === v; })) { return; }
-        c.value = v;
-      });
-    }
-    draftHost.querySelectorAll("form.rule-add, form.rule-props").forEach(function (f) {
-      markDraft(f);
-      f.addEventListener("input", function () { markDraft(f); });
-      f.addEventListener("change", function () { markDraft(f); });
-    });
   }
   // "Saved" and the like: a notice in the corner that goes away by itself (errors stay on the page)
   document.querySelectorAll("[data-toast]").forEach(function (t) {

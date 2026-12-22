@@ -261,3 +261,23 @@ def test_ip_prefix_only_with_a_separator():
         return str(tracking_rejects.by_ip(Reject.client_ip, ip).compile(dialect=postgresql.dialect()))
 
     assert "LIKE" in sql("10.0.0.") and "LIKE" in sql("2001:db8:") and "LIKE" not in sql("10.0.0.5")
+
+
+def test_filters_without_a_field_come_by_link_and_can_be_taken_off(engine, session, vault, tmp_path):
+    """Owner 22.12.2026: message ID, result, refusal reason and tag are not fields of the page."""
+    add(session, *said(spf.FAIL), ip="192.0.2.5", sender="claude-spf@example.org")
+    session.commit()
+    add_users(session)
+    client, _host = make_client(engine, vault, tmp_path)
+    login(client, "claude-admin")
+    page = client.get("/tracking").text
+    for name in ("gw_id", "status", "reason", "tag"):
+        assert f'name="{name}"' not in page, name
+    for name in ("start", "end", "sender", "rcpt", "subject", "direction", "ip", "limit"):
+        assert f'name="{name}"' in page, name
+    assert "filter-on" not in page
+    page = html.unescape(client.get("/tracking?reason=spf&sender=claude&tag=<b>x").text)
+    assert '<input type="hidden" name="reason" value="spf">' in page  # a new search keeps it
+    assert 'href="/tracking?sender=claude&tag=%3Cb%3Ex"' in page and 'href="/tracking?reason=spf&sender=claude"' in page
+    raw = client.get("/tracking?tag=<b>x").text
+    assert "<b>x" not in raw and "&lt;b&gt;x" in raw

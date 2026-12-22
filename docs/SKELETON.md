@@ -26,7 +26,7 @@
 | `web/templates/`, `web/static/` | шаблоны Jinja; `style.css` (MK: navy/gold, дерево меню), `app.js` (модальное подтверждение, без `confirm()`), шрифт Inter (OFL) |
 | `rootreq.py` | запросы консоли к root: файл `requests/*.json` → `mkmg-root.path` → `mkmg root run-requests`; строгая проверка, фиксированные argv; `SafeDir` — файлы в каталогах `mkmg` только через дескриптор каталога (openat, O_NOFOLLOW) |
 | `cli_console.py` | `mkmg users list/add/passwd/set/delete`, `mkmg console` (HTTPS), `mkmg root run-requests` |
-| `rules/edit.py`, `rules/userlists.py` | правка правил и групп из веба (версии, аудит, переименование переносится в правила), порядок правил `ordered`/`reorder` (порядок консоли → приоритеты, аудит `rule.order`); личные списки welcome −100 / block +100 (только входящие, только этот получатель) |
+| `rules/edit.py`, `rules/userlists.py` | правка правил и групп из веба (версии, аудит, переименование переносится в правила), правило со страницы целиком `draft`/`widening`/`save_draft` (ADR-0028), порядок правил `ordered`/`reorder` (порядок консоли → приоритеты, аудит `rule.order`); личные списки welcome −100 / block +100 (только входящие, только этот получатель) |
 | `backup.py` | бэкап: pg_dump + архивы данных и ключей, MANIFEST с sha256, проверка, чистка (ADR-0016) |
 | `metrics.py` | метрики очереди и исходов в формате Prometheus |
 | `doctor.py` | проверка владельцев и прав секретов |
@@ -115,7 +115,7 @@
 | `127.0.0.1:5353` | `mkmg-unbound` — резолвер проверок |
 | `127.0.0.1:3310` / `:783` | `mkmg-clamd` / `spamassassin` |
 | `127.0.0.1:8600` `GET/POST /quarantine/{token}` | страница письма из сводки (публикация наружу — через обратный прокси, этап 5) |
-| `:8006` HTTPS | `mkmg-console`: консоль (`/login`, `/dashboard`, …; в режиме лабы `GET /login` сразу открывает консоль под admin, `?out=1` — кнопки «Войти как …», `POST /login/dev` — вход без пароля, выкл. → 404; `/tracking?open=<id>` — журнал письма под списком) и портал владельца ящика (`/portal`) |
+| `:8006` HTTPS | `mkmg-console`: консоль (`/login`, `/dashboard`, …; в режиме лабы `GET /login` сразу открывает консоль под admin, `?out=1` — кнопки «Войти как …», `POST /login/dev` — вход без пароля, выкл. → 404; `/tracking/<id>/log` — журнал письма, раскрывается под его строкой) и портал владельца ящика (`/portal`) |
 | `learn.port` (2525, выкл.) | порт обучения (ADR-0018): только `learn.networks`, образцы → метки `spam`, не доставляет |
 | `127.0.0.1:2526` | только стенд: `mkmg-test-sink` (smtp-sink → `/var/lib/mkmg-sink`) |
 
@@ -131,7 +131,7 @@
 | `/var/lib/mkmg/tls/console.{crt,key}`, `requests/`, `requests-done/`, `tls-upload/` | сертификат консоли (самоподписанный до замены), очередь запросов к root |
 | `scripts/failtest.sh`, `scripts/loadtest.sh` | прогоны отказов и нагрузки (только лаборатория с sink) |
 | `deploy/selinux/mkmg.te` | модуль SELinux (тип данных шлюза) |
-| `scripts/verify.sh --rcpt ящик@домен` | стендовый гейт (только лаборатория с sink): 140 проверок (PASS) на 20.12.2026, при любом выходе — восстановление стенда (trap EXIT), синтетика `claude-verify-` убирается |
+| `scripts/verify.sh --rcpt ящик@домен` | стендовый гейт (только лаборатория с sink): 140 проверок (PASS) на 20.12.2026, при любом выходе — восстановление стенда (trap EXIT), синтетика `claude-verify-` убирается, кроме попавшего в карантин |
 | `/etc/mkmg/ad.secret`, `/etc/mkmg/tls/` | пароль учётки AD (root:mkmg 640); самоподписанный сертификат SMTP |
 | `/etc/mkmg/mail.key`, `/var/lib/mkmg/quarantine/` | ключ карантина (root:mkmg 640, создаётся один раз, бэкапить вместе с данными); зашифрованные письма |
 | `mkmg-report.timer` | каждый час: ежедневный отчёт администратору в час `notify.report_hour`, один раз в день |
