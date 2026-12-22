@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import subprocess
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -173,6 +175,7 @@ def test_policy_550_only_after_a_later_download(factory, tmp_path):
     p, clock, box = _policy(factory, tmp_path)
     assert p.sync_once()[0]
     assert p.decide(rcpt("IN@example.local")) == DUNNO
+    assert p.decide(rcpt("in@example.local.")) == DUNNO  # the same mailbox
     clock.t += timedelta(minutes=1)
     assert p.decide(rcpt("no@example.local")) == NOT_YET.format(rcpt="no@example.local")  # first time: 450
     assert p.decide(rcpt("no@example.local")).startswith("450 ")  # same list: still 450
@@ -215,6 +218,9 @@ def test_policy_check_off_accepts(factory, tmp_path):
 def test_policy_foreign_domain_and_outbound_port_skip_check(factory, tmp_path):
     p, _, _ = _policy(factory, tmp_path)
     assert p.decide(rcpt("x@other.org")) == DUNNO
+    for local in ("postmaster", "root@localhost", "root@LOCALHOST.", "root@[10.0.0.5]", "root%localhost", "root@"):
+        assert p.decide(rcpt(local)).startswith("550 5.7.1"), local
+        assert p.decide(rcpt(local, port="26")) == DUNNO  # the hosts inside may write to it
     assert p.decide(rcpt("someone@example.local", port="26")) == DUNNO
     assert p.decide({"protocol_state": "DATA"}) == DUNNO
 
@@ -300,6 +306,7 @@ def test_apply_restores_backup_when_check_fails(tmp_path):
     (etc / "main.cf").write_text("old main\n")
 
     def run(cmd, **_):
+        assert cmd[0] != "postalias"  # rejected files: nothing else is touched
         return type("R", (), {"returncode": 1 if cmd[:2] == ["postfix", "check"] else 0, "stderr": "bad"})()
 
     ok, text = postfix.apply({"main.cf": "new\n", "master.cf": "m\n", postfix.HEADER_CHECKS: "h\n"},
@@ -383,6 +390,49 @@ def test_render_session_options():
     assert off["smtpd_helo_restrictions"] == "" and off["smtpd_client_restrictions"] == ""
     assert off["smtpd_sender_restrictions"] == "" and off["smtpd_tls_loglevel"] == off["smtp_tls_loglevel"] == "0"
     assert off["smtpd_helo_required"] == "no"
+
+
+def test_only_table_types_that_el10_has():
+    for body in postfix.render(_ms(), "mx.example.local").values():
+        assert not re.search(r"\b(hash|btree|dbm):", body)
+    main = _params(postfix.render_main(_ms(), "mx.example.local"))
+    assert main["postscreen_cache_map"].startswith("lmdb:") and main["address_verify_map"].startswith("lmdb:")
+    assert main["alias_maps"] == main["alias_database"] == "lmdb:/etc/aliases"
+    assert main["default_database_type"] == "lmdb"
+    assert "relay_domains" not in main["parent_domain_matches_subdomains"]
+    assert int(main["mailbox_size_limit"]) > int(main["message_size_limit"])  # else local(8) is fatal
+
+
+@pytest.mark.parametrize("rc", [0, 1])
+def test_apply_builds_the_aliases_and_goes_on_without_them(tmp_path, rc):
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    calls = []
+
+    def run(cmd, **_):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, rc if cmd[0] == "postalias" else 0, "", "claude broken")
+
+    ok, text = postfix.apply({"main.cf": "new\n"}, etc, tmp_path / "b", run=run)
+    names = [c[0] if c[0] != "systemctl" else c[1] for c in calls]
+    assert ok and names.index("postalias") < names.index("reload")  # reload: the services open it then
+    assert ("NOT read: claude broken" in text) is bool(rc)
+
+
+def test_bare_postmaster_becomes_an_address_the_policy_refuses():
+    files = postfix.render(_ms(), "mx.example.local")
+    port25, port26 = files["master.cf"].split("\n26 ")[0], files["master.cf"].split("\n26 ")[1]
+    assert f"smtpd_command_filter=regexp:/etc/postfix/{postfix.COMMANDS_IN}" in port25
+    assert "smtpd_command_filter" not in port26 and postfix.COMMANDS_IN in postfix.FILES
+    pattern, new = re.fullmatch(r"/(.*)/ (.*)", files[postfix.COMMANDS_IN].splitlines()[1]).groups()
+    rx = re.compile(pattern.replace("[[:space:]]", r"\s"), re.I)
+    for cmd in ("RCPT TO:<postmaster>", "rcpt to: <PostMaster>", 'RCPT TO:<"postmaster">', "RCPT TO:postmaster",
+                "RCPT TO:<@a.example:postmaster>", "RCPT TO:<postmaster> NOTIFY=NEVER"):
+        assert rx.search(cmd), cmd
+    for cmd in ("RCPT TO:<postmaster@example.local>", "RCPT TO:<postmaster2>", "MAIL FROM:<postmaster>",
+                "RCPT TO:<in@example.local>", "RCPT TO:<@a.example:postmaster@example.local>"):
+        assert not rx.search(cmd), cmd
+    assert new == "RCPT TO:<postmaster@[127.0.0.1]>"
 
 
 def test_apply_restores_when_reload_fails(tmp_path):

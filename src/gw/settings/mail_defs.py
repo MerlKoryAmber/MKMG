@@ -28,7 +28,7 @@ MAIL_DEFS = [
         key="mail.relay_domains",
         label="Accepted domains",
         hint="Domains the gateway accepts inbound mail for on port 25, one per row. "
-             "Mail for any other domain is refused.",
+             "Mail for any other domain is refused, a subdomain too: list it in its own row.",
         type=str, default="", validate=v.domain_list,
     ),
     SettingDef(
@@ -84,7 +84,8 @@ MAIL_DEFS = [
              "weight; a negative weight (allowlist) subtracts. Return codes: only these answers count "
              "(empty: any), four parts, e.g. 127.0.0.2, a range 127.0.0.[2..11] or choices "
              "127.0.0.[2;4]. Weight from -20 to 20; each zone with the same codes once. No rows: no "
-             "blocklist check. Add from the known lists below or your own.",
+             "blocklist check. Add from the known lists below or your own. A client that has just passed the "
+             "check is not asked about again for up to an hour, also after a change here.",
         type=str, default="", validate=v.dnsbl_sites,
     ),
     SettingDef(
