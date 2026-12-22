@@ -430,6 +430,8 @@ def test_a_return_that_fails_keeps_waiting(net, host):
     with pytest.raises(Failed):
         net.settle(change_id)
     assert net.pending() is not None
+    with pytest.raises(NetError):  # half returned: there is nothing whole to confirm
+        net.keep("a", change_id)
     host.fail = set()
     net.revert("a")
     assert host.live[U1] == "10.0.0.5/24"
