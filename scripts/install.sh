@@ -92,7 +92,7 @@ fi
 
 # --- packages: install only what is missing, never upgrade others ---------------------------------
 need=()
-for p in postgresql-server python3 python3-pip postfix openssl spamassassin clamd clamav-data clamav-update unbound \
+for p in postgresql-server python3 python3-pip postfix postfix-lmdb openssl spamassassin clamd clamav-data clamav-update unbound \
          checkpolicy policycoreutils-python-utils; do rpm -q "$p" >/dev/null 2>&1 || need+=("$p"); done
 if ((${#need[@]})); then log "dnf install ${need[*]}"; dnf -y -q install "${need[@]}"; fi
 
@@ -294,6 +294,7 @@ if wait_health && wait_port 10040; then
     echo "then run: mkmg postfix apply && systemctl enable --now postfix" >&2
     exit 1
   fi
+  if command -v selinuxenabled >/dev/null && selinuxenabled; then restorecon -R /var/lib/postfix /etc/aliases*; fi
   systemctl enable --now postfix >/dev/null 2>&1
   if wait_port 25 && wait_port 26; then
     if ((OPEN_FW)) && systemctl is-active --quiet firewalld; then

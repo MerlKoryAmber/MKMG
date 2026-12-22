@@ -724,6 +724,20 @@ r=$(smtp 25 "$KM-off@example.org" "$RCPT" "$KM-off 12345"); f=$(sink_file "$KM-o
   && ok "KAM off: no verdict and no header" || bad "KAM off: $r"
 kam_set kam.mode "$ORIG_KAM"; $MKMG checks apply >/dev/null 2>&1
 
+# Tables of Postfix itself: EL10 has no hash/btree, and local(8) refuses a mailbox limit below the message limit
+echo "== Postfix tables: postscreen cache, aliases, mail to the host itself"
+[[ -s /var/lib/postfix/postscreen_cache.lmdb ]] \
+  && journalctl -t postfix/postscreen --since "@$START_EPOCH" -o cat --no-pager | grep -q '^PASS OLD' \
+  && ok "postscreen remembers clients (PASS OLD)" || bad "postscreen cache"
+[[ "$(postmap -q postmaster lmdb:/etc/aliases)" == root ]] && ok "aliases readable" || bad "aliases"
+printf 'Subject: claude-verify local\n\nx\n' | sendmail.postfix -f '<>' "$NONCE-none@localhost"; sleep 3
+n=$(journalctl -t postfix/local --since "@$START_EPOCH" -o cat --no-pager | grep -- "$NONCE-none@localhost" | grep -c 'status=bounced (unknown user')
+[[ "$n" == 1 ]] && ok "local(8) works: an unknown local user is refused, not deferred" || bad "local(8): $n"
+for q in $(postqueue -j | NONCE="$NONCE" python3 -I -c 'import json, os, sys
+for m in map(json.loads, sys.stdin):
+    if any(r["address"] == os.environ["NONCE"] + "-none@localhost" for r in m["recipients"]): print(m["queue_id"])'); do postsuper -d "$q" >/dev/null 2>&1; done
+n=$(journalctl --since "@$START_EPOCH" -o cat --no-pager | grep -c 'unsupported dictionary type')
+[[ "$n" == 0 ]] && ok "no unsupported table types in the log" || bad "unsupported table types: $n lines"
 # DNS blocklists (20.12.2026): a catalogue entry reaches postscreen with its codes and weight, then goes back
 ZEN='zen.spamhaus.org=127.0.0.[2..11]*3'
 $MKMG settings set dnsbl.sites "$ZEN" --actor claude-verify >/dev/null

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import subprocess
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -383,6 +385,31 @@ def test_render_session_options():
     assert off["smtpd_helo_restrictions"] == "" and off["smtpd_client_restrictions"] == ""
     assert off["smtpd_sender_restrictions"] == "" and off["smtpd_tls_loglevel"] == off["smtp_tls_loglevel"] == "0"
     assert off["smtpd_helo_required"] == "no"
+
+
+def test_only_table_types_that_el10_has():
+    for body in postfix.render(_ms(), "mx.example.local").values():
+        assert not re.search(r"\b(hash|btree|dbm):", body)
+    main = _params(postfix.render_main(_ms(), "mx.example.local"))
+    assert main["postscreen_cache_map"].startswith("lmdb:") and main["address_verify_map"].startswith("lmdb:")
+    assert main["alias_maps"] == main["alias_database"] == "lmdb:/etc/aliases"
+    assert int(main["mailbox_size_limit"]) > int(main["message_size_limit"])  # else local(8) is fatal
+
+
+@pytest.mark.parametrize("rc", [0, 1])
+def test_apply_builds_the_aliases_and_goes_on_without_them(tmp_path, rc):
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    calls = []
+
+    def run(cmd, **_):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, rc if cmd[0] == "postalias" else 0, "", "claude broken")
+
+    ok, text = postfix.apply({"main.cf": "new\n"}, etc, tmp_path / "b", run=run)
+    names = [c[0] if c[0] != "systemctl" else c[1] for c in calls]
+    assert ok and names.index("postalias") < names.index("reload")  # reload: the services open it then
+    assert ("NOT read: claude broken" in text) is bool(rc)
 
 
 def test_apply_restores_when_reload_fails(tmp_path):

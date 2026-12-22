@@ -29,6 +29,7 @@ TLS_KEY = "/etc/mkmg/tls/smtp.key"
 RECIPIENT_LIMIT = "1000"  # recipients of one message (the Postfix default for smtpd)
 HEADER_CHECKS = "mkmg_header_checks"
 DNSBL_SKIP = "mkmg_dnsbl_skip.cidr"
+ALIASES = "lmdb:/etc/aliases"
 TRANSPORT = "mkmg_transport"  # routes per domain, texthash: no postmap needed
 LEARN_CLIENTS = "mkmg_learn_clients.cidr"  # who may send spam samples to the learning port
 FILES = ("main.cf", "master.cf", HEADER_CHECKS, DNSBL_SKIP, TRANSPORT, LEARN_CLIENTS)
@@ -139,8 +140,12 @@ def render_main(ms: MailSettings, hostname: str) -> str:
         ("sendmail_path", "/usr/sbin/sendmail.postfix"),
         ("newaliases_path", "/usr/bin/newaliases.postfix"),
         ("mailq_path", "/usr/bin/mailq.postfix"),
-        ("alias_maps", "hash:/etc/aliases"),
-        ("alias_database", "hash:/etc/aliases"),
+        # EL10 builds Postfix without Berkeley DB: hash and btree, the defaults of Postfix, do not exist there
+        ("default_database_type", "lmdb"),
+        ("alias_maps", ALIASES),
+        ("alias_database", ALIASES),
+        ("postscreen_cache_map", "lmdb:$data_directory/postscreen_cache"),
+        ("address_verify_map", "lmdb:$data_directory/verify_cache"),
         # identity: local mail of the host itself stays local; nothing else is local
         ("myhostname", hostname),
         ("myorigin", "localhost"),
@@ -157,6 +162,8 @@ def render_main(ms: MailSettings, hostname: str) -> str:
         ("default_transport", f"smtp:{ms.outbound_next_hop}" if ms.outbound_next_hop else "smtp"),
         ("defer_transports", " ".join(defer)),
         ("message_size_limit", str(ms.message_size_limit_mb * 1024 * 1024)),
+        # mail to the host itself (postmaster, cron): local(8) does not run at all if this is the smaller one
+        ("mailbox_size_limit", str(ms.message_size_limit_mb * 1024 * 1024 * 10)),
         # SMTP session
         # greeting on port 25 (postscreen greets with it too); port 26 overrides it in master.cf
         ("smtpd_banner", f"{ms.greeting_name_in or '$myhostname'} {ms.banner}"),
@@ -364,6 +371,8 @@ def apply(files: dict[str, str], etc: Path, backup_root: Path, run=subprocess.ru
     if check.returncode != 0:
         restore()
         return False, f"postfix check failed, previous files restored from {backup}:\n{check.stderr}"
+    # the package builds it only when the service starts, not on a reload; gateway mail does not need it
+    aliases = run(["postalias", ALIASES], capture_output=True, text=True, check=False)
     active = run(["systemctl", "is-active", "--quiet", "postfix"], check=False).returncode == 0
     if active:
         reload = run(["systemctl", "reload", "postfix"], capture_output=True, text=True, check=False)
@@ -372,4 +381,5 @@ def apply(files: dict[str, str], etc: Path, backup_root: Path, run=subprocess.ru
             run(["systemctl", "reload", "postfix"], check=False)
             return False, f"postfix reload failed, previous files restored from {backup}:\n{reload.stderr}"
     state = "reloaded" if active else "not running"
-    return True, f"applied (backup {backup}); postfix {state}"
+    note = f"; /etc/aliases NOT read: {aliases.stderr.strip()}" if aliases.returncode else ""
+    return True, f"applied (backup {backup}); postfix {state}{note}"
