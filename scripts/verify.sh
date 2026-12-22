@@ -795,6 +795,25 @@ labels=$(for d in quarantine metrics model tls requests; do stat -c %C "/var/lib
 avc=$(awk -v t="$START_EPOCH" -F'[(:.]' '/type=AVC/ && (/scontext=[^ ]*postfix_pipe_t/ || /mkmg_var_lib_t/) { if ($2 + 0 >= t) n++ } END { print n + 0 }' /var/log/audit/audit.log)
 [[ "$avc" == "0" ]] && ok "SELinux: 0 AVC from the filter domain or on gateway data during this run" || bad "SELinux: $avc AVC (postfix_pipe_t / mkmg_var_lib_t)"
 
+echo "== one message to 150 recipients: exactly one copy each"
+MANY="$NONCE-many"
+python3 -I - "$MANY@$DOMAIN" <<'PY'
+import smtplib, sys
+sender = sys.argv[1]
+s = smtplib.SMTP("127.0.0.1", 26, timeout=60); s.ehlo("verify.example.org")
+s.sendmail(sender, [f"claude-r{i}@example.org" for i in range(150)],
+           f"From: <{sender}>\r\nTo: <list@example.org>\r\nSubject: {sender}\r\n\r\nbody\r\n".encode()); s.quit()
+PY
+many_copies() {  # "addresses copies" in the sink
+  grep -rlZ -- "$MANY" "$SINK" 2>/dev/null | xargs -0 -r cat | tr -d '\r' | python3 -I -c '
+import re, sys
+got = re.findall(r"^X-Rcpt-Args: *(?:TO:)?<?(claude-r\d+)@", sys.stdin.read(), re.M | re.I)
+print(len(set(got)), len(got))'
+}
+for _ in $(seq 1 60); do n=$(many_copies); [[ "${n#* }" -ge 150 ]] && break; sleep 1; done
+sleep 3; n=$(many_copies); [[ "$n" == "150 150" ]] && ok "150 of 150 recipients, 150 copies" \
+  || bad "recipients and copies: $n, expected 150 150"
+
 echo "== cleanup"
 cleanup && ok "stand restored" || bad "stand NOT restored (see above)"
 left=$(echo "select count(*) from messages m where env_from like :'nonce' or exists (select 1 from recipients r where r.gw_id = m.gw_id and r.address like :'nonce');" \

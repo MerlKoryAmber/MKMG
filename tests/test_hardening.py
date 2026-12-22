@@ -340,6 +340,10 @@ def test_alarm_near_the_end_never_leaves_the_run(where, starter, factory, monkey
     assert rc == (mfilter.EX_OK if where == "success line" else mfilter.EX_TEMPFAIL)
 
 
+CLEAN = checks.Services(clamav=lambda r, t: scanners.Result("antivirus", "clean"),
+                        spamassassin=lambda r, t, m: scanners.Result("spam", "scored", 0.0))
+
+
 def _deliver(factory, monkeypatch, vault, **kw):
     sent = []
 
@@ -350,10 +354,106 @@ def _deliver(factory, monkeypatch, vault, **kw):
     monkeypatch.setattr(mfilter.subprocess, "run", sendmail)
     rc = mfilter.run(
         factory, env("u@example.local"), b"Subject: claude exit\n\nhi\n",
-        services=checks.Services(clamav=lambda r, t: scanners.Result("antivirus", "clean"),
-                                 spamassassin=lambda r, t, m: scanners.Result("spam", "scored", 0.0)),
-        vault=lambda: vault, **{"emit": lambda _: None, **kw})
+        services=CLEAN, vault=lambda: vault, **{"emit": lambda _: None, **kw})
     return rc, len(sent)
+
+
+class Copies:
+    """A sendmail that counts copies per address; ``fail`` makes the next hand-over fail."""
+
+    def __init__(self, monkeypatch):
+        self.got, self.fail, self.before = {}, False, None
+        monkeypatch.setattr(mfilter.subprocess, "run", self)
+
+    def __call__(self, cmd, **_):
+        hook, self.before = self.before, None
+        if hook:
+            hook()
+        if self.fail:
+            return type("R", (), {"returncode": 75, "stderr": b"claude"})()
+        for a in cmd[cmd.index("--") + 1:]:
+            self.got[a] = self.got.get(a, 0) + 1
+        return type("R", (), {"returncode": 0, "stderr": b""})()
+
+
+PART_A = tuple(f"a{i}@example.local" for i in range(100))
+PART_B = tuple(f"b{i}@example.local" for i in range(50))
+
+
+def _part(factory, rcpts, raw=b"Subject: claude many\n\nhi\n", **kw):
+    e = {"direction": "in", "queue_id": "ABC123DEF", "client_ip": "192.0.2.7", "sender": "a@example.org", **kw}
+    return mfilter.run(factory, mfilter.Envelope(recipients=rcpts, **e), raw, emit=lambda _: None,
+                       services=CLEAN)
+
+
+def test_parts_of_one_message_each_reach_their_recipients(factory, monkeypatch):
+    out = Copies(monkeypatch)
+    out.fail = True
+    assert _part(factory, PART_A) == 75
+    out.fail = False
+    assert _part(factory, PART_B) == 0 and _part(factory, PART_A) == 0
+    assert out.got == dict.fromkeys(PART_A + PART_B, 1)
+
+
+def test_parts_of_one_message_at_the_same_time(factory, monkeypatch):
+    out = Copies(monkeypatch)
+    codes = []
+    out.before = lambda: codes.append(_part(factory, PART_B))  # part B runs while part A is in sendmail
+    codes.append(_part(factory, PART_A))
+    assert codes == [0, 0] and out.got == dict.fromkeys(PART_A + PART_B, 1)
+
+
+def test_another_split_on_the_retry_sends_no_second_copy(factory, monkeypatch):
+    out = Copies(monkeypatch)
+    out.fail = True
+    assert _part(factory, PART_A) == 75
+    with factory() as s:  # half of part A was finished before the failure
+        for r in s.scalars(select(Message)).one().recipients[:50]:
+            r.status = "delivered"
+            out.got[r.address] = 1
+        s.commit()
+    out.fail = False
+    assert _part(factory, PART_A + PART_B) == 0
+    assert out.got == dict.fromkeys(PART_A + PART_B, 1)
+
+
+@pytest.mark.parametrize("other", [{"sender": "other@example.org"}, {"direction": "out"},
+                                   {"raw": b"Subject: another message\n\nlonger body\n"}])
+def test_a_reused_queue_id_is_not_taken_for_a_retry(factory, monkeypatch, other):
+    out = Copies(monkeypatch)
+    out.fail = True
+    assert _part(factory, PART_B) == 75
+    with factory() as s:  # finished for everybody, only the message row was left open
+        for r in s.scalars(select(Message)).one().recipients:
+            r.status = "delivered"
+        s.commit()
+    out.fail = False
+    assert _part(factory, PART_B, **other) == 0
+    assert out.got == dict.fromkeys(PART_B, 1)
+
+
+@pytest.mark.parametrize(("lifetime", "age", "copies"), [(5, 6, 0), (30, 29, 0), (5, 8, 1)])
+def test_a_late_retry_is_known_as_long_as_the_queue_keeps_it(factory, monkeypatch, lifetime, age, copies):
+    out = Copies(monkeypatch)
+    out.fail = True
+    assert _part(factory, PART_B) == 75
+    with factory() as s:
+        SettingsService(s).set("queue.lifetime_days", lifetime, "test")
+        msg = s.scalars(select(Message)).one()
+        msg.received_at -= timedelta(days=age)
+        for r in msg.recipients:
+            r.status = "delivered"
+        s.commit()
+    out.fail = False
+    assert _part(factory, PART_B) == 0
+    assert out.got == ({a: copies for a in PART_B} if copies else {})
+
+
+def test_a_message_taken_over_smtp_is_one_filter_run(session):
+    main = postfix.render(postfix.MailSettings.from_service(SettingsService(session)), "gw.example.local")["main.cf"]
+    limits = {ln.split(" = ")[0]: ln.split(" = ")[1] for ln in main.splitlines() if "recipient_limit = " in ln}
+    assert limits["smtpd_recipient_limit"] == limits["mkmg-in_destination_recipient_limit"] \
+        == limits["mkmg-out_destination_recipient_limit"] == "1000"
 
 
 def test_a_failing_journal_changes_nothing(starter, factory, monkeypatch, vault):
