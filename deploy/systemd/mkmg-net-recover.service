@@ -1,0 +1,14 @@
+[Unit]
+Description=MK MG: take back a network change that was not confirmed before a reboot (ADR-0029)
+Before=NetworkManager.service
+ConditionPathExists=/etc/mkmg/net/pending.json
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/mkmg/mkmg.env
+ExecStart=/opt/mkmg/current/venv/bin/mkmg net recover
+# NetworkManager waits for this unit: never longer than a minute
+TimeoutStartSec=1min
+
+[Install]
+WantedBy=multi-user.target

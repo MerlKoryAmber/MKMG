@@ -3913,3 +3913,306 @@ msgstr "Убрать этот отбор"
 
 msgid "Refusals only"
 msgstr "Только отказы"
+
+#, python-format
+msgid "%(value)s cannot be the address of a server."
+msgstr "%(value)s не может быть адресом сервера."
+
+#, python-format
+msgid "%(value)s is not a domain name."
+msgstr "%(value)s — не имя домена."
+
+#, python-format
+msgid "%(value)s is not a host name: letters, digits, dots and dashes, up to 64 characters."
+msgstr "%(value)s — не имя сервера: латинские буквы, цифры, точки и дефисы, до 64 знаков."
+
+#, python-format
+msgid "%(value)s is not an address of a gateway."
+msgstr "%(value)s — не адрес шлюза."
+
+#, python-format
+msgid "%(value)s is not the address of a DNS server."
+msgstr "%(value)s — не адрес сервера DNS."
+
+#, python-format
+msgid "%(value)s: an address with its mask is expected, for example %(example)s."
+msgstr "%(value)s: нужен адрес с маской, например %(example)s."
+
+msgid "A change of the network already waits for confirmation."
+msgstr "Уже есть изменение сети, которое ждёт подтверждения."
+
+msgid "Address with mask"
+msgstr "Адрес с маской"
+
+msgid "Addresses in force"
+msgstr "Действующие адреса"
+
+msgid "All empty: the servers are taken from DHCP."
+msgstr "Все поля пустые — серверы берутся из DHCP."
+
+msgid "Apply"
+msgstr "Применить"
+
+#, python-format
+msgid "Apply the changes? They stay only if you press \"Keep\" within %(num)d minutes; otherwise the previous settings return by themselves."
+msgstr "Применить изменения? Они останутся, только если нажать «Оставить» в течение %(num)d минут, иначе прежние настройки вернутся сами."
+
+msgid "Automatic"
+msgstr "Автоматически"
+
+msgid "Change the network"
+msgstr "Изменить сеть"
+
+msgid "Change the time zone of the server"
+msgstr "Сменить часовой пояс сервера"
+
+msgid "Changes not applied yet"
+msgstr "Изменения ещё не применены"
+
+msgid "Choose a time zone from the list."
+msgstr "Выберите часовой пояс из списка."
+
+msgid "Choose how the interface gets its address."
+msgstr "Выберите, как интерфейс получает адрес."
+
+msgid "Confirm the network change"
+msgstr "Подтвердить изменение сети"
+
+msgid "DNS"
+msgstr "DNS"
+
+msgid "DNS server"
+msgstr "Сервер DNS"
+
+msgid "Domain controllers and the next mail servers are found through these DNS servers. While they do not answer, mail waits in the queue or the sender tries again."
+msgstr "Через эти серверы DNS находятся контроллеры домена и следующие почтовые серверы. Пока они не отвечают, письма ждут в очереди или отправитель повторяет попытку."
+
+msgid "Empty: this interface reaches only its own network."
+msgstr "Пусто — интерфейсу доступна только его собственная сеть."
+
+msgid "From DHCP"
+msgstr "Из DHCP"
+
+msgid "Give the full name with the domain: the mail service introduces itself by it (or set the host name in Mail Proxy → Options)."
+msgstr "Укажите полное имя с доменом: этим именем представляется почтовая служба (или задайте имя в «Почтовый прокси» → «Параметры»)."
+
+msgid "Host name"
+msgstr "Имя сервера"
+
+msgid "IPv6 is off: the DNS servers must have IPv4 addresses."
+msgstr "IPv6 выключен: у серверов DNS должны быть адреса IPv4."
+
+#, python-format
+msgid "If that is not done within %(num)d minutes, the previous network returns by itself and the console answers here again."
+msgstr "Если не сделать этого за %(num)d минуты, прежняя сеть вернётся сама и консоль снова ответит по этому адресу."
+
+msgid "Interface"
+msgstr "Интерфейс"
+
+msgid "Interfaces"
+msgstr "Интерфейсы"
+
+msgid "Keep"
+msgstr "Оставить"
+
+msgid "Last change of the network"
+msgstr "Последнее изменение сети"
+
+msgid "Leave as it is (set outside the console)"
+msgstr "Оставить как есть (задано вне консоли)"
+
+#, python-format
+msgid "Links in quarantine reports lead to %(url)s (Spam Detector → Quarantine)."
+msgstr "Ссылки в отчётах карантина ведут на %(url)s («Детектор спама» → «Карантин»)."
+
+msgid "Network change confirmed"
+msgstr "Изменение сети подтверждено"
+
+msgid "Network changed, waiting for confirmation"
+msgstr "Сеть изменена, ждёт подтверждения"
+
+msgid "Network/Time"
+msgstr "Сеть и время"
+
+msgid "NetworkManager does not answer: the network cannot be read or changed here."
+msgstr "NetworkManager не отвечает: прочитать или изменить сеть здесь нельзя."
+
+msgid "No interface that can be changed here."
+msgstr "Нет интерфейса, который можно менять здесь."
+
+#, python-format
+msgid "Only one interface may have a gateway: now %(names)s."
+msgstr "Шлюз может быть только у одного интерфейса, сейчас: %(names)s."
+
+msgid "Only shown: VLANs, bonds and bridges are not changed here."
+msgstr "Только просмотр: VLAN, объединения портов и мосты здесь не меняются."
+
+msgid "Only shown: the interface has several addresses."
+msgstr "Только просмотр: у интерфейса несколько адресов."
+
+msgid "Outside: MX and PTR records, SPF, port forwarding on the router."
+msgstr "Снаружи: записи MX и PTR, SPF, проброс портов на маршрутизаторе."
+
+msgid "Previous network returned by hand"
+msgstr "Прежняя сеть возвращена вручную"
+
+msgid "Previous network returned: no confirmation in time"
+msgstr "Прежняя сеть вернулась: не подтвердили вовремя"
+
+msgid "Previous network returned: restart before the confirmation"
+msgstr "Прежняя сеть вернулась: перезагрузка до подтверждения"
+
+msgid "Received from DHCP."
+msgstr "Получены из DHCP."
+
+msgid "Record the return of the network in the audit log"
+msgstr "Записать возврат сети в журнал аудита"
+
+msgid "Return now"
+msgstr "Вернуть сейчас"
+
+msgid "Return the previous network"
+msgstr "Вернуть прежнюю сеть"
+
+msgid "Revert"
+msgstr "Отменить изменения"
+
+msgid "Search domain"
+msgstr "Домен поиска"
+
+msgid "Server time"
+msgstr "Время сервера"
+
+msgid "Set at least one DNS server: without DHCP there is nowhere to take it from."
+msgstr "Укажите хотя бы один сервер DNS: без DHCP взять его неоткуда."
+
+msgid "Set by hand"
+msgstr "Задать вручную"
+
+msgid "Set outside the console"
+msgstr "Задано вне консоли"
+
+msgid "Synchronization"
+msgstr "Синхронизация"
+
+msgid "Takes effect at once."
+msgstr "Действует сразу."
+
+#, python-format
+msgid "The DNS server %(server)s does not answer from the present network."
+msgstr "Сервер DNS %(server)s не отвечает из нынешней сети."
+
+#, python-format
+msgid "The address %(value)s is already used by another machine."
+msgstr "Адрес %(value)s уже занят другой машиной."
+
+msgid "The address changes. Open the console at the new address, sign in and press \"Keep\":"
+msgstr "Адрес меняется. Откройте консоль по новому адресу, войдите и нажмите «Оставить»:"
+
+#, python-format
+msgid "The certificate of the console is issued for %(names)s; for another name or address the browser warns (Certificates)."
+msgstr "Сертификат консоли выписан на %(names)s; для другого имени или адреса браузер предупредит («Сертификаты»)."
+
+#, python-format
+msgid "The gateway %(gateway)s must be another address of the network %(network)s."
+msgstr "Шлюз %(gateway)s должен быть другим адресом из сети %(network)s."
+
+msgid "The mail services take the new values after \"Keep\"."
+msgstr "Почтовые службы возьмут новые значения после «Оставить»."
+
+msgid "The network of the server was changed."
+msgstr "Сеть сервера изменена."
+
+msgid "The next mail gateway and the internal mail server: they accept mail from this address and send outgoing mail to it."
+msgstr "Следующий почтовый шлюз и внутренний почтовый сервер: они принимают письма с этого адреса и отправляют на него исходящие."
+
+msgid "The previous settings return by themselves in"
+msgstr "Прежние настройки вернутся сами через"
+
+msgid "The root service has not answered. See Administration → Tasks and the journal of mkmg-root."
+msgstr "Служба root не ответила. Смотрите «Администрирование» → «Задачи» и журнал mkmg-root."
+
+msgid "The server is carrying out the change…"
+msgstr "Сервер выполняет изменение…"
+
+msgid "The server task failed."
+msgstr "Задача сервера не выполнена."
+
+msgid "The time zone of the server itself. Times in the console and in the rules follow the time zone in Options."
+msgstr "Часовой пояс самого сервера. Время в консоли и в правилах — по часовому поясу из вкладки «Параметры»."
+
+msgid "There is no change waiting for confirmation."
+msgstr "Нет изменения, которое ждёт подтверждения."
+
+msgid "There is no such interface."
+msgstr "Такого интерфейса нет."
+
+msgid "There is nothing to apply."
+msgstr "Применять нечего."
+
+msgid "This page goes on by itself."
+msgstr "Страница обновится сама."
+
+msgid "Time"
+msgstr "Время"
+
+msgid "Time zone"
+msgstr "Часовой пояс"
+
+msgid "Time zone of the server changed"
+msgstr "Часовой пояс сервера изменён"
+
+msgid "Too late: the previous settings are already back."
+msgstr "Поздно: прежние настройки уже вернулись."
+
+msgid "Too many search domains."
+msgstr "Слишком много доменов поиска."
+
+#, python-format
+msgid "Trusted networks: %(value)s (Mail Proxy → Networks)."
+msgstr "Доверенные сети: %(value)s («Почтовый прокси» → «Сети»)."
+
+msgid "Two interfaces have the same address."
+msgstr "У двух интерфейсов одинаковый адрес."
+
+msgid "Up to three DNS servers can be set."
+msgstr "Можно указать до трёх серверов DNS."
+
+msgid "What relies on these values (the console does not change it):"
+msgstr "Что зависит от этих значений (консоль сама это не меняет):"
+
+msgid "Will be"
+msgstr "Станет"
+
+msgid "confirmed, in force"
+msgstr "подтверждено, действует"
+
+msgid "could not be applied: the previous settings are in force"
+msgstr "применить не удалось: действуют прежние настройки"
+
+msgid "gateway"
+msgstr "шлюз"
+
+msgid "no gateway"
+msgstr "без шлюза"
+
+msgid "none"
+msgstr "нет"
+
+msgid "not confirmed in time: the previous settings returned"
+msgstr "не подтверждено вовремя: вернулись прежние настройки"
+
+msgid "off"
+msgstr "выключена"
+
+msgid "on, not synchronized yet"
+msgstr "включена, ещё не синхронизировано"
+
+msgid "returned by hand"
+msgstr "возвращено вручную"
+
+msgid "synchronized"
+msgstr "синхронизировано"
+
+msgid "the server was restarted before the confirmation: the previous settings returned"
+msgstr "сервер перезагрузили до подтверждения: вернулись прежние настройки"

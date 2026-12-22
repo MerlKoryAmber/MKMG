@@ -452,9 +452,33 @@
     });
   });
 
+  // Network/Time (ADR-0029): wait for the root service; count down the time left to press "Keep"
+  function netState(done) {
+    fetch("/config/network/state", {credentials: "same-origin"}).then(function (r) {
+      if (r.redirected || !r.ok) { throw new Error(String(r.status)); }
+      return r.json();
+    }).then(done).catch(function () { /* the network is changing: ask again */ });
+  }
+  if (document.querySelector("[data-net-wait]")) {
+    setInterval(function () {
+      netState(function (s) { if (!s.wait) { location.replace("/config/network"); } });
+    }, 2000);
+  }
+  document.querySelectorAll("[data-countdown]").forEach(function (el) {
+    var end = Date.now() + Number(el.dataset.countdown) * 1000;
+    var id = el.closest("[data-net-pending]").dataset.netPending, asked = 0;
+    setInterval(function () {
+      var left = Math.max(0, Math.round((end - Date.now()) / 1000));
+      el.textContent = Math.floor(left / 60) + ":" + ("0" + left % 60).slice(-2);
+      if (left || Date.now() - asked < 3000) { return; }
+      asked = Date.now();
+      netState(function (s) { if (s.pending !== id) { location.replace("/config/network"); } });
+    }, 1000);
+  });
+
   // item editors: show only the value fields of the chosen object type
   function syncType(sel) {
-    var box = sel.closest("form");
+    var box = sel.closest("[data-type-scope]") || sel.closest("form");
     box.querySelectorAll("[data-for-type]").forEach(function (el) {
       var types = el.dataset.forType.split(" ");
       var off = types.indexOf(sel.value) < 0;

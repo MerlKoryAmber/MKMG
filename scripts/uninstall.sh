@@ -21,7 +21,7 @@ flock -w 300 /run/mkmg-spamrules.lock true 2>/dev/null || true
 /opt/mkmg/current/venv/bin/mkmg spamrules recover --files-only 2>/dev/null || true
 rm -f /etc/mail/spamassassin/mkmg.cf
 systemctl disable --now spamassassin >/dev/null 2>&1 || true  # installed for MK MG; the package stays
-for u in mkmg-console mkmg-root mkmg-web mkmg-policy mkmg-test-sink mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-backup mkmg-metrics mkmg-rejects mkmg-report mkmg-spamrules mkmg-spamrules-recover mkmg-spamd-kam; do
+for u in mkmg-console mkmg-root mkmg-web mkmg-policy mkmg-test-sink mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-backup mkmg-metrics mkmg-rejects mkmg-report mkmg-spamrules mkmg-spamrules-recover mkmg-net-recover mkmg-spamd-kam; do
   systemctl disable --now "$u" >/dev/null 2>&1 || true
   rm -f "/etc/systemd/system/$u.service"
 done

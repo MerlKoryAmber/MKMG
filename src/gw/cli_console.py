@@ -12,6 +12,7 @@ mkmg root run-requests          (root, service mkmg-root) carry out the console'
 from __future__ import annotations
 
 import argparse
+import contextlib
 import getpass
 import os
 import re
@@ -209,7 +210,7 @@ def cmd_dkim_show(_cfg: config.BootstrapConfig, args: argparse.Namespace) -> int
 
 
 def cmd_root_run(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
-    from gw import cli_mail
+    from gw import cli_mail, cli_net, netapply
 
     if not cli_mail._is_root():
         print("error: run as root (service mkmg-root)", file=sys.stderr)
@@ -221,7 +222,10 @@ def cmd_root_run(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
         return 0, "AD bind password stored"
 
     special = {"ad-secret": secret, "certificate": lambda a: install_certificate(cfg.data_dir, a["name"]),
-               "dkim-keygen": lambda a: dkim_keygen(a["selector"], a["bits"])}
+               "dkim-keygen": lambda a: dkim_keygen(a["selector"], a["bits"]), **cli_net.handlers()}
+    if (netapply.netconf.NET_DIR / netapply.UNAUDITED).exists():  # a return at boot, its line still owed
+        with contextlib.suppress(Exception):
+            cli_net.net().audit_boot()
     n = rootreq.run_all(cfg.data_dir, mkmg, special=special)
     print(f"requests processed: {n}")
     return 0

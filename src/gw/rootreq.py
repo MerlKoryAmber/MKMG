@@ -20,6 +20,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from gw import netconf
+
 QUEUE_ID = re.compile(r"^[0-9A-Za-z]{6,20}$")
 OUR_SERVICES = (
     "postfix",
@@ -48,6 +50,11 @@ KINDS = (
     "model-revert",
     "spamrules-update",
     "spamrules-rollback",
+    "net-apply",
+    "net-keep",
+    "net-revert",
+    "net-audit",
+    "timezone",
 )
 MAX_SIZE = 256 * 1024
 SELECTOR = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
@@ -103,6 +110,16 @@ def check(kind: str, args: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(bits, int) or isinstance(bits, bool) or bits not in (1024, 2048, 4096):
             raise RequestError("dkim-keygen: key size must be 1024, 2048 or 4096")
         return {"selector": selector, "bits": bits}
+    if kind == "net-apply":
+        try:
+            return netconf.clean(args)
+        except netconf.NetError as exc:
+            raise RequestError(str(exc)) from exc
+    if kind == "timezone":
+        zone = args.get("zone")
+        if not isinstance(zone, str) or len(zone) > 64 or not netconf.ZONE.fullmatch(zone):
+            raise RequestError("timezone: a name such as Europe/Berlin")
+        return {"zone": zone}
     return {}
 
 
@@ -222,6 +239,14 @@ class SafeDir:
             pass
 
 
+def submit_root(data_dir: str, kind: str) -> None:
+    """A request of root itself (at boot), written without following what the service user could plant."""
+    rid = f"{datetime.now(UTC):%Y%m%d%H%M%S}-{secrets.token_hex(4)}"
+    line = json.dumps({"id": rid, "kind": kind, "args": {}, "actor": "root"}).encode("utf-8")
+    with SafeDir(dirs(data_dir)[0]) as todo:
+        todo.write(f"{rid}.json", line, 0o600, owner=todo.stat)
+
+
 def _read_safely(d: SafeDir, name: str) -> dict[str, Any]:
     return json.loads(d.read(name, MAX_SIZE).decode("utf-8"))
 
@@ -282,7 +307,7 @@ def run_all(
                 kind = req.get("kind", "")
                 args = check(kind, req.get("args") or {})
                 if special and kind in special:
-                    rc, text = special[kind](args)
+                    rc, text = special[kind]({**args, "actor": str(req.get("actor") or "")[:128]})
                 else:
                     rc, text = 0, ""
                     for argv in commands(kind, args, mkmg):

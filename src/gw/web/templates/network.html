@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field, tabs as tabbar, confirm_button with context %}
+{% macro dialog(name, title, action) %}
+<div class="modal-overlay{% if opened != name %} hidden{% endif %}" data-dialog="{{ name }}" role="dialog" aria-modal="true" aria-label="{{ title }}">
+  <form method="post" action="/config/network" class="modal-card wide">
+    {{ csrf_field() }}<input type="hidden" name="action" value="{{ action }}">
+    <div class="modal-title">{{ _("Edit") }}: {{ title }}</div>
+    {% if opened == name and error %}<div class="flash err">{{ error }}</div>{% endif %}
+    {{ caller() }}
+    <div class="modal-actions">
+      <button type="button" class="ghost" data-dialog-cancel>{{ _("Cancel") }}</button>
+      <button type="submit">{{ _("OK") }}</button>
+    </div>
+  </form>
+</div>
+{% endmacro %}
+{% macro family_fields(i, key, title, modes, example) %}
+{% set v = {"method": posted[key ~ ".method"], "address": posted[key ~ ".address"], "gateway": posted[key ~ ".gateway"]} if opened == "iface-" ~ i.uuid else will[i.uuid][key] %}
+<fieldset data-type-scope><legend>{{ title }}</legend>
+  <div class="field"><label for="{{ key }}-m-{{ i.uuid }}">{{ _("Address") }}</label>
+    <select id="{{ key }}-m-{{ i.uuid }}" name="{{ key }}.method" data-type-select>
+      {% if i[key].method == "other" %}<option value="other"{% if v.method == "other" %} selected{% endif %}>{{ _("Leave as it is (set outside the console)") }}</option>{% endif %}
+      {% for m, text in modes %}<option value="{{ m }}"{% if v.method == m %} selected{% endif %}>{{ text }}</option>{% endfor %}
+    </select></div>
+  <div class="field" data-for-type="static"><label for="{{ key }}-a-{{ i.uuid }}">{{ _("Address with mask") }}</label>
+    <input id="{{ key }}-a-{{ i.uuid }}" type="text" name="{{ key }}.address" value="{{ v.address }}" placeholder="{{ example[0] }}" autocomplete="off"></div>
+  <div class="field" data-for-type="static"><label for="{{ key }}-g-{{ i.uuid }}">{{ _("Gateway") }}</label>
+    <input id="{{ key }}-g-{{ i.uuid }}" type="text" name="{{ key }}.gateway" value="{{ v.gateway }}" placeholder="{{ example[1] }}" autocomplete="off">
+    <div class="field-hint">{{ _("Empty: this interface reaches only its own network.") }}</div></div>
+</fieldset>
+{% endmacro %}
+{% block content %}
+{{ tabbar(tabs, tab) }}
+{% if waiting %}
+<div class="card" role="status" data-net-wait>
+  <h2>{{ _("The server is carrying out the change…") }}</h2>
+  {% if new_address %}
+  <p>{{ _("The address changes. Open the console at the new address, sign in and press \"Keep\":") }} <a class="mono" href="{{ new_address }}">{{ new_address }}</a></p>
+  <p class="muted">{{ _("If that is not done within %(num)d minutes, the previous network returns by itself and the console answers here again.", num=seconds // 60) }}</p>
+  {% else %}<p class="muted">{{ _("This page goes on by itself.") }}</p>{% endif %}
+</div>
+{% elif slow %}
+<div class="flash err">{{ _("The root service has not answered. See Administration → Tasks and the journal of mkmg-root.") }}</div>
+{% endif %}
+{% if changes %}
+<div class="card" id="net-changes">
+  <h2>{{ _("Changes not applied yet") }}</h2>
+  <div class="table-wrap"><table class="grid">
+    <thead><tr><th>{{ _("What") }}</th><th>{{ _("Now") }}</th><th>{{ _("Will be") }}</th></tr></thead>
+    <tbody>{% for r in changes %}<tr><td>{{ r.what }}</td><td>{{ r.old }}</td><td><strong>{{ r.new }}</strong></td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% if problem %}<div class="flash err">{{ problem }}</div>{% endif %}
+  {% for s in silent %}<div class="flash warn">{{ _("The DNS server %(server)s does not answer from the present network.", server=s) }}</div>{% endfor %}
+  {% if needs %}<p>{{ _("What relies on these values (the console does not change it):") }}</p>
+  <ul>{% for n in needs %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+  {% if editable %}
+  <form method="post" action="/config/network" class="actions">{{ csrf_field() }}<input type="hidden" name="action" value="apply">
+    {% if not problem %}{{ confirm_button(_("Apply"), _("Apply the changes? They stay only if you press \"Keep\" within %(num)d minutes; otherwise the previous settings return by themselves.", num=seconds // 60), danger=False) }}{% endif %}
+    <button type="submit" class="ghost" form="net-discard">{{ _("Revert") }}</button>
+  </form>
+  <form method="post" action="/config/network" id="net-discard" class="hidden">{{ csrf_field() }}<input type="hidden" name="action" value="discard"></form>
+  {% endif %}
+</div>
+{% endif %}
+<div class="cols">
+  <div class="card"><h2>{{ _("Time") }}</h2>
+    {% if editable %}<div class="grid-toolbar"><button type="button" class="ghost small" data-open="time">{{ _("Edit") }}</button></div>{% endif %}
+    <table class="grid kv">
+      <tr><td>{{ _("Time zone") }}</td><td>{{ time.zone or "—" }}</td></tr>
+      <tr><td>{{ _("Server time") }}</td><td>{{ now or "—" }}</td></tr>
+      <tr><td>{{ _("Synchronization") }}</td><td>{% if time.synced %}<span class="badge ok">{{ _("synchronized") }}</span>{% elif time.ntp %}<span class="badge warn">{{ _("on, not synchronized yet") }}</span>{% else %}<span class="badge err">{{ _("off") }}</span>{% endif %}</td></tr>
+    </table>
+    <p class="field-hint">{{ _("The time zone of the server itself. Times in the console and in the rules follow the time zone in Options.") }}</p>
+  </div>
+  <div class="card"><h2>{{ _("DNS") }}</h2>
+    {% if net and net.dns %}
+    {% if editable %}<div class="grid-toolbar"><button type="button" class="ghost small" data-open="dns">{{ _("Edit") }}</button></div>{% endif %}
+    <table class="grid kv">
+      <tr><td>{{ _("Search domain") }}</td><td>{{ net.dns.search or "—" }}</td></tr>
+      {% for s in net.dns.now %}<tr><td>{{ _("DNS server") }} {{ loop.index }}</td><td class="mono">{{ s }}</td></tr>
+      {% else %}<tr><td>{{ _("DNS server") }}</td><td><span class="badge err">{{ _("none") }}</span></td></tr>{% endfor %}
+    </table>
+    {% if not net.dns.servers %}<p class="field-hint">{{ _("Received from DHCP.") }}</p>{% endif %}
+    {% else %}<p class="muted">{{ _("No interface that can be changed here.") }}</p>{% endif %}
+  </div>
+</div>
+<div class="card"><h2>{{ _("Interfaces") }}</h2>
+  {% if net %}
+  <div class="table-wrap"><table class="grid">
+    <thead><tr><th>{{ _("Interface") }}</th><th>IPv4</th><th>IPv6</th><th>{{ _("Addresses in force") }}</th><th></th></tr></thead>
+    <tbody>
+    {% for i in net.ifaces %}
+    <tr><td>{{ i.device }}<div class="muted mono">{{ i.mac }}</div></td><td>{{ family(i.v4) }}</td><td>{{ family(i.v6) }}</td>
+      <td class="mono">{% for a in i.now %}<div>{{ a }}</div>{% else %}—{% endfor %}{% for g in i.gate %}<div class="muted">→ {{ g }}</div>{% endfor %}</td>
+      <td>{% if i.why %}<span class="muted">{{ t(i.why) }}</span>{% elif editable %}<button type="button" class="ghost small" data-open="iface-{{ i.uuid }}">{{ _("Edit") }}</button>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">{{ _("No entries.") }}</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="flash err">{{ _("NetworkManager does not answer: the network cannot be read or changed here.") }}</div>{% endif %}
+</div>
+{% if net %}
+<div class="card"><h2>{{ _("Host name") }}</h2>
+  {% if editable %}<div class="grid-toolbar"><button type="button" class="ghost small" data-open="hostname">{{ _("Edit") }}</button></div>{% endif %}
+  <table class="grid kv"><tr><td>{{ _("Host name") }}</td><td>{{ net.hostname or "—" }}</td></tr></table>
+</div>
+{% endif %}
+{% if last %}
+<div class="card"><h2>{{ _("Last change of the network") }}</h2>
+  <p>{{ when(last_at) }} — {% if last.phase == "kept" %}{{ _("confirmed, in force") }}{% elif last.reason == "timeout" %}{{ _("not confirmed in time: the previous settings returned") }}{% elif last.reason == "reboot" %}{{ _("the server was restarted before the confirmation: the previous settings returned") }}{% elif last.reason == "manual" %}{{ _("returned by hand") }}{% else %}{{ _("could not be applied: the previous settings are in force") }}{% endif %}</p>
+  <table class="grid kv">{% for r in last_rows %}<tr><td>{{ r.what }}</td><td>{{ r.old }} → {{ r.new }}</td></tr>{% endfor %}</table>
+</div>
+{% endif %}
+{% if not p.can("edit_config") %}<p class="muted">{{ _("Your role can view the configuration but not change it.") }}</p>{% endif %}
+{% if editable %}
+{% call dialog("time", _("Time zone"), "time") %}
+  <div class="field"><label for="n-zone">{{ _("Time zone") }}</label>
+    <select id="n-zone" name="zone">{% for z in zones %}<option value="{{ z }}"{% if z == time.zone %} selected{% endif %}>{{ z }}</option>{% endfor %}</select>
+    <div class="field-hint">{{ _("Takes effect at once.") }}</div></div>
+{% endcall %}
+{% if net.dns %}
+{% call dialog("dns", _("DNS"), "dns") %}
+  {% set mine = opened == "dns" %}
+  <div class="field"><label for="n-search">{{ _("Search domain") }}</label><input id="n-search" type="text" name="search" value="{{ posted.search if mine else dns.search }}" placeholder="example.local"></div>
+  {% for n in (1, 2, 3) %}
+  <div class="field"><label for="n-dns{{ n }}">{{ _("DNS server") }} {{ n }}</label><input id="n-dns{{ n }}" type="text" name="dns{{ n }}" value="{{ posted['dns' ~ n] if mine else (dns.servers[n - 1] or '') }}" placeholder="10.0.0.1" autocomplete="off"></div>
+  {% endfor %}
+  <div class="field-hint">{{ _("All empty: the servers are taken from DHCP.") }}</div>
+{% endcall %}
+{% endif %}
+{% call dialog("hostname", _("Host name"), "hostname") %}
+  <div class="field"><label for="n-host">{{ _("Host name") }}</label><input id="n-host" type="text" name="hostname" value="{{ posted.hostname if opened == 'hostname' else hostname }}" placeholder="mail.example.local" autocomplete="off"></div>
+{% endcall %}
+{% for i in net.ifaces if not i.why %}
+{% call dialog("iface-" ~ i.uuid, i.device, "iface") %}
+  <input type="hidden" name="uuid" value="{{ i.uuid }}">
+  {{ family_fields(i, "v4", "IPv4", (("static", _("Set by hand")), ("dhcp", _("From DHCP"))), ("10.0.0.5/24", "10.0.0.1")) }}
+  {{ family_fields(i, "v6", "IPv6", (("auto", _("Automatic")), ("static", _("Set by hand")), ("off", _("Off"))), ("2001:db8::5/64", "2001:db8::1")) }}
+{% endcall %}
+{% endfor %}
+{% endif %}
+{% endblock %}

@@ -166,6 +166,10 @@ table.kv td:first-child { color: var(--muted); width: 220px; }
 .flash.err { background: color-mix(in srgb, var(--err) 16%, transparent); color: var(--err); white-space: pre-wrap; }
 
 /* --- dashboard and charts --- */
+.flash.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--fg); }
+.flash .actions { margin: 8px 0 0; }
+fieldset { border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin: 0 0 14px; min-width: 0; }
+legend { padding: 0 6px; font-weight: 600; color: var(--heading); }
 .flash.err { scroll-margin-top: calc(var(--topbar-h) + 48px); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }

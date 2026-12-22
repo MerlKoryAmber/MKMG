@@ -54,7 +54,7 @@ UNITS=(mkmg-web mkmg-policy mkmg-console)
 UNIT_DIR=""
 for c in "$HERE" "$HERE/../deploy/systemd"; do [[ -f "$c/mkmg-web.service" ]] && { UNIT_DIR="$c"; break; }; done
 [[ -n "$UNIT_DIR" ]] || { echo "unit files not found next to install.sh or in ../deploy/systemd" >&2; exit 2; }
-for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-root mkmg-backup mkmg-metrics mkmg-rejects mkmg-report mkmg-spamd-kam mkmg-spamrules mkmg-spamrules-recover; do
+for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-root mkmg-backup mkmg-metrics mkmg-rejects mkmg-report mkmg-spamd-kam mkmg-spamrules mkmg-spamrules-recover mkmg-net-recover; do
   [[ -f "$UNIT_DIR/$u.service" ]] || { echo "$u.service missing in $UNIT_DIR" >&2; exit 2; }
 done
 CONF_DIR=""
@@ -105,6 +105,7 @@ for _ in $(seq 1 30); do runuser -u postgres -- psql -qtAc 'select 1' >/dev/null
 id mkmg >/dev/null 2>&1 || { log "user mkmg"; useradd --system --home-dir /var/lib/mkmg --shell /sbin/nologin mkmg; }
 install -d -o mkmg -g mkmg -m 700 /var/lib/mkmg
 install -d -o root -g mkmg -m 750 /etc/mkmg
+install -d -o root -g mkmg -m 750 /etc/mkmg/net  # an unconfirmed network change (ADR-0029)
 install -d -m 755 "$PREFIX" "$PREFIX/releases"
 
 # --- SELinux (stage 8, ADR-0016): own type for /var/lib/mkmg; the host mode is never changed ---------
@@ -234,6 +235,7 @@ install -m 644 "$UNIT_DIR/mkmg-root.service" /etc/systemd/system/mkmg-root.servi
 install -m 644 "$UNIT_DIR/mkmg-root.path" /etc/systemd/system/mkmg-root.path
 install -m 644 "$UNIT_DIR/mkmg-spamd-kam.service" /etc/systemd/system/mkmg-spamd-kam.service  # started by `checks apply`
 install -m 644 "$UNIT_DIR/mkmg-spamrules-recover.service" /etc/systemd/system/mkmg-spamrules-recover.service
+install -m 644 "$UNIT_DIR/mkmg-net-recover.service" /etc/systemd/system/mkmg-net-recover.service
 # the package updates the rules without a check and without a way back: ours does it instead (uninstall unmasks)
 sa_timer="$(systemctl is-enabled sa-update.timer 2>/dev/null || true)"
 if [[ "$sa_timer" != masked ]]; then
@@ -254,7 +256,7 @@ for u in "${CHANGED_SVC[@]}"; do systemctl restart "$u"; done
 systemctl enable --now mkmg-freshclam.timer >/dev/null 2>&1
 systemctl enable --now mkmg-quarantine.timer >/dev/null 2>&1
 systemctl enable --now mkmg-backup.timer mkmg-metrics.timer mkmg-rejects.timer mkmg-report.timer mkmg-spamrules.timer >/dev/null 2>&1
-systemctl enable mkmg-spamrules-recover.service >/dev/null 2>&1
+systemctl enable mkmg-spamrules-recover.service mkmg-net-recover.service >/dev/null 2>&1
 systemctl enable --now mkmg-root.path >/dev/null 2>&1
 
 # --- health; roll the symlink back if the new release does not come up --------------------------
@@ -336,6 +338,7 @@ if [[ -n "$PREV" && "$PREV" != "$REL" && -x "$PREV/venv/bin/mkmg" ]]; then
       rm -f /etc/mkmg/sa-update-timer-masked
     fi
   fi
+  "$PREV/venv/bin/mkmg" net --help >/dev/null 2>&1 || systemctl disable mkmg-net-recover.service >/dev/null 2>&1 || true
   "$PREV/venv/bin/mkmg" report --help >/dev/null 2>&1 || systemctl disable --now mkmg-report.timer >/dev/null 2>&1 || true
   systemctl restart mkmg-console 2>/dev/null || true  # it may already run the new release
   # an older release may not have the policy command: Postfix then answers 451 (retry), mail waits
