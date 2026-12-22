@@ -328,3 +328,17 @@ def test_add_missing_adds_switched_off_and_keeps_existing(session):
     assert all(not r.enabled for n, r in rows.items() if n != "Mine")
     again = store.add_missing(session, store.starter_text(), "test", apply=True)
     assert not again.changed
+
+
+@pytest.mark.parametrize("address, inside", [
+    ("u@example.local", True), ("U@Example.Local", True), ("u@sub.example.local", True),
+    ("u@other.example.local", False), ("u@example.org", False)])
+def test_ours_are_exactly_the_accepted_domains(address, inside):
+    """As Postfix routes: mail for a subdomain that is not listed goes outside, so the outbound rules see it."""
+    from gw.rules import objects
+
+    def setting(_key):
+        return "example.local sub.example.local"
+
+    for type_, want in (("internal", inside), ("external", not inside)):
+        assert objects.match_address(objects.prepare("who", type_, None, setting), address, None, None) is want
