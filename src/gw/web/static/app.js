@@ -32,23 +32,33 @@
   }
   function saveDraft(form) {
     var box = draftBox();
-    if (!box || !box.contains(form)) { return; }
+    if (!box || !(box.contains(form) || form.id === "rule-order")) { return; }
     var kept = {};
     draftFields(box).forEach(function (c) {
-      if (c.form !== form && draftChanged(c)) { kept[draftName(c)] = c.type === "checkbox" ? c.checked : c.value; }
+      // own: a value of the form being sent, needed again only when the server refuses it
+      if (draftChanged(c)) { kept[draftName(c)] = {own: c.form === form, v: c.type === "checkbox" ? c.checked : c.value}; }
     });
-    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({id: box.dataset.ruleDraft, at: Date.now(), values: kept}));
+    try {
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({id: box.dataset.ruleDraft, at: Date.now(), values: kept}));
+    } catch (e) { /* storage off: the choices are lost, the change itself is sent */ }
   }
   function markDraft(form) {
     var changed = Array.prototype.some.call(form.querySelectorAll("select, input:not([type=hidden])"), draftChanged);
     var mark = form.querySelector("[data-unsaved]");
     if (mark) { mark.classList.toggle("hidden", !changed); }
     // "any" on a rule that is on empties the block: ask first
+    var on = form.querySelector("[data-on-confirm]");
+    if (on) {
+      var el = form.elements;
+      if (el.enabled.checked && (draftChanged(el.enabled) || draftChanged(el.direction))) {
+        on.dataset.confirm = on.dataset.onConfirm; on.dataset.confirmLabel = on.dataset.onLabel; on.dataset.danger = "1";
+      } else { delete on.dataset.confirm; }
+    }
     var btn = form.querySelector("[data-any-confirm]");
     if (!btn) { return; }
     if (form.elements.name.value === btn.dataset.anyValue) {
       btn.dataset.confirm = btn.dataset.anyConfirm; btn.dataset.danger = "1";
-      btn.dataset.confirmLabel = btn.textContent;
+      btn.dataset.confirmLabel = btn.dataset.anyLabel;
     } else { delete btn.dataset.confirm; }
   }
 
@@ -225,8 +235,9 @@
     catch (e) { draft = null; }
     if (draft && draft.id === draftHost.dataset.ruleDraft && Date.now() - draft.at < 15000) {
       draftFields(draftHost).forEach(function (c) {
-        var v = draft.values[draftName(c)];
-        if (v === undefined) { return; }
+        var saved = draft.values[draftName(c)];
+        if (saved === undefined || (saved.own && !failed)) { return; }
+        var v = saved.v;
         if (c.type === "checkbox") { c.checked = v; return; }
         if (c.tagName === "SELECT" && !Array.prototype.some.call(c.options, function (o) { return o.value === v; })) { return; }
         c.value = v;

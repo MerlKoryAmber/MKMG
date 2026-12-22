@@ -39,28 +39,28 @@
   <p class="field-hint" data-for-type="external internal">{{ _("No value: our domains are the accepted domains (Configuration → Mail Proxy → Relay Domains). A subdomain that is not in the list is outside.") }}</p>
   {% elif g.kind == "when" %}
   <div class="field"><label>{{ _("Days") }}</label><div class="choice-stack">
-    {% for d in days %}<label class="check-row"><input type="checkbox" name="days[]" value="{{ loop.index }}" checked> {{ _(d) }}</label>{% endfor %}</div></div>
-  <div class="field"><label for="i-start">{{ _("From (time)") }}</label><input id="i-start" type="time" name="start" value="00:00"></div>
-  <div class="field"><label for="i-end">{{ _("To (time)") }}</label><input id="i-end" type="text" name="end" value="24:00">
+    {% for d in days %}<label class="check-row"><input type="checkbox" name="days[]" value="{{ loop.index }}"{% if not typed or loop.index|string in (typed["days[]"] or []) %} checked{% endif %}> {{ _(d) }}</label>{% endfor %}</div></div>
+  <div class="field"><label for="i-start">{{ _("From (time)") }}</label><input id="i-start" type="time" name="start" value="{{ typed.start or '00:00' }}"></div>
+  <div class="field"><label for="i-end">{{ _("To (time)") }}</label><input id="i-end" type="text" name="end" value="{{ typed.end or '24:00' }}">
     <div class="field-hint">{{ _("HH:MM in the rule time zone. When the end is earlier than the start, the frame goes over midnight.") }}</div></div>
   {% else %}
   <div class="field" data-for-type="spam_score"><label for="i-min">{{ _("Spam score at least") }}</label>
     <input id="i-min" type="number" step="0.1" name="score_min" value="{{ typed.score_min or '' }}">
-    <select name="score_setting"><option value="">{{ _("the number above") }}</option>{% for s in score_settings %}<option value="{{ s }}">{{ setting_label(s) }}</option>{% endfor %}</select>
+    <select name="score_setting"><option value="">{{ _("the number above") }}</option>{% for s in score_settings %}<option value="{{ s }}"{% if typed.score_setting == s %} selected{% endif %}>{{ setting_label(s) }}</option>{% endfor %}</select>
     <div class="field-hint">{{ _("A threshold setting follows its changes; a number stays fixed.") }}</div></div>
   {% for t, values in results.items() %}
   <div class="field" data-for-type="{{ t }}"><label>{{ _("Result") }}</label>
-    <select name="result">{% for v in values %}<option value="{{ v }}">{{ result_label(v) }}</option>{% endfor %}</select></div>
+    <select name="result">{% for v in values %}<option value="{{ v }}"{% if typed.type == t and typed.result == v %} selected{% endif %}>{{ result_label(v) }}</option>{% endfor %}</select></div>
   {% endfor %}
   <div class="field" data-for-type="dmarc"><label>{{ _("Any of these results") }}</label><div class="choice-stack">
-    {% for r in dmarc_results %}<label class="check-row"><input type="checkbox" name="dmarc[]" value="{{ r }}"{% if r in ("fail_quarantine", "fail_reject") %} checked{% endif %}> {{ result_label(r) }}</label>{% endfor %}</div>
+    {% for r in dmarc_results %}<label class="check-row"><input type="checkbox" name="dmarc[]" value="{{ r }}"{% if r in ((typed["dmarc[]"] or []) if typed.type == "dmarc" else ("fail_quarantine", "fail_reject")) %} checked{% endif %}> {{ result_label(r) }}</label>{% endfor %}</div>
     <div class="field-hint">{{ _("Mailing lists and forwarding break DMARC of honest mail too: quarantine is safer than block.") }}</div></div>
   <div class="field" data-for-type="model_score"><label for="i-model">{{ _("Model probability at least") }}</label>
     <input id="i-model" type="number" step="0.01" min="0" max="1" name="model_min" value="{{ typed.model_min or '' }}" placeholder="0.9">
     <div class="field-hint">{{ _("From 0 to 1. Matches only while both \"Spam model\" and \"The model may influence mail\" are on (Spam Detector → Model); otherwise never.") }}</div></div>
   <div class="field" data-for-type="dnsbl_score"><label for="i-bl">{{ _("Blocklist score at least") }}</label>
     <input id="i-bl" type="number" step="1" name="dnsbl_min" value="{{ typed.dnsbl_min or '' }}">
-    <select name="dnsbl_setting"><option value="">{{ _("the number above") }}</option><option value="dnsbl.mark_threshold">{{ setting_label("dnsbl.mark_threshold") }}</option></select>
+    <select name="dnsbl_setting"><option value="">{{ _("the number above") }}</option><option value="dnsbl.mark_threshold"{% if typed.dnsbl_setting == "dnsbl.mark_threshold" %} selected{% endif %}>{{ setting_label("dnsbl.mark_threshold") }}</option></select>
     <div class="field-hint">{{ _("Sum of the weights of the DNS blocklists that list the sending server (Mail Proxy → DNSBL). Matches only while \"Blocklist score for the rules\" is above 0; clients refused on connect never get here.") }}</div></div>
   <div class="field" data-for-type="kam_score"><label for="i-kam">{{ _("KAM score at least") }}</label>
     <input id="i-kam" type="number" step="0.1" name="kam_min" value="{{ typed.kam_min or '' }}" placeholder="5">

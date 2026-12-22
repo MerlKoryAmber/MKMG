@@ -233,7 +233,7 @@ def _group_view(request: Request, p, g: ObjectGroup, error: str = "", status: in
         editable=p.can("edit_rules"),
         kind_label=tr(KINDS[g.kind], p.language),
         error=error,
-        typed={k: v for k, v in (typed or {}).items() if isinstance(v, str)},
+        typed={k: v for k, v in (typed or {}).items() if isinstance(v, str) or k in ("days[]", "dmarc[]")},
     )
 
 
@@ -256,11 +256,11 @@ def item_from_form(kind: str, data: dict[str, Any]) -> dict[str, Any]:
         return {"type": t, "value": None}
     if kind == "who":
         value = str(data.get("value", "")).strip()
-        if t == "email" and "@" not in value:
+        if t == "email" and not re.fullmatch(r"[^@\s]+@[^@\s]+", value):
             raise RuleError(
                 "An address has the form user@example.org; for a whole domain choose the type Domain")
-        if t == "domain" and "@" in value:
-            raise RuleError("A domain is written without @, for example example.org")
+        if t == "domain" and not re.fullmatch(r"(\*\.)?[^@\s*.]+(\.[^@\s*.]+)*", value):
+            raise RuleError("A domain is written without @ and spaces: example.org or *.example.org")
         if t == "network":
             try:
                 ipaddress.ip_network(value, strict=False)

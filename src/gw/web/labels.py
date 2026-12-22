@@ -9,7 +9,10 @@ from gw.i18n import N_, tr
 
 # details the checks write in English (the filter has no language); shown translated in the message card
 CHECK_DETAILS = (N_("internal or welcomed network"), N_("switched off"),
-                 N_("an archive could not be checked in full"))
+                 N_("an archive could not be checked in full"), N_("outbound"), N_("signature valid"),
+                 N_("signature invalid"), N_("signed, not verified"), N_("author domain aligned"),
+                 N_("no Received-SPF header"))
+LONG_LIST = 5  # an audit line of a longer list names only what was added and removed
 # fields of a rule or a group in an audit line
 AUDIT_KEYS = {"name": N_("Name"), "direction": N_("Direction"), "priority": N_("Priority"),
               "enabled": N_("Rule is on"), "from": N_("From"), "to": N_("To"), "what": N_("What"),
@@ -235,20 +238,22 @@ def audit_value(action: str, raw: str | None, lang: str) -> tuple[str, str]:
 def audit_pair(action: str, old: str | None, new: str | None, lang: str) -> list[tuple[str, str]]:
     """Was / became of an audit line. A changed rule or group shows only the lines that differ."""
     if action in ("rule.set", "group.set"):
-        was, now = _lines(old, lang), _lines(new, lang)
+        was, now = _fields(old), _fields(new)
         if was and now:
-            only = [ln for ln in was if ln not in now], [ln for ln in now if ln not in was]
-            if any(only):
-                was, now = only
+            changed = [k for k in dict.fromkeys([*was, *now]) if was.get(k) != now.get(k)]
+            if changed:
+                return [_short(x) for x in _changes(was, now, changed, lang)]
         if now:
-            return [_short(was), _short(now)]
+            return [_short(_named(was, lang)), _short(_named(now, lang))]
     return [audit_value(action, v, lang) for v in (old, new)]
 
 
 def _short(lines: list[str]) -> tuple[str, str]:
-    if len(lines) <= 1:
-        return (lines[0] if lines else ""), ""
-    return lines[0][:120] + " …", "\n".join(lines[1:])
+    if not lines:
+        return "", ""
+    if len(lines[0]) > 120:  # cut: the full text repeats it whole
+        return lines[0][:120] + " …", "\n".join(lines)
+    return (lines[0], "") if len(lines) == 1 else (lines[0] + " …", "\n".join(lines[1:]))
 
 
 def action_detail(raw: str | None, lang: str) -> str:
@@ -316,30 +321,59 @@ def value(raw: str | None) -> tuple[str, str]:
     return _short(_flat(data))
 
 
-def _flat(data: dict, lang: str = "") -> list[str]:
-    """One "key: value" line per value; with ``lang`` the fields of rules and groups are named in words."""
+def _flat(data: dict) -> list[str]:
+    """One "key: value" line per value."""
     lines: list[str] = []
 
     def walk(prefix: str, obj: dict) -> None:
         for k, v in obj.items():
-            name = tr(AUDIT_KEYS[k], lang) if lang and k in AUDIT_KEYS else k
             if isinstance(v, dict):
-                walk(prefix if lang and k == "body" else f"{prefix}{name} → ", v)
+                walk(f"{prefix}{k} → ", v)
             else:
-                yes_no = lang and isinstance(v, bool)
-                shown = (tr("Yes", lang) if v else tr("No", lang)) if yes_no else _plain(v)
-                lines.append(f"{prefix}{name}: {shown}")
+                lines.append(f"{prefix}{k}: {_plain(v)}")
 
     walk("", data)
     return lines
 
 
-def _lines(raw: str | None, lang: str) -> list[str]:
+def _fields(raw: str | None) -> dict:
+    """The fields of a saved rule or group, the blocks of a rule among them."""
     try:
         data = json.loads(raw or "")
     except ValueError:
-        return []
-    return _flat(data, lang) if isinstance(data, dict) else []
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    body = data.get("body")
+    return {**{k: v for k, v in data.items() if k != "body"}, **(body if isinstance(body, dict) else {})}
+
+
+def _named(fields: dict, lang: str) -> list[str]:
+    out = []
+    for k, v in fields.items():
+        shown = (tr("Yes", lang) if v else tr("No", lang)) if isinstance(v, bool) else _plain(v)
+        out.append(f"{tr(AUDIT_KEYS.get(k, k), lang)}: {shown}")
+    return out
+
+
+def _changes(was: dict, now: dict, changed: list[str], lang: str) -> tuple[list[str], list[str]]:
+    """Only the changed fields; of a long list only what was taken out and what was added."""
+    left, right = [], []
+    for k in changed:
+        a, b = was.get(k), now.get(k)
+        if isinstance(a, list) and isinstance(b, list) and max(len(a), len(b)) > LONG_LIST:
+            gone, came = [x for x in a if x not in b], [x for x in b if x not in a]
+            name = tr(AUDIT_KEYS.get(k, k), lang)
+            if gone or came:
+                left.append(f"{name} ({len(a)}), {tr('removed', lang)}: {_plain(gone)}")
+                right.append(f"{name} ({len(b)}), {tr('added', lang)}: {_plain(came)}")
+                continue
+            left.append(f"{name} ({len(a)})")
+            right.append(f"{name} ({len(b)}): {tr('only the order or repeats changed', lang)}")
+            continue
+        left += _named({k: a}, lang) if k in was else []
+        right += _named({k: b}, lang) if k in now else []
+    return left, right
 
 
 def _plain(v: object) -> str:

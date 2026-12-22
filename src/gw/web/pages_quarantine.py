@@ -139,9 +139,15 @@ def quarantine_item(request: Request, kind: str, item_id: int):
         mine = (ActionLog.gw_id == item.gw_id, ActionLog.recipient == item.recipient)
         acts = [a for a in session.scalars(select(ActionLog).where(*mine).order_by(ActionLog.id))
                 if f"{a.detail};".startswith(f"{item.kind}; item {item.id};")]
+        # removed attachments go to the attachment quarantine; the final "quarantine" to the one of the rule
+        others = session.scalar(select(func.count()).select_from(QuarantineItem).where(
+            QuarantineItem.gw_id == item.gw_id, QuarantineItem.recipient == item.recipient,
+            QuarantineItem.kind != item.kind))
+        causes = (("quarantine",) if item.kind != "attachment"
+                  else ("remove_attachments",) if others else ("quarantine", "remove_attachments"))
         caught = list(dict.fromkeys(session.scalars(select(RuleHit.rule_name).where(
             RuleHit.gw_id == item.gw_id, RuleHit.recipient == item.recipient,
-            RuleHit.action.in_(("quarantine", "remove_attachments"))).order_by(RuleHit.id))))
+            RuleHit.action.in_(causes)).order_by(RuleHit.id))))
         virus = session.scalars(select(Verdict.detail).where(
             Verdict.gw_id == item.gw_id, Verdict.source == "antivirus", Verdict.result == "virus")).first()
         mv, problem = None, ""

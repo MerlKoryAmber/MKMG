@@ -24,7 +24,7 @@ from gw.web import tracking_rejects as tracked
 from gw.web.core import actor, back, form, need, render, web
 
 # the checked message goes on under a queue id of its own; its cleanup line names our message ID
-_NEXT_QUEUE_ID = re.compile(r"/cleanup\[\d+\]: ([0-9A-Za-z]{6,20}): info: header X-MKMG-ID")
+_NEXT_QUEUE_ID = re.compile(r"/cleanup\[\d+\]: ([0-9A-Za-z]{6,20}): info: header X-MKMG-ID: (\S+) from ")
 router = APIRouter()
 
 
@@ -259,7 +259,7 @@ def _message_log(w, p, gw_id: str, queue_id: str | None) -> list[str]:
         return []
     log = system.journal(w.run, "postfix", 2000, gw_id)
     ids = dict.fromkeys(([queue_id] if queue_id else [])
-                        + [m[1] for ln in log if gw_id in ln and (m := _NEXT_QUEUE_ID.search(ln))])
+                        + [m[1] for ln in log if (m := _NEXT_QUEUE_ID.search(ln)) and m[2] == gw_id])
     if ids:
         log += [ln for ln in system.journal(w.run, "postfix", 2000, tuple(ids)[:50]) if ln not in log]
     return sorted(log)

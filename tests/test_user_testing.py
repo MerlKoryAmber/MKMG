@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import func, select
@@ -14,7 +15,7 @@ from gw.db.models import Audit, Message, Recipient, Verdict, utcnow
 from gw.db.models_rejects import Reject
 from gw.db.models_rules import ActionLog, ObjectGroup, QuarantineItem, Rule, RuleHit
 from gw.settings import SettingsService
-from gw.web import labels, pages_admin
+from gw.web import labels, pages_admin, reject_stats
 
 GW = "gw-claude-ut1"
 
@@ -47,6 +48,8 @@ def test_an_error_never_says_saved_and_keeps_what_was_typed(app, session):
     url = f"/objects/who/{gid}?ok=saved"  # the address left by the previous step
     for type_, value, text in (("email", "claude.example", "choose the type Domain"),
                                ("domain", "a@claude.example", "without @"),
+                               ("email", "@claude.example", "choose the type Domain"),
+                               ("domain", "a b", "without @"),
                                ("network", "abc", "10.0.0.0/8")):
         r = client.post(url, data={"csrf": token, "action": "add_item", "type": type_, "value": value})
         assert r.status_code == 400 and text in r.text and "data-toast" not in r.text, type_
@@ -70,6 +73,15 @@ def test_widening_a_rule_that_is_on_asks_first(app, session):
     on, off = page(True), page(False)
     assert "Without this object the block means: Any sender" in on and "data-any-confirm" in on
     assert "data-confirm" not in off and "data-any-confirm" not in off
+    # a rule that catches everything asks when it is switched on, and when it is on and gets an action
+    client.post("/rules", data={"csrf": token, "action": "create", "name": "claude-all", "direction": "in"})
+    rid = session.scalars(select(Rule.id).where(Rule.name == "claude-all")).one()
+    assert "data-on-confirm" not in client.get(f"/rules?id={rid}").text  # no action: it does nothing
+    client.post("/rules", data={"csrf": token, "action": "props", "id": str(rid), "name": "claude-all",
+                                "direction": "in", "enabled": "1"})
+    assert "the action will work on all mail" in client.get(f"/rules?id={rid}").text
+    client.post("/rules", data={"csrf": token, "action": "add", "id": str(rid), "field": "actions", "name": "accept"})
+    assert "data-on-confirm" in client.get(f"/rules?id={rid}").text
     # "any" where it is any already: nothing is saved, so nothing says "Saved."
     r = client.post("/rules", data={"csrf": token, "action": "add", "id": str(rule.id), "field": "when",
                                     "name": "*any*"}, follow_redirects=False)
@@ -86,9 +98,12 @@ def test_the_log_of_a_message_follows_it_to_the_delivery(engine, starter, vault,
         if not argv[0].endswith("journalctl"):
             return host(argv, **kw)
         asked.append(argv[argv.index("--grep") + 1])
-        journal = (f"2026-12-22T18:44:38+0300 h postfix/cleanup[7]: 860082F3E5D: info: header X-MKMG-ID: {GW} from",
+        journal = (f"2026-12-22T18:44:38+0300 h postfix/cleanup[7]: 860082F3E5D: info: header X-MKMG-ID: {GW} from local",
                    "2026-12-22T18:44:39+0300 h postfix/relay/smtp[8]: 860082F3E5D: to=<u>, status=sent (250 Ok)",
                    "2026-12-22T18:44:39+0300 h postfix/pipe[9]: 9ABCDEF012: to=<u>, relay=mkmg-in",
+                   # a stranger whose envelope names our message: its delivery is not ours
+                   "2026-12-22T18:44:39+0300 h postfix/cleanup[7]: 777777777AA: info: header X-MKMG-ID: gw-other "
+                   f"from local; from=<{GW}@claude.example> to=<other>",
                    "2026-12-22T18:44:39+0300 h postfix/relay/smtp[8]: 777777777AA: to=<other>, status=sent")
         out = "\n".join(ln for ln in journal if re.search(asked[-1], ln))
         return subprocess.CompletedProcess(argv, 0, out, "")
@@ -96,9 +111,9 @@ def test_the_log_of_a_message_follows_it_to_the_delivery(engine, starter, vault,
     client.app.state.web.run = run
     login(client, "claude-admin")
     page = client.get(f"/tracking/{GW}").text
-    assert "860082F3E5D: to=&lt;u&gt;, status=sent" in page and "relay=mkmg-in" in page and "777777777AA" not in page
+    assert "860082F3E5D: to=&lt;u&gt;, status=sent" in page and "relay=mkmg-in" in page and "to=&lt;other&gt;, status" not in page
     assert len(asked) == 2  # two readings of the journal, however many queue ids
-    assert pages_admin._NEXT_QUEUE_ID.search("x postfix/smtpd[7]: 860082F3E5D: info: header X-MKMG-ID: y") is None
+    assert pages_admin._NEXT_QUEUE_ID.search("x postfix/smtpd[7]: 860082F3E5D: info: header X-MKMG-ID: y from local") is None
 
 
 def test_removed_attachments_are_seen_in_the_list_for_that_recipient_only(app, session):
@@ -139,7 +154,10 @@ def test_dashboard_counts_refusals_as_the_summary_does(app, session):
         session.add(Reject(at=utcnow(), service=service, client_ip="10.0.0.5", sender="a@example.org",
                            recipient="b@example.local", code="550 5.1.1", reason="x"))
     session.commit()
-    assert re.search(r'href="/stats/rejects\?days=1"><div class="v">2</div>', client.get("/dashboard").text)
+    tile = re.search(r'href="/stats/rejects\?days=1"><div class="v">(\d+)</div>', client.get("/dashboard").text)
+    now = utcnow()
+    total = reject_stats.summary(session, now - timedelta(days=1), now, "in")
+    assert int(tile[1]) == total["final"] + total["temporary"] == 2
 
 
 def test_new_account_has_no_role_chosen(app):
@@ -155,6 +173,16 @@ def test_audit_shows_only_what_changed(app, session):
     new = {**old, "body": {"from": [], "actions": ["block"]}}
     pair = labels.audit_pair("rule.set", json.dumps(old), json.dumps(new), "en")
     assert pair == [("From: a", ""), ("From: —", "")]
+    # a long list: only what came and went; a cut first line is whole in the details
+    many = {"name": "g", "description": "d", "items": [f"d{i}.example" for i in range(300)]}
+    more = {**many, "items": [*many["items"][1:], "new.example"]}
+    pair = labels.audit_pair("group.set", json.dumps(many), json.dumps(more), "en")
+    assert pair == [("Objects (300), removed: d0.example", ""), ("Objects (300), added: new.example", "")]
+    pair = labels.audit_pair("group.set", json.dumps(many), json.dumps({**many, "items": many["items"][::-1]}), "en")
+    assert "only the order" in pair[1][0]
+    long = {**many, "description": "x" * 200 + "LAST", "name": "h"}
+    pair = labels.audit_pair("group.set", json.dumps({**many, "name": "h"}), json.dumps(long), "en")
+    assert "LAST" not in pair[1][0] and "LAST" in pair[1][1]
     created = labels.audit_pair("rule.set", None, json.dumps(new), "en")
     assert created[0] == ("", "") and created[1][0].startswith("Name: r") and "Rule is on: Yes" in created[1][1]
     assert labels.audit_pair("setting.set", '"on"', '"off"', "en") == [('"on"', '"on"'), ('"off"', '"off"')]

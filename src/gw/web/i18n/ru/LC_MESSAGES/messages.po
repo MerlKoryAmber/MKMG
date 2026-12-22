@@ -393,7 +393,7 @@ msgid "days"
 msgstr "дн."
 
 msgid "points"
-msgstr "балл."
+msgstr "балла"
 
 msgid "Session idle timeout"
 msgstr "Тайм-аут бездействия сессии"
@@ -552,7 +552,7 @@ msgstr "Поступило"
 
 #, python-format
 msgid "At least %(num)d characters (Configuration → Options)."
-msgstr "Не короче %(num)d символов («Конфигурация → Параметры»)."
+msgstr "Минимум символов: %(num)d («Конфигурация → Параметры»)."
 
 msgid "Attachment"
 msgstr "Вложение"
@@ -976,7 +976,7 @@ msgid "New password"
 msgstr "Новый пароль"
 
 msgid "New password (empty: keep)"
-msgstr "Новый пароль"
+msgstr "Новый (пусто: прежний)"
 
 msgid "No certificate found."
 msgstr "Сертификат не найден."
@@ -1994,7 +1994,7 @@ msgid "parts"
 msgstr "частей"
 
 msgid "processes"
-msgstr "проц."
+msgstr "шт."
 
 msgid "deferred"
 msgstr "отложено"
@@ -3620,8 +3620,8 @@ msgstr "Правило включено. Все объекты блока буд
 msgid "An address has the form user@example.org; for a whole domain choose the type Domain"
 msgstr "Адрес пишется как user@example.org; для целого домена выберите тип «Домен»"
 
-msgid "A domain is written without @, for example example.org"
-msgstr "Домен пишется без @, например example.org"
+msgid "A domain is written without @ and spaces: example.org or *.example.org"
+msgstr "Домен пишется без @ и пробелов: example.org или *.example.org"
 
 msgid "A network is an IP address or a range, for example 10.0.0.5 or 10.0.0.0/8"
 msgstr "Сеть — это IP-адрес или диапазон, например 10.0.0.5 или 10.0.0.0/8"
@@ -3670,3 +3670,36 @@ msgstr "Выберите роль"
 
 msgid "Choose a row first, or double-click it."
 msgstr "Сначала выберите строку или щёлкните её дважды."
+
+msgid "outbound"
+msgstr "исходящее"
+
+msgid "signature valid"
+msgstr "подпись верна"
+
+msgid "signature invalid"
+msgstr "подпись неверна"
+
+msgid "signed, not verified"
+msgstr "подпись есть, не проверена"
+
+msgid "author domain aligned"
+msgstr "подпись верна, домен автора совпадает"
+
+msgid "no Received-SPF header"
+msgstr "нет заголовка Received-SPF"
+
+msgid "removed"
+msgstr "убрано"
+
+msgid "added"
+msgstr "добавлено"
+
+msgid "only the order or repeats changed"
+msgstr "изменились только порядок или повторы"
+
+msgid "Every block is set to any: the rule will work on all mail of its direction. Continue?"
+msgstr "Во всех блоках «любой»: правило будет действовать на всю почту своего направления. Продолжить?"
+
+msgid "The rule is on and every block is set to any: the action will work on all mail of its direction. Continue?"
+msgstr "Правило включено, во всех блоках «любой»: действие будет применяться ко всей почте своего направления. Продолжить?"
