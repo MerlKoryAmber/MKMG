@@ -765,6 +765,38 @@ if [[ -f /etc/mkmg/firewall-ports ]]; then
     || bad "firewall: $LEARN_PORT/tcp still open"
 fi
 
+echo "== 150 recipients: exactly one copy each"
+MANY="$NONCE-many"; PARTS="$NONCE-parts"
+python3 -I - "$MANY@$DOMAIN" <<'PY'
+import smtplib, sys
+sender = sys.argv[1]
+s = smtplib.SMTP("127.0.0.1", 26, timeout=60); s.ehlo("verify.example.org")
+s.sendmail(sender, [f"claude-r{i}@example.org" for i in range(150)],
+           f"From: <{sender}>\r\nTo: <list@example.org>\r\nSubject: {sender}\r\n\r\nbody\r\n".encode()); s.quit()
+PY
+D=$(date -R)
+part() {  # one filter run for a part of the recipients of one queue file, as Postfix starts it after a split
+  printf 'From: <%s>\nTo: <list@example.org>\nDate: %s\nMessage-ID: <%s>\nSubject: %s\n\nbody\n' \
+    "$PARTS@$DOMAIN" "$D" "$PARTS@$DOMAIN" "$PARTS" \
+    | runuser -u mkmg -- $MKMG filter --direction out --queue-id "CLAUDE$$" --client 127.0.0.1 \
+        --sender="$PARTS@$DOMAIN" -- $(seq -f 'claude-r%g@example.org' "$1" "$2")
+}
+part 0 99 & p1=$!; part 100 149 & p2=$!; wait "$p1"; c1=$?; wait "$p2"; c2=$?
+copies() {  # "addresses copies" of $1 in the sink
+  grep -rlZ -- "$1" "$SINK" 2>/dev/null | xargs -0 -r cat | tr -d '\r' | python3 -I -c '
+import re, sys
+got = re.findall(r"^X-Rcpt-Args: *(?:TO:)?<?(claude-r\d+)@", sys.stdin.read(), re.M | re.I)
+print(len(set(got)), len(got))'
+}
+for t in "$MANY" "$PARTS"; do
+  for _ in $(seq 1 60); do n=$(copies "$t"); [[ "${n#* }" -ge 150 ]] && ! postqueue -j | grep -q -- "$t" && break; sleep 1; done
+done
+sleep 2
+n=$(copies "$MANY"); [[ "$n" == "150 150" ]] && ok "over SMTP: 150 of 150 recipients, 150 copies" \
+  || bad "over SMTP: recipients and copies $n, expected 150 150"
+n=$(copies "$PARTS"); [[ "$n" == "150 150" && "$c1$c2" == "00" ]] && ok "two parts of one queue file at once: 150 of 150 recipients, 150 copies" \
+  || bad "two parts at once: recipients and copies $n, expected 150 150 (codes $c1 $c2)"
+
 echo "== stage 8: MIME limits, secrets, metrics, backup, SELinux"
 S8="$NONCE-s8"
 before=$(q_items attachment held)

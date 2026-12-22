@@ -31,6 +31,7 @@ from gw.gwid import new_gw_id
 from gw.mail import checks, dispatch, watchdog
 from gw.model import shadow
 from gw.quarantine.store import Vault
+from gw.settings import SettingsService
 
 EX_OK = 0
 EX_TEMPFAIL = 75
@@ -39,8 +40,9 @@ PREFIX = b"x-mkmg-"
 SENDMAIL = "/usr/sbin/sendmail"
 PORT_BY_DIRECTION = {"in": 25, "out": 26}
 # Built-in, not settings: they only bound internal bookkeeping, never what happens to a message.
-# A queue id is unique only while its queue file exists: reuse a gw_id only for an unfinished recent attempt.
-REUSE_WINDOW = timedelta(days=7)
+# A queue id is unique only while its queue file exists: reuse a gw_id only for an unfinished attempt that may
+# still be in the queue, i.e. not older than queue.lifetime_days and this margin.
+REUSE_MARGIN = timedelta(days=2)
 SENDMAIL_TIMEOUT = 120  # seconds; on timeout the filter exits 75 and Postfix retries
 DEFAULT_TIME_LIMIT = 300  # seconds, setting filter.time_limit_seconds
 
@@ -80,22 +82,37 @@ def add_headers(raw: bytes, ours: list[tuple[str, str]]) -> bytes:
 
 
 def record(session: Session, env: Envelope, size: int) -> str:
-    """Store the message (or find the earlier attempt of the same queue file) and return its gw_id."""
-    since = utcnow() - REUSE_WINDOW
-    earlier = session.scalars(
+    """Store the message (or find the earlier attempt of the same run) and return its gw_id.
+
+    One queue file may come in several runs, each with its own part of the recipients (Postfix splits a long
+    list), also at the same time. A run therefore continues an earlier attempt only when the recipients are
+    the same; anything else gets its own row, so that nobody in this run is left out. Recipients that an
+    earlier attempt with another split has already finished keep that status: no second copy for them."""
+    since = utcnow() - timedelta(days=SettingsService(session).get("queue.lifetime_days")) - REUSE_MARGIN
+    wanted = list(dict.fromkeys(env.recipients))
+    finished: dict[str, str] = {}
+    same: Message | None = None
+    for earlier in session.scalars(
         select(Message).where(Message.queue_id == env.queue_id, Message.received_at >= since,
-                              Message.outcome.in_(("filtering", "deferred")))
+                              Message.direction == env.direction, Message.env_from == env.sender,
+                              Message.size == size, Message.outcome.in_(("filtering", "deferred")))
         .order_by(Message.received_at.desc())
-    ).first()
-    if earlier is not None:
-        earlier.outcome = "filtering"
+    ):
+        if same is None and {r.address for r in earlier.recipients} == set(wanted):
+            same = earlier
+        finished.update({r.address: r.status for r in earlier.recipients if r.status in dispatch.DONE})
+    if same is not None:
+        for r in same.recipients:
+            if r.status not in dispatch.DONE:
+                r.status = finished.get(r.address, r.status)
+        same.outcome = "filtering"
         session.commit()
-        return earlier.gw_id
+        return same.gw_id
     msg = Message(
         gw_id=new_gw_id(), port=PORT_BY_DIRECTION[env.direction], direction=env.direction,
         client_ip=env.client_ip, env_from=env.sender, size=size, queue_id=env.queue_id,
         outcome="filtering",
-        recipients=[Recipient(address=r) for r in env.recipients],
+        recipients=[Recipient(address=r, status=finished.get(r, "pending")) for r in wanted],
     )
     session.add(msg)
     session.commit()
