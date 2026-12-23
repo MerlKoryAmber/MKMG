@@ -139,22 +139,25 @@ def _is_final(a: Any, objects: dict[str, dict[str, Any]]) -> bool:
 def _page(request: Request, p, rule_id: int | None = None, status: int = 200, error: str = "",
           preview=None, preview_text: str = "", open_new: bool = False,
           draft: dict[str, Any] | None = None,
-          ask: dict[str, str] | None = None):
+          ask: dict[str, str] | None = None, part: bool = False):
     with web(request).factory() as session:
         objects = _action_objects(session)
         rows = [rule_view(r, objects, p.language) for r in edit.ordered(session)]
         chosen = session.get(Rule, rule_id) if rule_id else None
         detail = _detail(session, chosen, objects, p.language, draft) if chosen is not None else None
-    return render(request, "rules.html", p, tr("Mail Filter", p.language), status=status, rules=rows,
+    if part and rule_id and detail is None:
+        status = 404  # deleted meanwhile: the script loads the whole page
+    return render(request, "rule_detail.html" if part else "rules.html", p, tr("Mail Filter", p.language),
+                  status=status, rules=rows,
                   detail=detail, chosen=rule_id if detail else None, editable=p.can("edit_rules"),
                   any_value=ANY, error=error, preview=preview, preview_text=preview_text,
                   open_new=open_new, ask=ask)
 
 
 @router.get("/rules")
-def rules_page(request: Request, id: int | None = None, new: int = 0):  # noqa: A002 — the page's query
+def rules_page(request: Request, id: int | None = None, new: int = 0, part: int = 0):  # noqa: A002 — the page's query
     p = need(request, "view_rules")
-    return _page(request, p, id, open_new=bool(new) and p.can("edit_rules"))
+    return _page(request, p, id, open_new=bool(new) and p.can("edit_rules"), part=bool(part))
 
 
 @router.get("/rules/new")

@@ -75,6 +75,11 @@ def web(request: Request) -> Web:
     return request.app.state.web
 
 
+# every file whose link carries ?v=: the browser keeps those for a year (app.py)
+VERSIONED = ("style.css", "app.js", "mailbox.css", "mailbox.js", "xterm/terminal.js", "xterm/terminal.css",
+             "xterm/xterm.js", "xterm/xterm.css", "xterm/addon-fit.js")
+
+
 @lru_cache(maxsize=1)
 def static_version() -> str:
     """Short hash of the console's own CSS and script: added to their links, so a new release is never shown
@@ -83,8 +88,7 @@ def static_version() -> str:
     from importlib import resources
 
     h = hashlib.sha256()
-    for name in ("style.css", "app.js", "mailbox.css", "mailbox.js",
-                 "xterm/terminal.js", "xterm/terminal.css", "xterm/xterm.js"):
+    for name in VERSIONED:
         h.update((resources.files("gw.web") / "static" / name).read_bytes())
     return h.hexdigest()[:10]
 

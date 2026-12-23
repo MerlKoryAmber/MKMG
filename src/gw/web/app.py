@@ -123,6 +123,12 @@ def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, 
         )
         if request.url.path not in ("/health",) and not request.url.path.startswith("/static/"):
             resp.headers.setdefault("Cache-Control", "no-store")
+        elif request.url.path.startswith("/static/") and resp.status_code in (200, 304):
+            # kept fonts and styles: without it a page is first drawn in another font and then moves
+            kept = ("max-age=31536000, immutable" if "v" in request.query_params
+                    else "max-age=2592000" if request.url.path.endswith((".ttf", ".jpg", ".png", ".webp"))
+                    else "no-cache")
+            resp.headers.setdefault("Cache-Control", kept)
         return resp
 
     for module in (

@@ -35,6 +35,8 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
+/* the place of the scroll bar is always kept: a longer page does not shift everything to the left */
+html:has(.sidebar):not(:has([data-mailbox])) { scrollbar-gutter: stable; }
 body { font-family: var(--font); font-size: 14px; color: var(--fg); background: var(--bg); }
 a { color: var(--link); }
 .hidden { display: none !important; }
@@ -290,6 +292,8 @@ table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light
 .rule-toolbar { margin-top: 0; }
 .rule-toolbar .field-hint { margin: 0 0 0 8px; }
 .rule-list .table-wrap { margin-top: 0; }
+.rule-note { min-height: 3em; }
+.rule-detail { min-width: 0; scroll-margin-top: calc(var(--topbar-h) + 8px); }
 /* the name column takes the room left and cuts the line of actions with an ellipsis (full text on hover) */
 .rule-order td:nth-child(2) { width: 100%; max-width: 0; }
 .rule-order td:nth-child(3), .rule-order td.order-cell { white-space: nowrap; }
@@ -309,6 +313,8 @@ table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light
 .toast { position: fixed; bottom: 20px; right: 20px; z-index: 1000; padding: 10px 16px; border-radius: 6px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, .35); transition: opacity .4s ease, transform .4s ease; }
 .toast.ok { background: var(--surface); border: 1px solid var(--ok); color: var(--ok); }
+.toast.err { background: var(--surface); border: 1px solid var(--err); color: var(--err); }
+.rule-detail.waiting { opacity: .5; }
 .toast.gone { opacity: 0; transform: translateY(8px); pointer-events: none; }
 .rule-list tr.selected td { background: var(--surface-2); }
 .rule-list tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--ir-accent); }
