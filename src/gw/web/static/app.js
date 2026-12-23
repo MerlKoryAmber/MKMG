@@ -509,6 +509,12 @@
     setTimeout(function () { t.remove(); }, 3600);
     t.addEventListener("click", function () { t.remove(); });
   });
+  // a file is sent back and the page stays: the window closes by itself
+  document.addEventListener("submit", function (ev) {
+    if (!ev.defaultPrevented && ev.target.matches("[data-close-on-send]")) {
+      setTimeout(function () { closeDialog(ev.target.closest(".modal-overlay")); ev.target.reset(); }, 0);
+    }
+  });
   // a button with data-open="<name>" opens the window data-dialog="<name>"
   document.addEventListener("click", function (ev) {
     var b = ev.target.closest("[data-open]");

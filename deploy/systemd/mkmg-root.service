@@ -1,12 +1,15 @@
 [Unit]
 Description=MK MG root tasks requested by the console (apply configuration, queue, restarts; ADR-0013)
 After=postgresql.service
+# no limit: a page may ask several times in a row, and a unit that hit it would stop mkmg-root.path for good.
+# A request that breaks is answered and removed (rootreq.run_all), so it cannot start this again and again.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
 EnvironmentFile=/etc/mkmg/mkmg.env
 ExecStart=/opt/mkmg/current/venv/bin/mkmg root run-requests
-# a backup before an import from the other gateway may take hours with a full quarantine; every other command has 10 minutes
+# every command has 10 minutes; a request may be several commands, a run several requests
 TimeoutStartSec=4h
 # a killed update of the spam rules (ADR-0022): the rules before it come back at once
 ExecStopPost=-/opt/mkmg/current/venv/bin/mkmg spamrules recover

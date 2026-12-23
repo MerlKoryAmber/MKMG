@@ -31,11 +31,12 @@
 | `terminal.py`, `web/pages_terminal.py`, `web/static/xterm/` | консоль сервера (ADR-0030): root-сторона (`/bin/login` в псевдотерминале на локальном сокете), WebSocket с билетом и проверкой Origin; xterm.js (байт в байт, MIT) |
 | `cli_console.py` | `mkmg users list/add/passwd/set/delete`, `mkmg console` (HTTPS), `mkmg root run-requests` |
 | `rules/edit.py`, `rules/userlists.py` | правка правил и групп из веба (версии, аудит, переименование переносится в правила), правило со страницы целиком `draft`/`widening`/`save_draft` (ADR-0028), порядок правил `ordered`/`reorder` (порядок консоли → приоритеты, аудит `rule.order`); личные списки welcome −100 / block +100 (только входящие, только этот получатель) |
-| `backup.py` | бэкап: pg_dump + архивы данных и ключей, MANIFEST с sha256, проверка, чистка (ADR-0016) |
+| `backup.py`, `backup_db.py`, `backup_root.py` | копии правил, настроек и ключей (ADR-0038): формат, шифрование и папка; база (`restore`, `write=False` — проба); сторона root: создание, восстановление, файлы для консоли |
+| `web/pages_backup.py`, `templates/backup*.html` | Конфигурация → Резервные копии |
 | `metrics.py` | метрики очереди и исходов в формате Prometheus |
 | `doctor.py` | проверка владельцев и прав секретов |
 | `admin_mail.py`, `cli_report.py` | письма администратору (ADR-0027): `mkmg report daily [--show]`, `mkmg report backup --result ok/error`; отметки `report-day`, `last-backup.json` в каталоге данных |
-| `cli_ops.py` | `mkmg backup run/check`, `mkmg metrics`, `mkmg doctor`, `mkmg rejects collect` (ADR-0020) |
+| `cli_ops.py` | `mkmg backup run/check/index/restore/db`, `mkmg metrics`, `mkmg doctor`, `mkmg rejects collect` (ADR-0020) |
 | `model/labels.py` | метки из действий людей над спам-карантином (ADR-0015) |
 | `model/features.py` | признаки из вердиктов, без текста письма |
 | `model/logistic.py` | логистическая регрессия на чистом Python, отчёт на отложенной выборке по времени |
@@ -111,7 +112,7 @@
 
 Правила и карантин (3–4): `rules.ndr_on_block` off, `rules.dangerous_extensions`, `rules.timezone` Europe/Moscow, `quarantine.virus_retention_days` 7, `quarantine.daily_report` on, `quarantine.public_url` (пусто), `quarantine.report_from`, `notify.language` en.
 
-Укрепление (8): `mime.max_parts` 500, `mime.max_depth` 20, `filter.time_limit_seconds` 300, `filter.processes` 4, `backup.dir` /var/backups/mkmg, `backup.keep_days` 14, `queue.alert_deferred` 100.
+Укрепление (8): `mime.max_parts` 500, `mime.max_depth` 20, `filter.time_limit_seconds` 300, `filter.processes` 4, `backup.dir` /var/backups/mkmg, `backup.keep_days` 14, `backup.schedule` on, `backup.hour` 3, `queue.alert_deferred` 100.
 
 Модель (7, ADR-0018): `model.shadow` off, `model.influence` off, `model.train_schedule` off/daily, `model.min_labels` 50, `model.auto_apply` off, `model.auto_apply_max_fp_percent` 1, `model.path` /var/lib/mkmg/model/model.json (рядом candidate/model.prev/last_train). Обучение: `learn.enabled` off, `learn.port` 2525, `learn.ham_enabled` off, `learn.ham_port` 2527, `learn.networks` (+ `.comments`), `learn.senders` (+ `.comments`), `learn.senders_per_day` 20.
 

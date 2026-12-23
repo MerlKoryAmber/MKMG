@@ -271,6 +271,7 @@ systemctl enable --now mkmg-quarantine.timer >/dev/null 2>&1
 systemctl enable --now mkmg-backup.timer mkmg-metrics.timer mkmg-rejects.timer mkmg-report.timer mkmg-spamrules.timer >/dev/null 2>&1
 systemctl enable mkmg-spamrules-recover.service mkmg-net-recover.service >/dev/null 2>&1
 systemctl enable --now mkmg-root.path mkmg-net.path >/dev/null 2>&1
+"$PREFIX/current/venv/bin/mkmg" backup index || true  # the list the console shows
 systemctl enable --now mkmg-terminal.socket mkmg-preview.socket >/dev/null 2>&1
 
 # --- health; roll the symlink back if the new release does not come up --------------------------

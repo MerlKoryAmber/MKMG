@@ -39,6 +39,7 @@ ORIG_KAM=$(setting kam.mode); ORIG_KAM_SCORES=$(setting kam.scores); ORIG_KAM_T=
 ORIG_DMARC=$(setting dmarc.check); ORIG_SPF_ACT=$(setting spf.fail_action)
 ORIG_MODEL_SHADOW=$(setting model.shadow); ORIG_MODEL_PATH=$(setting model.path)
 ORIG_ADMIN=$(setting notify.admin_address); ORIG_HOUR=$(setting notify.report_hour); ORIG_BK_MAIL=$(setting notify.backup)
+ORIG_RETENTION=$(setting quarantine.retention_days)
 ORIG_DAILY=$(setting notify.daily_report); STATE_BAK=$(mktemp -d /root/claude-verify-state.XXXXXX)
 cp -p /var/lib/mkmg/report-day /var/lib/mkmg/last-backup.json "$STATE_BAK/" 2>/dev/null  # with owner and mode
 ORIG_TERM=$(setting terminal.enabled); ORIG_LEARN=$(setting learn.enabled); ORIG_LEARN_NETS=$(setting learn.networks); LEARN_PORT=$(setting learn.port)
@@ -132,6 +133,13 @@ cleanup() {
     [[ "$(setting notify.admin_address)" == "$ORIG_ADMIN" && "$(setting notify.report_hour)" == "$ORIG_HOUR" \
        && "$(setting notify.backup)" == "$ORIG_BK_MAIL" && "$(setting notify.daily_report)" == "$ORIG_DAILY" ]] \
       || problems+=("notify.admin_address / report_hour / backup / daily_report are not as before the run")
+    $MKMG settings set quarantine.retention_days "$ORIG_RETENTION" --actor claude-verify >/dev/null 2>&1
+    [[ "$(setting quarantine.retention_days)" == "$ORIG_RETENTION" ]] || problems+=("quarantine.retention_days is not $ORIG_RETENTION")
+    rm -f /etc/mkmg/dkim/claude-verify-bk.key "$RULES_BAK.mkmg"
+    if [[ -e "$RULES_BAK.bkn" ]]; then  # the section of the backups was cut short: its copies hold our accounts
+      for n in $(bk_ours); do rm -f "$BKDIR/$n"; done
+      $MKMG backup index >/dev/null 2>&1; rm -f "$RULES_BAK.bkn" "$RULES_BAK.bk0"
+    fi
     $MKMG settings set spf.fail_action "$ORIG_SPF_ACT" --actor claude-verify >/dev/null 2>&1
     $MKMG settings set dmarc.check "$ORIG_DMARC" --actor claude-verify >/dev/null 2>&1
     [[ "$(setting spf.fail_action)" == "$ORIG_SPF_ACT" && "$(setting dmarc.check)" == "$ORIG_DMARC" ]] \
@@ -170,6 +178,7 @@ cleanup() {
   else
     problems+=("postgresql does not answer: start it, then: mkmg settings set ad.servers '$ORIG_AD_SERVERS'")
   fi
+  systemctl start mkmg-backup.timer; systemctl is-active --quiet mkmg-backup.timer || problems+=("mkmg-backup.timer does not run")
   grep -rl -- "$NONCE" "$SINK" 2>/dev/null | xargs -r rm -f
   rm -f /etc/mkmg/dkim/claude-verify.key "$RULES_BAK.s6" "$RULES_BAK.ra" "$RULES_BAK.eml" "$RULES_BAK.tgz" "$RULES_BAK.cjg" /var/lib/mkmg/model/claude-verify.json
   [[ ${#problems[@]} -eq 0 ]] && rm -f "$RULES_BAK"
@@ -1055,8 +1064,9 @@ PGN=$(sqlv "select count(*) from user_lists where owner like :'nonce';")
 r = [r for r in yaml.safe_load(sys.stdin)["rules"] if r["name"] == sys.argv[1]]
 sys.exit(not (len(r) == 1 and r[0]["enabled"] is False))' "$PG-rule" \
   && ok "imported after our own backup: the rule is off, 1 list entry; sections without a tick are untouched" || bad "the other gateway import: state $st, list $PGN"
-PGD=$(grep -l '"kind": "backup"' /var/lib/mkmg/requests-done/*.json 2>/dev/null | tail -1); PGD=$(sed -n 's/.*backup OK: \([^ ]*\).*/\1/p' "${PGD:-/dev/null}")
-[[ -n "$PGD" && -s "$PGD/db.dump" ]] && $MKMG backup check "$PGD" >/dev/null && ok "the backup before the import is good: $PGD" || bad "backup before the import: '$PGD'"
+PGD=$(grep -l '"kind": "backup", "actor": "web:claude-verify-admin"' /var/lib/mkmg/requests-done/*.json 2>/dev/null | tail -1); PGD=$(sed -n 's/.*backup OK: \([^ ]*\).*/\1/p' "${PGD:-/dev/null}")
+[[ "$PGD" == *.tgz && -s "$PGD" ]] && $MKMG backup check "$PGD" >/dev/null && ok "the backup before the import is good: $PGD" || bad "backup before the import: '$PGD'"
+[[ "$PGD" == *.tgz && -f "$PGD" && $(stat -c %Y "$PGD") -ge $START_EPOCH ]] && rm -f "$PGD" && $MKMG backup index >/dev/null  # it holds our test accounts
 $MKMG rules export | /opt/mkmg/current/venv/bin/python -I -c 'import sys, yaml
 d = yaml.safe_load(sys.stdin)
 for r in d["rules"]:
@@ -1069,6 +1079,56 @@ f1=$(sink_file "$PG-s-not"); f2=$(sink_file "$PG-s-yes")
   && ok "\"none of\": the rule acts on every sender but those in the group" || bad "none of: $r1 / $r2, '$f1' '$f2'"
 $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null; [[ "$($MKMG rules export)" == "$PGB" ]] && ok "rules restored after the the other gateway import" || bad "rules restore after the the other gateway import"
 rm -f "$CJG" "$PGF"
+
+echo "== ADR-0038: backup and restore through the console"
+BKJ=$(mktemp); BKU="$CB/config/backup"; BKF="$RULES_BAK.mkmg"; BKDIR=$(setting backup.dir); BKKEY=/etc/mkmg/dkim/claude-verify-bk.key; BKP="claude-$CPW"
+bk_state() { { runuser -u mkmg -- $MKMG backup db export; sha256sum /etc/mkmg/ad.secret /etc/mkmg/dkim/*.key /etc/mkmg/tls/* /var/lib/mkmg/tls/* 2>/dev/null; } | sha256sum | cut -c1-16; }
+bk_names() { python3 -I -c 'import json; print(*[b["name"] for b in json.load(open("/var/lib/mkmg/backups.json"))["backups"]], sep="\n")'; }
+bk_ours() {  # only names this run got itself: the one it made and the state before its restore
+  { cat "$RULES_BAK.bkn"; [[ -n "${task:-}" ]] && grep -oE 'before it: mkmg-[0-9]{8}-[0-9]{6}[.]tgz' "/var/lib/mkmg/requests-done/$task.json" 2>/dev/null; } \
+    | grep -oE 'mkmg-[0-9]{8}-[0-9]{6}[.]tgz' | sort -u
+}
+bk_post() { local what=$1; shift; curl -sk -b "$BKJ" --data-urlencode "csrf=$BKT" "$@" "$BKU$what"; }
+c_login "$BKJ" claude-verify-admin "$CPW" >/dev/null; BKT=$(csrf_of "$BKJ" /config/backup)
+(umask 077; echo "claude-verify $NONCE" > "$BKKEY"); chown root:mkmg "$BKKEY"; chmod 640 "$BKKEY"
+systemctl stop mkmg-backup.timer  # a scheduled copy must not look like one of ours
+task=""; : > "$RULES_BAK.bkn"; $MKMG backup index >/dev/null; bk_names | sort > "$RULES_BAK.bk0"
+bk_post /create -o /dev/null
+BKN=$(bk_names | sort | comm -13 "$RULES_BAK.bk0" -); [[ $(grep -c . <<<"$BKN") -eq 1 ]] && echo "$BKN" > "$RULES_BAK.bkn" || BKN=none
+[[ "$BKN" == mkmg-*.tgz && "$(stat -c '%a %U' "$BKDIR/$BKN")" == "600 root" ]] && $MKMG backup check "$BKDIR/$BKN" >/dev/null \
+  && ok "backup made from the console: $BKN, 600 root" || bad "backup from the console: '$BKN'"
+runuser -u mkmg -- test -r /var/lib/mkmg/backups.json && [[ -s "$BKDIR/$BKN" ]] && ! runuser -u mkmg -- test -r "$BKDIR/$BKN" \
+  && ok "the console reads the list, but not the backup itself" || bad "the backup is readable by the console, or the list is not"
+BK0=$(bk_state)
+$MKMG settings set quarantine.retention_days 77 --actor claude-verify >/dev/null; rm -f "$BKKEY"
+sqlv "insert into user_lists (owner, kind, pattern, created_by, created_at) values (:'a', 'block', 'claude.example', 'claude-verify', now());" "$NONCE@example.org" >/dev/null
+$MKMG rules export | /opt/mkmg/current/venv/bin/python -I -c 'import sys, yaml
+d = yaml.safe_load(sys.stdin); d["rules"].pop()
+yaml.safe_dump(d, sys.stdout, allow_unicode=True, sort_keys=False)' > "$RULES_BAK.ra"
+$MKMG rules import "$RULES_BAK.ra" --apply --actor claude-verify >/dev/null
+BK1=$(bk_state); page=$(curl -sk -b "$BKJ" "$BKU/open?name=$BKN")
+[[ "$BK0" != "$BK1" && "$(bk_state)" == "$BK1" ]] && grep -q 'DKIM key: claude-verify-bk' <<<"$page" && grep -q '77 days' <<<"$page" \
+  && ok "the page shows what a restore would change; nothing changed" || bad "preview of a restore ($BK0 / $BK1)"
+loc=$(bk_post /restore -o /dev/null -w '%{redirect_url}' -d "name=$BKN" -d 'part[]=rules' -d 'part[]=config'); task=${loc##*id=}
+for _ in $(seq 1 120); do st=$(curl -sk -b "$BKJ" "$BKU/state?id=$task"); [[ "$st" == *done* ]] && break; sleep 1; done
+[[ "$(bk_state)" == "$BK0" && "$(stat -c '%a %U:%G' "$BKKEY")" == "640 root:mkmg" ]] && grep -q 'The backup is restored.' <<<"$(curl -sk -b "$BKJ" "$BKU/task?id=$task")" \
+  && ok "restored: rules, lists, settings, accounts and keys are as in the backup ($BK0), the administrator stays signed in" \
+  || bad "restore: $(bk_state) instead of $BK0, $st, $(tail -c 300 "/var/lib/mkmg/requests-done/$task.json")"
+r=$(smtp "$PORT_IN" "$NONCE-bk@example.org" "$RCPT" "$NONCE-bk"); [[ "$r" == "250 250" && -n "$(sink_file "$NONCE-bk")" ]] \
+  && ok "mail goes through after the restore" || bad "mail after the restore: $r"
+bk_post /download -o "$BKF" -d "name=$BKN" --data-urlencode "password=$BKP" --data-urlencode "again=$BKP"
+head -c 11 "$BKF" | grep -q MKMGBACKUP1 && ! grep -aq 'db.json' "$BKF" && ok "downloaded encrypted: $(stat -c %s "$BKF") B" || bad "download of a backup"
+bk_post /delete -o /dev/null -d "name=$BKN"; gone=$([[ -e "$BKDIR/$BKN" ]] || echo yes)
+curl -sk -b "$BKJ" -o /dev/null -F "csrf=$BKT" -F "password=$BKP" -F "file=@$BKF" "$BKU/upload"
+[[ "$gone" == yes ]] && $MKMG backup check "$BKDIR/$BKN" >/dev/null && [[ -z "$(ls -A /var/lib/mkmg/backup-io)" ]] \
+  && ! grep -rqF -- "$BKP" /var/lib/mkmg/requests /var/lib/mkmg/requests-done \
+  && ok "deleted, uploaded again and good; no password and no file left behind" || bad "upload of a backup (gone '$gone')"
+for n in $(bk_ours); do bk_post /delete -o /dev/null -d "name=$n"; done
+[[ "$(bk_names | sort)" == "$(cat "$RULES_BAK.bk0")" ]] && ok "backups of this section deleted" || bad "backups left: $(bk_names | tr '\n' ' ')"
+rm -f "$BKKEY" "$BKJ" "$BKF" "$RULES_BAK.bk0" "$RULES_BAK.bkn"; systemctl start mkmg-backup.timer
+[[ "$($MKMG rules export)" == "$(cat "$RULES_BAK")" ]] || $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null
+n=$(systemctl list-timers mkmg-backup.timer --no-legend | wc -l); [[ "$n" == 1 && "$(systemctl show -p NextElapseUSecRealtime --value mkmg-backup.timer)" == *":07:"* ]] \
+  && ok "the backup timer runs every hour, the setting chooses which one" || bad "backup timer: $(systemctl list-timers mkmg-backup.timer --no-legend)"
 
 echo "== ADR-0022: KAM rules in a second SpamAssassin: shadow, own score, influence, failure, updates"
 KM="$NONCE-km"
@@ -1432,8 +1492,8 @@ systemctl start mkmg-metrics.service && grep -q '^mkmg_postfix_queue_up 1$' /var
 systemctl is-enabled --quiet mkmg-backup.timer && systemctl is-enabled --quiet mkmg-metrics.timer \
   && ok "backup and metrics timers enabled" || bad "timers not enabled"
 BK=$(mktemp -d /root/claude-verify-backup.XXXXXX)
-out=$($MKMG backup run --dir "$BK" --keep-days 1 2>&1) && b=$(ls -d "$BK"/mkmg-* | head -1) \
-  && $MKMG backup check "$b" >/dev/null && [[ "$(stat -c %a "$BK")" == "700" && "$(stat -c %a "$b/db.dump")" == "600" ]] \
+out=$($MKMG backup run --dir "$BK" --keep-days 1 2>&1) && b=$(ls "$BK"/mkmg-*.tgz | head -1) \
+  && $MKMG backup check "$b" >/dev/null && [[ "$(stat -c %a "$BK")" == "700" && "$(stat -c %a "$b")" == "600" ]] \
   && ok "backup written and checked (700/600): $(cut -c1-90 <<<"$out")" || bad "backup: $out"
 rm -rf "$BK"
 # ADR-0027: mail to the administrator (the sink takes it)

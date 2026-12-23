@@ -256,8 +256,12 @@ def test_the_backup_that_did_not_run(s, host, tmp_path):
     assert problems(s, host) == ["The last backup failed (22.12.2026 06:05)"]
     admin_mail.note_backup(data, True, NOW - timedelta(hours=26, minutes=1))
     assert problems(s, host) == ["No successful backup for more than a day, the last one: 21.12.2026 05:04"]
+    admin_mail.note_backup(data, True, NOW + timedelta(days=400))  # the clock was wrong once
+    assert problems(s, host)[0].startswith("No successful backup for more than a day")
     (tmp_path / admin_mail.BACKUP_FILE).write_text("[]")
     assert problems(s, host)[0].endswith("the last one: —")
+    s.set("backup.schedule", "off", "test")
+    assert problems(s, host) == []
 
 
 def test_a_disk_that_cannot_be_read(s, host, monkeypatch, tmp_path):
@@ -326,8 +330,8 @@ def test_text_from_outside_cannot_add_a_header(s, host):
     assert host.mail()["Bcc"] is None
 
 
-def test_the_root_job_tells_the_administrator_and_keeps_its_own_result(monkeypatch, capsys):
-    from gw import backup
+def test_the_root_job_tells_the_administrator_and_keeps_its_own_result(monkeypatch, capsys, tmp_path):
+    from gw import backup_root
 
     calls = []
 
@@ -338,18 +342,20 @@ def test_the_root_job_tells_the_administrator_and_keeps_its_own_result(monkeypat
     def broken(*_a):
         raise RuntimeError("claude-disk-full")
 
+    path = tmp_path / "p"
+    path.write_bytes(b"x")
+    cfg = argparse.Namespace(data_dir=str(tmp_path), ad_secret_file="")
     monkeypatch.setattr("gw.cli_mail._is_root", lambda: True)
     monkeypatch.setattr(cli_ops.subprocess, "run", run)
-    args = argparse.Namespace(dir="x", keep_days=1)
-    monkeypatch.setattr(backup, "run_backup", broken)
-    assert cli_ops.cmd_backup_run(None, args) == 1
+    args = argparse.Namespace(dir="x", keep_days=1, scheduled=False)
+    monkeypatch.setattr(backup_root.Backups, "make", broken)
+    assert cli_ops.cmd_backup_run(cfg, args) == 1
     assert calls == [("error", b"claude-disk-full")]
-    monkeypatch.setattr(backup, "run_backup",
-                        lambda *_a: argparse.Namespace(path="p", files={}, removed=[]))
-    assert cli_ops.cmd_backup_run(None, args) == 0  # the mail failed, the backup did not
+    monkeypatch.setattr(backup_root.Backups, "make", lambda *_a: (path, []))
+    assert cli_ops.cmd_backup_run(cfg, args) == 0  # the mail failed, the backup did not
     assert calls[1][0] == "ok" and "backup OK" in capsys.readouterr().out
-    monkeypatch.setattr(cli_ops, "_setting_as_service_user", broken)  # the database is down
-    assert cli_ops.cmd_backup_run(None, argparse.Namespace(dir=None, keep_days=None)) == 1
+    monkeypatch.setattr(backup_root.Service, "setting", broken)  # the database is down
+    assert cli_ops.cmd_backup_run(cfg, argparse.Namespace(dir=None, keep_days=None, scheduled=True)) == 1
     assert calls[2][0] == "error"
 
 

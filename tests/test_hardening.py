@@ -8,12 +8,11 @@ import subprocess
 import sys
 import types
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from sqlalchemy import select
 
-from gw import backup, metrics
+from gw import metrics
 from gw.db.models import Message
 from gw.mail import checks, postfix, scanners
 from gw.mail import filter as mfilter
@@ -134,67 +133,6 @@ def test_postfix_gets_the_time_limit_and_process_count(session):
     assert len(filters) == 2 and all(line.split()[6] == "7" for line in filters)
 
 
-# --- backup ---------------------------------------------------------------------------------------------------
-class FakePg:
-    def __init__(self, fail_dump=False, list_out=b"; TABLE DATA public messages\n"):
-        self.fail_dump, self.list_out, self.calls = fail_dump, list_out, []
-
-    def __call__(self, cmd, **kw):
-        self.calls.append(cmd)
-        if "pg_dump" in cmd:
-            if self.fail_dump:
-                return subprocess.CompletedProcess(cmd, 1, stderr=b"connection refused")
-            kw["stdout"].write(b"PGDMP-claude")
-            return subprocess.CompletedProcess(cmd, 0, stderr=b"")
-        return subprocess.CompletedProcess(cmd, 0, stdout=self.list_out)
-
-
-@pytest.fixture()
-def data(tmp_path):
-    d = tmp_path / "data"
-    (d / "quarantine").mkdir(parents=True)
-    (d / "quarantine" / "a.enc").write_bytes(b"x" * 10)
-    (d / "metrics").mkdir()
-    (d / "metrics" / "mkmg.prom").write_text("skip me")
-    e = tmp_path / "etc"
-    e.mkdir()
-    (e / "mail.key").write_bytes(b"k")
-    return {"data.tar.gz": str(d), "etc.tar.gz": str(e)}
-
-
-def test_backup_writes_checks_and_prunes(tmp_path, data):
-    root = tmp_path / "bk"
-    now = datetime(2026, 12, 20, 3, 30, tzinfo=UTC)
-    old = root / "mkmg-20261201-033000"
-    old.mkdir(parents=True)
-    keep = root / "mkmg-20261215-033000"
-    keep.mkdir()
-    (root / "notes").mkdir()  # not ours: never touched
-    res = backup.run_backup(root, 14, FakePg(), now=now, sources=data)
-    assert res.path.name == "mkmg-20261220-033000" and res.removed == ["mkmg-20261201-033000"]
-    assert keep.exists() and (root / "notes").exists() and not old.exists()
-    manifest = json.loads((res.path / "MANIFEST.json").read_text())
-    assert manifest["files"]["data.tar.gz"]["entries"] == 1  # metrics skipped
-    assert manifest["files"]["etc.tar.gz"]["entries"] == 1
-    backup.check(res.path, FakePg())
-    (res.path / "etc.tar.gz").write_bytes(b"tampered")
-    with pytest.raises(RuntimeError, match="sha256"):
-        backup.check(res.path, FakePg())
-
-
-def test_failed_backup_keeps_the_old_ones_and_leaves_no_partial(tmp_path, data):
-    root = tmp_path / "bk"
-    old = root / "mkmg-20261101-033000"
-    old.mkdir(parents=True)
-    now = datetime(2026, 12, 20, tzinfo=UTC)
-    with pytest.raises(RuntimeError, match="pg_dump"):
-        backup.run_backup(root, 1, FakePg(fail_dump=True), now=now, sources=data)
-    assert old.exists() and [p.name for p in root.iterdir()] == [old.name]
-    with pytest.raises(RuntimeError, match="table data"):
-        backup.run_backup(root, 1, FakePg(list_out=b""), now=now, sources=data)
-    assert old.exists() and [p.name for p in root.iterdir()] == [old.name]
-
-
 # --- metrics --------------------------------------------------------------------------------------------------
 def _postqueue(items):
     out = b"".join(json.dumps(i).encode() + b"\n" for i in items)
@@ -255,14 +193,6 @@ def test_doctor_reports_loose_modes(tmp_path):
     )
 
 
-def test_old_backup_names_only(tmp_path):
-    root = tmp_path
-    (root / "mkmg-2026").mkdir()
-    (root / "mkmg-20200101-000000").mkdir()
-    removed = backup.prune(root, 1, datetime(2026, 12, 20, tzinfo=UTC) + timedelta(0), Path("/none"))
-    assert removed == ["mkmg-20200101-000000"] and (root / "mkmg-2026").exists()
-
-
 def test_dashboard_warns_on_deferred_queue(engine, starter, vault, tmp_path, monkeypatch):
     import console_support
     from console_support import add_users, login, make_client
@@ -289,16 +219,6 @@ def test_parser_recursion_is_broken_mime_not_a_retry_loop(monkeypatch):
     monkeypatch.setattr(scanners.safe_mime, "parse", deep)
     r = scanners.mime(b"Subject: s\n\nx\n")
     assert r.result == "broken" and r.detail.startswith("TooDeep")
-
-
-def test_missing_source_fails_backup_and_keeps_old(tmp_path, data):
-    root = tmp_path / "bk"
-    old = root / "mkmg-20201101-033000"
-    old.mkdir(parents=True)
-    gone = {**data, "data.tar.gz": str(tmp_path / "no-such-folder")}
-    with pytest.raises(RuntimeError, match="missing"):
-        backup.run_backup(root, 1, FakePg(), now=datetime(2026, 12, 20, tzinfo=UTC), sources=gone)
-    assert [p.name for p in root.iterdir()] == [old.name]
 
 
 def test_alarm_inside_a_hand_over_waits_until_it_is_recorded():

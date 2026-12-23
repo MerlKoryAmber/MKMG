@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "macros.html" import tabs as tabbar with context %}
+{% block content %}
+{{ tabbar(tabs, tab) }}
+{% if state == "wait" %}
+<form class="card" role="status" data-wait-for="/config/backup/state?id={{ task }}">
+  <h2>{{ _("The backup is being restored.") }}</h2>
+  <p>{{ _("This takes up to a minute; the page goes on by itself.") }}</p>
+  <p class="field-hint">{{ _("If the certificate of the console changes, the browser may ask about it: then reload this page.") }}</p>
+</form>
+{% else %}
+<div class="card">
+  <h2>{% if state == "failed" %}{{ _("Nothing was restored.") }}{% else %}{{ _("The backup is restored.") }}{% endif %}</h2>
+  {% if state == "partly" %}<p class="flash warn">{{ _("The services did not take the new configuration. Correct it, or restore the state before.") }}</p><pre class="mono">{{ detail }}</pre>{% endif %}
+  {% if safety %}<p>{{ _("The state before it is in the list too:") }} <a class="mono" href="/config/backup/open?name={{ safety|urlencode }}">{{ safety }}</a></p>{% endif %}
+  <div class="actions"><a class="btn" href="/config/backup">{{ _("All backups") }}</a></div>
+</div>
+{% endif %}
+{% endblock %}

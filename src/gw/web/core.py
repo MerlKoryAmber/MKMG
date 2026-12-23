@@ -33,6 +33,8 @@ FLASH = {
     "added_unknown": "Added. This mailbox is not in the list from Active Directory: check the address.",
     "requested": "Request sent. The result appears under Administration → Tasks.",
     "imported": "Rules imported.",
+    "backup_made": "The backup is made.",
+    "backup_uploaded": "The backup is in the list.",
     "added": "Added.",
     "marked": "The mark is saved. Only the learning model uses it.",
     "unmarked": "The mark is removed.",

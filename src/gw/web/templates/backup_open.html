@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field, confirm_button, tabs as tabbar with context %}
+{% block content %}
+{{ tabbar(tabs, tab) }}
+<p class="muted"><a href="/config/backup">{{ _("All backups") }}</a> · {{ _("Backup of") }} {{ when(backup.created_at) }} · {{ _("Version") }} {{ backup.version }}</p>
+<form method="post" action="/config/backup/restore" autocomplete="off">
+{{ csrf_field() }}<input type="hidden" name="name" value="{{ backup.name }}">
+{% for s in parts %}
+<div class="card">
+  <h2><label class="check-row"><input type="checkbox" name="part[]" value="{{ s.id }}"{% if s.ticked and not s.error %} checked{% endif %}{% if s.error %} disabled{% endif %}> {{ s.title }}{% if not s.error %} <span class="badge{% if not s.changes %} ok{% endif %}">{% if s.changes %}{{ _("changes: %(num)d", num=s.changes) }}{% else %}{{ _("already the same") }}{% endif %}</span>{% endif %}</label></h2>
+  <p class="field-hint">{{ s.hint }}</p>
+  {% if s.error %}<p class="flash err">{{ _("This part cannot be restored:") }} {{ s.error }}</p>
+  {% elif s.changes %}
+  {% for w in s.warn %}<p class="flash warn">{{ w }}</p>{% endfor %}
+  <div class="table-wrap"><table class="grid">
+    <thead><tr><th></th><th>{{ _("Will come back") }}</th><th>{{ _("Will change") }}</th><th>{{ _("Will be removed") }}</th></tr></thead>
+    <tbody>{% for title, added, changed, removed in s.counts %}<tr><td>{{ title }}</td><td>{{ added }}</td><td>{{ changed }}</td><td>{{ removed }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% if s.files %}<p>{{ _("Keys and passwords that differ:") }} {{ s.files|join("; ") }}.</p>{% endif %}
+  {% if s.settings %}
+  <div class="table-wrap picks-wrap"><table class="grid">
+    <thead><tr><th>{{ _("Setting") }}</th><th>{{ _("Now") }}</th><th>{{ _("Will be") }}</th></tr></thead>
+    <tbody>{% for title, now, new in s.settings %}<tr><td>{{ title }}</td><td>{{ now }}</td><td><strong>{{ new }}</strong></td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  {% endif %}
+</div>
+{% endfor %}
+<div class="actions">
+  {{ confirm_button(_("Restore"), _("The ticked parts will be replaced by those of the backup. Continue?")) }}
+  <a class="btn ghost" href="/config/backup">{{ _("Cancel") }}</a>
+  <span class="field-hint">{{ _("A backup of the present state is made first. Mail is received all the time.") }}</span>
+</div>
+</form>
+{% endblock %}

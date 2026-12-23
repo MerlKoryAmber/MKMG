@@ -162,8 +162,7 @@ MAIL_DEFS = [
         key="tracking.subject_days",
         label="Keep subjects for",
         hint="Then the subject is erased once a day; the record of the message stays. Also applies to "
-             "messages that have left the quarantine. Backups keep subjects until the backup itself is "
-             "deleted.",
+             "messages that have left the quarantine.",
         type=int, default=30, unit="days", min=1, max=365,
     ),
     SettingDef(

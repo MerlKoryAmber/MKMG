@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from console_support import add_users, csrf, login, make_client
-from gw import cli_mail, cli_ops, cli_spamrules
+from gw import backup_root, cli_mail, cli_spamrules
 from gw.db.models import Message, Verdict
 from gw.mail import checks, kam, sa_rules, services_conf
 from gw.mail.dispatch import _verdicts
@@ -432,8 +432,8 @@ def host(store, monkeypatch):
     monkeypatch.setattr(cli_mail, "_render_checks", files)
     monkeypatch.setattr(services_conf, "apply", apply)
     monkeypatch.setattr(sa_rules, "Store", lambda: store)
-    monkeypatch.setattr(cli_ops, "_setting_as_service_user",
-                        lambda k: {"kam.mode": h.mode, "spamrules.auto_update": h.auto}[k])
+    monkeypatch.setattr(backup_root.Service, "setting",
+                        lambda _s, k: {"kam.mode": h.mode, "spamrules.auto_update": h.auto}[k])
     h.auto = "on"
     h.update = lambda auto=False: cli_spamrules.cmd_update(None, argparse.Namespace(auto=auto))
     return h

@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field, confirm_button, file_pick, tabs as tabbar with context %}
+{% from "settings_macros.html" import props with context %}
+{% block content %}
+{{ tabbar(tabs, tab) }}
+<p class="muted">{{ _("A backup has the rules, objects, personal lists, settings, console accounts, keys and certificates. Mail in the quarantine, the journal and the statistics are not in it: they are covered by the backup of the virtual machine.") }}</p>
+{% if editable %}
+<div class="grid-toolbar">
+  <form method="post" action="/config/backup/create">{{ csrf_field() }}<button type="submit">{{ _("Backup now") }}</button></form>
+  <button type="button" class="ghost" data-open="backup-upload">{{ _("Upload a file") }}</button>
+</div>
+{% endif %}
+<div class="table-wrap"><table class="grid">
+  <thead><tr><th>{{ _("Made") }}</th><th>{{ _("File") }}</th><th>{{ _("Size") }}</th><th>{{ _("Version") }}</th>{% if editable %}<th></th>{% endif %}</tr></thead>
+  <tbody>
+  {% for b in backups %}
+  <tr{% if editable and not b.problem %} class="row-link"{% endif %}>
+    <td>{% if editable and not b.problem %}<a class="row-open" href="/config/backup/open?name={{ b.name|urlencode }}">{{ when(b.created_at) }}</a>{% else %}{{ when(b.created_at) }}{% endif %}</td>
+    <td class="mono">{{ b.name }}{% if b.problem %} <span class="badge err">{{ b.problem }}</span>{% endif %}</td>
+    <td>{{ [(b.size / 1024)|round|int, 1]|max }} {{ _("KB") }}</td>
+    <td>{{ b.version or "—" }}</td>
+    {% if editable %}<td class="row-actions"><form method="post" action="/config/backup/delete" class="actions">{{ csrf_field() }}<input type="hidden" name="name" value="{{ b.name }}">
+      {% if not b.problem %}<button type="button" class="ghost small" data-open="download-{{ loop.index }}">{{ _("Download") }}</button>{% endif %}
+      {{ confirm_button(_("Delete"), _("The backup will be deleted for good. Continue?"), cls="ghost small") }}</form></td>{% endif %}
+  </tr>
+  {% else %}
+  <tr><td colspan="5" class="muted">{{ _("No backups yet.") }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% if editable %}<p class="field-hint">{{ _("Click a backup to see what a restore would change. Nothing changes until you confirm.") }}</p>{% endif %}
+<h2 class="spaced">{{ _("Schedule and storage") }}</h2>
+{{ props(fields, editable, "/config/backup") }}
+{% if editable %}
+{% for b in backups if not b.problem %}
+<div class="modal-overlay hidden" data-dialog="download-{{ loop.index }}" role="dialog" aria-modal="true" aria-label="{{ _("Download") }}">
+  <form method="post" action="/config/backup/download" class="modal-card" data-close-on-send autocomplete="off">
+    {{ csrf_field() }}<input type="hidden" name="name" value="{{ b.name }}">
+    <div class="modal-title">{{ _("Download") }}: {{ when(b.created_at) }}</div>
+    <p>{{ _("The file holds keys and passwords, so it is encrypted. Choose a password for it: without the password nobody can open the file, you neither.") }}</p>
+    <div class="field"><label for="dl-{{ loop.index }}">{{ _("Password of the file") }}</label>
+      <input id="dl-{{ loop.index }}" type="password" name="password" minlength="{{ min_password }}" maxlength="256" autocomplete="new-password" required>
+      <div class="field-hint">{{ _("At least %(num)d characters.", num=min_password) }}</div></div>
+    <div class="field"><label for="dl2-{{ loop.index }}">{{ _("Once more") }}</label>
+      <input id="dl2-{{ loop.index }}" type="password" name="again" minlength="{{ min_password }}" maxlength="256" autocomplete="new-password" required></div>
+    <div class="modal-actions"><button type="button" class="ghost" data-dialog-cancel>{{ _("Cancel") }}</button><button type="submit">{{ _("Download") }}</button></div>
+  </form>
+</div>
+{% endfor %}
+<div class="modal-overlay hidden" data-dialog="backup-upload" role="dialog" aria-modal="true" aria-label="{{ _("Upload a file") }}">
+  <form method="post" action="/config/backup/upload" enctype="multipart/form-data" class="modal-card" autocomplete="off">
+    {{ csrf_field() }}
+    <div class="modal-title">{{ _("Upload a file") }}</div>
+    <p>{{ _("A backup downloaded from this or another gateway. It only joins the list: nothing is restored yet.") }}</p>
+    <div class="field">{{ file_pick("file", ".mkmg") }}</div>
+    <div class="field"><label for="up-pw">{{ _("Password of the file") }}</label>
+      <input id="up-pw" type="password" name="password" minlength="{{ min_password }}" maxlength="256" autocomplete="off" required></div>
+    <div class="modal-actions"><button type="button" class="ghost" data-dialog-cancel>{{ _("Cancel") }}</button><button type="submit">{{ _("Upload") }}</button></div>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

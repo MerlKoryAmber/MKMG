@@ -84,7 +84,6 @@
   {{ csrf_field() }}<input type="hidden" name="job" value="{{ job }}">
   <h2>{{ _("The backup is ready.") if ready else _("A backup of the gateway is being made.") }}</h2>
   <p>{{ _("The import goes on by itself when it is ready. Nothing is changed yet.") }}</p>
-  <p class="field-hint">{{ _("With a large quarantine this takes long; other server tasks of the console wait until it ends.") }}</p>
   <div class="actions">
     <button type="submit">{{ _("Continue") }}</button>
     <button type="submit" name="cancel" value="1" class="ghost">{{ _("Cancel") }}</button>

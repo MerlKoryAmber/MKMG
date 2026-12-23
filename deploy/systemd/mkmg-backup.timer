@@ -1,10 +1,9 @@
 [Unit]
-Description=MK MG daily backup
+Description=MK MG daily backup: every hour, the setting chooses which one
 
 [Timer]
-OnCalendar=*-*-* 03:30:00
-Persistent=true
-RandomizedDelaySec=15min
+OnCalendar=*-*-* *:07:00
+AccuracySec=1min
 
 [Install]
 WantedBy=timers.target
