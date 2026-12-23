@@ -156,6 +156,7 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
             ("archives", "Archives", ["archive.check", "archive.scan", "archive.max_files",
                                       "archive.max_depth", "archive.max_unpacked_mb",
                                       "archive.timeout_seconds"]),
+            ("macros", "Macros", ["macros.check"]),
             ("quarantine", "Quarantine", ["quarantine.virus_retention_days"]),
         ],
         True,

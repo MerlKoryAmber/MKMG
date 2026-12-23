@@ -1,9 +1,10 @@
 """Opens archives in a process of its own (ADR-0023); started by ``gw.mail.archive``, standard library only.
 
 stdin: one line of JSON ``{"items": [{"name", "size"}], "files", "depth", "bytes", "seconds", "memory",
-"clamd": [host, port] or null}``, then the bytes of the items one after another. stdout: one line of JSON for
-each item as soon as it is done, ``{"archive", "document", "files", "encrypted", "partial", "virus"}`` or
-``{"clamd_error"}``: a crash on one of them does not take away what was found in the others.
+"clamd": [host, port] or null, "macros": look for macros in documents and for nothing else (ADR-0033)}``, then
+the bytes of the items one after another. stdout: one line of JSON for each item as soon as it is done
+(``blank``, ``no_macros``) or ``{"clamd_error"}``: a crash on one of them does not take away what was found in
+the others.
 
 Whatever a hostile archive does to the C library happens here: this process has limits of time and memory,
 writes no files and starts no programs. Contents go to clamd in pieces and are never stored.
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes as C
+import importlib.util
 import io
 import json
 import re
@@ -22,6 +24,18 @@ import struct
 import sys
 import time
 import zipfile
+from pathlib import Path
+
+
+def _beside(name: str):
+    """A module next to this file: with "python -I" neither the package nor the folder can be imported."""
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+office = _beside("office_macros")
 
 CHUNK = 64 * 1024
 EOF, WARN = 1, -20
@@ -44,6 +58,7 @@ NAMES = re.compile(r"\.(zipx?|7z|rar|r\d\d|ace|arj|cab|t?gz|t?bz2?|t?xz|zst|lz|l
                    r"|vhdx?|wim|cpio|xar|z\d\d|(zip|7z|rar|tar|gz)\.\d{3})$", re.I)
 OFFICE = re.compile(r"\.(do[ct][xm]|xl[st][xmb]|xlam|pp[tsa][xm]|od[tspgf]|ot[tsp]|vs[dst][xm]|xps|oxps)$",
                     re.I)
+ODF = (b"application/vnd.oasis.opendocument", b"application/vnd.sun.xml.")  # the second: OpenOffice 1
 PACKED_NAME = re.compile(r"\.(gz|bz2?|xz|lzma|zst|lz4|lz|z)$", re.I)
 TAR_NAME = re.compile(r"\.(tgz|tbz2?|txz)$", re.I)
 # what a document consists of; with anything else inside it is shown and checked like any other archive
@@ -51,6 +66,17 @@ PARTS = re.compile(r"(^|/)[^./]*$|\.(xml|rels|rdf|png|jpe?g|jfif|gif|bmp|tiff?|e
                    r"|vml|odttf|ttf|fntdata|ico|mp3|mp4|m4a|wav|wmv|avi|mov|docx|xlsx|pptx"
                    r"|fdseq|fdoc|fpage|dict|psmdcp|sigs|css|data)$",
                    re.I)
+
+
+def blank() -> dict:
+    """The answer about one item, nothing found yet."""
+    return {"archive": False, "document": False, "files": [], "encrypted": False, "partial": None,
+            "virus": None}
+
+
+def no_macros() -> dict:
+    """The answer of a search for macros: is it a document, are there any, why not all of it was seen."""
+    return {"office": False, "macros": False, "unseen": None}
 
 
 class Stop(Exception):
@@ -172,11 +198,12 @@ class Reader:
         self.known: set[str] = set()  # every name seen inside the item, the ones not listed too
         self.end = time.monotonic() + job["seconds"]
         self.clamd = job.get("clamd")
+        self.macros, self.office = job.get("macros", False), False
+        self.odf: dict[str, set[str]] = {}  # path of a zip → what was seen in it: "odf", "macro"
         self.buf = C.create_string_buffer(CHUNK)
 
     def item(self, name: str, data: bytes) -> dict:
-        out = {"archive": False, "document": False, "files": [], "encrypted": False, "partial": None,
-               "virus": None}
+        out = blank()
         self.known = set()
         try:
             self.open(name, data, 1, out, "")
@@ -186,6 +213,24 @@ class Reader:
             out["archive"], out["partial"] = True, "memory"
         return out
 
+    def macros_in(self, name: str, data: bytes) -> dict:
+        """A search of its own, after the archives: whatever a document does to it, what is said about
+        archives and viruses stays."""
+        self.office, self.odf, answer, out = False, {}, no_macros(), blank()
+        try:
+            self.open(name, data, 1, out, "")
+        except office.Found:
+            return {**answer, "office": True, "macros": True}
+        except Stop as exc:
+            out["partial"] = str(exc)
+        except MemoryError:
+            out["partial"] = "memory"
+        except Exception:  # noqa: BLE001 — a mistake of ours is "not checked", not a reason to start again
+            out["partial"] = "failed"
+        # whatever the names in it are: a document may be in what was not seen
+        return {**answer, "office": self.office,
+                "unseen": "encrypted" if out["encrypted"] else out["partial"]}
+
     def _tick(self) -> None:
         if time.monotonic() >= self.end:
             raise Stop("time")
@@ -193,6 +238,8 @@ class Reader:
     def open(self, name: str, data: bytes, depth: int, out: dict, path: str) -> None:
         """List and scan one archive; the archives in it too, up to the depth limit."""
         self._tick()
+        if self.macros:
+            self._office(name, data, depth, out, path)
         if not is_archive(data[:HEAD], data[-TAIL:]):
             if NAMES.search(name):
                 out["archive"] = True
@@ -222,6 +269,31 @@ class Reader:
         disk = data[ISO_AT - 1:ISO_AT - 1 + 32 * 2048]
         if disk[1:6] == b"CD001" and (family != ISO or b"NSR0" in disk):  # not read, or a UDF tree too
             out["archive"], out["partial"] = True, out["partial"] or "format"
+
+    def _office(self, name: str, data: bytes, depth: int, out: dict, path: str) -> None:
+        """Macros in a document that is not a zip, and in what is embedded in it."""
+        document, why, inner = office.scan(name, data, self._tick)
+        self.office = self.office or document
+        for part, known in (("mimetype", data.startswith(ODF)), ("META-INF/manifest.xml", ODF[0] in data)):
+            if known and path.endswith(part + "/"):
+                self._part(path.removesuffix(part + "/"), "odf")
+        if name.rpartition("/")[2].lower() == "manifest.xml" and b"encryption-data" in data:
+            why = "encrypted"  # ODF: the parts are encrypted one by one, the zip knows nothing of it
+        for n, blob in enumerate(inner):
+            self.bytes_left -= len(blob)
+            if depth >= self.max_depth or self.bytes_left < 0:
+                why = why or ("size" if self.bytes_left < 0 else "depth")
+                break
+            self.open("", blob, depth + 1, out, f"{path}\0{n}/")  # a path of its own: no name has a zero
+        out["partial"] = out["partial"] or why
+
+    def _part(self, path: str, what: str) -> None:
+        """Something seen in the zip at ``path``: that it is an ODF document, that it has Basic or scripts."""
+        seen = self.odf.setdefault(path, set())
+        seen.add(what)
+        self.office = self.office or what == "odf"
+        if {"odf", "macro"} <= seen:
+            raise office.Found
 
     def _again(self, name: str, data: bytes, depth: int, out: dict, path: str, formats: tuple,
                options: bytes = b"") -> None:
@@ -319,6 +391,12 @@ class Reader:
                 inner = inner.rstrip("/")
             else:
                 found.append(inner)
+            if self.macros:
+                self.office = self.office or inner.lower() == office.TYPES
+                if office.ODF_MACRO.match(inner):
+                    self._part(path, "macro")
+                if inner == "encrypted-package":  # ODF as a whole behind a password
+                    out["partial"] = out["partial"] or "encrypted"
             if lib.archive_entry_is_encrypted(entry):
                 out["encrypted"] = True
                 continue
@@ -461,7 +539,7 @@ def main() -> int:
     for it in job["items"]:
         data = stdin.read(it["size"])
         try:
-            answer = reader.item(it["name"], data)
+            answer = (reader.macros_in if reader.macros else reader.item)(it["name"], data)
         except ClamdDown as exc:
             answer = {"clamd_error": str(exc)}
         sys.stdout.write(json.dumps(answer) + "\n")

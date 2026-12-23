@@ -51,3 +51,12 @@
   <span class="file-pick-name muted">{{ _("No file chosen") }}</span>
 </label>
 {% endmacro %}
+{# "Not spam" / "Spam" (ADR-0033): only the model learns from it. view: "row" under a row of the list, "card" #}
+{% macro mark_buttons(gw_id, marks, view) %}{% if marks and marks.can %}<form method="post" action="/tracking/{{ gw_id }}/mark" class="actions"{% if view == "row" %} data-row-form{% endif %}>
+{{ csrf_field() }}<input type="hidden" name="view" value="{{ view }}">
+<span>{% if marks.label == "ham" %}<span class="badge ok">{{ _("Not spam") }}</span>{% elif marks.label == "spam" %}<span class="badge err">{{ _("Spam") }}</span>{% else %}<span class="muted">{{ _("No mark for the model") }}</span>{% endif %}{% if marks.source %} <span class="muted">{{ _(marks.source) }}</span>{% endif %}</span>
+{% if marks.label != "ham" %}<button type="submit" name="mark" value="ham" class="ghost">{{ _("Not spam") }}</button>{% endif %}
+{% if marks.label != "spam" %}<button type="submit" name="mark" value="spam" class="ghost">{{ _("This is spam") }}</button>{% endif %}
+{% if marks.label %}<button type="submit" name="mark" value="clear" class="ghost">{{ _("Remove the mark") }}</button>{% endif %}
+</form>
+<p class="muted">{{ _("Only teaches the model: the message is not sent again, the sender goes to no list.") }}</p>{% endif %}{% endmacro %}

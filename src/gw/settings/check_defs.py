@@ -60,6 +60,15 @@ CHECK_DEFS = [
         type=int, default=30, unit="seconds", min=1, max=300,
     ),
     SettingDef(
+        key="macros.check",
+        label="Macro check",
+        hint="Note whether Office documents have macros: attached, in an archive or one inside another. "
+             "Only records the result; the rules decide (What objects \"Document with macros\", "
+             "\"Document not checked for macros\", starter rule Office macros). The limits of the Archives "
+             "tab apply. Off: these objects never match.",
+        type=str, default="on", choices=("on", "off"),
+    ),
+    SettingDef(
         key="checks.spam",
         label="Spam check",
         hint="Score every message (inbound and outbound) with SpamAssassin; the score is recorded and "

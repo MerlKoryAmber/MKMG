@@ -1,4 +1,5 @@
 """Labels from what people did with quarantined spam (ADR-0015 п. 1): release → ham, delete → spam;
+from the marks "Not spam" / "Spam" of the Tracking Center (ADR-0033);
 and from the list of senders of normal mail (ADR-0031, ``gw.model.senders``)."""
 
 from __future__ import annotations
@@ -6,8 +7,10 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from gw.db.models import Audit, Message, Verdict
 from gw.db.models_model import Label
@@ -16,6 +19,8 @@ from gw.model import features as feat
 from gw.model import senders
 
 LABEL_OF = {"release": "ham", "delete": "spam"}
+MARKS = {"label.ham": "ham", "label.spam": "spam", "label.clear": None}  # None: a person wants no label here
+BUSY = (IntegrityError, StaleDataError)  # somebody else has just added, changed or deleted the same label
 SOURCE_KINDS = ("portal", "link", "cli")
 
 
@@ -40,25 +45,47 @@ def forgotten(session: Session) -> dict:
 
 def collect(session: Session) -> Collected:
     """Idempotent: one label per message, the latest human action wins."""
+    try:
+        return _collect(session)
+    except BUSY:  # a mark was made meanwhile: once more, from what is there now
+        session.rollback()
+        return _collect(session)
+
+
+def _collect(session: Session) -> Collected:
     out = Collected()
     # quarantine actions log "<kind>; item <id>" (gw.quarantine.store._log); only spam items, only people
     acts = session.scalars(
         select(ActionLog)
-        .where(ActionLog.action.in_(tuple(LABEL_OF)), ActionLog.actor != "system",
-               ActionLog.detail.like("spam;%"), ActionLog.gw_id.is_not(None))
+        .where(or_(and_(ActionLog.action.in_(tuple(LABEL_OF)), ActionLog.detail.like("spam;%")),
+                   ActionLog.action.in_(tuple(MARKS))),
+               ActionLog.actor != "system", ActionLog.gw_id.is_not(None))
         .order_by(ActionLog.id)).all()
     forgot = forgotten(session)
-    latest: dict[str, tuple[str, str, object]] = {}
+    latest: dict[str, tuple[str | None, str, object]] = {}
     for a in acts:
         kind = source_kind(a.actor)
         if kind in forgot and a.at <= forgot[kind]:
+            latest.pop(a.gw_id, None)  # it had taken the place of what was done before: that does not return
             continue
-        latest[a.gw_id] = (LABEL_OF[a.action], kind, a.at)
+        latest[a.gw_id] = ((MARKS | LABEL_OF)[a.action], kind, a.at)
+    _apply(session, latest, out)
+    session.commit()
+    out.added += senders.collect(session)
+    return out
+
+
+def _apply(session: Session, latest: dict[str, tuple[str | None, str, object]], out: Collected) -> None:
     ids = list(latest)
     have = {lb.gw_id: lb for i in range(0, len(ids), 1000)  # a query takes a limited number of parameters
             for lb in session.scalars(select(Label).where(Label.gw_id.in_(ids[i:i + 1000])))}
     for gw_id, (label, actor, at) in latest.items():
         row = have.get(gw_id)
+        if label is None:
+            if row is not None:
+                session.delete(row)
+                out.changed += 1
+            continue
         if row is not None:
             if (row.label, row.source) != (label, actor):  # also cleans a source written before ADR-0015
                 row.label, row.source, row.at = label, actor, at
@@ -74,9 +101,31 @@ def collect(session: Session) -> Collected:
         session.add(Label(gw_id=gw_id, label=label, source=actor, at=at, received_at=msg.received_at,
                           features=json.dumps(f, sort_keys=True), features_version=feat.VERSION))
         out.added += 1
-    session.commit()
-    out.added += senders.collect(session)
-    return out
+
+
+def can_mark(verdicts: list[Verdict]) -> bool:
+    """There is something to learn from; a virus teaches nothing about spam."""
+    return bool(verdicts) and not any(v.source == "antivirus" and v.result == "virus" for v in verdicts)
+
+
+def mark(session: Session, gw_id: str, action: str, actor: str) -> bool:
+    """A person says what a message is (``MARKS``): logged and in the labels at once. Only the model learns
+    from it. False: there is no such message, or nothing to learn from."""
+    if session.get(Message, gw_id) is None or not can_mark(
+            list(session.scalars(select(Verdict).where(Verdict.gw_id == gw_id)))):
+        return False
+    act = ActionLog(actor=actor, action=action, gw_id=gw_id)
+    session.add(act)
+    session.commit()  # the action is the source: whatever happens next, ``collect`` makes the label from it
+    latest = {gw_id: (MARKS[action], source_kind(actor), act.at)}
+    for _ in range(2):
+        try:
+            _apply(session, latest, Collected())
+            session.commit()
+            break
+        except BUSY:
+            session.rollback()
+    return True
 
 
 def has_port_samples(session: Session) -> bool:

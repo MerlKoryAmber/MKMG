@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import status, direction, qkind with context %}
+{% from "macros.html" import status, direction, qkind, mark_buttons with context %}
 {% block content %}
 <p><a href="/tracking">← {{ _("Tracking Center") }}</a></p>
 <div class="cols">
@@ -27,6 +27,9 @@
     <table class="grid"><thead><tr><th>{{ _("Recipient") }}</th><th>{{ _("Rule") }}</th><th>{{ _("Action") }}</th></tr></thead>
     {% for h in hits %}<tr><td>{{ h.recipient }}</td><td>{{ h.rule_name }}{% if h.rule_version %} <span class="muted">v{{ h.rule_version }}</span>{% endif %}</td><td>{% if h.action.startswith("tag:") %}<a href="/tracking?tag={{ h.action[4:]|urlencode }}">{{ rule_action_label(h.action) }}</a>{% else %}{{ rule_action_label(h.action) }}{% endif %}</td></tr>{% else %}<tr><td colspan="3" class="muted">—</td></tr>{% endfor %}</table>
   </div>
+  {% if marks and marks.can %}
+  <div class="card"><h2>{{ _("Mark for the model") }}</h2>{{ mark_buttons(msg.gw_id, marks, "card") }}</div>
+  {% endif %}
   {% if items %}
   <div class="card"><h2>{{ _("Quarantine") }}</h2>
     <table class="grid">{% for i in items %}<tr><td>{{ i.recipient }}</td><td>{{ qkind(i.kind) }}</td><td>{{ status(i.state) }}</td><td>{% if p.can("view_quarantine") %}<a href="/quarantines/{{ i.kind }}/{{ i.id }}">{{ _("Open") }}</a>{% endif %}</td></tr>{% endfor %}</table>

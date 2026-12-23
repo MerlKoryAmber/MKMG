@@ -70,6 +70,7 @@
   <div class="field" data-for-type="header"><label for="i-field">{{ _("Header name") }}</label><input id="i-field" type="text" name="field" value="{{ typed.field or '' }}"></div>
   <div class="field" data-for-type="header content_type filename archive_filename"><label for="i-re">{{ _("Regular expression") }}</label><input id="i-re" type="text" name="regex" value="{{ typed.regex or '' }}">
     <div class="field-hint">{{ _("Case is ignored. Example for file names: \\.(zip|rar)$") }}</div></div>
+  <p class="field-hint" data-for-type="macros macros_unseen">{{ _("Matches only while \"Macro check\" is on (Virus Detector → Macros). Not checked: a password, damage or a limit, also when it is the archive that could not be opened in full. The action Remove attachments removes the whole attachment, also an archive with such a document.") }}</p>
   <p class="field-hint" data-for-type="archive_filename archive_dangerous archive_encrypted archive_partial">{{ _("Matches only while \"Archive check\" is on (Virus Detector → Archives). The action Remove attachments removes the whole archive.") }}</p>
   {% endif %}
   <button type="submit">{{ _("Add") }}</button>

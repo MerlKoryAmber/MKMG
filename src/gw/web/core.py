@@ -32,6 +32,9 @@ FLASH = {
     "requested": "Request sent. The result appears under Administration → Tasks.",
     "imported": "Rules imported.",
     "added": "Added.",
+    "marked": "The mark is saved. Only the learning model uses it.",
+    "unmarked": "The mark is removed.",
+    "not_marked": "Not marked: the message has a virus or its check results are gone.",
     "password": "Password changed.",
     "report": "The report is handed over to the mail service.",
 }

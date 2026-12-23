@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime, timedelta
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Request
@@ -14,10 +14,13 @@ from sqlalchemy import func, or_, select
 
 from gw import rootreq
 from gw.db.models import Audit, Message, Recipient, Verdict
+from gw.db.models_model import Label
 from gw.db.models_rejects import Reject
 from gw.db.models_rules import ActionLog, QuarantineItem, RuleHit
 from gw.i18n import tr
 from gw.mail import ad
+from gw.model import labels as model_labels
+from gw.model import manage
 from gw.settings import SettingsService
 from gw.web import labels, reject_stats, stats, system
 from gw.web import tracking_rejects as tracked
@@ -260,14 +263,40 @@ def tracking_log(request: Request, key: str):
     p = need(request, "view_tracking")
     w = web(request)
     refused = msg = None
+    marks = None
     with w.factory() as session:
         if key[:1] == "r" and key[1:].isdecimal() and len(key) <= 10:  # 10 digits: no int overflow
             refused = session.get(Reject, int(key[1:]))
         else:
             msg = session.get(Message, key.replace("\0", ""))  # PostgreSQL has no NUL in text
+            marks = _marks(session, p, msg) if msg else None
     return render(request, "tracking_log.html", p, "", status=200 if msg or refused else 404, refused=refused,
-                  msg=msg, can_log=p.can("view_server"),
+                  msg=msg, marks=marks, can_log=p.can("view_server"),
                   log=_message_log(w, p, msg.gw_id, msg.queue_id) if msg else [])
+
+
+def _marks(session, p, msg: Message) -> dict | None:
+    """The buttons "Not spam" / "Spam" (ADR-0033) for those who work with the quarantine."""
+    if not p.can("act_quarantine"):
+        return None
+    verdicts = list(session.scalars(select(Verdict).where(Verdict.gw_id == msg.gw_id)))
+    label = session.scalars(select(Label).where(Label.gw_id == msg.gw_id)).first()
+    return {"label": label.label if label else None, "can": model_labels.can_mark(verdicts),
+            "source": manage.SOURCE_NAMES.get(label.source) if label else None}
+
+
+@router.post("/tracking/{gw_id}/mark")
+async def tracking_mark(request: Request, gw_id: str):
+    need(request, "view_tracking")
+    p = need(request, "act_quarantine")
+    data = await form(request, p)
+    gw_id, action = gw_id.replace("\0", ""), f"label.{data.get('mark', '')}"
+    with web(request).factory() as session:
+        done = action in model_labels.MARKS and model_labels.mark(session, gw_id, action, actor(p))
+    if data.get("view") == "row":
+        return back(f"/tracking/{quote(gw_id, safe='')}/log")
+    ok = "not_marked" if not done else "unmarked" if action == "label.clear" else "marked"
+    return back(f"/tracking/{quote(gw_id, safe='')}", ok)
 
 
 def _message_log(w, p, gw_id: str, queue_id: str | None) -> list[str]:
@@ -298,6 +327,7 @@ def tracking_detail(request: Request, gw_id: str):
         hits = list(session.scalars(select(RuleHit).where(RuleHit.gw_id == gw_id).order_by(RuleHit.id)))
         items = list(session.scalars(select(QuarantineItem).where(QuarantineItem.gw_id == gw_id)))
         acts = list(session.scalars(select(ActionLog).where(ActionLog.gw_id == gw_id).order_by(ActionLog.id)))
+        marks = _marks(session, p, msg)
     log = _message_log(w, p, gw_id, msg.queue_id)
     return render(
         request,
@@ -310,6 +340,7 @@ def tracking_detail(request: Request, gw_id: str):
         hits=hits,
         items=items,
         acts=acts,
+        marks=marks,
         log=log,
     )
 

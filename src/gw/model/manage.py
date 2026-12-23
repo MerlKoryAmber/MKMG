@@ -25,7 +25,7 @@ from gw.i18n import N_
 from gw.model import labels, logistic
 from gw.settings import SettingsService
 
-SOURCE_NAMES = {"console": N_("Console (quarantine)"), "portal": N_("Quarantine portal"),
+SOURCE_NAMES = {"console": N_("Console (quarantine, tracking)"), "portal": N_("Quarantine portal"),
                 "link": N_("Link in the report"), "cli": N_("Command line"),
                 "port": N_("Learning port: spam"), "hamport": N_("Learning port: normal mail"),
                 "senders": N_("Senders of normal mail")}
