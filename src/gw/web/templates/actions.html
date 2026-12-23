@@ -30,7 +30,7 @@
     <div class="field" data-for-type="redirect bcc"><label>{{ _("Address") }}</label><input type="text" inputmode="email" name="to" value="{{ v.to if v.to not in ('__SENDER__', '__ADMIN__', '__RCPT__') else '' }}"></div>
     <div class="field" data-for-type="bcc"><label class="check-row"><input type="checkbox" name="original" value="1"{% if v.original is not defined or v.original in (True, '1') %} checked{% endif %}> {{ _("The original message (before the changes of the rules)") }}</label></div>
     <div class="field" data-for-type="route"><label>{{ _("Deliver via") }}</label><select name="host">{% for h in hosts %}<option value="{{ h }}"{% if v.host == h %} selected{% endif %}>{{ h }}</option>{% else %}<option value="">—</option>{% endfor %}</select>
-      <div class="field-hint">{{ _("Hosts are listed in Mail Proxy → Routes → Delivery hosts. If the host is unreachable or removed from the list, the message waits in the queue.") }}</div></div>
+      <div class="field-hint">{{ _("Hosts are listed in Mail Proxy → Transports → Delivery hosts. If the host is unreachable or removed from the list, the message waits in the queue.") }}</div></div>
     <div class="field" data-for-type="notify"><label>{{ _("Notify") }}</label><select name="target">
       <option value="__SENDER__"{% if v.to == '__SENDER__' or v.target == '__SENDER__' %} selected{% endif %}>{{ _("The sender") }}</option>
       <option value="__ADMIN__"{% if v.to == '__ADMIN__' or v.target == '__ADMIN__' %} selected{% endif %}>{{ _("The administrator (address in Configuration → Options)") }}</option>

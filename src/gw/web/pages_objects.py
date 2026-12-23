@@ -100,7 +100,7 @@ ACTIONS = (
     (
         "route",
         "Deliver via",
-        "Change. Delivers through a host from Mail Proxy → Routes → Delivery hosts instead of the usual "
+        "Change. Delivers through a host from Mail Proxy → Transports → Delivery hosts instead of the usual "
         "next hop.",
     ),
     ("disclaimer", "Disclaimer", "Change. Adds a text at the end of the message (plain and HTML); signed or "
