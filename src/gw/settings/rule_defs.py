@@ -77,7 +77,7 @@ RULE_DEFS = [
         key="quarantine.preview_max_mb",
         label="Largest attachment shown",
         hint="A larger file is not opened in the quarantine.",
-        type=int, default=20, unit="MB", min=1, max=100,
+        type=int, default=20, unit="MB", min=1, max=30,
     ),
     SettingDef(
         key="quarantine.link_series",

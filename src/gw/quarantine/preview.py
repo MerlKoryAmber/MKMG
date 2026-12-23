@@ -8,6 +8,7 @@ either: text is escaped, a picture must be a picture, and the page goes into the
 from __future__ import annotations
 
 import base64
+import contextlib
 import html
 import json
 import re
@@ -20,15 +21,19 @@ from gw.i18n import N_, tr
 
 SOCKET = "/run/mkmg-preview.sock"
 SECONDS = 25  # the service itself stops a file after 20
-WAIT_SECONDS = 15
+WAIT_SECONDS = 10
 MAX_ANSWER = 24 * 1024 * 1024
+MAX_CELLS, MAX_BLOCKS, MAX_CHARS = 40_000, 6_000, 1_000_000  # of an answer: more than the service gives
 _turn = threading.BoundedSemaphore(2)  # files opened at once: the gateway has mail to do
+_queue = threading.BoundedSemaphore(8)  # with those who wait: the threads of the console are for everybody
 
 PICTURES = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")
 OFFICE = re.compile(r"\.(do[ct][xm]?|xl[st][xm]?)$", re.I)
 TABLE = re.compile(r"\.(csv|tsv)$", re.I)
 # programs that are text: not shown, as any other program
-PROGRAM = re.compile(r"\.(bat|cmd|vb[se]?|jse?|ws[fhc]|hta|ps[12]|psm1|reg|sct|inf|lnk|url|scf|sh|py)$", re.I)
+PROGRAM = re.compile(
+    r"\.(exe|com|scr|pif|cpl|dll|ms[ip]|jar|p[lm]|php|bat|cmd|vb[se]?|jse?|ws[fhc]|hta|ps[12]|psm1|reg|sct|inf|lnk|url"
+    r"|scf|sh|py)$", re.I)
 NOT_TEXT = re.compile(rb"[\x00-\x08\x0e-\x1a\x1c-\x1f]")
 
 WHY = {
@@ -57,6 +62,26 @@ def kind_of(name: str, data: bytes) -> str:
     return ""
 
 
+class Busy(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def turn():
+    """Taken before the message is read: a large one is a lot of memory too."""
+    if not _queue.acquire(blocking=False):
+        raise Busy
+    try:
+        if not _turn.acquire(timeout=WAIT_SECONDS):
+            raise Busy
+        try:
+            yield
+        finally:
+            _turn.release()
+    finally:
+        _queue.release()
+
+
 def ask_service(request: bytes) -> bytes:
     until = time.monotonic() + SECONDS
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
@@ -68,29 +93,44 @@ def ask_service(request: bytes) -> bytes:
             got += chunk
             if len(got) > MAX_ANSWER:
                 raise ValueError("answer too long")
-            s.settimeout(max(0.1, until - time.monotonic()))
+            if (left := until - time.monotonic()) <= 0:
+                raise TimeoutError("answer too slow")
+            s.settimeout(left)
     return bytes(got)
 
 
 def page(name: str, data: bytes, lang: str, max_mb: int, ask: Callable[[bytes], bytes] | None = None) -> str:
-    """The HTML of the frame for one attachment."""
+    """The HTML of the frame for one attachment; within ``turn``."""
     kind = kind_of(name, data)
     if not kind:
         return _note(tr(WHY["off"], lang))
     if len(data) > max_mb * 1024 * 1024:
         return _note(tr(WHY["big"], lang))
-    if not _turn.acquire(timeout=WAIT_SECONDS):
-        return _note(tr(WHY["busy"], lang))
     try:
         job = json.dumps({"kind": kind, "size": len(data), "ru": lang == "ru"}).encode()
         head, _, body = (ask or ask_service)(job + b"\n" + data).partition(b"\n")
         if not head:  # killed: too much memory or time
             return _note(tr(WHY["broken"], lang))
-        return _page(json.loads(head), body, kind, lang)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return _page(json.loads(head), body, kind, lang).encode("utf-8", "replace").decode()
+    except Exception:  # noqa: BLE001 — the answer may be anything
         return _note(tr(WHY["service"], lang))
-    finally:
-        _turn.release()
+
+
+def busy(lang: str) -> str:
+    return _note(tr(WHY["busy"], lang))
+
+
+def _measured(answer: dict) -> None:
+    """Refuse an answer larger than the service ever gives, before a page is made of it."""
+    blocks = answer["blocks"] if answer["kind"] == "blocks" else [answer]
+    cells = chars = 0
+    for b in blocks:
+        for row in b.get("rows", ()):
+            cells += 1 + len(row)
+            chars += sum(len(str(c)) for c in row)
+        chars += sum(len(str(b.get(k, ""))) for k in ("p", "sheet", "text"))
+    if len(blocks) > MAX_BLOCKS or cells > MAX_CELLS or chars > MAX_CHARS:
+        raise ValueError("answer too large")
 
 
 def _note(text: str) -> str:
@@ -98,14 +138,14 @@ def _note(text: str) -> str:
 
 
 def _table(rows: list[list[str]]) -> str:
-    wide = max((len(r) for r in rows), default=0)
     return '<div class="wide"><table class="sheet">' + "".join(
-        "<tr>" + "".join(f"<td>{html.escape(str(c))}</td>" for c in [*r, *[""] * (wide - len(r))]) + "</tr>"
+        "<tr>" + "".join(f"<td>{html.escape(str(c))}</td>" for c in r) + "</tr>"
         for r in rows) + "</table></div>"
 
 
 def _page(answer: dict, body: bytes, kind: str, lang: str) -> str:
     got, out = answer["kind"], []
+    _measured(answer)
     if got == "none":
         return _note(tr(WHY.get(str(answer.get("why")), WHY["broken"]), lang))
     if got == "image":

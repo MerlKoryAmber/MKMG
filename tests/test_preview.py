@@ -4,7 +4,6 @@ import io
 import json
 import subprocess
 import sys
-import threading
 import time
 import zipfile
 from pathlib import Path
@@ -76,8 +75,8 @@ def here(request: bytes) -> bytes:
     ("a.zip", docx(""), ""), ("a.docx.zip", docx(""), ""), ("old.doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", ""),
     ("t.txt", "Привет".encode("cp1251"), "text"), ("t.csv", b"a;b\n1;2", "table"), ("page.html", b"<script>", "text"),
     ("u.txt", "\ufeffhi".encode("utf-16-le"), "text"), ("run.bat", b"del *", ""), ("a.JS ", b"alert(1)", ""),
-    ("empty.txt", b"", ""), ("a.rar", b"Rar!\x1a\x07\0", ""), ("", b"plain", "text"),
-], ids=[str(n) for n in range(23)])
+    ("a.exe", b"%PDF-1.4", ""), ("empty.txt", b"", ""), ("a.rar", b"Rar!\x1a\x07\0", ""), ("", b"plain", "text"),
+], ids=[str(n) for n in range(24)])
 def test_kind_is_told_by_the_content(name, data, kind):
     assert preview.kind_of(name, data) == kind
 
@@ -89,6 +88,14 @@ def test_a_picture_is_drawn_anew():
     assert head == {"kind": "image"} and im.size == (1600, 400) and b"SECRET" not in out and b"script" not in out
     _h, clear = made("image", picture("PNG", (10, 10), "RGBA"))
     assert Image.open(io.BytesIO(clear)).getpixel((5, 5)) == (255, 255, 255)
+    grey = io.BytesIO()
+    Image.new("I;16", (20, 20), 40000).save(grey, "PNG")
+    assert Image.open(io.BytesIO(made("image", grey.getvalue())[1])).getpixel((5, 5))[0] == 156
+    lines = Image.new("1", (3200, 20))
+    lines.paste(1, (0, 0, 3200, 10))
+    small = io.BytesIO()
+    lines.resize((3200, 3200)).save(small, "PNG")
+    assert Image.open(io.BytesIO(made("image", small.getvalue())[1])).size == (1600, 1600)
     turned = Image.new("RGB", (40, 20))
     exif = turned.getexif()
     exif[0x112] = 6
@@ -136,7 +143,12 @@ def test_text_and_csv():
     many = made("table", b"a,b\n" * 1000)[0]
     assert len(many["rows"]) == 300 and many["cut"]
     assert made("table", b"no separator")[0]["kind"] == "text"
-    assert made("table", b'a,"' + b"x\n" * 200_000)[0]["kind"] in ("table", "none")  # a quote never closed
+    open_quote = made("table", b'a,"' + b"x\n" * 200_000)[0]
+    assert open_quote["kind"] == "table" and open_quote["cut"] and len(open_quote["rows"]) == 1
+    for lead in ("", "x"):  # the cut falls into the middle of a letter
+        got = made("text", (lead + "я" * 500_000).encode())[0]
+        assert got["cut"] and set(got["text"][1:]) == {"я"}
+    assert made("text", "\ufeffhi".encode("utf-16-le"))[0]["text"].endswith("hi")
 
 
 def test_a_word_document():
@@ -151,6 +163,12 @@ def test_a_word_document():
         "<w:t>twice</w:t></mc:Fallback></mc:AlternateContent></w:r></w:p>"))[0]
     assert got["blocks"] == [{"p": "Счёт <b>"}, {"p": "• one\ttwo"}, {"rows": [["A", "B\nC"]]},
                              {"p": "in a field"}, {"p": "once"}]
+    hidden = made("office", docx(
+        f"<w:tbl><w:tr><w:tc>{p.format('head')}</w:tc><w:sdt><w:sdtContent><w:tc>{p.format('CELL')}</w:tc></w:sdtContent></w:sdt></w:tr>"
+        f"<w:sdt><w:sdtContent><w:tr><w:tc>{p.format('ROW')}</w:tc></w:tr></w:sdtContent></w:sdt></w:tbl>"
+        "<w:p><w:moveFrom><w:r><w:t>old place</w:t></w:r></w:moveFrom></w:p>"
+        "<w:p><w:moveTo><w:r><w:t>new place</w:t></w:r></w:moveTo></w:p>"))[0]
+    assert hidden["blocks"] == [{"rows": [["head", "CELL"], ["ROW"]]}, {"p": "new place"}]
     long = made("office", docx(p.format("x" * 1000) * 500))[0]
     assert long["cut"] and sum(len(b["p"]) for b in long["blocks"]) == 200_000
 
@@ -163,9 +181,16 @@ def test_a_workbook():
     got = made("office", xlsx(rows), ru=True)[0]
     assert got["blocks"][0] == {"sheet": "Счета", "hidden": False}
     assert got["blocks"][1]["rows"] == [["Имя", "", "внутри"],
-                                        ["Иван", "23.12.2025", "23.12.2025 12:00", "0.3", "TRUE", ""]]
+                                        ["Иван", "23.12.2025", "23.12.2025 12:00", "0.3", "TRUE"]]
     assert got["blocks"][2] == {"sheet": "Тайный", "hidden": True} and got["cut"]  # the column ZZ is left out
     assert made("office", xlsx(rows))[0]["blocks"][1]["rows"][1][1] == "2025-12-23"
+    codes = ["_d#,##0", "#,##0*d", "[h]:mm", "0.0%", '# ##0.00"руб"', "[Red]General"]
+    styles = (f'<styleSheet {S}><numFmts>' + "".join(f'<numFmt numFmtId="{200 + i}" formatCode="{c.replace(chr(34), "&quot;")}"/>'
+              for i, c in enumerate(codes)) + "</numFmts><cellXfs>" + "".join(f'<xf numFmtId="{200 + i}"/>' for i in range(6))
+              + "</cellXfs></styleSheet>")
+    cells = "".join(f'<c s="{i}"><v>{v}</v></c>' for i, v in enumerate(["1500", "1500", "1.5", "0.15", "12345678901.25", "7"]))
+    got = made("office", xlsx(f"<row>{cells}<c t='s'><v>²</v></c></row>", **{"xl/styles.xml": styles}))[0]
+    assert got["blocks"][1]["rows"] == [["1500", "1500", "36:00", "15%", "12345678901.25", "7"]]
     many = made("office", xlsx('<row><c><v>1</v></c></row>' * 5000))[0]
     assert len(many["blocks"][1]["rows"]) == 300 and many["cut"]
 
@@ -182,6 +207,20 @@ def test_a_broken_document_is_an_answer(data):
     head, _ = made("office", data)
     assert head["kind"] == "none" or not any(b.get("p") for b in head["blocks"])
     assert time.monotonic() - start < 20
+
+
+def test_empty_tables_do_not_fill_the_memory_of_the_console():
+    """Review: 15 KB of empty cells became 275 MB of HTML."""
+    evil = docx(("<w:tbl><w:tr>" + "<w:tc/>" * 50 + "</w:tr>" + "<w:tr/>" * 299 + "</w:tbl>") * 2000)
+    assert len(evil) < 50_000
+    assert "no text" in preview.page("a.docx", evil, "en", 20, here)
+    word = "<w:tc><w:p><w:t>x</w:t></w:p></w:tc>"
+    full = docx(("<w:tbl><w:tr>" + word * 50 + "</w:tr>" + f"<w:tr>{word}</w:tr>" * 299 + "</w:tbl>") * 200)
+    got = preview.page("a.docx", full, "en", 20, here)
+    assert "Only the beginning" in got and len(got) < 1_000_000
+    many = docx("<w:p><w:t>x</w:t></w:p>" * 100_000)
+    got = preview.page("a.docx", many, "en", 20, here)
+    assert "Only the beginning" in got and got.count("<p") < 5010
 
 
 def test_deep_nesting_is_not_a_recursion():
@@ -203,8 +242,13 @@ def test_the_answer_is_not_trusted():
         assert "<script" not in got and "&lt;script&gt;" in got
     for bad in (answer({"kind": "image"}, b"<svg onload=x>"), answer({"kind": "image", "size": 9}, picture()),
                 answer({"kind": "what"}), answer({"kind": "table", "rows": 5}), lambda _r: b"[]\n", lambda _r: b"junk\n",
-                answer({"kind": "table", "rows": [5]})):
+                answer({"kind": "table", "rows": [5]}), lambda _r: b"[" * 200_000 + b"\n",
+                answer({"kind": "table", "rows": [[""] * 3000] * 3000}), answer({"kind": "text", "text": "x" * 2_000_000}),
+                answer({"kind": "blocks", "blocks": [{"p": "x"}] * 9000})):
         assert "does not answer" in preview.page("a.txt", b"x", "en", 20, bad)
+    pages = answer({"kind": "image", "pages": float("inf")}, picture())
+    assert "does not answer" in preview.page("a.pdf", b"%PDF-1", "en", 20, pages)
+    preview.page("a.txt", b"x", "en", 20, answer({"kind": "text", "text": "\ud800"})).encode()
     assert "damaged" in preview.page("a.txt", b"x", "en", 20, lambda _r: b"")  # stopped by its limits
 
     def down(_r):
@@ -214,23 +258,23 @@ def test_the_answer_is_not_trusted():
     assert "not shown" in preview.page("a.exe", b"MZ\0", "en", 1, down)
 
 
-def test_no_more_than_two_at_once(monkeypatch):
+def test_no_more_than_two_at_once(app, session, vault, monkeypatch):
     monkeypatch.setattr(preview, "WAIT_SECONDS", 0.2)
-    go, ok = threading.Event(), answer({"kind": "text", "text": "done"})
-
-    def slow(r):
-        go.wait(10)
-        return ok(r)
-    got = []
-    ts = [threading.Thread(target=lambda: got.append(preview.page("a", b"x", "en", 1, slow))) for _ in range(2)]
-    for t in ts:
-        t.start()
-    time.sleep(0.2)
-    assert "Other files are being opened" in preview.page("a", b"x", "en", 1, ok)
-    go.set()
-    for t in ts:
-        t.join()
-    assert all("done" in g for g in got) and "done" in preview.page("a", b"x", "en", 1, ok)
+    n = put(session, vault)
+    login(app, "claude-admin")
+    url = f"/quarantines/spam/{n}/body?file=0"
+    with preview.turn(), preview.turn():
+        r = app.get(url)
+        assert r.status_code == 503 and "Other files are being opened" in r.text
+    assert "data:image/png" in app.get(url).text  # nothing stays taken
+    for _ in range(8):
+        assert preview._queue.acquire(blocking=False)
+    start = time.monotonic()
+    assert app.get(url).status_code == 503 and time.monotonic() - start < 0.2  # a long queue is not joined
+    preview._queue.release(8)
+    with pytest.raises(RuntimeError), preview.turn():
+        raise RuntimeError
+    assert app.get(url).status_code == 200
 
 
 def test_the_reasons_are_translated():
@@ -309,6 +353,6 @@ def test_never_with_a_virus(app, session, vault):
 def test_the_service_is_shut_in():
     unit = (Path(__file__).parents[1] / "deploy/systemd/mkmg-preview@.service").read_text(encoding="utf-8")
     for line in ("DynamicUser=yes", "PrivateNetwork=yes", "ProtectSystem=strict", "NoNewPrivileges=yes",
-                 "RuntimeMaxSec=20", "MemoryMax=512M", "CapabilityBoundingSet="):
+                 "RuntimeMaxSec=20", "MemoryMax=512M", "RestrictAddressFamilies=none", "CapabilityBoundingSet="):
         assert line in unit.splitlines()
     assert "/etc/mkmg" in unit.split("InaccessiblePaths=")[1].split("\n")[0]

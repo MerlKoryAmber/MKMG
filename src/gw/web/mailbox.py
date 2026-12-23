@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import html
 import subprocess
+import threading
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -33,6 +35,14 @@ from gw.web import labels
 from gw.web.core import actor, back, render, web
 
 LIMIT = 1000
+_large = threading.Lock()
+
+
+def _one_at_a_time(raw: bytes):
+    """Taking a message apart needs up to ten times its size: large ones wait for each other."""
+    return _large if len(raw) > 2 * 1024 * 1024 else nullcontext()
+
+
 STATES = ("held", "released", "deleted", "expired")
 # button → (what happens to the message, the personal list its sender goes to)
 ACTIONS = {"release": ("release", None), "delete": ("delete", None),
@@ -145,10 +155,13 @@ def _opened(request: Request, session, s: SettingsService, p, box: Box,
     mv, problem, remote = None, "", False
     if item.state == "held":
         try:
-            msg = parse(qstore.original(session, web(request).vault(), item.id))
-            mv = view(msg)
-            remote = (item.kind != "virus" and s.get("quarantine.view_images") == "on"
-                      and show.wants_remote(msg))
+            raw = qstore.original(session, web(request).vault(), item.id)
+            with _one_at_a_time(raw):
+                msg = parse(raw)
+                mv = view(msg)
+                remote = (item.kind != "virus" and s.get("quarantine.view_images") == "on"
+                          and show.wants_remote(msg))
+                del msg
         except Exception as exc:  # noqa: BLE001 — a broken message must not take the buttons away
             problem = (labels.error(exc, p.language)
                        if isinstance(exc, qstore.QuarantineError) and not box.portal
@@ -215,7 +228,8 @@ def frame(request: Request, p, box: Box, item_id: int) -> HTMLResponse:
                 text, cut = show.source(raw, headers_only=virus)
                 inner = f'<pre class="source">{html.escape(text)}</pre>'
             else:
-                inner, cut = show.body(raw, remote=images, formatted=not virus)
+                with _one_at_a_time(raw):
+                    inner, cut = show.body(raw, remote=images, formatted=not virus)
                 more = " http: https:" if images and not virus else ""
             note = tr("The text is cut off here.", p.language) if cut else ""
         except Exception:  # noqa: BLE001 — anything can come out of a broken message
@@ -229,12 +243,23 @@ def _number(n: str) -> int:
 
 
 def _file_frame(request: Request, p, box: Box, item_id: int, n: int) -> HTMLResponse:
+    try:
+        with preview.turn():
+            return _file(request, p, box, item_id, n)
+    except preview.Busy:
+        return _framed(preview.busy(p.language), 503)
+
+
+def _file(request: Request, p, box: Box, item_id: int, n: int) -> HTMLResponse:
     with web(request).factory() as session:
         s, found = SettingsService(session), None
         item = _one(session, box, item_id)
         try:
             if item is not None and _may_preview(session, s, box, item):
-                found = attachment(parse(qstore.original(session, web(request).vault(), item_id)), n)
+                raw = qstore.original(session, web(request).vault(), item_id)
+                with _one_at_a_time(raw):
+                    found = attachment(parse(raw), n)
+                del raw
         except Exception:  # noqa: BLE001 — anything can come out of a broken message
             found = None
         limit = s.get("quarantine.preview_max_mb")

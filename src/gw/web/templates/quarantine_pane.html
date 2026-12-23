@@ -48,6 +48,6 @@
   </header>
   {% if problem %}<div class="flash err">{{ problem }}</div>{% endif %}
   {% if file is not none %}<div class="mbx-shown"><a class="btn ghost" data-pane href="{{ here }}{{ qs }}">{{ icon("back") }}{{ _("Back to the message") }}</a><span>{{ mv.attachments[file][0] or _("(no name)") }}</span></div>{% endif %}
-  {% if mv or how == "source" and item.state == "held" %}<iframe class="mbx-body" sandbox title="{{ _("Text of the message") if file is none else _("Attachment") }}" src="{{ here }}/body{% if file is not none %}?file={{ file }}{% elif how %}?view={{ how }}{% endif %}"></iframe>{% endif %}
+  {% if mv or how == "source" and item.state == "held" %}{% if file is not none %}<div class="mbx-stage"><p>{{ _("Opening the file…") }}</p>{% endif %}<iframe class="mbx-body" sandbox title="{{ _("Text of the message") if file is none else _("Attachment") }}" src="{{ here }}/body{% if file is not none %}?file={{ file }}{% elif how %}?view={{ how }}{% endif %}"></iframe>{% if file is not none %}</div>{% endif %}{% endif %}
 </div>
 {% endif %}

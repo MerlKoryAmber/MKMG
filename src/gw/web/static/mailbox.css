@@ -95,6 +95,11 @@
 .mbx-facts { margin-top: 10px; }
 .mbx-facts summary { cursor: pointer; color: var(--muted); }
 .mbx-item > .flash { margin: 12px 16px; }
+/* the words lie under the frame until the file is there */
+.mbx-stage { flex: 1; min-height: 160px; display: grid; background: #fff; }
+.mbx-stage > * { grid-area: 1 / 1; }
+.mbx-stage > p { margin: 16px; color: #666; }
+.mbx-stage > .mbx-body { height: 100%; background: transparent; color-scheme: light; position: relative; }
 .mbx-body { flex: 1; min-height: 160px; width: 100%; border: 0; background: #fff; }
 
 /* a phone: the list, or the message with one button (owner 23.12.2026: only reading and releasing) */

@@ -12,6 +12,7 @@ In: a line of JSON ``{"kind", "size", "ru"}``, then the file. Out: a line of JSO
 
 from __future__ import annotations
 
+import codecs
 import csv
 import io
 import json
@@ -24,12 +25,17 @@ from xml.etree import ElementTree as ET
 
 MAX_TEXT = 200_000  # characters given back
 MAX_ROWS, MAX_COLS, MAX_SHEETS = 300, 50, 10
+MAX_CELLS, MAX_BLOCKS = 20_000, 5_000  # of the whole document, empty ones too
 MAX_STRINGS = 20_000_000  # characters of the string table of a workbook
 MAX_PIXELS = 60_000_000
 SIDE = 1600  # the longer side of a picture given back
 FORMATS = ("PNG", "JPEG", "GIF", "BMP", "WEBP")
 TOOLS = "/usr/bin/"
 TOOL_SECONDS = 15
+
+
+# the formats every workbook has
+USUAL = {**{str(n): "date" for n in (*range(14, 23), 45, 47)}, "46": "hours", "9": "percent", "10": "percent"}
 
 
 class Unseen(Exception):
@@ -44,6 +50,10 @@ def image(data: bytes) -> tuple[dict, bytes]:
         if im.width * im.height > MAX_PIXELS:
             raise Unseen("broken")
         im.draft("RGB", (SIDE, SIDE))
+        if im.mode.startswith(("I", "F")):  # 16 bits of grey
+            im = im.convert("I").point(lambda v: v * (1 / 256)).convert("L")
+        elif im.mode not in ("RGB", "L"):  # black and white, or a palette: cannot be made smaller smoothly
+            im = im.convert("L" if im.mode == "1" else "RGBA")
         im.thumbnail((SIDE, SIDE))
         im = ImageOps.exif_transpose(im).convert("RGBA")
         page = Image.new("RGB", im.size, "white")
@@ -72,28 +82,32 @@ def pdf(data: bytes) -> tuple[dict, bytes]:
 
 
 # --- text --------------------------------------------------------------------------------------------------
-def decode(data: bytes) -> str:
+def decode(data: bytes, cut: bool = False) -> str:
+    """``cut``: the last character may be only half here."""
     if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
         return data.decode("utf-16", "replace")
     for charset in ("utf-8-sig", "cp1251"):
         try:
-            return data.decode(charset)
+            return codecs.getincrementaldecoder(charset)().decode(data, final=not cut)
         except ValueError:
             continue
     return data.decode("utf-8", "replace")
 
 
+def _start(data: bytes) -> tuple[str, bool]:
+    long = len(data) > MAX_TEXT * 4
+    got = decode(data[:MAX_TEXT * 4], long)
+    return got[:MAX_TEXT], long or len(got) > MAX_TEXT
+
+
 def text(data: bytes) -> tuple[dict, bytes]:
-    got = decode(data[:MAX_TEXT * 4])
-    cut = len(got) > MAX_TEXT or len(data) > MAX_TEXT * 4
-    return {"kind": "text", "text": got[:MAX_TEXT], "cut": cut}, b""
+    got, cut = _start(data)
+    return {"kind": "text", "text": got, "cut": cut}, b""
 
 
 def table(data: bytes) -> tuple[dict, bytes]:
     """CSV; the separator is the one seen most in the first line."""
-    got = decode(data[:MAX_TEXT * 4])
-    cut = len(got) > MAX_TEXT or len(data) > MAX_TEXT * 4
-    got = got[:MAX_TEXT]
+    got, cut = _start(data)
     first = got.lstrip().split("\n", 1)[0]
     by = max(";,\t|", key=first.count)
     if not first.count(by):
@@ -122,7 +136,11 @@ class Budget:
     """How much more may be given back."""
 
     def __init__(self) -> None:
-        self.left, self.cut = MAX_TEXT, False
+        self.left, self.cells, self.cut = MAX_TEXT, MAX_CELLS, False
+
+    @property
+    def spent(self) -> bool:
+        return self.left <= 0 or self.cells <= 0
 
     def take(self, got: str) -> str:
         if len(got) > self.left:
@@ -130,6 +148,27 @@ class Budget:
             got = got[:self.left]
         self.left -= len(got)
         return got
+
+    def row(self, cells: list[str]) -> list[str]:
+        """The cells up to the last one with something in it; an empty row is nothing."""
+        self.cells -= 1 + len(cells)
+        while cells and not cells[-1].strip():
+            cells.pop()
+        return [self.take(c) for c in cells]
+
+
+WRAPPERS = ("sdt", "sdtContent", "customXml", "ins", "moveTo", "smartTag")
+
+
+def _inside(el: ET.Element, *names: str):
+    """The children with these names, also those in a field or an insertion around them."""
+    todo = list(reversed(el))
+    while todo:
+        it = todo.pop()
+        if _name(it) in names:
+            yield it
+        elif _name(it) in WRAPPERS:
+            todo.extend(reversed(it))
 
 
 def _words(el: ET.Element) -> str:
@@ -148,7 +187,7 @@ def _words(el: ET.Element) -> str:
             out.append("\t")
         elif name in ("br", "cr"):
             out.append("\n")
-        elif name not in ("Fallback", "delText", "instrText", "rPh"):  # Fallback: the same text once more
+        elif name not in ("Fallback", "delText", "instrText", "rPh", "moveFrom"):  # Fallback: a repetition
             if name == "p" and it is not el:
                 todo.append("\n")
             todo.extend(reversed(it))
@@ -162,19 +201,18 @@ def _blocks(el: ET.Element, budget: Budget) -> list[dict]:
         listed = any(_name(x) == "numPr" for ppr in el if _name(ppr) == "pPr" for x in ppr)
         return [{"p": budget.take(("• " if listed else "") + got)}] if got.strip() else []
     if name == "tbl":
-        rows = [[budget.take(_words(c)) for c in row if _name(c) == "tc"][:MAX_COLS]
-                for row in el if _name(row) == "tr"]
-        budget.cut = budget.cut or len(rows) > MAX_ROWS
-        return [{"rows": rows[:MAX_ROWS]}]
-    if name in ("sdt", "sdtContent", "customXml", "ins", "smartTag"):
-        out, todo = [], list(reversed(el))
-        while todo:
-            it = todo.pop()
-            if _name(it) in ("p", "tbl"):
-                out += _blocks(it, budget)
-            else:
-                todo.extend(reversed(it))
-        return out
+        rows: list[list[str]] = []
+        for row in _inside(el, "tr"):
+            if len(rows) >= MAX_ROWS or budget.spent:
+                budget.cut = True
+                break
+            cells = [_words(c) for c in _inside(row, "tc")]
+            budget.cut = budget.cut or len(cells) > MAX_COLS
+            if got := budget.row(cells[:MAX_COLS]):
+                rows.append(got)
+        return [{"rows": rows}] if rows else []
+    if name in WRAPPERS:
+        return [b for it in _inside(el, "p", "tbl") for b in _blocks(it, budget)]
     return []
 
 
@@ -210,10 +248,10 @@ def _document(z: zipfile.ZipFile, part: str) -> tuple[dict, bytes]:
             if path and _name(path[-1]) == "body" and len(path) == 2:
                 blocks += _blocks(el, budget)
                 path[-1].clear()
-                if not budget.left:
+                if budget.spent or len(blocks) >= MAX_BLOCKS:
                     budget.cut = True
                     break
-    return {"kind": "blocks", "blocks": blocks, "cut": budget.cut}, b""
+    return {"kind": "blocks", "blocks": blocks[:MAX_BLOCKS], "cut": budget.cut}, b""
 
 
 def _strings(z: zipfile.ZipFile, part: str) -> list[str]:
@@ -233,8 +271,18 @@ def _strings(z: zipfile.ZipFile, part: str) -> list[str]:
     return out
 
 
-def _date_styles(z: zipfile.ZipFile, part: str) -> list[bool]:
-    """For each cell style: whether the number in the cell is a date."""
+def _format(code: str) -> str:
+    """What a number is by the format of its cell: "date", "hours", "percent" or just a number."""
+    if re.search(r"\[(h+|m+|s+|ч+|м+|с+)\]", code, re.I):
+        return "hours"
+    code = re.sub(r'"[^"]*"|\[[^\]]*\]|[\\_*].', "", code)
+    if "general" in code.lower():
+        return ""
+    return "date" if re.search(r"[dmyhsдмгч]", code, re.I) else "percent" if "%" in code else ""
+
+
+def _styles(z: zipfile.ZipFile, part: str) -> list[str]:
+    """For each cell style: ``_format``."""
     if part not in z.namelist():
         return []
     with z.open(part) as f:
@@ -242,34 +290,39 @@ def _date_styles(z: zipfile.ZipFile, part: str) -> list[bool]:
     own, out = {}, []
     for el in root.iter():
         if _name(el) == "numFmt":
-            code = re.sub(r'"[^"]*"|\[[^\]]*\]|\\.', "", _attr(el, "formatCode"))
-            own[_attr(el, "numFmtId")] = bool(re.search(r"[dmyhsдмгч]", code, re.I)) and "General" not in code
+            own[_attr(el, "numFmtId")] = _format(_attr(el, "formatCode"))
     for group in root:
         if _name(group) == "cellXfs":
             for xf in group:
                 n = _attr(xf, "numFmtId")
-                out.append(own.get(n, n.isdigit() and (14 <= int(n) <= 22 or 45 <= int(n) <= 47)))
+                out.append(own.get(n) if n in own else USUAL.get(n, ""))
     return out
 
 
-def _value(c: ET.Element, strings: list[str], dates: list[bool], base: datetime, ru: bool) -> str:
+def _value(c: ET.Element, strings: list[str], styles: list[str], base: datetime, ru: bool) -> str:
     kind = _attr(c, "t")
     if kind == "inlineStr":
         return _words(c)
     v = next((x.text or "" for x in c if _name(x) == "v"), "")
     if kind == "s":
-        return strings[int(v)] if v.isdigit() and int(v) < len(strings) else ""
+        return strings[int(v)] if v.isdecimal() and len(v) < 9 and int(v) < len(strings) else ""
     if kind == "b":
         return "TRUE" if v == "1" else "FALSE"
     if kind in ("str", "e") or not v:
         return v
     try:
         number, style = float(v), _attr(c, "s")
-        if style.isdigit() and int(style) < len(dates) and dates[int(style)] and 0 <= number < 2_958_466:
+        how = styles[int(style)] if style.isdecimal() and int(style) < len(styles) else ""
+        if how == "percent":
+            return f"{number * 100:.12g}%"
+        if how == "hours" and 0 <= number < 1_000_000:
+            minutes = round(number * 1440)
+            return f"{minutes // 60}:{minutes % 60:02}"
+        if how == "date" and 0 <= number < 2_958_466:
             at = base + timedelta(seconds=round(number * 86400))
             day, clock = at.strftime("%d.%m.%Y" if ru else "%Y-%m-%d"), at.strftime("%H:%M")
             return clock if number < 1 else day if number == int(number) else f"{day} {clock}"
-        return f"{number:.12g}" if "." in v or "e" in v.lower() else v
+        return f"{number:.15g}" if "." in v or "e" in v.lower() else v
     except (ValueError, OverflowError):
         return v
 
@@ -292,7 +345,7 @@ def _workbook(z: zipfile.ZipFile, ru: bool) -> tuple[dict, bytes]:
     base = datetime(1899, 12, 30)
     if any(_name(x) == "workbookPr" and _attr(x, "date1904") in ("1", "true") for x in root):
         base = datetime(1904, 1, 1)
-    strings, dates = _strings(z, prefix + "sharedStrings.xml"), _date_styles(z, prefix + "styles.xml")
+    strings, styles = _strings(z, prefix + "sharedStrings.xml"), _styles(z, prefix + "styles.xml")
     sheets = [s for group in root if _name(group) == "sheets" for s in group]
     budget, blocks = Budget(), []
     budget.cut = len(sheets) > MAX_SHEETS
@@ -304,7 +357,7 @@ def _workbook(z: zipfile.ZipFile, ru: bool) -> tuple[dict, bytes]:
         blocks.append({"sheet": budget.take(_attr(sheet, "name")), "hidden": _attr(sheet, "state") != ""
                        and _attr(sheet, "state") != "visible"})
         with z.open(part) as f:
-            blocks.append({"rows": _rows(f, budget, lambda c: _value(c, strings, dates, base, ru))})
+            blocks.append({"rows": _rows(f, budget, lambda c: _value(c, strings, styles, base, ru))})
     return {"kind": "blocks", "blocks": blocks, "cut": budget.cut}, b""
 
 
@@ -326,12 +379,12 @@ def _rows(f, budget: Budget, value) -> list[list[str]]:
             if at >= MAX_COLS or at < len(row):
                 budget.cut = budget.cut or bool(got)
                 continue
-            row += [""] * (at - len(row)) + [budget.take(got)]
+            row += [""] * (at - len(row)) + [got]
         if path:
             path[-1].clear()
-        if any(row):
-            rows.append(row)
-        if len(rows) >= MAX_ROWS or not budget.left:
+        if got := budget.row(row):
+            rows.append(got)
+        if len(rows) >= MAX_ROWS or budget.spent:
             budget.cut = True
             break
     return rows

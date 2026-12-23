@@ -5310,3 +5310,6 @@ msgstr "Показать вложение"
 
 msgid "Back to the message"
 msgstr "К письму"
+
+msgid "Opening the file…"
+msgstr "Открываю файл…"
