@@ -43,10 +43,19 @@ a { color: var(--link); }
 
 /* --- shell --- */
 .app-shell { display: grid; grid-template-columns: var(--sidebar-w) 1fr; min-height: 100vh; }
+.portal-side .app-shell { grid-template-columns: minmax(0, 1fr); }
+.top-brand { text-decoration: none; margin-right: 18px; }
+.portal-side .topbar h1 { margin-right: auto; }
+.ico { width: 18px; height: 18px; flex: none; vertical-align: -4px; }
+.mbx-lists { margin-bottom: 12px; }
+.mbx-lists .btn { display: inline-flex; align-items: center; gap: 6px; }
+.mbx-lists .on { background: var(--ir-accent-light); }
 .sidebar { position: sticky; top: 0; height: 100vh; background: var(--surface); color: var(--fg);
   border-right: 1px solid var(--border);
   display: flex; flex-direction: column; }
-.sidebar-brand { padding: 16px 20px; border-bottom: 1px solid rgba(255,255,255,.08); flex: none; }
+/* as high as the top bar: one line under both */
+.sidebar-brand { height: var(--topbar-h); box-sizing: border-box; padding: 0 20px; border-bottom: 1px solid var(--border); flex: none;
+  display: flex; flex-direction: column; justify-content: center; line-height: 1.2; }
 .brand-title { font-size: 20px; font-weight: 700; letter-spacing: .5px; color: var(--heading); }
 .brand-title span { color: var(--ir-accent); }
 .brand-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }

@@ -60,6 +60,13 @@ RULE_DEFS = [
         type=str, default="off", choices=("off", "on"),
     ),
     SettingDef(
+        key="quarantine.view_images",
+        label="Pictures of other servers in a message",
+        hint="A message in the quarantine opens without them. \"On\" adds the button \"Load pictures\": the "
+             "sender then learns that the message was opened.",
+        type=str, default="on", choices=("on", "off"),
+    ),
+    SettingDef(
         key="quarantine.link_series",
         label="Links from the letters revoked",
         hint="Changes when an administrator revokes the links given out before.",

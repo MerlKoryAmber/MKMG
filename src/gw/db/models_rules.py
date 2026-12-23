@@ -102,6 +102,7 @@ class QuarantineItem(Base):
     # held | released | deleted | expired
     state: Mapped[str] = mapped_column(String(16), default="held", index=True)
     reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # opened (ADR-0036)
     changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

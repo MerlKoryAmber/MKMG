@@ -7,20 +7,16 @@ attachment items (never a virus) and delete them, and keeps personal welcome / b
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 from fastapi import APIRouter, Request
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import func, select
 
 from gw.db.models import AdAddress
 from gw.db.models_rules import QuarantineItem
 from gw.i18n import tr
-from gw.quarantine import store as qstore
-from gw.quarantine.view import view
 from gw.rules import userlists
-from gw.web import labels
+from gw.web import labels, mailbox
 from gw.web.core import actor, back, form, need, render, web
-from gw.web.pages_quarantine import _act, _ids, items_query
 
 router = APIRouter()
 PORTAL_KINDS = ("spam", "attachment")
@@ -43,113 +39,65 @@ def _list_owners(session, p) -> list[str]:
     return [p.name] if p.by_link else [p.owner_dn, *my_addresses(session, p)]
 
 
+def _box(request: Request, p) -> mailbox.Box:
+    """One list: a mailbox owner need not know why the gateway keeps attachments apart (owner 23.12.2026)."""
+    lang = p.language
+    with web(request).factory() as session:
+        mine = my_addresses(session, p)
+    return mailbox.Box(
+        PORTAL_KINDS, "/portal/q", tr("Quarantine", lang), (),
+        (("/portal/lists/welcome", tr("Allowed senders", lang)),
+         ("/portal/lists/block", tr("Blocked senders", lang))),
+        recipients=mine)
+
+
 @router.get("/portal")
-def portal_home(request: Request, kind: str = "spam", state: str = "held", sender: str = ""):
+def portal_start(request: Request):
+    need(request, "portal")
+    return back("/portal/q")
+
+
+@router.get("/portal/q")
+def portal_home(request: Request):
     p = need(request, "portal")
-    kind = kind if kind in PORTAL_KINDS else "spam"
-    with web(request).factory() as session:
-        mine = my_addresses(session, p)
-        items = list(session.scalars(items_query(kind, state, "", sender, mine)))
-    title = (tr("Spam Quarantine", p.language) if kind == "spam" else tr("Attachment Quarantine", p.language))
-    return render(
-        request,
-        "quarantine.html",
-        p,
-        title,
-        kind=kind,
-        items=items,
-        q={"state": state, "rcpt": "", "sender": sender},
-        can_act=True,
-        can_virus=False,
-        base=f"/portal/q/{kind}",
-        portal=True,
-        addresses=mine,
-        now=datetime.now(UTC),
-    )
+    return mailbox.page(request, p, _box(request, p))
 
 
-@router.get("/portal/q/{kind}")
-def portal_kind(request: Request, kind: str, state: str = "held", sender: str = ""):
-    return portal_home(request, kind, state, sender)
-
-
-@router.post("/portal/q/{kind}")
-async def portal_bulk(request: Request, kind: str):
+@router.get("/portal/q/{item_id:int}")
+def portal_item(request: Request, item_id: int):
     p = need(request, "portal")
-    data = await form(request, p)
-    with web(request).factory() as session:
-        mine = my_addresses(session, p)
-    action = data.get("action", "")
-    _n, error = await _act(request, p, _ids(data), action, False, recipients=mine)
-    if error:
-        return render(
-            request,
-            "message.html",
-            p,
-            tr("Quarantine", p.language),
-            status=409,
-            text=tr("Some messages could not be handled now; they stay in the quarantine.", p.language),
-            href=f"/portal/q/{kind}",
-            link_label=tr("Back", p.language),
-        )
-    return back(f"/portal/q/{kind}", "released" if action == "release" else "deleted")
+    return mailbox.page(request, p, _box(request, p), item_id)
 
 
-@router.get("/portal/q/{kind}/{item_id}")
-def portal_item(request: Request, kind: str, item_id: int):
+@router.get("/portal/q/{item_id:int}/body")
+def portal_body(request: Request, item_id: int):
     p = need(request, "portal")
-    w = web(request)
-    with w.factory() as session:
-        mine = my_addresses(session, p)
-        item = session.get(QuarantineItem, item_id)
-        if item is None or item.recipient not in mine or item.kind not in PORTAL_KINDS:
-            return back("/portal")
-        mv, problem = None, ""
-        if item.state == "held":
-            try:
-                mv = view(qstore.original(session, w.vault(), item_id))
-            except (qstore.QuarantineError, OSError, ValueError):
-                problem = tr("The message cannot be shown now.", p.language)
-    return render(
-        request,
-        "quarantine_item.html",
-        p,
-        # the subject of a message that left the quarantine is erased in time (ADR-0025)
-        item.subject
-        or (tr("(no subject)", p.language) if item.state == "held" else tr("Message", p.language)),
-        item=item,
-        mv=mv,
-        problem=problem,
-        can_act=True,
-        can_virus=False,
-        base=f"/portal/q/{kind}",
-        portal=True,
-    )
+    return mailbox.frame(request, p, _box(request, p), item_id)
 
 
-@router.post("/portal/q/{kind}/{item_id}")
-async def portal_item_act(request: Request, kind: str, item_id: int):
+@router.get("/portal/q/{_old}")
+def portal_old_address(request: Request, _old: str):
+    """/portal/q/spam and /portal/q/attachment, before both became one list."""
+    need(request, "portal")
+    return back("/portal/q")
+
+
+@router.post("/portal/q")
+async def portal_bulk(request: Request):
     p = need(request, "portal")
     data = await form(request, p)
-    with web(request).factory() as session:
-        mine = my_addresses(session, p)
-    action = data.get("action", "")
-    _n, error = await _act(request, p, [item_id], action, False, recipients=mine)
-    if error:
-        return render(
-            request,
-            "message.html",
-            p,
-            tr("Quarantine", p.language),
-            status=409,
-            text=tr(
-                "The message could not be handled now. It stays in the quarantine; try again later.",
-                p.language,
-            ),
-            href=f"/portal/q/{kind}/{item_id}",
-            link_label=tr("Back", p.language),
-        )
-    return back(f"/portal/q/{kind}", "released" if action == "release" else "deleted")
+    return await _act(request, p, mailbox.chosen(data), data)
+
+
+@router.post("/portal/q/{item_id:int}")
+async def portal_item_act(request: Request, item_id: int):
+    p = need(request, "portal")
+    data = await form(request, p)
+    return await _act(request, p, [item_id], data)
+
+
+async def _act(request: Request, p, ids: list[int], data):
+    return await run_in_threadpool(lambda: mailbox.act(request, p, _box(request, p), ids, data))
 
 
 @router.get("/portal/lists/{kind}")

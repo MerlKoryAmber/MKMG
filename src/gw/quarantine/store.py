@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 from dataclasses import dataclass
@@ -24,6 +25,7 @@ from gw.db.models_rules import ActionLog, QuarantineItem
 from gw.mail.subject import clean
 from gw.settings import SettingsService
 
+log = logging.getLogger("mkmg.quarantine")
 MAGIC = b"MKMG1"
 KINDS = ("spam", "virus", "attachment")
 SENDMAIL = "/usr/sbin/sendmail"
@@ -121,14 +123,26 @@ def _log(session: Session, actor: str, action: str, item: QuarantineItem, detail
 
 
 def _drop_file_if_unused(session: Session, item: QuarantineItem) -> None:
+    """After the commit: a file is never gone while an item is still held, and of two recipients handled at
+    the same time the later one removes it."""
     left = session.scalars(select(QuarantineItem.id).where(
         QuarantineItem.path == item.path, QuarantineItem.state == "held")).first()
     if left is None:
-        Path(item.path).unlink(missing_ok=True)
+        _unlink(item.path)
+
+
+def _unlink(path: str) -> None:
+    """What was done to the message is done: a file that cannot go now goes with a later daily run."""
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError as exc:
+        log.warning("quarantine file not removed, will be tried again: %s", exc)
 
 
 def _held(session: Session, item_id: int) -> QuarantineItem:
-    item = session.get(QuarantineItem, item_id)
+    """The item, locked until the end of the transaction and read anew: of two people (or two clicks) at once
+    the second one waits here and then sees that the message is handled."""
+    item = session.get(QuarantineItem, item_id, with_for_update=True, populate_existing=True)
     if item is None:
         raise QuarantineError(f"no quarantine item {item_id}")
     if item.state != "held":
@@ -156,9 +170,8 @@ def release(session: Session, vault: Vault, item_id: int, actor: str, allow_viru
         raise QuarantineError(f"sendmail exit {done.returncode}: {err}")
     item.state, item.changed_at = "released", utcnow()
     _log(session, actor, "release", item)
-    session.flush()
-    _drop_file_if_unused(session, item)
     session.commit()
+    _drop_file_if_unused(session, item)
     return item
 
 
@@ -166,9 +179,8 @@ def delete(session: Session, item_id: int, actor: str) -> QuarantineItem:
     item = _held(session, item_id)
     item.state, item.changed_at = "deleted", utcnow()
     _log(session, actor, "delete", item)
-    session.flush()
-    _drop_file_if_unused(session, item)
     session.commit()
+    _drop_file_if_unused(session, item)
     return item
 
 
@@ -176,14 +188,19 @@ def purge(session: Session, now: datetime | None = None) -> int:
     """Expire items past their date and remove files nobody holds. Returns the number expired."""
     now = now or utcnow()
     items = list(session.scalars(select(QuarantineItem).where(
-        QuarantineItem.state == "held", QuarantineItem.expires_at < now)))
+        QuarantineItem.state == "held", QuarantineItem.expires_at < now)
+        .with_for_update(skip_locked=True)))
     for item in items:
         item.state, item.changed_at = "expired", now
         _log(session, "system", "expire", item)
-    session.flush()
+    session.commit()
     for item in items:
         _drop_file_if_unused(session, item)
-    session.commit()
+    # what an earlier call could not remove; an item changed just now is the business of its own call
+    held = select(QuarantineItem.path).where(QuarantineItem.state == "held")
+    for path in session.scalars(select(QuarantineItem.path).distinct().where(
+            QuarantineItem.path.not_in(held), QuarantineItem.changed_at < now - timedelta(hours=12))):
+        _unlink(path)
     return len(items)
 
 

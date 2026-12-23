@@ -58,15 +58,15 @@ def test_portal_login_by_ad_and_only_own_items(app, factory, session, monkeypatc
     r = client.post("/portal/login", data={"name": "claude-user", "password": "claude-ad-pass", "lang": "en"},
                     follow_redirects=False)
     assert r.status_code == 303
-    page = client.get("/portal/q/spam").text
+    page = client.get("/portal/q").text
     assert "claude spam" in page and "other@example.local" not in page
     with factory() as s:
         mine = s.scalars(select(QuarantineItem).where(QuarantineItem.recipient == "alias@example.local")).one()
         theirs = s.scalars(select(QuarantineItem).where(QuarantineItem.recipient == "other@example.local")).one()
-    assert client.get(f"/portal/q/spam/{theirs.id}", follow_redirects=False).status_code == 303  # not shown
-    token = csrf(client, "/portal/q/spam")
-    client.post("/portal/q/spam", data={"csrf": token, "action": "delete", "ids[]": [str(theirs.id)]})
-    client.post("/portal/q/spam", data={"csrf": token, "action": "release", "ids[]": [str(mine.id)]})
+    assert client.get(f"/portal/q/{theirs.id}", follow_redirects=False).status_code == 303  # not shown
+    token = csrf(client, "/portal/q")
+    client.post("/portal/q", data={"csrf": token, "action": "delete", "ids[]": [str(theirs.id)]})
+    client.post("/portal/q", data={"csrf": token, "action": "release", "ids[]": [str(mine.id)]})
     with factory() as s:
         assert s.get(QuarantineItem, theirs.id).state == "held"  # someone else's item untouched
         assert s.get(QuarantineItem, mine.id).state == "released"
@@ -84,14 +84,14 @@ def test_portal_never_shows_or_releases_a_virus(app, factory, session, monkeypat
     with factory() as s:
         item = s.scalars(select(QuarantineItem).where(QuarantineItem.kind == "virus")).one()
     client.post("/portal/login", data={"name": "claude-user", "password": "claude-ad-pass", "lang": "en"})
-    assert client.get("/portal/q/virus", follow_redirects=False).status_code in (200, 303)
-    assert "Virus" not in client.get("/portal/q/spam").text.split("<main")[1][:200]
-    r = client.get(f"/portal/q/spam/{item.id}", follow_redirects=False)
+    assert client.get("/portal/q/virus", follow_redirects=False).headers["location"] == "/portal/q"
+    assert "Virus" not in client.get("/portal/q").text.split("<main")[1][:200]
+    r = client.get(f"/portal/q/{item.id}", follow_redirects=False)
     assert r.status_code == 303
-    token = csrf(client, "/portal/q/spam")
-    client.post("/portal/q/spam", data={"csrf": token, "action": "release", "ids[]": [str(item.id)]})
-    client.post("/portal/q/spam", data={"csrf": token, "action": "delete", "ids[]": [str(item.id)]})
-    client.post(f"/portal/q/spam/{item.id}", data={"csrf": token, "action": "delete"})
+    token = csrf(client, "/portal/q")
+    client.post("/portal/q", data={"csrf": token, "action": "release", "ids[]": [str(item.id)]})
+    client.post("/portal/q", data={"csrf": token, "action": "delete", "ids[]": [str(item.id)]})
+    client.post(f"/portal/q/{item.id}", data={"csrf": token, "action": "delete"})
     with factory() as s:
         assert s.get(QuarantineItem, item.id).state == "held"  # neither released nor deleted from the portal
 
@@ -193,7 +193,7 @@ def test_console_virus_release_needs_role_and_confirmation(app, factory, session
         assert s.get(QuarantineItem, item.id).state == "released"
 
 
-def test_quarantine_view_is_plain_text(app, factory, session, monkeypatch, vault):
+def test_quarantine_view_is_harmless(app, factory, session, monkeypatch, vault):
     client, *_ = app
     raw = (b"Subject: html\nMIME-Version: 1.0\nContent-Type: text/html\n\n"
            b"<script>alert(1)</script><p>Hello <a href='http://x'>click</a><img src='http://t/x.gif'></p>\n")
@@ -203,6 +203,8 @@ def test_quarantine_view_is_plain_text(app, factory, session, monkeypatch, vault
         item = s.scalars(select(QuarantineItem)).one()
     login(client, "claude-admin")
     page = client.get(f"/quarantines/spam/{item.id}").text
+    assert "Hello" not in page  # the text is in a frame of its own
+    page = client.get(f"/quarantines/spam/{item.id}/body").text
     assert "Hello" in page and "click" in page
     assert "<script>alert" not in page and "<img src='http://t" not in page and "href='http://x'" not in page
 

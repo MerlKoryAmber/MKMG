@@ -28,6 +28,8 @@ FLASH = {
     "saved": "Saved.",
     "deleted": "Deleted.",
     "released": "Released.",
+    "released_welcome": "Delivered. The sender is on the welcomelist.",
+    "deleted_blocked": "Deleted. The sender is on the blocklist.",
     "added_unknown": "Added. This mailbox is not in the list from Active Directory: check the address.",
     "requested": "Request sent. The result appears under Administration → Tasks.",
     "imported": "Rules imported.",
@@ -81,7 +83,8 @@ def static_version() -> str:
     from importlib import resources
 
     h = hashlib.sha256()
-    for name in ("style.css", "app.js", "xterm/terminal.js", "xterm/terminal.css", "xterm/xterm.js"):
+    for name in ("style.css", "app.js", "mailbox.css", "mailbox.js",
+                 "xterm/terminal.js", "xterm/terminal.css", "xterm/xterm.js"):
         h.update((resources.files("gw.web") / "static" / name).read_bytes())
     return h.hexdigest()[:10]
 
@@ -229,7 +232,7 @@ def need(request: Request, perm: str) -> auth.Principal:
 
 async def form(request: Request, p: auth.Principal) -> dict[str, Any]:
     """The posted form after the CSRF check (every change in the console goes through here)."""
-    data = await request.form()
+    data = await request.form(max_fields=2000)  # up to 1000 chosen messages of the quarantine
     token = str(data.get("csrf", ""))
     if not token or not hmac.compare_digest(token, p.csrf):
         raise StaleForm()

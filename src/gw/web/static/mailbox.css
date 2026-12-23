@@ -1,0 +1,131 @@
+/* The quarantine as a mailbox (ADR-0036): list on the left, message on the right; on a phone one of them. */
+.mailbox-page .main { height: 100vh; }
+.mailbox-page.dev-on .main { height: calc(100vh - 37px); }
+.mailbox-page .content { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px 16px 16px; }
+.mailbox { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.mbx-folders, .mbx-back, .side-toggle { display: none; }
+
+.mbx-search { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mbx-search input, .mbx-search select { width: auto; min-width: 0; }
+.mbx-search select { max-width: 150px; }
+.mbx-search button, .mbx-search .btn { padding-left: 11px; padding-right: 11px; }
+.mbx-find { position: relative; flex: 0 1 225px; }
+.mbx-find .ico { position: absolute; left: 10px; top: 9px; color: var(--muted); }
+.mbx-find input { width: 100%; padding-left: 36px; }
+.mbx-search .mbx-rcpt { flex: 0 0 130px; }
+.mbx-search .btn, .mbx-view button { display: inline-flex; align-items: center; gap: 6px; }
+
+.mbx-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 32%) minmax(0, 1fr); gap: 10px; }
+.mbx-list, .mbx-read { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; min-height: 0; }
+.mbx-list { overflow-y: auto; }
+.mbx-listhead { display: flex; justify-content: space-between; padding: 9px 14px; border-bottom: 1px solid var(--border); }
+.mbx-listhead label { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
+.mbx-list h2 { margin: 0; padding: 10px 14px 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.mbx-list ul { list-style: none; margin: 0; padding: 0; }
+.mbx-list li { position: relative; border-bottom: 1px solid var(--border); border-left: 3px solid transparent; }
+.mbx-list a { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 2px; align-items: center;
+  padding: 9px 12px 9px 9px; color: var(--fg); text-decoration: none; }
+.mbx-list li:hover { background: var(--surface-2); }
+.mbx-list li.selected, .mbx-list li:has(.mbx-check:checked) { background: var(--ir-accent-light); }
+.mbx-list li.unread { border-left-color: var(--ir-accent); }
+.mbx-list a:focus-visible { outline: 2px solid var(--ir-accent); outline-offset: -2px; }
+.mbx-face { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-weight: 600; font-size: 15px;
+  background: var(--ir-accent-light); color: var(--ir-accent); }
+.mbx-list .mbx-face { grid-row: 1 / span 2; }
+.mbx-from, .mbx-subject, .mbx-to { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mbx-subject { grid-column: 2; color: var(--muted); }
+.mbx-to { grid-column: 2 / -1; font-size: 12px; color: var(--muted); }
+.unread .mbx-from, .unread .mbx-subject { font-weight: 700; color: var(--heading); }
+.mbx-time { font-size: 12px; color: var(--muted); justify-self: end; }
+.unread .mbx-time { color: var(--ir-accent); font-weight: 600; }
+.mbx-score .ico { width: 13px; height: 13px; vertical-align: -2px; margin-right: 3px; }
+.mbx-score { justify-self: end; font-size: 12px; padding: 1px 7px; border-radius: 10px; color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 16%, transparent); }
+/* the box to tick takes the place of the letter, as in Outlook */
+.mbx-check { position: absolute; left: 18px; top: 18px; width: 18px; height: 18px; margin: 0; opacity: 0; cursor: pointer; }
+.mbx-check::before { content: ""; position: absolute; inset: -9px; }
+.mbx-list li:hover .mbx-check, .mbx-check:focus-visible, .mailbox:has(.mbx-check:checked) .mbx-check { opacity: 1; }
+.mbx-list li:hover:has(.mbx-check) .mbx-face, .mbx-list li:has(.mbx-check:focus-visible) .mbx-face,
+.mailbox:has(.mbx-check:checked) .mbx-list li:has(.mbx-check) .mbx-face { color: transparent; background: transparent; }
+
+.mbx-read { display: flex; flex-direction: column; overflow: hidden; }
+.mbx-many, .mailbox:has(.mbx-check:checked) .mbx-read:not(.mbx-many) { display: none; }
+.mailbox:has(.mbx-check:checked) .mbx-many { display: flex; }
+.mbx-item { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.mbx-none, .mbx-empty { margin: auto; padding: 24px; text-align: center; color: var(--muted); }
+.mbx-none .ico { width: 48px; height: 48px; stroke-width: 1; }
+.mbx-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 10px 12px; margin: 0;
+  border-bottom: 1px solid var(--border); background: var(--surface-2); }
+.mbx-cmd { display: inline-flex !important; align-items: center; gap: 5px; padding: 6px 7px !important; font-size: 13px; border-color: transparent !important; }
+.mbx-cmd:hover { border-color: var(--border) !important; background: var(--surface) !important; }
+.mailbox:has(.mbx-check:checked) .mbx-view { visibility: hidden; }
+
+/* the two main buttons: larger, solid, as the main button of the panel but green and red of the theme */
+.mbx-main { --tone: color-mix(in srgb, var(--ok) 74%, #000); position: relative; display: inline-flex; margin-right: 6px; }
+.mbx-main.delete { --tone: color-mix(in srgb, var(--err) 74%, #000); margin-right: 8px; }
+.mbx-main > button, .mbx-more > summary { min-height: 42px; border: 0; background: var(--tone); color: #fff; }
+.mbx-main > button { display: inline-flex; align-items: center; gap: 9px; padding: 0 18px; font-size: 15px; border-radius: 6px; }
+.mbx-main > button .ico { width: 20px; height: 20px; }
+.mbx-main:has(.mbx-more) > button { border-radius: 6px 0 0 6px; }
+.mbx-more > summary { display: grid; place-items: center; width: 34px; border-radius: 0 6px 6px 0; cursor: pointer; list-style: none;
+  border-left: 1px solid color-mix(in srgb, #000 35%, var(--tone)); }
+.mbx-more > summary::-webkit-details-marker { display: none; }
+.mbx-main > button:hover, .mbx-more > summary:hover, .mbx-more[open] > summary { filter: brightness(1.1); }
+.mbx-main button:focus-visible, .mbx-more > summary:focus-visible { outline: 2px solid var(--tone); outline-offset: 2px; }
+.mbx-more > div { position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; padding: 4px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface); box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+.mbx-more > div button { display: flex; align-items: center; gap: 8px; white-space: nowrap; padding: 10px 14px; border: 0;
+  background: transparent; color: var(--fg); }
+.mbx-more > div button:hover { background: var(--surface-2); }
+
+.mbx-head { padding: 14px 16px 10px; border-bottom: 1px solid var(--border); max-height: 45%; overflow-y: auto; flex: none; }
+.mbx-head h2 { margin: 0 0 10px; font-size: 18px; color: var(--heading); overflow-wrap: anywhere; }
+.mbx-who { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 10px; }
+.mbx-name { font-weight: 600; }
+.mbx-who > div { overflow-wrap: anywhere; line-height: 1.45; }
+.mbx-when { text-align: right; font-size: 12.5px; }
+.mbx-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.mbx-files > span { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--border);
+  border-radius: 6px; overflow-wrap: anywhere; }
+.mbx-facts { margin-top: 10px; }
+.mbx-facts summary { cursor: pointer; color: var(--muted); }
+.mbx-item > .flash { margin: 12px 16px; }
+.mbx-body { flex: 1; min-height: 160px; width: 100%; border: 0; background: #fff; }
+
+/* a phone: the list, or the message with one button (owner 23.12.2026: only reading and releasing) */
+@media (max-width: 760px) {
+  .mailbox-page .app-shell { grid-template-columns: minmax(0, 1fr); }
+  .mailbox-page .main { height: 100dvh; }
+  .mailbox-page .sidebar { display: none; }
+  .mailbox-page.side-open .sidebar { display: flex; position: fixed; inset: 0 25% 0 0; height: auto; z-index: 40;
+    box-shadow: 0 0 0 100vw rgba(0,0,0,.55); }
+  .mailbox-page .side-toggle { display: inline-flex; padding: 8px; margin-right: 8px; }
+  .mailbox-page .topbar { padding: 0 12px; }
+  .mailbox-page .topbar h1 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mailbox-page .topbar .crumb { display: none; }
+  .mailbox-page .user-menu-btn { max-width: 130px; }
+  .mailbox-page .content { padding: 0; }
+  .mailbox { gap: 0; }
+  .mbx-folders { display: flex; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .mbx-folders a { flex: 1; padding: 13px 8px; text-align: center; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; }
+  .mbx-folders a.on { color: var(--heading); font-weight: 600; border-bottom-color: var(--ir-accent); }
+  .mbx-search { padding: 8px 12px; background: var(--surface); }
+  .mbx-find { flex: 1 1 100%; }
+  .mbx-search input { font-size: 16px; }
+  .mbx-search .mbx-rcpt { flex: 1 1 100%; }
+  .mbx-search select, .mbx-search button, .mbx-tolist, .mbx-view, .mbx-listhead, .mbx-check { display: none !important; }
+  .mbx-panes { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .mbx-list, .mbx-read { border: 0; border-radius: 0; }
+  .mbx-list a { grid-template-columns: 44px minmax(0, 1fr) auto; padding: 13px 14px 13px 11px; font-size: 15px; }
+  .mbx-list .mbx-face { width: 44px; height: 44px; font-size: 18px; }
+  .mbx-list li:hover:has(.mbx-check) .mbx-face { color: var(--ir-accent); background: var(--ir-accent-light); }
+  .mailbox-page:not(.reading) .mbx-read, .mailbox-page.reading .mbx-list,
+  .mailbox-page.reading .mbx-search, .mailbox-page.reading .mbx-folders { display: none; }
+  .mbx-back { display: flex; align-items: center; gap: 8px; padding: 13px 14px; color: var(--link); text-decoration: none;
+    border-bottom: 1px solid var(--border); }
+  .mbx-item .mbx-bar { order: 9; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--border); }
+  .mbx-item .mbx-cmd, .mbx-item .mbx-main.delete, .mbx-item .mbx-more { display: none !important; }
+  .mbx-item .mbx-main.release { flex: 1; margin: 0; }
+  .mbx-item .mbx-main.release > button { flex: 1; justify-content: center; min-height: 50px; border-radius: 10px; font-size: 17px; }
+  .mbx-when { grid-column: 2; text-align: left; }
+}

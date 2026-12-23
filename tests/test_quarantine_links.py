@@ -89,9 +89,9 @@ def test_link_opens_only_its_mailbox(app, session, factory, vault):
     assert "Sale" in home and "Not yours" not in home and "Bad" not in home
     token = csrf(client, "/portal")
     ids = [str(other.id), str(virus.id)]
-    client.post("/portal/q/spam", data={"csrf": token, "action": "delete", "ids[]": ids})
-    assert client.get(f"/portal/q/spam/{other.id}", follow_redirects=False).status_code == 303
-    client.post("/portal/q/spam", data={"csrf": token, "action": "release", "ids[]": [str(mine.id)]})
+    client.post("/portal/q", data={"csrf": token, "action": "delete", "ids[]": ids})
+    assert client.get(f"/portal/q/{other.id}", follow_redirects=False).status_code == 303
+    client.post("/portal/q", data={"csrf": token, "action": "release", "ids[]": [str(mine.id)]})
     client.post("/portal/lists/welcome", data={"csrf": token, "action": "add", "pattern": "friend.example"})
     with factory() as s:
         state = {i.id: i.state for i in s.scalars(select(QuarantineItem))}
@@ -132,7 +132,7 @@ def test_wrong_and_revoked_links(app, session, vault):
         assert client.get(bad).status_code == 404 and client.post(bad).status_code == 404
     assert client.get(one).status_code == 200
     enter(client, session, vault)
-    assert client.get("/portal", follow_redirects=False).status_code == 200
+    assert client.get("/portal/q", follow_redirects=False).status_code == 200
     portal = client.cookies.get("mkmg_session")
     client.cookies.clear()
     login(client, "claude-admin")
@@ -212,7 +212,7 @@ def test_a_foreign_recipient_gets_nothing(app, session, vault):
     one = links.item_urls(s, vault.key, own)["release"].removeprefix(BASE)
     assert client.get(one).status_code == 200
     enter(client, session, vault)
-    assert client.get("/portal", follow_redirects=False).status_code == 200
+    assert client.get("/portal/q", follow_redirects=False).status_code == 200
     s.set("ad.recipient_check", "on", "test")
     assert client.get("/portal", follow_redirects=False).headers["location"] == "/portal/login"
     assert not links.ours(session, s, "u@example.local.")
