@@ -1,8 +1,11 @@
 """Rule engine (PLAN.md §5, ADR-0012): rules by priority, decision per recipient.
 
 * direction must match (``both`` matches either; an ``in`` rule never sees port 26 and vice versa);
-* inside a field (from / to / what / when) groups and their items are OR-linked; fields are AND-linked;
-  an empty field matches everything in that direction;
+* inside a field (from / to / what / when) groups and their items are OR-linked unless the group or the
+  field has another mode (ADR-0034): all, not all, none; fields are AND-linked; an empty field
+  matches everything in that direction, whatever its mode;
+* What objects with a mode are combined for every part of the message separately (each attachment, and the
+  message text, which no attachment object matches); see ``_what_group``;
 * actions of a matching rule run in a fixed order: changes to the message first, then the final action
   (accept / block / bounce / drop / quarantine), which stops the evaluation for this recipient;
 * a tag only marks the message in the Tracking Center (stored with the rule hit);
@@ -20,7 +23,7 @@ from zoneinfo import ZoneInfo
 
 from gw.i18n import N_
 from gw.rules import objects
-from gw.rules.facts import Facts
+from gw.rules.facts import Attachment, Facts
 from gw.rules.objects import Directory, Item, ObjectError
 
 # block: report to the sender as the setting rules.ndr_on_block says; bounce: always; drop: never (other gateway)
@@ -42,6 +45,7 @@ ALL = FINAL + MODIFY + SIDE + LOG
 QUARANTINE_KINDS = ("spam", "virus", "attachment")
 DIRECTIONS = ("in", "out", "both")
 FIELDS = ("from", "to", "what", "when")
+MODES = ("any", "all", "not_all", "none")
 FIELD_KIND = {"from": "who", "to": "who", "what": "what", "when": "when"}
 
 
@@ -59,6 +63,7 @@ class Group:
     name: str
     kind: str
     items: tuple[Item, ...]
+    mode: str = "any"
 
 
 @dataclass(frozen=True)
@@ -76,6 +81,7 @@ class PreparedRule:
     priority: int
     fields: dict[str, tuple[Group, ...]]
     actions: tuple[Action, ...]  # changes first, then at most one final action
+    modes: dict[str, str] = field(default_factory=dict)  # field → mode, only when it is not "any"
 
     @property
     def attachment_items(self) -> tuple[Item, ...]:
@@ -106,6 +112,7 @@ class Change:
     params: tuple[tuple[str, Any], ...]
     items: tuple[Item, ...] = ()
     rule_name: str = ""
+    only: frozenset[Attachment] | None = None  # the attachments a rule with modes selected, instead of items
 
 
 @dataclass(frozen=True)
@@ -212,16 +219,28 @@ def prepare_rule(rid: int | None, name: str, version: int, direction: str, prior
         fields[f] = tuple(resolved)
     from gw.rules import actions as action_objects
 
+    modes = check_modes(body.get("modes"), name)
     named = {g.name: g.items[0].compiled for g in groups.values() if g.kind == action_objects.KIND}
     try:
         actions = check_actions(action_objects.resolve(body.get("actions"), named, name))
     except RuleError as exc:
         raise RuleError(f"{name}: {exc}", exc.ui or str(exc), **exc.params) from exc
-    return PreparedRule(rid, name, version, direction, priority, fields, actions)
+    return PreparedRule(rid, name, version, direction, priority, fields, actions, modes)
+
+
+def check_modes(raw: Any, name: str) -> dict[str, str]:
+    """Modes of the fields of a rule; "any" is the default and is not kept."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or any(k not in FIELDS or v not in MODES for k, v in raw.items()):
+        raise RuleError(f"{name}: modes: a mapping of {', '.join(FIELDS)} to {', '.join(MODES)}")
+    return {k: raw[k] for k in FIELDS if raw.get(k, "any") != "any"}
 
 
 def prepare_group(name: str, kind: str, items: list[tuple[str, Any]],
-                  setting: Callable[[str], Any]) -> Group:
+                  setting: Callable[[str], Any], mode: str = "any") -> Group:
+    if mode not in MODES or (kind == "action" and mode != "any"):
+        raise RuleError(f"group {name}: mode must be one of: {', '.join(MODES)}")
     if kind == "action":  # an action object (ADR-0019): one change, notice or tag; final actions are built in
         from gw.rules import actions as action_objects
 
@@ -238,13 +257,51 @@ def prepare_group(name: str, kind: str, items: list[tuple[str, Any]],
     if kind not in objects.TYPES:
         raise RuleError(f"group {name}: kind must be who, what, when or action")
     try:
-        return Group(name, kind, tuple(objects.prepare(kind, t, v, setting) for t, v in items))
+        return Group(name, kind, tuple(objects.prepare(kind, t, v, setting) for t, v in items), mode)
     except ObjectError as exc:
         raise RuleError(f"group {name}: {exc}") from exc
 
 
-def _field(groups: tuple[Group, ...], test: Callable[[Item], bool]) -> bool:
-    return not groups or any(test(i) for g in groups for i in g.items)
+def _combine(results: list[bool], mode: str) -> bool:
+    """An empty list matches nothing, so "none" and "not all" of it match (an empty list of exceptions)."""
+    if mode in ("any", "none"):
+        return any(results) != (mode == "none")
+    return (bool(results) and all(results)) != (mode == "not_all")
+
+
+def _field(groups: tuple[Group, ...], mode: str, test: Callable[[Item], bool]) -> bool:
+    return not groups or _combine([_combine([test(i) for i in g.items], g.mode) for g in groups], mode)
+
+
+def _what_group(g: Group, facts: Facts) -> tuple[bool, frozenset[Attachment]]:
+    """(the group matches, the attachments it selects). The items are combined for every part separately: an
+    object about the whole message (score, virus, header) is the same for all parts, an object about an
+    attachment is false for the message text. So "none of: *.pdf" matches a message without attachments, as
+    in the other gateway, and selects every attachment that is not a PDF."""
+    of_parts = [i for i in g.items if i.type in objects.ATTACHMENT_TYPES]
+    whole = {id(i): objects.match_what(i, facts) for i in g.items if i.type not in objects.ATTACHMENT_TYPES}
+
+    def part(att: Attachment | None) -> bool:
+        return _combine([whole[id(i)] if id(i) in whole else
+                         att is not None and objects.attachment_matches(i, att) for i in g.items], g.mode)
+
+    if not of_parts:
+        return part(None), frozenset()
+    chosen = frozenset(a for a in facts.attachments if part(a))
+    matched = bool(chosen) or part(None)
+    if g.mode == "any":  # a message object next to it does not select the attachments
+        chosen = frozenset(a for a in chosen if any(objects.attachment_matches(i, a) for i in of_parts))
+    return matched, chosen
+
+
+def _what(r: PreparedRule, facts: Facts) -> tuple[bool, frozenset[Attachment] | None]:
+    """(the field matches, the attachments selected by it; None: by ``attachment_items``, no modes used)."""
+    groups, mode = r.fields["what"], r.modes.get("what", "any")
+    if mode == "any" and all(g.mode == "any" for g in groups):
+        return _field(groups, mode, lambda i: objects.match_what(i, facts)), None
+    results = [_what_group(g, facts) for g in groups]
+    chosen = frozenset(a for matched, atts in results if matched for a in atts)
+    return _combine([m for m, _a in results], mode), chosen if r.attachment_items else None
 
 
 def evaluate(rs: RuleSet, facts: Facts, recipient: str, directory: Directory | None) -> Decision:
@@ -255,13 +312,20 @@ def evaluate(rs: RuleSet, facts: Facts, recipient: str, directory: Directory | N
     for r in rs.rules:
         if r.direction not in (facts.direction, "both"):
             continue
-        f = r.fields
-        if not (_field(f["from"], lambda i: objects.match_address(i, facts.sender, sender_ip, directory))
-                and _field(f["to"], lambda i: objects.match_address(i, recipient, None, directory))
-                and _field(f["what"], lambda i: objects.match_what(i, facts))
-                and _field(f["when"], lambda i: objects.match_when(i, facts.received_at, rs.tz))):
+        f, m = r.fields, r.modes
+        if not (_field(f["from"], m.get("from", "any"),
+                       lambda i: objects.match_address(i, facts.sender, sender_ip, directory))
+                and _field(f["to"], m.get("to", "any"),
+                           lambda i: objects.match_address(i, recipient, None, directory))
+                and _field(f["when"], m.get("when", "any"),
+                           lambda i: objects.match_when(i, facts.received_at, rs.tz))):
+            continue
+        matched, chosen = _what(r, facts)
+        if not matched:
             continue
         for a in r.actions:
+            if a.type == "remove_attachments" and chosen is not None and not (chosen or a.params.get("all")):
+                continue  # the rule matched by its other parts: nothing to remove, no copy to keep
             hits.append(Hit(r.id, r.name, r.version, hit_label(a)))
             if a.type in FINAL:
                 return Decision(a.type, a.params.get("kind"), tuple(changes), tuple(hits), tuple(side))
@@ -271,5 +335,6 @@ def evaluate(rs: RuleSet, facts: Facts, recipient: str, directory: Directory | N
                 side.append(Change(a.type, tuple(sorted(a.params.items())), (), r.name))
                 continue
             changes.append(Change(a.type, tuple(sorted(a.params.items())),
-                                  r.attachment_items if a.type == "remove_attachments" else (), r.name))
+                                  r.attachment_items if a.type == "remove_attachments" else (), r.name,
+                                  chosen if a.type == "remove_attachments" else None))
     return Decision("accept", None, tuple(changes), tuple(hits), tuple(side))

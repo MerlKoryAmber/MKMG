@@ -24,10 +24,11 @@ def _prepared_groups(
     for g in session.scalars(select(ObjectGroup)):
         if g.name == drop:
             continue
-        out[g.name] = prepare_group(g.name, g.kind, [(i.type, i.value) for i in g.items], s.get)
+        out[g.name] = prepare_group(g.name, g.kind, [(i.type, i.value) for i in g.items], s.get, g.mode)
     if replace is not None:
         out[replace["name"]] = prepare_group(
-            replace["name"], replace["kind"], [(i["type"], i["value"]) for i in replace["items"]], s.get
+            replace["name"], replace["kind"], [(i["type"], i["value"]) for i in replace["items"]], s.get,
+            replace.get("mode", "any")
         )
     return out
 
@@ -156,7 +157,7 @@ def save_group(
         session.add(row)
     elif old == g:
         return row
-    row.name, row.description = g["name"], g["description"]
+    row.name, row.description, row.mode = g["name"], g["description"], g.get("mode", "any")
     row.updated_by, row.updated_at = actor, utcnow()
     if row.id is not None:
         session.execute(delete(ObjectItem).where(ObjectItem.group_id == row.id))
@@ -193,7 +194,8 @@ FIELDS = ("from", "to", "what", "when", "actions")
 def _data(row: Rule) -> dict[str, Any]:
     return {"name": row.name, "direction": row.direction, "priority": row.priority,
             "enabled": bool(row.enabled),
-            **{f: list((row.body or {}).get(f) or []) for f in FIELDS}}
+            **{f: list((row.body or {}).get(f) or []) for f in FIELDS},
+            **({"modes": dict(row.body["modes"])} if (row.body or {}).get("modes") else {})}
 
 
 def create_rule(session: Session, name: str, direction: str, actor: str) -> Rule:
@@ -206,12 +208,16 @@ def create_rule(session: Session, name: str, direction: str, actor: str) -> Rule
 
 
 def draft(row: Rule, name: str, direction: str, enabled: bool,
-          blocks: dict[str, list[str]]) -> dict[str, Any]:
+          blocks: dict[str, list[str]], modes: dict[str, str] | None = None) -> dict[str, Any]:
     """The rule as the page wants it. An action that is not a name (an old import) cannot be shown as an
     object, so it is kept."""
     old = _data(row)
     out = {**old, "name": name.strip(), "direction": direction, "enabled": enabled,
            **{f: list(dict.fromkeys(blocks.get(f) or [])) for f in FIELDS}}
+    out.pop("modes", None)
+    kept = {f: m for f, m in (modes or {}).items() if m != "any" and out.get(f)}
+    if kept:
+        out["modes"] = kept
     names = [a for a in old["actions"] if isinstance(a, str)]
     out["actions"] = (old["actions"] if out["actions"] == names  # not touched: the order stays too
                       else [a for a in old["actions"] if not isinstance(a, str)] + out["actions"])

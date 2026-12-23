@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "macros.html" import csrf_field, confirm_button with context %}
 {% block content %}
-<p class="muted">{{ _("A group is a named set of objects used in rules; inside a group any object matches.") }}</p>
+<p class="muted">{{ _("A group is a named set of objects used in rules. Usually any of its objects is enough; the group may ask for all of them or for none.") }}</p>
 <div class="table-wrap">
 <table class="grid">
   <thead><tr><th>{{ _("Group") }}</th><th>{{ _("Description") }}</th><th>{{ _("Objects") }}</th><th>{{ _("Used by rules") }}</th><th></th></tr></thead>
@@ -10,7 +10,7 @@
   <tr>
     <td><a href="/objects/{{ kind }}/{{ g.id }}">{{ g.name }}</a></td>
     <td>{{ g.description }}</td>
-    <td>{% for i in g.objects %}{{ i }}<br>{% else %}<span class="any">{{ _("empty: matches nothing") }}</span>{% endfor %}</td>
+    <td>{% if g.mode %}<strong>{{ g.mode }}:</strong><br>{% endif %}{% for i in g.objects %}{{ i }}<br>{% else %}<span class="any">{{ _("empty: matches nothing") }}</span>{% endfor %}</td>
     <td>{{ g.used_by|join(", ") or "—" }}</td>
     <td>{% if editable and not g.used_by %}
       <form method="post" action="/objects/{{ kind }}" class="inline">{{ csrf_field() }}

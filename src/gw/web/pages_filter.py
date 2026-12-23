@@ -102,7 +102,7 @@ def _detail(session, r: Rule, objects: dict[str, dict[str, Any]], lang: str,
             draft: dict[str, Any] | None = None) -> dict[str, Any]:
     """The blocks of the chosen rule: every object that is in it or can be added. ``draft``: what was sent and
     not saved (an error or a question), shown instead of the saved rule."""
-    from gw.web.pages_objects import describe
+    from gw.web.pages_objects import modes, summary
 
     groups = {g.name: g for g in session.scalars(select(ObjectGroup).order_by(ObjectGroup.name))}
     body = draft if draft is not None else r.body or {}
@@ -117,11 +117,12 @@ def _detail(session, r: Rule, objects: dict[str, dict[str, Any]], lang: str,
                     for a in names]
         else:
             names = [*have, *(n for n, g in groups.items() if g.kind == kind and n not in have)]
-            text = {n: "; ".join(describe(i.type, i.value, lang) for i in g.items) for n, g in groups.items()}
+            text = {n: summary(g, lang) for n, g in groups.items()}
             rows = [{"name": n, "label": n, "text": text.get(n, ""), "final": False, "builtin": False,
                      "on": n in have} for n in names]
         blocks.append({"field": field, "kind": kind, "title": tr(title, lang), "rows": rows,
-                       "count": len(have),
+                       "count": len(have), "mode": (body.get("modes") or {}).get(field, "any"),
+                       "modes": modes(lang) if field in ANY_LABELS else [],
                        "has_final": any(x["on"] and x["final"] for x in rows),
                        "any": tr(ANY_LABELS[field], lang) if field in ANY_LABELS else ""})
     form = {"name": r.name, "direction": r.direction, "enabled": r.enabled, "version": r.version,
@@ -207,7 +208,8 @@ async def rules_action(request: Request):
                     raise RuleError("no such rule")
                 new = edit.draft(row, str(data.get("name", "")), str(data.get("direction", "")),
                                  data.get("enabled") == "1",
-                                 {f: [str(x) for x in data.get(f"{f}[]", [])] for f in edit.FIELDS})
+                                 {f: [str(x) for x in data.get(f"{f}[]", [])] for f in edit.FIELDS},
+                                 {f: str(data.get(f"mode_{f}") or "any") for f in ANY_LABELS})
                 version = int(data["version"])
                 draft = {**new, "version": version}
                 wide = edit.widening(row, new)

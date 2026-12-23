@@ -28,6 +28,8 @@
     var names = rows.map(function (r) { return r.dataset.object; });
     var hasFinal = rows.some(function (r) { return r.dataset.final; });
     block.querySelector("tr.empty").classList.toggle("hidden", rows.length > 0);
+    var mode = block.querySelector("[data-mode]");
+    if (mode) { mode.classList.toggle("hidden", !rows.length); }
     var sel = block.querySelector("[data-add-list]");
     var any = null;
     Array.prototype.forEach.call(sel.options, function (o) {

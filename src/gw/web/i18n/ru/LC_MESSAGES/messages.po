@@ -449,9 +449,6 @@ msgstr "(оригинал сохраняется в карантине)"
 msgid "(set; empty: keep)"
 msgstr "(задан; пусто — не менять)"
 
-msgid "A group is a named set of objects used in rules; inside a group any object matches."
-msgstr "Группа — именованный набор объектов для правил; внутри группы достаточно совпадения любого объекта."
-
 msgid "A threshold setting follows its changes; a number stays fixed."
 msgstr "Порог из настройки меняется вместе с ней; число остаётся неизменным."
 
@@ -2844,13 +2841,6 @@ msgstr ""
 msgid "Choose a rule on the left to see and change it, or add a new one."
 msgstr "Выберите правило слева, чтобы посмотреть и изменить его, или добавьте новое."
 
-msgid ""
-"Content: spam score, virus, MIME, headers, attachments. What objects; any of them matches. Empty: any "
-"content."
-msgstr ""
-"Содержимое: оценка спама, вирус, MIME, заголовки, вложения. Объекты «Что»; срабатывает любой. Пусто — любое"
-" содержимое."
-
 msgid "Delete rule"
 msgstr "Удалить правило"
 
@@ -2942,13 +2932,6 @@ msgid ""
 msgstr ""
 "Правила выполняются сверху вниз. Финальное действие (принять, заблокировать, отбить, удалить, в карантин) "
 "останавливает правила для этого получателя. Решение — для каждого получателя отдельно; пустой блок — любое."
-
-msgid ""
-"Senders: the envelope sender (MAIL FROM), not the From: header. Who objects; any of them matches. Empty: "
-"any sender."
-msgstr ""
-"Отправители: отправитель конверта (MAIL FROM), не заголовок From:. Объекты «Кто»; срабатывает любой. Пусто "
-"— любой отправитель."
 
 msgid "Shown in the rules, e.g. tag-spam-subject."
 msgstr "Показывается в правилах, например tag-spam-subject."
@@ -4488,3 +4471,39 @@ msgstr "Отметка для модели"
 
 msgid "Not marked: the message has a virus or its check results are gone."
 msgstr "Отметка не поставлена: в письме вирус, либо результатов проверки уже нет."
+
+msgid "Any must match"
+msgstr "Любой совпадает"
+
+msgid "All must match"
+msgstr "Совпадают все"
+
+msgid "At least one must not match"
+msgstr "Хотя бы один не совпадает"
+
+msgid "None must match"
+msgstr "Ни один не совпадает"
+
+msgid "Match"
+msgstr "Условие"
+
+msgid "How many of the objects of this block must match."
+msgstr "Сколько объектов этого блока должно совпасть."
+
+msgid "How many of the objects below must match for the group to match. An empty group matches nothing, so with \"None must match\" it matches everything."
+msgstr "Сколько объектов ниже должно совпасть, чтобы совпала группа. Пустая группа не совпадает ни с чем, поэтому при «Ни один не совпадает» она совпадает со всем."
+
+msgid "Objects about attachments are compared with every attachment separately; the text of the message matches none of them. So \"None must match\" with a file name matches also mail without attachments, and Remove attachments then takes every attachment except the listed ones."
+msgstr "Объекты о вложениях сравниваются с каждым вложением отдельно; текст письма не совпадает ни с одним из них. Поэтому «Ни один не совпадает» с именем файла срабатывает и на письма без вложений, а «Снять вложения» убирает все вложения, кроме перечисленных."
+
+msgid "Senders: the envelope sender (MAIL FROM), not the From: header. Who objects. Empty: any sender."
+msgstr "Отправители: адрес конверта (MAIL FROM), не заголовок From:. Объекты «Кто». Пусто — любой отправитель."
+
+msgid "Content: spam score, virus, MIME, headers, attachments. What objects. Empty: any content."
+msgstr "Содержимое: балл спама, вирус, MIME, заголовки, вложения. Объекты «Что». Пусто — любое содержимое."
+
+msgid "A group is a named set of objects used in rules. Usually any of its objects is enough; the group may ask for all of them or for none."
+msgstr "Группа — именованный набор объектов для правил. Обычно достаточно любого объекта; группа может требовать все сразу или ни одного."
+
+msgid "Match in the blocks"
+msgstr "Условие в блоках"

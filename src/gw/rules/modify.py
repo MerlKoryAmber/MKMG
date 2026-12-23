@@ -83,8 +83,10 @@ def substitute(value: str, facts: F.Facts) -> str:
 
 
 def remove_attachments(raw: bytes, items: tuple[objects.Item, ...], gw_id: str,
-                       lang: str, archives: dict[str, F.Archive] | None = None) -> tuple[bytes, list[str]]:
-    """Replace attachments selected by ``items`` (all attachments when empty) with a notice."""
+                       lang: str, archives: dict[str, F.Archive] | None = None,
+                       only: frozenset[F.Attachment] | None = None) -> tuple[bytes, list[str]]:
+    """Replace attachments selected by ``items`` (all attachments when empty) with a notice. ``only``: exactly
+    these instead (objects look at nothing but what an ``Attachment`` holds, so equal ones are alike)."""
     msg = F.parse(raw)
     removed: list[str] = []
     for part in msg.walk():
@@ -93,7 +95,9 @@ def remove_attachments(raw: bytes, items: tuple[objects.Item, ...], gw_id: str,
         att = F.attachments_of_part(part, archives)
         if att is None:
             continue
-        if items and not any(objects.attachment_matches(i, att) for i in items):
+        if only is not None and att not in only:
+            continue
+        if only is None and items and not any(objects.attachment_matches(i, att) for i in items):
             continue
         name = att.filename or "(no name)"
         removed.append(name)
@@ -163,8 +167,9 @@ def apply(raw: bytes, changes: tuple[Change, ...], facts: F.Facts, gw_id: str,
             raw, subject = tag_subject(raw, subject, substitute(str(params["tag"]), facts),
                                        str(params.get("position", "prefix")))
         elif c.type == "remove_attachments":
-            items = () if params.get("all") else c.items
-            raw, removed = remove_attachments(raw, items, gw_id, lang, facts.archives)
+            everything = params.get("all")
+            raw, removed = remove_attachments(raw, () if everything else c.items, gw_id, lang, facts.archives,
+                                              None if everything else c.only)
             removed_all += removed
         elif c.type == "disclaimer":
             raw, _changed = add_disclaimer(raw, substitute(str(params["text"]), facts),

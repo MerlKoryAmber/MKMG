@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 from gw.db.models import AdAddress, Audit, utcnow
 from gw.db.models_rules import AdGroupMember, AdOwner, ObjectGroup, ObjectItem, Rule, RuleVersion
 from gw.i18n import N_
-from gw.rules.engine import Group, PreparedRule, RuleError, RuleSet, prepare_group, prepare_rule
+from gw.rules.engine import Group, PreparedRule, RuleError, RuleSet, check_modes, prepare_group, prepare_rule
 from gw.settings import SettingsService
 
 STARTER = "starter.yaml"
@@ -45,7 +45,7 @@ def load(session: Session) -> RuleSet:
 
 
 def _groups(session: Session, s: SettingsService) -> dict[str, Group]:
-    return {g.name: prepare_group(g.name, g.kind, [(i.type, i.value) for i in g.items], s.get)
+    return {g.name: prepare_group(g.name, g.kind, [(i.type, i.value) for i in g.items], s.get, g.mode)
             for g in session.scalars(select(ObjectGroup))}
 
 
@@ -119,7 +119,12 @@ def _norm_group(g: dict[str, Any]) -> dict[str, Any]:
         raise RuleError(f"group without a name: {g!r}")
     items = [{"type": i.get("type"), "value": i.get("value")} for i in g.get("items") or []]
     return {"name": str(g["name"]), "kind": g.get("kind"), "description": str(g.get("description", "")),
-            "items": items}
+            "items": items, **_mode(g.get("mode"))}
+
+
+def _mode(mode: Any) -> dict[str, Any]:
+    """Written only when it is not "any": files and audit lines without modes stay as they were."""
+    return {} if mode in (None, "any") else {"mode": str(mode)}
 
 
 def _norm_rule(r: dict[str, Any]) -> dict[str, Any]:
@@ -127,6 +132,9 @@ def _norm_rule(r: dict[str, Any]) -> dict[str, Any]:
         raise RuleError(f"rule without a name: {r!r}")
     body = {f: list(r.get(f) or []) for f in ("from", "to", "what", "when")}
     body["actions"] = list(r.get("actions") or [])
+    modes = {f: m for f, m in check_modes(r.get("modes"), str(r["name"])).items() if body[f]}
+    if modes:
+        body["modes"] = modes
     return {"name": str(r["name"]), "direction": r.get("direction"), "priority": r.get("priority"),
             "enabled": bool(r.get("enabled", True)), "body": body}
 
@@ -142,7 +150,7 @@ def validate(data: dict[str, Any], s: SettingsService) -> tuple[list[dict], list
         if dup:
             raise RuleError(f"duplicate {kind} names: {', '.join(dup)}")
     prepared = {g["name"]: prepare_group(g["name"], g["kind"], [(i["type"], i["value"]) for i in g["items"]],
-                                         s.get) for g in groups}
+                                         s.get, g.get("mode", "any")) for g in groups}
     for r in rules:
         prepare_rule(None, r["name"], 1, r["direction"], r["priority"], r["body"], prepared)
     return groups, rules
@@ -200,7 +208,7 @@ def import_rules(session: Session, text: str, actor: str, apply: bool = False) -
         if g["name"] in rep.groups_added or g["name"] in rep.groups_changed:
             row = have_g.get(g["name"]) or ObjectGroup(name=g["name"])
             old = _group_dict(row) if g["name"] in have_g else None
-            row.kind, row.description = g["kind"], g["description"]
+            row.kind, row.description, row.mode = g["kind"], g["description"], g.get("mode", "any")
             row.updated_by, row.updated_at = actor, utcnow()
             if row.id is not None:
                 session.execute(delete(ObjectItem).where(ObjectItem.group_id == row.id))
@@ -257,7 +265,7 @@ def export_rules(session: Session) -> str:
 
 def _group_dict(g: ObjectGroup) -> dict[str, Any]:
     return {"name": g.name, "kind": g.kind, "description": g.description or "",
-            "items": [{"type": i.type, "value": i.value} for i in g.items]}
+            "items": [{"type": i.type, "value": i.value} for i in g.items], **_mode(g.mode)}
 
 
 def _rule_dict(r: Rule) -> dict[str, Any]:

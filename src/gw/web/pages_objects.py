@@ -10,7 +10,7 @@ from fastapi import APIRouter, Request
 from sqlalchemy import select
 
 from gw.db.models_rules import ObjectGroup
-from gw.i18n import tr
+from gw.i18n import N_, tr
 from gw.rules import edit, objects
 from gw.rules.engine import RuleError
 from gw.web import labels
@@ -49,6 +49,13 @@ TYPE_LABELS = {
     "dnsbl_score": "Blocklist score at least",
     "kam_score": "KAM score at least",
     "timeframe": "Time frame",
+}
+# how many objects of a group, or groups of a block, must match: the wording of the other gateway (ADR-0034)
+MODE_LABELS = {
+    "any": N_("Any must match"),
+    "all": N_("All must match"),
+    "not_all": N_("At least one must not match"),
+    "none": N_("None must match"),
 }
 RESULTS = {
     "mime": ("broken", "defects", "ok"),
@@ -135,6 +142,16 @@ def describe(type_: str, value: Any, lang: str) -> str:
     return label
 
 
+def modes(lang: str) -> list[tuple[str, str]]:
+    return [(m, tr(label, lang)) for m, label in MODE_LABELS.items()]
+
+
+def summary(g: ObjectGroup, lang: str) -> str:
+    """The objects of a group in one line, its mode first when it is not the usual one."""
+    text = "; ".join(describe(i.type, i.value, lang) for i in g.items)
+    return text if g.mode == "any" else f"{tr(MODE_LABELS[g.mode], lang)}: {text}"
+
+
 def _readable(text: str, lang: str) -> str:
     """Descriptions of the starter set name settings by key: the console shows their labels."""
     def label(m: re.Match) -> str:
@@ -153,6 +170,7 @@ def _groups(session, kind: str, lang: str) -> list[dict[str, Any]]:
                 "name": g.name,
                 "description": _readable(g.description or "", lang),
                 "objects": [describe(i.type, i.value, lang) for i in g.items],
+                "mode": "" if g.mode == "any" else tr(MODE_LABELS[g.mode], lang),
                 "used_by": edit.rules_using(session, g.name),
             }
         )
@@ -233,6 +251,7 @@ def _group_view(request: Request, p, g: ObjectGroup, error: str = "", status: in
         dmarc_results=objects.DMARC_RESULTS,
         score_settings=SCORE_SETTINGS,
         days=DAYS,
+        modes=modes(p.language),
         editable=p.can("edit_rules"),
         kind_label=tr(KINDS[g.kind], p.language),
         error=error,
@@ -354,6 +373,7 @@ async def group_save(request: Request, kind: str, group_id: int):
             "kind": g.kind,
             "description": g.description,
             "items": [{"type": i.type, "value": i.value} for i in g.items],
+            "mode": g.mode,
         }
         try:
             action = data.get("action")
@@ -364,6 +384,7 @@ async def group_save(request: Request, kind: str, group_id: int):
             else:
                 current["name"] = str(data.get("name", "")).strip()
                 current["description"] = str(data.get("description", ""))
+                current["mode"] = str(data.get("mode") or g.mode)
             edit.save_group(session, current, actor(p), group_id)
         except (RuleError, ValueError, KeyError, IndexError) as exc:
             session.rollback()
