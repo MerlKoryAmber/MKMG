@@ -42,7 +42,7 @@
         {% if caught %}<tr><td>{{ _("Rule") }}</td><td>{{ caught|join(", ") }}</td></tr>{% endif %}
         {% if virus %}<tr><td>{{ _("Virus") }}</td><td>{{ virus }}</td></tr>{% endif %}
         {% for a in acts or [] %}<tr><td>{{ audit_label(a.action) }}</td><td>{{ when(a.at, True) }}, {{ who(a.actor) }}</td></tr>{% endfor %}
-        {% if not box.portal %}<tr><td>{{ _("Message ID") }}</td><td class="mono">{% if p.can("view_tracking") %}<a href="/tracking/{{ item.gw_id }}">{{ item.gw_id }}</a>{% else %}{{ item.gw_id }}{% endif %}</td></tr>{% endif %}
+        {% if not box.portal %}<tr><td>{{ _("Message ID") }}</td><td class="mono">{% if p.can("view_tracking") %}<a class="quiet" href="/tracking/{{ item.gw_id }}">{{ item.gw_id }}</a>{% else %}{{ item.gw_id }}{% endif %}</td></tr>{% endif %}
       </table>
     </details>
   </header>
