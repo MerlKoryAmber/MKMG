@@ -476,6 +476,9 @@ def test_console_port_is_asked_for_and_confirmed_on_the_new_address(console):
         {"id": "a" * 16, "old": 8006, "new": 9443, "phase": "kept"}), encoding="utf-8")
     said = ["port of the console is confirmed" in client.get("https://testserver:9443/dashboard").text for _ in "12"]
     assert said == [True, False]
+    client.app.state.web.extra["port_kept"] = "a" * 16
+    r = client.post("/config/console-port", data={"csrf": csrf(client, "/audit"), "port": "9555"})
+    assert r.status_code == 200 and "port of the console is confirmed" not in r.text
 
 
 def test_learning_port_taken_by_another_service_cannot_be_turned_on(engine, starter, vault, tmp_path):

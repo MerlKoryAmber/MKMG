@@ -283,6 +283,7 @@ async def console_port(request: Request):
     if problem:
         return _page(request, p, "mailproxy", "ports", status=400, problem=problem)
     rootreq.submit(w.data_dir, "port-apply", {"port": port}, actor(p))
+    w.extra["port_kept"] = None  # the previous move is no news on the page of this one
     here = request.url.replace(path="/config/mailproxy", query="tab=ports")
     return render(request, "port_wait.html", p, tr("Port of the console", p.language), port=port,
                   target=str(here.replace(port=port)), old=str(here), seconds=consoleport.CONFIRM_SECONDS)
