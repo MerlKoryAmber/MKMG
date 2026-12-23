@@ -6,7 +6,7 @@
   if (!box) { return; }
   var pane = box.querySelector("[data-reading]"), bulk = document.getElementById("mbx-bulk");
   var phone = window.matchMedia("(max-width: 760px)");
-  var list = box.dataset.mailbox, asked = 0, sent = false;
+  var list = box.dataset.mailbox, asked = 0;
 
   function links() { return Array.prototype.slice.call(box.querySelectorAll("a[data-row]")); }
   function pathOf(href) { return new URL(href, location.href).pathname; }
@@ -31,6 +31,7 @@
   }
   function untick() {
     box.querySelectorAll("input[type=checkbox]:checked").forEach(function (c) { if (!pane.contains(c)) { c.checked = false; } });
+    if (bulk) { delete bulk.dataset.sent; }
   }
   function show(href, keep) {
     var u = new URL(href, location.href), mine = ++asked;
@@ -67,20 +68,24 @@
     if (/\/\d+$/.test(location.pathname)) { show(location.href, false); } else { toList(); }
   });
 
-  window.addEventListener("pageshow", function () { sent = false; });  // "back" may bring this page as it was
+  window.addEventListener("pageshow", function () {
+    pane.inert = false;
+    box.querySelectorAll("form").forEach(function (f) { delete f.dataset.sent; });
+  });  // "back" may bring this page as it was
 
   // after a message is handled the next one opens; on a phone the list does
   document.addEventListener("submit", function (ev) {
     var form = ev.target;
     if (form !== bulk && !form.matches("[data-item-form]")) { return; }
-    if (sent) { ev.preventDefault(); ev.stopImmediatePropagation(); return; }  // the second click of two
-    sent = !(ev.submitter && ev.submitter.dataset.confirm);
+    if (form.dataset.sent) { ev.preventDefault(); ev.stopImmediatePropagation(); return; }  // the second click of two
+    if (!(ev.submitter && ev.submitter.dataset.confirm)) { form.dataset.sent = "1"; }
     if (form !== bulk) { ev.target.elements.go.value = phone.matches ? "" : "next"; }
   }, true);
 
   document.addEventListener("change", function () {
     var n = box.querySelector("[data-count]");
     if (n) { n.textContent = ticked(); }
+    if (bulk) { delete bulk.dataset.sent; }
   });
   document.addEventListener("click", function (ev) {
     box.querySelectorAll("details.mbx-more[open]").forEach(function (d) {

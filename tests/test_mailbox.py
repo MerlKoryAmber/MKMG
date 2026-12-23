@@ -16,7 +16,7 @@ from gw.db.models_console import UserList
 from gw.db.models_rules import QuarantineItem
 from gw.quarantine import links, show
 from gw.quarantine import store as qstore
-from gw.quarantine.view import view
+from gw.quarantine.view import html_text, view
 from gw.rules import store
 from gw.settings import SettingsService
 
@@ -169,6 +169,32 @@ def test_a_message_is_handled_once(app, session, factory, vault):
     r = client.post(f"{SPAM}/{n + 99}", data={"csrf": csrf(client), "action": "release"}, follow_redirects=False)
     assert "ok=" not in r.headers["location"]  # nothing done, nothing claimed
     assert client.get(f"{SPAM}/{10**22}", follow_redirects=False).status_code == 303
+
+
+def test_a_file_that_cannot_be_removed_goes_later(session, vault, monkeypatch):
+    now = datetime.now(UTC)
+    ids = [put(session, vault, n) for n in (1, 2, 3)]
+    items = [session.get(QuarantineItem, n) for n in ids]
+    paths = [Path(i.path) for i in items]
+    real = Path.unlink
+    monkeypatch.setattr(Path, "unlink", lambda self, **k: (_ for _ in ()).throw(PermissionError("busy"))
+                        if self == paths[0] else real(self, **k))
+    qstore.delete(session, ids[2], "web:me")
+    for i in items[:2]:
+        i.expires_at = now - timedelta(days=1)
+    session.commit()
+    assert qstore.purge(session, now) == 2  # one stuck file stops neither the run nor the others
+    assert [p.exists() for p in paths] == [True, False, False]
+    monkeypatch.undo()
+    keep = put(session, vault, 4)
+    assert qstore.purge(session, now + timedelta(days=1)) == 0
+    assert not paths[0].exists() and Path(session.get(QuarantineItem, keep).path).exists()
+
+
+def test_text_of_a_page_is_not_lost():
+    assert html_text("цена < 100 руб, звоните 123") == "цена < 100 руб, звоните 123"
+    assert html_text("<p>a < b</p>, хвост <b") .split() == ["a", "<", "b", ",", "хвост", "<b"]
+    assert "важный" in html_text("İ" * 40 + "<ScRiPt>x</sCrIpT>важный") and "x" not in html_text("<script>x</script>")
 
 
 def test_a_thousand_chosen_messages_fit_in_the_form(app, session, factory, vault):

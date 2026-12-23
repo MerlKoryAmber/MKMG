@@ -126,6 +126,10 @@ def router(session_factory, vault: Callable[[], qstore.Vault]) -> APIRouter:
                 else:
                     userlists.add(session, item.recipient, action, item.sender, actor)
             except (qstore.QuarantineError, userlists.ListError, OSError, subprocess.SubprocessError):
+                session.rollback()
+                session.refresh(item)
+                if action in ("release", "delete") and item.state != "held":  # two clicks at once
+                    return _page(lang, _summary(lang, item, actions(item), token, ""), 409)
                 # the item stays held; details are in the service log, not on a public page
                 return _page(lang, f"<p>{html.escape(T[lang]['failed'])}</p>", 503)
             left = actions(item) if action in ("release", "delete") else []

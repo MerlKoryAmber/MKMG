@@ -605,7 +605,7 @@ CJL=$(mktemp); LC() { curl -sk -b "$CJL" -c "$CJL" -o /dev/null -w "$1" "${@:2}"
 [[ $(LC '%{http_code}' "$CB$OPEN_LINK") == 200 && $(sqlv "select count(*) from web_sessions where user_name = lower(:'a');" "$RCPT") == 0 ]] \
   && ok "the page of the mailbox link signs nobody in by itself" || bad "mailbox link page"
 [[ $(LC '%{redirect_url}' -X POST "$CB$OPEN_LINK") == "$CB/portal" ]] && ok "the mailbox link signs in without a password" || bad "mailbox link refused"
-curl -sk -b "$CJL" "$CB/portal/q?state=released" | grep -q "$NONCE-spamlink" && ok "the owner sees the messages of the mailbox" || bad "mailbox link: message not shown"
+grep -q "$NONCE-spamlink" <<<"$(curl -sk -b "$CJL" "$CB/portal/q?state=released")" && ok "the owner sees the messages of the mailbox" || bad "mailbox link: message not shown"
 # ADR-0036: a held message in the mailbox of its owner: shown in a frame of its own, delivered with the sender welcomelisted
 $MKMG settings set spam.threshold_low 0 --actor claude-verify >/dev/null && $MKMG settings set spam.threshold_mid 0 --actor claude-verify >/dev/null
 r=$(send_file "$IP" "$NONCE@example.invalid" "$RCPT" "$TESTDATA/clean.eml" "$NONCE-mailbox"); [[ "$r" == "250 250" ]] || bad "mailbox: $r"
@@ -613,10 +613,10 @@ for _ in $(seq 1 60); do [[ $(q_items spam held) -ge 1 ]] && break; sleep 1; don
 restore_thresholds
 mid=$(sqlv "select q.id from quarantine_items q join messages m using (gw_id) where m.env_from like :'nonce' and q.kind = 'spam' and q.state = 'held' limit 1;")
 QM="$CB/portal/q"
-curl -sk -b "$CJL" "$QM" | grep -q "data-row href=\"/portal/q/$mid\"" && ok "the held message is in the list of its owner" || bad "mailbox: item '$mid' not listed"
+grep -q "data-row href=\"/portal/q/$mid\"" <<<"$(curl -sk -b "$CJL" "$QM")" && ok "the held message is in the list of its owner" || bad "mailbox: item '$mid' not listed"
 h=$(curl -sk -b "$CJL" -D - "$QM/$mid/body")
 grep -qi '^content-security-policy: sandbox;' <<<"$h" && grep -q '^HTTP/[0-9.]* 200' <<<"$h" && grep -q 'Nothing to see here' <<<"$h" && ok "its text is served sandboxed" || bad "mailbox frame: $(head -c 200 <<<"$h")"
-curl -sk -b "$CJL" "$QM/$mid/body?view=source" | grep -q "$NONCE-mailbox" && ok "the source text is shown" || bad "mailbox: no source text"
+grep -q "$NONCE-mailbox" <<<"$(curl -sk -b "$CJL" "$QM/$mid/body?view=source")" && ok "the source text is shown" || bad "mailbox: no source text"
 curl -sk -b "$CJL" -o /dev/null "$QM/$mid"
 [[ $(sqlv "select seen_at is not null from quarantine_items where id = :'a';" "$mid") == t ]] && ok "opened: marked as read" || bad "mailbox: not marked as read"
 TL=$(csrf_of "$CJL" "/portal/q/$mid"); two=$(mktemp)

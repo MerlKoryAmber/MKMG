@@ -22,6 +22,7 @@ from sqlalchemy import func, or_, select
 from gw.db.models import Verdict, utcnow
 from gw.db.models_rules import ActionLog, QuarantineItem, RuleHit
 from gw.i18n import tr
+from gw.mail.safe_mime import parse
 from gw.mail.subject import clean
 from gw.quarantine import show
 from gw.quarantine import store as qstore
@@ -139,10 +140,10 @@ def _opened(request: Request, session, s: SettingsService, p, box: Box,
     mv, problem, remote = None, "", False
     if item.state == "held":
         try:
-            raw = qstore.original(session, web(request).vault(), item.id)
-            mv = view(raw)
+            msg = parse(qstore.original(session, web(request).vault(), item.id))
+            mv = view(msg)
             remote = (item.kind != "virus" and s.get("quarantine.view_images") == "on"
-                      and show.wants_remote(raw))
+                      and show.wants_remote(msg))
         except Exception as exc:  # noqa: BLE001 — a broken message must not take the buttons away
             problem = (labels.error(exc, p.language)
                        if isinstance(exc, qstore.QuarantineError) and not box.portal

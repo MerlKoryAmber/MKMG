@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 from dataclasses import dataclass
@@ -24,6 +25,7 @@ from gw.db.models_rules import ActionLog, QuarantineItem
 from gw.mail.subject import clean
 from gw.settings import SettingsService
 
+log = logging.getLogger("mkmg.quarantine")
 MAGIC = b"MKMG1"
 KINDS = ("spam", "virus", "attachment")
 SENDMAIL = "/usr/sbin/sendmail"
@@ -126,7 +128,15 @@ def _drop_file_if_unused(session: Session, item: QuarantineItem) -> None:
     left = session.scalars(select(QuarantineItem.id).where(
         QuarantineItem.path == item.path, QuarantineItem.state == "held")).first()
     if left is None:
-        Path(item.path).unlink(missing_ok=True)
+        _unlink(item.path)
+
+
+def _unlink(path: str) -> None:
+    """What was done to the message is done: a file that cannot go now goes with a later daily run."""
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError as exc:
+        log.warning("quarantine file not removed, will be tried again: %s", exc)
 
 
 def _held(session: Session, item_id: int) -> QuarantineItem:
@@ -186,6 +196,11 @@ def purge(session: Session, now: datetime | None = None) -> int:
     session.commit()
     for item in items:
         _drop_file_if_unused(session, item)
+    # what an earlier call could not remove; an item changed just now is the business of its own call
+    held = select(QuarantineItem.path).where(QuarantineItem.state == "held")
+    for path in session.scalars(select(QuarantineItem.path).distinct().where(
+            QuarantineItem.path.not_in(held), QuarantineItem.changed_at < now - timedelta(hours=12))):
+        _unlink(path)
     return len(items)
 
 

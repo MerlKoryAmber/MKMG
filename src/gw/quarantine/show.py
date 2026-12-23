@@ -176,9 +176,9 @@ def body(raw: bytes, remote: bool = False, formatted: bool = True) -> tuple[str,
             len(text) > MAX_BODY or len(page or "") > MAX_BODY and plain is None)
 
 
-def wants_remote(raw: bytes) -> bool:
+def wants_remote(raw: bytes | EmailMessage) -> bool:
     """Whether the message has pictures (or styles) on other servers."""
-    _plain, page = _texts(F.parse(raw))
+    _plain, page = _texts(raw if isinstance(raw, EmailMessage) else F.parse(raw))
     clean = _Clean({}, False)
     clean.feed((page or "")[:MAX_BODY])
     clean.close()

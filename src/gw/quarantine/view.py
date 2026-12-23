@@ -9,13 +9,15 @@ from __future__ import annotations
 import html
 import re
 from dataclasses import dataclass
+from email.message import EmailMessage
 
 from gw.mail import safe_mime
 from gw.rules import facts as F
 
 MAX_TEXT = 64 * 1024
 SHOWN_HEADERS = ("from", "to", "cc", "reply-to", "subject", "date", "message-id", "x-mkmg-id")
-_TAG = re.compile(r"<(?:(script|style)\b)?[^<>]*>?", re.I)
+_TAG = re.compile(r"<(?:(script|style)\b|(?=[a-z/!?]))[^<>]*>", re.I)  # "a < b" is text
+_END = {t: re.compile(f"</{t}", re.I) for t in ("script", "style")}
 
 
 def well_formed(text: str) -> str:
@@ -25,13 +27,13 @@ def well_formed(text: str) -> str:
 
 def html_text(page: str) -> str:
     """The text of an HTML page without tags, scripts and styles. One pass: the page may be hostile."""
-    out, at, low = [], 0, page.lower()
+    out, at = [], 0
     while m := _TAG.search(page, at):
         out.append(page[at:m.start()] + " ")
         at = m.end()
         if m[1]:
-            end = low.find("</" + m[1].lower(), at)
-            at = len(page) if end < 0 else end
+            end = _END[m[1].lower()].search(page, at)
+            at = end.start() if end else len(page)
     return html.unescape("".join(out) + page[at:])
 
 
@@ -43,8 +45,8 @@ class MessageView:
     truncated: bool
 
 
-def view(raw: bytes) -> MessageView:
-    msg = F.parse(raw)
+def view(raw: bytes | EmailMessage) -> MessageView:
+    msg = raw if isinstance(raw, EmailMessage) else F.parse(raw)
     headers = []
     for name in SHOWN_HEADERS:
         for value in msg.get_all(name, []) or []:
