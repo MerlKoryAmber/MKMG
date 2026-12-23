@@ -442,6 +442,24 @@ def test_other_lists_open_by_the_row(app, session):
     assert 'aria-label="Open: claude-u@example.local"' in card and '<tr class="row-link"><td>claude-u@example.local' in card
 
 
+def test_another_rule_opens_without_the_page(app, session):
+    client, _host = app
+    rule = session.scalars(select(Rule)).first()
+    assert client.get("/rules?part=1", follow_redirects=False).status_code in (302, 303, 401)
+    login(client, "claude-admin")
+    part = client.get(f"/rules?id={rule.id}&part=1").text
+    full = client.get(f"/rules?id={rule.id}").text
+    assert "<html" not in part and "rule-list" not in part and 'id="rule-form"' in part and rule.name in part
+
+    def bare(text):  # a token is new on every page
+        return re.sub(r'name="csrf" value="[^"]*"', "", " ".join(text.split()))
+    assert bare(part) in bare(full)
+    assert "Choose a rule on the left" in client.get("/rules?part=1").text
+    assert client.get("/rules?id=999999&part=1").status_code == 404
+    login(client, "claude-audit")
+    assert 'id="rule-form"' not in client.get(f"/rules?id={rule.id}&part=1").text
+
+
 def test_auditor_has_no_window_to_open_in_actions(app):
     client, _host = app
     login(client, "claude-audit")
@@ -503,7 +521,11 @@ def test_saved_is_a_toast_and_static_files_carry_a_version(engine, session, vaul
     assert 'class="toast ok" role="status" data-toast>Saved.' in page and 'class="flash ok"' not in page
     v = re.search(r'/static/style\.css\?v=([0-9a-f]{10})"', page)
     assert v and f"/static/app.js?v={v.group(1)}" in page
-    assert client.get(f"/static/style.css?v={v.group(1)}").status_code == 200
+    style = client.get(f"/static/style.css?v={v.group(1)}")
+    assert style.status_code == 200 and "immutable" in style.headers["cache-control"]
+    assert "max-age=2592000" in client.get("/static/fonts/inter-0.ttf").headers["cache-control"]
+    assert client.get("/static/style.css").headers["cache-control"] == "no-cache"
+    assert "cache-control" not in client.get("/static/none.css").headers
 
 
 def test_the_log_of_a_message_goes_in_the_order_it_was_written():

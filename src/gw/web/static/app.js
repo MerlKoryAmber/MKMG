@@ -10,13 +10,14 @@
     if ((form.method || "").toLowerCase() !== "post") { return; }
     try {
       sessionStorage.setItem(SCROLL_KEY,
-        JSON.stringify({path: location.pathname, y: window.scrollY, at: Date.now()}));
+        JSON.stringify({path: location.pathname, y: window.scrollY, at: Date.now(),
+          list: (document.querySelector(".rule-list .table-wrap") || {}).scrollTop}));
     } catch (e) { /* storage off: the page simply opens at the top */ }
   }
 
   // Mail Filter: what is changed in a rule waits for its Save; leaving the page with changes asks first
   var ANY = "*any*";
-  var ruleForm = document.getElementById("rule-form");
+  var ruleForm = null;
   function ruleState() { return new URLSearchParams(new FormData(ruleForm)).toString(); }
   function pending(sel) {  // chosen in the list, "Add" not pressed
     if (!sel.value) { return false; }
@@ -79,7 +80,10 @@
              !(link && link.hasAttribute("data-discard-order"))) { lost = orderForm; }
     return lost && {dataset: {confirm: lost.dataset.leave, confirmLabel: lost.dataset.leaveLabel, danger: "1"}};
   }
-  if (ruleForm) {
+  function startRule() {
+    ruleForm = document.getElementById("rule-form");
+    ruleSaved = null;
+    if (!ruleForm) { return; }
     ruleForm.querySelectorAll("[data-block]").forEach(syncBlock);
     ruleSaved = ruleState();
     ruleForm.addEventListener("input", markRule);
@@ -100,15 +104,75 @@
     var askBox = ruleForm.querySelector("[data-ask]");
     if (askBox) { askBox.scrollIntoView({block: "center"}); }
   }
+  startRule();
+
+  // another rule of the list opens in place: the page, the list and an order not saved yet stay as they are
+  var ruleList = document.querySelector(".rule-list"), rulePane = document.querySelector(".rule-detail");
+  var ruleAsked = 0, ruleUrl = location.href;
+  function opensInPlace(a) {
+    return !!rulePane && (a.matches(".rule-list a.row-open") || a.hasAttribute("data-discard")) &&
+      !document.querySelector("main .flash.err");  // an error belongs to the rule that is open
+  }
+  function markChosen(id) {
+    ruleList.querySelectorAll("tr[data-id]").forEach(function (tr) {
+      var on = tr.dataset.id === id;
+      tr.classList.toggle("selected", on);
+      if (on) { tr.querySelector(".row-open").setAttribute("aria-current", "true"); }
+      else { tr.querySelector(".row-open").removeAttribute("aria-current"); }
+    });
+    if (!orderForm) { return; }
+    var field = orderForm.elements.id;
+    if (!field) {
+      field = document.createElement("input");
+      field.type = "hidden"; field.name = "id";
+      orderForm.appendChild(field);
+    }
+    field.value = id;
+    orderForm.querySelector("[data-discard-order]").href = "/rules" + (id ? "?id=" + id : "");
+  }
+  function openRule(href, keep) {
+    var u = new URL(href, location.href), id = u.searchParams.get("id") || "", mine = ++ruleAsked;
+    markChosen(id);
+    rulePane.inert = true;  // until the new rule is here the buttons would act on the previous one
+    fetch("/rules?part=1" + (id ? "&id=" + encodeURIComponent(id) : ""), {credentials: "same-origin"}).then(function (r) {
+      if (r.redirected || !r.ok) { throw new Error(String(r.status)); }  // signed out, or deleted meanwhile
+      return r.text();
+    }).then(function (html) {
+      if (mine !== ruleAsked) { return; }
+      // a shorter rule must not pull the page up
+      var top = rulePane.getBoundingClientRect().top;
+      rulePane.style.minHeight = window.scrollY ? Math.max(0, window.innerHeight - top) + "px" : "";
+      rulePane.innerHTML = html;
+      rulePane.inert = false;
+      if (keep) { history.pushState({}, "", href); }
+      ruleUrl = href;
+      startRule();
+      if (id && window.matchMedia("(max-width: 1100px)").matches) { rulePane.scrollIntoView({block: "start"}); }
+    }).catch(function () { if (mine === ruleAsked) { location.href = href; } });
+  }
+  if (rulePane) {
+    window.addEventListener("pageshow", function () { rulePane.inert = false; });  // "back" may bring the page as it was
+    window.addEventListener("popstate", function () {
+      var to = location.href;
+      if (!ruleDirty()) { openRule(to, false); return; }
+      history.pushState({}, "", ruleUrl);
+      confirmDialog("", ruleForm.dataset.leave, ruleForm.dataset.leaveLabel, true).then(function (yes) {
+        if (yes) { openRule(to, true); }
+      });
+    });
+  }
   document.addEventListener("click", function (ev) {
     var a = ev.target.closest ? ev.target.closest("a[href]") : null;
     if (!a || ev.defaultPrevented || ev.button || ev.ctrlKey || ev.metaKey || ev.shiftKey || a.target ||
         a.hasAttribute("data-keeps-page") || a.getAttribute("href").charAt(0) === "#") { return; }
-    var q = leaveQuestion(null, a);
-    if (!q) { return; }
+    var inPlace = opensInPlace(a);
+    var q = leaveQuestion(inPlace ? orderForm : null, a);
+    if (!q && !inPlace) { return; }
     ev.preventDefault();
+    function go() { if (inPlace) { openRule(a.href, a.href !== location.href); } else { location.href = a.href; } }
+    if (!q) { go(); return; }
     q = q.dataset;
-    confirmDialog("", q.confirm, q.confirmLabel, true).then(function (yes) { if (yes) { location.href = a.href; } });
+    confirmDialog("", q.confirm, q.confirmLabel, true).then(function (yes) { if (yes) { go(); } });
   });
 
   function confirmDialog(title, message, label, danger) {
@@ -405,6 +469,7 @@
   if (chosenRule && !kept) { chosenRule.scrollIntoView({block: "nearest"}); }
   if (chosenRule && kept) {  // the page stays where it was, only the list itself scrolls to the rule
     var listBox = chosenRule.closest(".table-wrap");
+    listBox.scrollTop = kept.list || 0;
     var a = chosenRule.getBoundingClientRect(), b = listBox.getBoundingClientRect();
     if (a.top < b.top || a.bottom > b.bottom) { listBox.scrollTop += a.top - b.top - b.height / 2; }
   }
