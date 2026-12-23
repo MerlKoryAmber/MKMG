@@ -538,3 +538,40 @@ def test_link_address_of_the_reports_takes_a_port(session, url, ok):
     else:
         with pytest.raises(SettingError):
             svc.set("quarantine.public_url", url, "test")
+
+
+def test_console_stops_with_open_browser_connections(tmp_path, monkeypatch):
+    """A connection without a request must not hold a restart: the server the console starts ends in time."""
+    import socket
+    import threading
+    import time
+
+    import uvicorn
+
+    from gw import cli_console
+
+    got = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: got.update(kw))
+    monkeypatch.setattr("gw.db.make_engine", lambda _url: None)
+    monkeypatch.setattr("gw.web.app.create_app", lambda *_a, **_k: None)
+    cli_console.cmd_console(config.load({"MKMG_DATA_DIR": str(tmp_path)}), None)
+    limit = got["timeout_graceful_shutdown"]
+    assert 0 < limit <= 5
+
+    async def app(scope, receive, send):
+        pass
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, port=port, lifespan="off", log_level="critical",
+                                           timeout_graceful_shutdown=limit))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.05)
+    with socket.create_connection(("127.0.0.1", port)):
+        time.sleep(0.2)
+        server.should_exit = True
+        thread.join(limit + 5)
+        assert not thread.is_alive()

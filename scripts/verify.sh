@@ -1166,7 +1166,19 @@ from gw import rootreq
 rootreq.submit("/var/lib/mkmg", "port-apply", {"port": int(sys.argv[1])}, "claude-verify")' "$1"; }
 con_up() { for _ in $(seq 1 60); do curl -sk "https://127.0.0.1:$1/health" | grep -q '"console"' && return 0; sleep 1; done; return 1; }
 wait_phase() { for _ in $(seq 1 60); do grep -q "\"phase\": \"$1\"" /etc/mkmg/net/console.json 2>/dev/null && return 0; sleep 1; done; return 1; }
+# open pages of a browser: one idle connection before TLS, one after a request; the move must not wait for them
+python3 -I - "$ORIG_CONSOLE_PORT" <<'PY' &
+import socket, ssl, sys, time
+a = ("127.0.0.1", int(sys.argv[1]))
+raw = socket.create_connection(a)
+c = ssl.create_default_context(); c.check_hostname = False; c.verify_mode = ssl.CERT_NONE
+s = c.wrap_socket(socket.create_connection(a)); s.sendall(b"GET /health HTTP/1.1\r\nHost: x\r\n\r\n"); s.recv(4096)
+time.sleep(60)
+PY
+IDLE=$!; sleep 1; t0=$(date +%s)
 (cd /tmp && ask_port "$NEW_CON")
+con_up "$NEW_CON"; t1=$(date +%s); kill "$IDLE" 2>/dev/null; wait "$IDLE" 2>/dev/null
+((t1 - t0 <= 12)) && ok "open browser connections do not hold the move ($((t1 - t0)) s)" || bad "the move took $((t1 - t0)) s"
 con_up "$NEW_CON" && wait_phase pending && ! ss -Hltn "sport = :$ORIG_CONSOLE_PORT" | grep -q . \
   && ok "console moved to $NEW_CON, waits for a sign-in there" || bad "console on $NEW_CON: $(cat /etc/mkmg/net/console.json 2>&1)"
 systemctl is-active --quiet mkmg-console-port.timer && ok "the return is scheduled" || bad "no return timer"
