@@ -173,6 +173,51 @@
     }
   });
 
+  // import from the other gateway: the box of a section ticks its rows; a list that changes the page is sent with its button
+  function syncSection(id) {
+    var head = document.querySelector("[data-tick-section='" + id + "']");
+    var rows = Array.prototype.slice.call(document.querySelectorAll("[data-in-section='" + id + "']"));
+    if (!head || !rows.length) { return; }
+    var on = rows.filter(function (r) { return r.checked; }).length;
+    head.checked = on > 0;
+    head.indeterminate = on > 0 && on < rows.length;
+    var count = document.querySelector("[data-section-count='" + id + "']");
+    if (count) { count.textContent = on + " / " + rows.length; }
+  }
+  document.querySelectorAll("[data-tick-section]").forEach(function (h) {
+    if (!h.checked) {  // a section that is not ticked imports nothing: its rows show it
+      document.querySelectorAll("[data-in-section='" + h.dataset.tickSection + "']").forEach(function (r) {
+        r.checked = false;
+      });
+    }
+    syncSection(h.dataset.tickSection);
+  });
+  document.addEventListener("change", function (ev) {
+    var t = ev.target;
+    if (!t.dataset) { return; }
+    if (t.dataset.tickSection) {
+      document.querySelectorAll("[data-in-section='" + t.dataset.tickSection + "']").forEach(function (r) {
+        r.checked = t.checked;
+      });
+      syncSection(t.dataset.tickSection);
+    }
+    if (t.dataset.inSection) { syncSection(t.dataset.inSection); }
+    if (t.dataset.submitWith) { t.form.requestSubmit(document.getElementById(t.dataset.submitWith)); }
+  });
+  // the backup before the import runs as a root task: go on by itself when it is ready
+  document.querySelectorAll("form[data-wait-for]").forEach(function (f) {
+    var timer = setInterval(function () {
+      fetch(f.dataset.waitFor, {credentials: "same-origin"}).then(function (r) {
+        if (r.redirected || !r.ok) { throw new Error(String(r.status)); }
+        return r.json();
+      }).then(function (s) {
+        if (s.state === "wait") { return; }
+        clearInterval(timer);
+        if (s.state === "ready") { f.submit(); } else { location.reload(); }
+      }).catch(function () { /* the console is busy: ask again */ });
+    }, 2000);
+  });
+
   // top-right user menu (2fa design): open on click, close on a click outside or Escape
   var menuBtn = document.querySelector("[data-user-menu]");
   if (menuBtn) {

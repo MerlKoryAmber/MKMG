@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field, file_pick, direction with context %}
+{% macro list_change(r) %}
+<span class="muted">{{ _("%(num)d entries now", num=r.now|length) }}</span>, {{ _("%(num)d will be there", num=r.new|length) }}.
+{% if r.added %}<div>{{ _("Coming in or changing:") }} <span class="mono">{{ r.added[:20]|join(", ") }}</span>{% if r.added|length > 20 %} {{ _("and %(num)d more", num=r.added|length - 20) }}{% endif %}</div>{% endif %}
+{% endmacro %}
+{% block content %}
+{% if step == "upload" %}
+<form method="post" action="/config/import" enctype="multipart/form-data" class="card">
+  {{ csrf_field() }}
+  <h2>{{ _("Backup of the other gateway") }}</h2>
+  <p>{{ _("In the other gateway: Configuration → Backup/Restore → Backup, without statistics. Download the file and choose it here. First you see what is in it and tick what to take; nothing changes until then.") }}</p>
+  <div class="field">{{ file_pick("file", ".tgz,.tar.gz,.gz") }}</div>
+  <button type="submit">{{ _("Read the file") }}</button>
+</form>
+<div class="card">
+  <h2>{{ _("What is never taken") }}</h2>
+  <p>{{ _("Passwords, console accounts, certificates and DKIM keys, the network of the server, the cluster, statistics and quarantined mail. The file holds passwords and keys of that gateway: this one reads only what it needs and does not keep the file.") }}</p>
+</div>
+{% elif step == "choose" %}
+<p class="muted">{{ filename }}{% if source_version %} · {{ source_version }}{% endif %} · <a href="/config/import">{{ _("Another file") }}</a></p>
+<form method="post" action="/config/import/choose" id="import-form" autocomplete="off">
+{{ csrf_field() }}<input type="hidden" name="job" value="{{ job }}">
+<button type="submit" name="switch" value="1" id="import-switch" class="hidden" tabindex="-1" aria-hidden="true"></button>
+{% for s in sections %}
+<div class="card" id="section-{{ s.id }}">
+  <h2>{% if s.changes %}<label class="check-row"><input type="checkbox" name="section[]" value="{{ s.id }}" data-tick-section="{{ s.id }}"{% if s.ticked %} checked{% endif %}> {{ s.title }} <span class="badge" data-section-count="{{ s.id }}">{{ s.changes }}</span></label>{% else %}{{ s.title }} <span class="badge ok">{{ _("already the same") }}</span>{% endif %}</h2>
+  <p class="field-hint">{{ s.hint }}</p>
+  {% if s.id == "rules" %}
+  <div class="choice-stack">
+    <label class="check-row"><input type="radio" name="mode" value="add" data-submit-with="import-switch"{% if mode == "add" %} checked{% endif %}> {{ _("Add below our rules, switched off") }}</label>
+    <label class="check-row"><input type="radio" name="mode" value="replace" data-submit-with="import-switch"{% if mode == "replace" %} checked{% endif %}> {{ _("Replace our rules and objects, on and off as they were") }}</label>
+  </div>
+  {% if mode == "replace" %}<p class="flash warn">{{ _("All rules and objects of the gateway will be removed, the chosen ones take their place at once and start to work.") }}</p>{% endif %}
+  {% endif %}
+  <div class="table-wrap"><table class="grid props">
+    <thead><tr><th></th>
+    {% if s.id == "rules" %}<th>{{ _("Name") }}</th><th>{{ _("Direction") }}</th><th>{{ _("There") }}</th><th>{{ _("After the import") }}</th><th>{{ _("Differences") }}</th>
+    {% elif s.id == "groups" %}<th>{{ _("Name") }}</th><th>{{ _("Objects") }}</th><th>{{ _("Differences") }}</th>
+    {% elif s.id == "lists" %}<th>{{ _("List") }}</th><th>{{ _("Entries") }}</th>
+    {% else %}<th>{{ _("Setting") }}</th><th>{{ _("Now") }}</th><th>{{ _("Will be") }}</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for r in s.rows %}
+    <tr{% if r.same %} class="muted"{% endif %}>
+      <td>{% if not r.same %}<input type="checkbox" name="row[]" value="{{ r.id }}" data-in-section="{{ s.id }}" aria-label="{{ r.title }}"{% if r.ticked %} checked{% endif %}>{% endif %}</td>
+      <td>{{ r.title }}{% if r.same %} <span class="badge">{{ _("already here") }}</span>{% endif %}</td>
+      {% if s.id == "rules" %}
+      <td>{{ direction(r.direction) }}</td>
+      <td>{% if r.enabled_there %}{{ _("On") }}{% else %}{{ _("Off") }}{% endif %}</td>
+      <td>{% if r.same %}—{% elif r.enabled %}{{ _("On") }}{% else %}{{ _("Off") }}{% endif %}{% if r.broken %} <span class="badge warn">{{ _("incomplete") }}</span>{% endif %}</td>
+      {% elif s.id == "groups" %}<td>{{ r.new or "—" }}</td>
+      {% elif s.id == "lists" %}<td>{{ _("%(all)d in the backup, %(new)d of them new", all=r.count[0], new=r.count[1]) }}</td>
+      {% elif r.added is not none %}<td colspan="2">{{ list_change(r) }}{% for n in r.notes %}<div class="field-hint">{{ n }}</div>{% endfor %}</td>
+      {% else %}<td>{{ r.now }}</td><td>{% if r.same %}{{ r.new }}{% else %}<strong>{{ r.new }}</strong>{% endif %}{% for n in r.notes %}<div class="field-hint">{{ n }}</div>{% endfor %}</td>{% endif %}
+      {% if s.id in ("rules", "groups") %}<td>{% for n in r.notes %}<div>{{ n }}</div>{% else %}—{% endfor %}</td>{% endif %}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if s.id == "rules" and s.rows|selectattr("broken")|list %}<p class="field-hint">{{ _("An incomplete rule lost an object or an action: it is imported switched off. Complete it before turning it on.") }}</p>{% endif %}
+</div>
+{% else %}
+<p>{{ _("The backup has nothing the gateway can take.") }}</p>
+{% endfor %}
+{% if sections %}
+<div class="actions">
+  <button type="submit" name="go" value="1"{% if mode == "replace" %} data-confirm="{{ _('All rules and objects of the gateway will be removed and replaced by the chosen ones. Continue?') }}" data-confirm-label="{{ _('Import') }}" data-danger="1"{% endif %}>{{ _("Import the chosen") }}</button>
+  <a class="btn ghost" href="/config/import">{{ _("Cancel") }}</a>
+  <span class="field-hint">{{ _("A backup of the gateway is made first, then everything is written at once.") }}</span>
+</div>
+{% endif %}
+</form>
+{% if skipped %}
+<div class="card">
+  <h2>{{ _("Not taken") }} <span class="badge">{{ skipped|length }}</span></h2>
+  <div class="table-wrap"><table class="grid">
+    <thead><tr><th>{{ _("There") }}</th><th>{{ _("Value") }}</th><th>{{ _("Why") }}</th></tr></thead>
+    <tbody>{% for x in skipped %}<tr><td>{{ x.name }}</td><td class="mono">{{ x.value or "—" }}</td><td>{{ x.reason }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endif %}
+{% elif step == "wait" %}
+<form method="post" action="/config/import/run" class="card" role="status"{% if not ready %} data-wait-for="/config/import/state?job={{ job }}"{% endif %}>
+  {{ csrf_field() }}<input type="hidden" name="job" value="{{ job }}">
+  <h2>{{ _("The backup is ready.") if ready else _("A backup of the gateway is being made.") }}</h2>
+  <p>{{ _("The import goes on by itself when it is ready. Nothing is changed yet.") }}</p>
+  <div class="actions">
+    <button type="submit">{{ _("Continue") }}</button>
+    <button type="submit" name="cancel" value="1" class="ghost">{{ _("Cancel") }}</button>
+  </div>
+</form>
+{% else %}
+<div class="card">
+  <h2>{{ _("The import is done.") }}</h2>
+  <table class="grid kv">
+    <tr><td>{{ _("Rules") }}</td><td>{{ report.rules }}{% if report.off %} ({{ _("switched off: %(num)d", num=report.off) }}){% endif %}</td></tr>
+    <tr><td>{{ _("Objects") }}</td><td>{{ report.groups }}</td></tr>
+    <tr><td>{{ _("Entries of personal lists") }}</td><td>{{ report.lists }}</td></tr>
+    <tr><td>{{ _("Settings") }}</td><td>{{ report.settings }}</td></tr>
+  </table>
+  {% if report.off %}<p>{{ _("Rules that are off do not touch mail. Look through them in the Mail Filter and turn on the ones you need.") }}</p>{% endif %}
+  {% if report.settings %}<p>{{ _("The settings are applied by a root task: its result is under Administration → Tasks.") }}</p>{% endif %}
+  <div class="actions"><a class="btn" href="/rules">{{ _("Mail Filter") }}</a> <a class="btn ghost" href="/config/import">{{ _("Another file") }}</a></div>
+</div>
+{% endif %}
+{% endblock %}

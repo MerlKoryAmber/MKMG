@@ -88,7 +88,7 @@ def ordered(session: Session) -> list[Rule]:
     return sorted(session.scalars(select(Rule)), key=lambda r: (-r.priority, r.name))
 
 
-def reorder(session: Session, ids: list[int], actor: str, audit: bool = True) -> None:
+def reorder(session: Session, ids: list[int], actor: str, audit: bool = True, commit: bool = True) -> None:
     """The console's order (drag and drop) becomes the priorities: 100, 90, 80… (closer with many rules).
     The rule bodies and versions do not change; one audit line keeps the order before and after."""
     rows = ordered(session)
@@ -104,7 +104,8 @@ def reorder(session: Session, ids: list[int], actor: str, audit: bool = True) ->
     after = [by_id[i].name for i in ids]
     if audit and after != before:
         _audit(session, actor, "rule.order", N_("Order of rules"), {"order": before}, {"order": after})
-    session.commit()
+    if commit:
+        session.commit()
 
 
 def delete_rule(session: Session, rule_id: int, actor: str) -> None:

@@ -4507,3 +4507,446 @@ msgstr "Группа — именованный набор объектов дл
 
 msgid "Match in the blocks"
 msgstr "Условие в блоках"
+
+msgid "\"any\" or \"no\" account of LDAP"
+msgstr "«любая» или «никакая» учётная запись LDAP"
+
+#, python-format
+msgid "%(all)d in the backup, %(new)d of them new"
+msgstr "%(all)d в копии, из них новых: %(new)d"
+
+#, python-format
+msgid "%(num)d entries now"
+msgstr "Сейчас записей: %(num)d"
+
+#, python-format
+msgid "%(num)d will be there"
+msgstr "будет: %(num)d"
+
+msgid "A backup of the gateway is being made."
+msgstr "Делается резервная копия шлюза."
+
+msgid "A backup of the gateway is made first, then everything is written at once."
+msgstr "Сначала делается резервная копия шлюза, затем всё записывается разом."
+
+msgid "A personal list entry: only an address, a domain or *.domain is possible here."
+msgstr "Запись личного списка: здесь возможны только адрес, домен или *.домен."
+
+msgid "Accept broken MIME"
+msgstr "Принимать повреждённый MIME"
+
+msgid "Action left out: {what}"
+msgstr "Действие не перенесено: {what}"
+
+msgid "Active Directory"
+msgstr "Active Directory"
+
+msgid "Add below our rules, switched off"
+msgstr "Добавить ниже наших правил, выключенными"
+
+msgid "Address for notices and the daily report."
+msgstr "Адрес для уведомлений и ежедневный отчёт."
+
+msgid "After the import"
+msgstr "После импорта"
+
+msgid "All rules and objects of the gateway will be removed and replaced by the chosen ones. Continue?"
+msgstr "Все правила и объекты шлюза будут удалены и заменены выбранными. Продолжить?"
+
+msgid "All rules and objects of the gateway will be removed, the chosen ones take their place at once and start to work."
+msgstr "Все правила и объекты шлюза будут удалены, выбранные встанут на их место и сразу начнут работать."
+
+msgid "An incomplete rule lost an object or an action: it is imported switched off. Complete it before turning it on."
+msgstr "Неполное правило лишилось объекта или действия: оно импортируется выключенным. Дополните его, прежде чем включать."
+
+msgid "Another file"
+msgstr "Другой файл"
+
+msgid "Avast antivirus"
+msgstr "Антивирус Avast"
+
+msgid "Backscatter Score"
+msgstr "Оценка за чужие отбойники"
+
+msgid "Backup of the other gateway"
+msgstr "Резервная копия другого шлюза"
+
+msgid "Before Queue Filtering"
+msgstr "Проверка до постановки в очередь"
+
+msgid "Block encrypted archives and documents"
+msgstr "Блокировать зашифрованные архивы и документы"
+
+msgid "Changed configuration templates are not carried over."
+msgstr "Изменённые шаблоны конфигурации не переносятся."
+
+msgid "Choose the backup file."
+msgstr "Выберите файл резервной копии."
+
+msgid "Coming in or changing:"
+msgstr "Добавится или изменится:"
+
+msgid "Configuration templates"
+msgstr "Шаблоны конфигурации"
+
+msgid "Continue"
+msgstr "Продолжить"
+
+msgid "DNS blocklists and SPF"
+msgstr "DNS-блоклисты и SPF"
+
+msgid "Database Mirror"
+msgstr "Зеркало баз"
+
+msgid "Delivery over LMTP is not supported."
+msgstr "Доставка по LMTP не поддерживается."
+
+msgid "Differences"
+msgstr "Отличия"
+
+msgid "Domains, networks and routes"
+msgstr "Домены, сети и маршруты"
+
+msgid "Enable TLS"
+msgstr "Включить TLS"
+
+msgid "Entries"
+msgstr "Записи"
+
+msgid "Entries of personal lists"
+msgstr "Записи личных списков"
+
+msgid "Exceptions of the mail proxy: only addresses and networks are carried over."
+msgstr "Исключения почтового прокси: переносятся только адреса и сети."
+
+msgid "External SMTP Port"
+msgstr "Внешний порт SMTP"
+
+msgid "Extract Text from Attachments"
+msgstr "Извлекать текст из вложений"
+
+msgid "Time limit of the filter"
+msgstr "Предел времени фильтра"
+
+msgid "Greylisting for IPv4"
+msgstr "Серые списки для IPv4"
+
+msgid "Greylisting for IPv6"
+msgstr "Серые списки для IPv6"
+
+msgid "HTTP proxy"
+msgstr "HTTP-прокси"
+
+msgid "Heuristic Score"
+msgstr "Оценка за эвристику"
+
+msgid "Hide Internal Hosts"
+msgstr "Скрывать внутренние узлы"
+
+msgid "Host of the quarantine links"
+msgstr "Узел в ссылках карантина"
+
+msgid "How long messages are kept, the report to the users."
+msgstr "Сколько хранятся письма, отчёт пользователям."
+
+msgid "IP networks are left out of \"To\": a recipient has no address, they matched nothing before either."
+msgstr "IP-сети убраны из «Кому»: у получателя нет IP-адреса, раньше они тоже ни с чем не совпадали."
+
+msgid "Import"
+msgstr "Импортировать"
+
+msgid "Import from another gateway"
+msgstr "Импорт с другого шлюза"
+
+msgid "Import the chosen"
+msgstr "Импортировать выбранное"
+
+msgid "There"
+msgstr "Было"
+
+msgid "In the other gateway: Configuration → Backup/Restore → Backup, without statistics. Download the file and choose it here. First you see what is in it and tick what to take; nothing changes until then."
+msgstr "В другом шлюзе: Configuration → Backup/Restore → Backup, без статистики. Скачайте файл и выберите его здесь. Сначала вы увидите, что в нём есть, и отметите, что взять; до этого ничего не меняется."
+
+msgid "Internal SMTP Port"
+msgstr "Внутренний порт SMTP"
+
+msgid "LDAP account attributes"
+msgstr "Атрибуты учётной записи LDAP"
+
+msgid "LDAP filter"
+msgstr "Фильтр LDAP"
+
+msgid "LDAP group base"
+msgstr "База групп LDAP"
+
+msgid "LDAP group classes"
+msgstr "Классы групп LDAP"
+
+msgid "LDAP mail attributes"
+msgstr "Почтовые атрибуты LDAP"
+
+msgid "LDAP profile"
+msgstr "Профиль LDAP"
+
+msgid "Languages of the spam check"
+msgstr "Языки проверки на спам"
+
+msgid "Limits and checks of the SMTP session, the queue."
+msgstr "Ограничения и проверки SMTP-сеанса, очередь."
+
+msgid "Limits for archives."
+msgstr "Ограничения для архивов."
+
+msgid "List"
+msgstr "Список"
+
+msgid "Mail proxy welcomelist"
+msgstr "Белый список почтового прокси"
+
+msgid "Make a backup"
+msgstr "Создать резервную копию"
+
+msgid "Max credit card numbers"
+msgstr "Предел номеров банковских карт"
+
+msgid "Max file size"
+msgstr "Предел размера файла"
+
+msgid "Max scan size"
+msgstr "Предел объёма проверки"
+
+msgid "Netmask for greylisting IPv4"
+msgstr "Маска серых списков IPv4"
+
+msgid "Netmask for greylisting IPv6"
+msgstr "Маска серых списков IPv6"
+
+msgid "Not taken"
+msgstr "Не переносится"
+
+msgid "Nothing is chosen."
+msgstr "Ничего не выбрано."
+
+msgid "Number of filter processes"
+msgstr "Число процессов фильтра"
+
+msgid "Number of policy processes"
+msgstr "Число процессов политики"
+
+msgid "Object left out: {what}"
+msgstr "Объект не перенесён: {what}"
+
+msgid "Objects no rule uses"
+msgstr "Объекты вне правил"
+
+msgid "Only one LDAP profile can be used, the first one that is on is taken."
+msgstr "Можно использовать только один профиль LDAP, берётся первый включённый."
+
+msgid "Only the first final action is kept, the other gateway would stop there too."
+msgstr "Оставлено только первое завершающее действие: другой шлюз тоже остановился бы на нём."
+
+msgid "Only the headers of the message are compared, not those of its parts."
+msgstr "Сравниваются только заголовки письма, а не его частей."
+
+msgid "Own SpamAssassin rules (custom.cf)"
+msgstr "Свои правила SpamAssassin (custom.cf)"
+
+msgid "Own check script"
+msgstr "Свой сценарий проверки"
+
+msgid "Own rules of SpamAssassin are not carried over."
+msgstr "Свои правила SpamAssassin не переносятся."
+
+msgid "Own scores of SpamAssassin rules are added to those here."
+msgstr "Свои оценки правил SpamAssassin добавляются к здешним."
+
+msgid "The other gateway hands mail to this host without an MX lookup, so it is written here."
+msgstr "Другой шлюз передаёт почту этому узлу без поиска MX, здесь записано так же."
+
+msgid "Passwords, console accounts, certificates and DKIM keys, the network of the server, the cluster, statistics and quarantined mail. The file holds passwords and keys of that gateway: this one reads only what it needs and does not keep the file."
+msgstr "Пароли, учётные записи консоли, сертификаты и ключи DKIM, сеть сервера, кластер, статистика и письма карантина. В файле есть пароли и ключи того шлюза: наш читает только нужное и файл не хранит."
+
+msgid "Personal list"
+msgstr "Личный список"
+
+msgid "Personal lists"
+msgstr "Личные списки"
+
+msgid "Read the file"
+msgstr "Прочитать файл"
+
+msgid "Receiving mail"
+msgstr "Приём почты"
+
+msgid "Relays whose bounces are accepted"
+msgstr "Узлы, чьи отбойники принимаются"
+
+msgid "Replace our rules and objects, on and off as they were"
+msgstr "Заменить наши правила и объекты, включены как были"
+
+msgid "Rules"
+msgstr "Правила"
+
+msgid "Rules that are off do not touch mail. Look through them in the Mail Filter and turn on the ones you need."
+msgstr "Выключенные правила почту не трогают. Просмотрите их в почтовом фильтре и включите нужные."
+
+msgid "Rules with their objects and actions, in the order they run."
+msgstr "Правила с их объектами и действиями, в порядке выполнения."
+
+msgid "Servers and the search base, without the password: enter it under User Management. Until then the list of mailboxes is not updated."
+msgstr "Серверы и база поиска, без пароля: введите его в разделе управления пользователями. До этого список ящиков не обновляется."
+
+msgid "Set it by hand: a wrong port stops mail."
+msgstr "Задайте вручную: неверный порт остановит почту."
+
+msgid "Setting"
+msgstr "Настройка"
+
+msgid "Settings"
+msgstr "Настройки"
+
+msgid "TLS per domain"
+msgstr "TLS по доменам"
+
+msgid "The backup has nothing the gateway can take."
+msgstr "В копии нет ничего, что шлюз может взять."
+
+msgid "The backup is damaged or incomplete."
+msgstr "Резервная копия повреждена или неполна."
+
+msgid "The backup is ready."
+msgstr "Резервная копия готова."
+
+msgid "The backup is too large. Make one without statistics and upload it."
+msgstr "Резервная копия слишком велика. Сделайте копию без статистики и загрузите её."
+
+msgid "The backup of the gateway failed, nothing was imported."
+msgstr "Резервная копия шлюза не удалась, ничего не импортировано."
+
+msgid "The blocklists of the other gateway take the place of those here, with their weights and the threshold."
+msgstr "Блоклисты другого шлюза заменяют здешние, вместе с весами и порогом."
+
+msgid "The content type is compared as the letter names it; the other gateway also looks at the file itself."
+msgstr "Тип содержимого сравнивается так, как он назван в письме; другой шлюз смотрит ещё и в сам файл."
+
+msgid "The content type is compared for attachments only, not for the text of the message."
+msgstr "Тип содержимого сравнивается только у вложений, а не у текста письма."
+
+msgid "The content types of files inside archives are not compared, only that of the archive itself."
+msgstr "Типы файлов внутри архивов не сравниваются, только тип самого архива."
+
+msgid "The disclaimer goes to the end of the message, it was at the top before."
+msgstr "Приписка ставится в конец письма, раньше она была в начале."
+
+msgid "The disclaimer is carried over as plain text, without HTML."
+msgstr "Приписка переносится простым текстом, без HTML."
+
+msgid "The gateway does not accept this value."
+msgstr "Шлюз не принимает такое значение."
+
+msgid "The gateway does not do greylisting."
+msgstr "В шлюзе нет серых списков."
+
+msgid "The gateway has no TLS rules per domain."
+msgstr "В шлюзе нет правил TLS по доменам."
+
+msgid "The import goes on by itself when it is ready. Nothing is changed yet."
+msgstr "Когда копия будет готова, импорт продолжится сам. Пока ничего не изменено."
+
+msgid "The import is done."
+msgstr "Импорт выполнен."
+
+msgid "The name is looked for inside archives only, not among the attachments themselves."
+msgstr "Имя ищется только внутри архивов, а не среди самих вложений."
+
+msgid "The notice does not attach the message."
+msgstr "Уведомление не прикладывает письмо."
+
+msgid "The notice in place of an attachment is that of the gateway."
+msgstr "Вместо вложения ставится текст шлюза."
+
+msgid "The notice uses the text of the gateway, not that of the other one."
+msgstr "Уведомление идёт с текстом нашего шлюза."
+
+msgid "The settings are applied by a root task: its result is under Administration → Tasks."
+msgstr "Настройки применяет системная задача: её итог — в разделе «Администрирование», список задач."
+
+msgid "The uploaded backup is no longer kept: upload it again."
+msgstr "Загруженная копия больше не хранится: загрузите её снова."
+
+msgid "There would be more than {num} rules: choose fewer or replace the whole set."
+msgstr "Правил стало бы больше {num}: выберите меньше или замените весь набор."
+
+msgid "This is not a backup of another gateway that can be read here (a .tgz file)."
+msgstr "Это не резервная копия другого шлюза, которую можно прочитать (файл .tgz)."
+
+msgid "Turn the signature on after a key is created here and its record is in DNS."
+msgstr "Включите подпись после того, как здесь создан ключ и его запись есть в DNS."
+
+msgid "Use Bayesian filter"
+msgstr "Байесовский фильтр"
+
+msgid "Use RBL checks"
+msgstr "Проверки RBL"
+
+msgid "Use Razor2 checks"
+msgstr "Проверки Razor2"
+
+msgid "Use auto-whitelists"
+msgstr "Автоматические белые списки"
+
+msgid "Verify Receivers"
+msgstr "Проверка получателей"
+
+msgid "Virus check"
+msgstr "Проверка на вирусы"
+
+msgid "Welcomelists and blocklists of the users, added to those here."
+msgstr "Белые и чёрные списки пользователей, добавляются к здешним."
+
+msgid "What is never taken"
+msgstr "Что не берётся никогда"
+
+msgid "Which mail is accepted and where it goes. Lists are added to those here, a next hop replaces ours: a wrong one stops mail."
+msgstr "Какая почта принимается и куда идёт. Списки добавляются к здешним, следующий узел заменяет наш: неверный остановит почту."
+
+msgid "Who, What and When objects that are in no rule there."
+msgstr "Объекты «Кто», «Что» и «Когда», которых нет ни в одном его правиле."
+
+msgid "Why"
+msgstr "Почему"
+
+msgid "Without the key: the signature stays off until a key is created here."
+msgstr "Без ключа: подпись не включается, пока ключ не создан здесь."
+
+msgid "Works in another way here, see the guide."
+msgstr "Здесь устроено иначе, см. руководство."
+
+msgid "a header with a variable the gateway does not have ({value})"
+msgstr "заголовок с переменной, которой нет в шлюзе ({value})"
+
+msgid "a regular expression that only Perl understands ({value})"
+msgstr "регулярное выражение, понятное только Perl ({value})"
+
+msgid "a value the gateway does not accept ({value})"
+msgstr "значение, которое шлюз не принимает ({value})"
+
+msgid "already here"
+msgstr "уже есть"
+
+msgid "already the same"
+msgstr "уже так же"
+
+msgid "an unknown object (type {value})"
+msgstr "неизвестный объект (тип {value})"
+
+#, python-format
+msgid "and %(num)d more"
+msgstr "и ещё %(num)d"
+
+msgid "incomplete"
+msgstr "неполное"
+
+#, python-format
+msgid "switched off: %(num)d"
+msgstr "выключено: %(num)d"
