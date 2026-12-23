@@ -84,7 +84,7 @@ def test_portal_never_shows_or_releases_a_virus(app, factory, session, monkeypat
     with factory() as s:
         item = s.scalars(select(QuarantineItem).where(QuarantineItem.kind == "virus")).one()
     client.post("/portal/login", data={"name": "claude-user", "password": "claude-ad-pass", "lang": "en"})
-    assert client.get("/portal/q/virus", follow_redirects=False).status_code == 404
+    assert client.get("/portal/q/virus", follow_redirects=False).headers["location"] == "/portal/q"
     assert "Virus" not in client.get("/portal/q").text.split("<main")[1][:200]
     r = client.get(f"/portal/q/{item.id}", follow_redirects=False)
     assert r.status_code == 303

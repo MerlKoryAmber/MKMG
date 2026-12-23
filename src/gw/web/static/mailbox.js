@@ -6,7 +6,7 @@
   if (!box) { return; }
   var pane = box.querySelector("[data-reading]"), bulk = document.getElementById("mbx-bulk");
   var phone = window.matchMedia("(max-width: 760px)");
-  var list = box.dataset.mailbox, asked = 0;
+  var list = box.dataset.mailbox, asked = 0, sent = false;
 
   function links() { return Array.prototype.slice.call(box.querySelectorAll("a[data-row]")); }
   function pathOf(href) { return new URL(href, location.href).pathname; }
@@ -23,18 +23,27 @@
       li.scrollIntoView({block: "nearest"});
     });
   }
+  function put(html) {
+    pane.innerHTML = html;
+    var view = pane.querySelector("[data-view-new]");  // the switch of the view stands over the list
+    box.querySelector("[data-view]").innerHTML = view.innerHTML;
+    view.remove();
+  }
+  function untick() {
+    box.querySelectorAll("input[type=checkbox]:checked").forEach(function (c) { if (!pane.contains(c)) { c.checked = false; } });
+  }
   function show(href, keep) {
     var u = new URL(href, location.href), mine = ++asked;
     u.searchParams.set("part", "1");
+    untick();
+    pane.inert = true;  // until the new message is here the buttons and the keys would act on the previous one
     fetch(u, {credentials: "same-origin"}).then(function (r) {
       if (r.redirected || !r.ok) { throw new Error(String(r.status)); }  // signed out, or handled meanwhile
       return r.text();
     }).then(function (html) {
       if (mine !== asked) { return; }
-      pane.innerHTML = html;
-      var view = pane.querySelector("[data-view-new]");  // the switch of the view stands over the list
-      box.querySelector("[data-view]").innerHTML = view.innerHTML;
-      view.remove();
+      put(html);
+      pane.inert = false;
       document.body.classList.add("reading");
       if (keep) { history.pushState({}, "", href); }
       mark(pathOf(href));
@@ -43,6 +52,8 @@
   function toList() {
     asked++;
     document.body.classList.remove("reading");
+    put(box.querySelector("[data-nothing]").innerHTML);
+    pane.inert = false;
     mark("");
   }
 
@@ -53,14 +64,18 @@
     if (a.hasAttribute("data-back")) { history.pushState({}, "", list); toList(); } else { show(a.href, true); }
   });
   window.addEventListener("popstate", function () {
-    if (location.pathname === pathOf(list)) {
-      if (phone.matches) { toList(); } else { location.reload(); }
-    } else { show(location.href, false); }
+    if (/\/\d+$/.test(location.pathname)) { show(location.href, false); } else { toList(); }
   });
+
+  window.addEventListener("pageshow", function () { sent = false; });  // "back" may bring this page as it was
 
   // after a message is handled the next one opens; on a phone the list does
   document.addEventListener("submit", function (ev) {
-    if (ev.target.matches("[data-item-form]")) { ev.target.elements.go.value = phone.matches ? "" : "next"; }
+    var form = ev.target;
+    if (form !== bulk && !form.matches("[data-item-form]")) { return; }
+    if (sent) { ev.preventDefault(); ev.stopImmediatePropagation(); return; }  // the second click of two
+    sent = !(ev.submitter && ev.submitter.dataset.confirm);
+    if (form !== bulk) { ev.target.elements.go.value = phone.matches ? "" : "next"; }
   }, true);
 
   document.addEventListener("change", function () {
@@ -93,7 +108,7 @@
       if (to && !t.closest(".mbx-read")) { ev.preventDefault(); to.focus(); show(to.href, true); }
       return;
     }
-    if (!KEYS[ev.code] || ev.repeat) { return; }
+    if (!KEYS[ev.code] || ev.repeat || (!ticked() && pane.inert)) { return; }
     var b = (ticked() ? bulk : pane).querySelector("[data-key='" + KEYS[ev.code] + "']");
     if (b) { ev.preventDefault(); b.click(); }
   });

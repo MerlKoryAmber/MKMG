@@ -1,7 +1,9 @@
 """The quarantine as a mailbox: showing a message safely, the buttons of the other gateway, both sides (ADR-0036)."""
 
+import base64
 import importlib.util
 import re
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -14,6 +16,7 @@ from gw.db.models_console import UserList
 from gw.db.models_rules import QuarantineItem
 from gw.quarantine import links, show
 from gw.quarantine import store as qstore
+from gw.quarantine.view import view
 from gw.rules import store
 from gw.settings import SettingsService
 
@@ -53,14 +56,14 @@ def enter(client, session, vault, address="u@example.local"):
 
 # --- the message ---------------------------------------------------------------------------------------------
 def test_html_is_rebuilt_without_anything_active():
-    text, remote = show.body(PAGE)
-    assert "Hello" in text and "color:red" in text and remote
+    text, cut = show.body(PAGE)
+    assert "Hello" in text and "color:red" in text and show.wants_remote(PAGE) and not cut
     for bad in ("evil", "<script", "onclick", "onload", "href", "<form", "<input", "<iframe", "track.example", "<title"):
         assert bad not in text, bad
     assert 'title="https://phish.example/x"' in text  # where the link leads is seen, not followed
     assert "http://track.example/1.gif" in show.body(PAGE, remote=True)[0]
-    plain, remote = show.body(PAGE, formatted=False)
-    assert "Hello" in plain and "<p" not in plain.removeprefix("<pre") and not remote
+    plain, _cut = show.body(PAGE, formatted=False)
+    assert "Hello" in plain and "<p" not in plain.removeprefix("<pre")
 
 
 @pytest.mark.parametrize("bad", [
@@ -83,8 +86,8 @@ def test_pictures_inside_the_message_are_shown():
            b"<img src='cid:logo'><img src='cid:vector'>\n--b\nContent-Type: image/png\nContent-ID: <logo>\n"
            b"Content-Transfer-Encoding: base64\n\niVBORw0KGgo=\n--b\nContent-Type: image/svg+xml\nContent-ID: <vector>\n\n"
            b"<svg/>\n--b--\n")
-    text, remote = show.body(raw)
-    assert text.count('src="data:image/png;base64,iVBORw0KGgo="') == 1 and "svg" not in text and not remote
+    text, _cut = show.body(raw)
+    assert text.count('src="data:image/png;base64,iVBORw0KGgo="') == 1 and "svg" not in text and not show.wants_remote(raw)
 
 
 def test_plain_text_and_source_are_escaped():
@@ -104,6 +107,78 @@ def test_russian_text_without_a_right_charset_is_readable(head, coding):
     assert "Простой текст" in show.body(raw)[0]
     if coding != "koi8-r":
         assert "Простой текст" in show.source(raw)[0]
+
+
+@pytest.mark.parametrize("page", [
+    "<style>" + "url(" + " " * 200_000 + "</style>", "<p style='url(" + " " * 200_000 + "'>x</p>", "<script>" * 30_000,
+    "<style " * 30_000, "<" * 200_000, "<!--" * 50_000, "<div>" * 40_000, "<a x='" * 30_000,
+], ids=range(8))
+def test_a_hostile_page_takes_no_time(page):
+    raw = b"Content-Type: text/html\n\nstart" + page.encode()
+    began = time.perf_counter()
+    show.body(raw), show.body(raw, formatted=False), show.wants_remote(raw), view(raw)
+    assert time.perf_counter() - began < 5  # was minutes: one message stopped the whole console
+
+
+def test_a_picture_shown_many_times_does_not_fill_the_memory():
+    raw = (b"MIME-Version: 1.0\nContent-Type: multipart/related; boundary=b\n\n--b\nContent-Type: text/html\n\n"
+           + b"<img src=cid:a>" * 500 + b"\n--b\nContent-Type: image/png\nContent-ID: <a>\n"
+           b"Content-Transfer-Encoding: base64\n\n" + base64.b64encode(b"x" * 300_000) + b"\n--b--\n")
+    text, _cut = show.body(raw)
+    assert 0 < text.count("src=") < 30 and len(text) < show.MAX_PICTURES + 100_000
+
+
+def test_text_in_unusual_elements_is_not_hidden():
+    raw = b"Content-Type: text/html\n\n<svg><noscript>one</noscript><select><option>two<object>three <b>four</b>"
+    text, cut = show.body(raw)
+    assert all(w in text for w in ("one", "two", "three", "four")) and not cut
+    assert show.body(b"Content-Type: text/html\n\nseen<iframe>hidden")[1]  # the reader is told
+    bg = b"Content-Type: text/html\n\n<td background='http://x.example/b.gif'>x</td>"
+    assert show.wants_remote(bg) and "x.example" not in show.body(bg)[0] and "x.example" in show.body(bg, remote=True)[0]
+
+
+@pytest.mark.parametrize("raw", [
+    b"Content-Type: text/plain; charset=utf-7\n\nHello +2AA-", b"Content-Type: text/html; charset*=idna''%ff\n\nHello",
+    b"Content-Type: application/pdf\nContent-Disposition: attachment; filename*=utf-7''+2AA-\n\nx",
+    b"".join(b"Content-Type: multipart/mixed; boundary=b%d\n\n--b%d\n" % (i, i) for i in range(1500)) + b"\nHello",
+], ids=range(4))
+def test_a_broken_message_can_still_be_handled(app, session, factory, vault, raw):
+    client, host = app
+    n = put(session, vault, raw=raw)
+    login(client, "claude-admin")
+    r = client.get(f"{SPAM}/{n}")
+    assert r.status_code == 200 and 'value="release"' in r.text
+    assert client.get(f"{SPAM}/{n}/body").status_code in (200, 404)
+    assert client.get(f"{SPAM}/{n}/body?view=source").status_code == 200
+    client.post(f"{SPAM}/{n}", data={"csrf": csrf(client), "action": "release"})
+    assert state(factory, n)[0] == "released" and len(host.sent) == 1
+
+
+def test_a_message_is_handled_once(app, session, factory, vault):
+    client, host = app
+    n = put(session, vault)
+    session.get(QuarantineItem, n)  # read before the other one acts
+    with factory() as other:
+        qstore.delete(other, n, "web:other")
+    with pytest.raises(qstore.QuarantineError):  # read anew under the lock, not from the memory of the session
+        qstore.release(session, vault, n, "web:me", run=None)
+    session.rollback()
+    login(client, "claude-admin")
+    r = client.post(f"{SPAM}/{n}", data={"csrf": csrf(client), "action": "release"})
+    assert r.status_code == 409 and "This message was already handled." in r.text and not host.sent
+    r = client.post(f"{SPAM}/{n + 99}", data={"csrf": csrf(client), "action": "release"}, follow_redirects=False)
+    assert "ok=" not in r.headers["location"]  # nothing done, nothing claimed
+    assert client.get(f"{SPAM}/{10**22}", follow_redirects=False).status_code == 303
+
+
+def test_a_thousand_chosen_messages_fit_in_the_form(app, session, factory, vault):
+    client, _host = app
+    n = put(session, vault, sender="")
+    login(client, "claude-admin")
+    ids = [str(n), *(str(i) for i in range(10_000, 10_999))]
+    r = client.post(SPAM, data={"csrf": csrf(client), "action": "delete_block", "ids[]": ids}, follow_redirects=False)
+    assert r.headers["location"] == f"{SPAM}?ok=deleted"  # no sender: nobody is on the list, and it is not said
+    assert state(factory, n)[0] == "deleted"
 
 
 def test_the_frame_runs_nothing_and_asks_nobody(app, session, vault):

@@ -162,7 +162,7 @@ QUIET |= {("admin", "dkim_sign"), ("admin", "dkim_sign_all_mail")}
 OTHER_PARAMETER = N_("Another parameter")
 # small things without a counterpart: named as in the file. The value of any other parameter is not shown, it
 # may be a secret we know nothing about.
-HARMLESS = {"statlifetime", "demo", "advfilter", "viewimages", "allowhrefs", "port", "protocol",
+HARMLESS = {"statlifetime", "demo", "advfilter", "allowhrefs", "port", "protocol",
             "scriptedupdates", "log-headers"}
 
 

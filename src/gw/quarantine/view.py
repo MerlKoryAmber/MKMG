@@ -15,7 +15,24 @@ from gw.rules import facts as F
 
 MAX_TEXT = 64 * 1024
 SHOWN_HEADERS = ("from", "to", "cc", "reply-to", "subject", "date", "message-id", "x-mkmg-id")
-_TAG = re.compile(r"<(script|style)[^>]*>.*?</\1>|<[^>]+>", re.S | re.I)
+_TAG = re.compile(r"<(?:(script|style)\b)?[^<>]*>?", re.I)
+
+
+def well_formed(text: str) -> str:
+    """Half of a surrogate pair can come out of a charset or a file name: no page can be sent with it."""
+    return text.encode("utf-8", "replace").decode()
+
+
+def html_text(page: str) -> str:
+    """The text of an HTML page without tags, scripts and styles. One pass: the page may be hostile."""
+    out, at, low = [], 0, page.lower()
+    while m := _TAG.search(page, at):
+        out.append(page[at:m.start()] + " ")
+        at = m.end()
+        if m[1]:
+            end = low.find("</" + m[1].lower(), at)
+            at = len(page) if end < 0 else end
+    return html.unescape("".join(out) + page[at:])
 
 
 @dataclass(frozen=True)
@@ -31,9 +48,9 @@ def view(raw: bytes) -> MessageView:
     headers = []
     for name in SHOWN_HEADERS:
         for value in msg.get_all(name, []) or []:
-            headers.append((name.title(), str(value)))
+            headers.append((name.title(), well_formed(str(value))))
     text, attachments = "", []
-    plain = html_text = None
+    plain = page = None
     for part in msg.walk():
         if part.is_multipart():
             continue
@@ -42,16 +59,16 @@ def view(raw: bytes) -> MessageView:
         disposition = part.get_content_disposition()
         if name or disposition == "attachment":
             payload = part.get_payload(decode=True) or b""
-            attachments.append((name or "", ctype, len(payload)))
+            attachments.append((well_formed(name or ""), ctype, len(payload)))
             continue
         try:
             content = part.get_content()
-        except (LookupError, ValueError, AssertionError):
+        except Exception:  # noqa: BLE001 — anything can come out of a broken part
             continue
         if ctype == "text/plain" and plain is None and isinstance(content, str):
             plain = content
-        elif ctype == "text/html" and html_text is None and isinstance(content, str):
-            html_text = html.unescape(_TAG.sub(" ", content))
-    text = plain if plain is not None else (html_text or "")
-    text = re.sub(r"[ \t]+\n", "\n", text)
+        elif ctype == "text/html" and page is None and isinstance(content, str):
+            page = content
+    text = plain if plain is not None else html_text(page or "")
+    text = well_formed("\n".join(line.rstrip(" \t") for line in text.split("\n")))
     return MessageView(headers, text[:MAX_TEXT], attachments, len(text) > MAX_TEXT)

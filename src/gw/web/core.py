@@ -232,7 +232,7 @@ def need(request: Request, perm: str) -> auth.Principal:
 
 async def form(request: Request, p: auth.Principal) -> dict[str, Any]:
     """The posted form after the CSRF check (every change in the console goes through here)."""
-    data = await request.form()
+    data = await request.form(max_fields=2000)  # up to 1000 chosen messages of the quarantine
     token = str(data.get("csrf", ""))
     if not token or not hmac.compare_digest(token, p.csrf):
         raise StaleForm()

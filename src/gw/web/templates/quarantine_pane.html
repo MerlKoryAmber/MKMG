@@ -1,10 +1,10 @@
 {# The chosen message: drawn with the page, or alone when the script asks for it (part=1). #}
 {% from "icons.html" import icon %}
 {% from "macros.html" import csrf_field, status, qkind with context %}
-{% from "mailbox_macros.html" import main_button, view_link with context %}
+{% from "mailbox_macros.html" import main_button, view_link, nothing with context %}
 {% if part %}<span data-view-new hidden>{{ view_link() }}</span>{% endif %}
 {% if not item %}
-<div class="mbx-none">{{ icon("mail") }}<p>{{ _("Choose a message in the list.") }}</p></div>
+{{ nothing() }}
 {% else %}
 {% set here = box.base ~ "/" ~ item.id %}{% set sep = "&" if qs else "?" %}
 <div class="mbx-item" data-item="{{ item.id }}" data-seen="{{ "1" if item.seen_at or item.state != "held" else "0" }}">
@@ -47,6 +47,6 @@
     </details>
   </header>
   {% if problem %}<div class="flash err">{{ problem }}</div>{% endif %}
-  {% if mv %}<iframe class="mbx-body" sandbox title="{{ _("Text of the message") }}" src="{{ here }}/body{% if how %}?view={{ how }}{% endif %}"></iframe>{% endif %}
+  {% if mv or how == "source" and item.state == "held" %}<iframe class="mbx-body" sandbox title="{{ _("Text of the message") }}" src="{{ here }}/body{% if how %}?view={{ how }}{% endif %}"></iframe>{% endif %}
 </div>
 {% endif %}

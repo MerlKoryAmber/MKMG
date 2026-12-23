@@ -14,10 +14,11 @@ from email.message import EmailMessage
 from html.parser import HTMLParser
 
 from gw.mail import safe_mime
+from gw.quarantine.view import html_text, well_formed
 from gw.rules import facts as F
 
 MAX_BODY = 2 * 1024 * 1024  # characters of the text shown
-MAX_PICTURES = 8 * 1024 * 1024  # bytes of all pictures inside the message
+MAX_PICTURES = 8 * 1024 * 1024  # of all pictures inside the message, each counted as often as it is shown
 MAX_RAW = 256 * 1024
 PICTURES = ("image/png", "image/gif", "image/jpeg", "image/webp", "image/bmp")
 _TAGS = frozenset((
@@ -28,10 +29,8 @@ _TAGS = frozenset((
     "style", "sub", "sup", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "tt", "u", "ul", "var",
     "wbr",
 ))
-_DROPPED = frozenset((
-    "script", "title", "textarea", "select", "iframe", "object", "noscript", "noembed", "noframes", "xmp",
-    "svg", "math", "template",
-))
+# dropped with what is inside; of other unknown elements only the tag goes: the reader must see their text
+_DROPPED = frozenset(("script", "title", "iframe", "noembed", "noframes"))
 _ATTRS = frozenset((
     "align", "alt", "bgcolor", "border", "cellpadding", "cellspacing", "class", "color", "colspan", "dir",
     "face", "height", "id", "lang", "nowrap", "rowspan", "size", "start", "style", "title", "type",
@@ -39,7 +38,7 @@ _ATTRS = frozenset((
 ))
 _VOID = frozenset(("br", "hr", "img", "col", "wbr"))
 _REMOTE = re.compile(r"\s*(https?:)?//", re.I)
-_CSS_REMOTE = re.compile(r"url\(\s*['\"]?\s*(https?:)?//|@import", re.I)
+_CSS_REMOTE = re.compile(r"//|@import", re.I)
 
 
 class _Clean(HTMLParser):
@@ -48,6 +47,7 @@ class _Clean(HTMLParser):
         self.out: list[str] = []
         self.inside, self.load = inside, remote
         self.has_remote = False
+        self.left = MAX_PICTURES
         self.skip: list[str] = []
         self.css = False
 
@@ -65,23 +65,31 @@ class _Clean(HTMLParser):
         if tag not in _TAGS:
             return
         kept = {k: v for k, v in given.items() if k in _ATTRS}
-        if _CSS_REMOTE.search(kept.get("style", "")) or _REMOTE.match(given.get("background", "")):
+        if _CSS_REMOTE.search(kept.get("style", "")):
             self.has_remote = True
+        if back := self._picture(given.get("background", "")):
+            kept["background"] = back
         if tag == "a" and given.get("href"):
             kept["title"] = given["href"].strip()[:500]
-        if tag == "img":
-            src = given.get("src", "").strip()
-            if src.lower().startswith("cid:"):
-                src = self.inside.get(src[4:].strip("<>"), "")
-            elif _REMOTE.match(src):
-                self.has_remote = True
-                src = src if self.load else ""
-            elif not src.lower().startswith("data:image/"):
-                src = ""
-            if src:
-                kept["src"] = src
+        if tag == "img" and (src := self._picture(given.get("src", ""))):
+            kept["src"] = src
         self.css = tag == "style"
         self.out.append("<" + tag + "".join(f' {k}="{html.escape(v)}"' for k, v in kept.items()) + ">")
+
+    def _picture(self, src: str) -> str:
+        """The address as it may stand in the page, or nothing."""
+        src = src.strip()
+        if _REMOTE.match(src):
+            self.has_remote = True
+            return src if self.load else ""
+        if src.lower().startswith("cid:"):
+            src = self.inside.get(src[4:].strip("<>"), "")
+        elif not src.lower().startswith("data:image/"):
+            return ""
+        if len(src) > self.left:
+            return ""
+        self.left -= len(src)
+        return src
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag not in _DROPPED:
@@ -145,7 +153,7 @@ def _texts(msg: EmailMessage) -> tuple[str | None, str | None]:
             continue
         try:
             content = _decode(part.get_payload(decode=True) or b"", part.get_content_charset())
-        except (LookupError, ValueError, AssertionError):
+        except Exception:  # noqa: BLE001 — anything can come out of a broken part
             continue
         if kind == "text/plain" and plain is None:
             plain = content
@@ -155,19 +163,26 @@ def _texts(msg: EmailMessage) -> tuple[str | None, str | None]:
 
 
 def body(raw: bytes, remote: bool = False, formatted: bool = True) -> tuple[str, bool]:
-    """(HTML of the text, whether it wants pictures of other servers). Not formatted: plain text only."""
+    """(HTML of the text, whether a part of it is not shown). Not formatted: plain text only."""
     msg = F.parse(raw)
     plain, page = _texts(msg)
     if page is not None and formatted:
         clean = _Clean(_pictures(msg), remote)
         clean.feed(page[:MAX_BODY])
         clean.close()
-        return "".join(clean.out), clean.has_remote
-    if plain is None:
-        from gw.quarantine.view import view
+        return well_formed("".join(clean.out)), bool(clean.skip) or len(page) > MAX_BODY
+    text = plain if plain is not None else html_text((page or "")[:MAX_BODY])
+    return (f'<pre class="plain">{html.escape(well_formed(text[:MAX_BODY]))}</pre>',
+            len(text) > MAX_BODY or len(page or "") > MAX_BODY and plain is None)
 
-        plain = view(raw).text
-    return f'<pre class="plain">{html.escape(plain[:MAX_BODY])}</pre>', False
+
+def wants_remote(raw: bytes) -> bool:
+    """Whether the message has pictures (or styles) on other servers."""
+    _plain, page = _texts(F.parse(raw))
+    clean = _Clean({}, False)
+    clean.feed((page or "")[:MAX_BODY])
+    clean.close()
+    return clean.has_remote
 
 
 def source(raw: bytes, headers_only: bool = False) -> tuple[str, bool]:

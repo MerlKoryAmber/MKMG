@@ -52,6 +52,11 @@ def _box(request: Request, p) -> mailbox.Box:
 
 
 @router.get("/portal")
+def portal_start(request: Request):
+    need(request, "portal")
+    return back("/portal/q")
+
+
 @router.get("/portal/q")
 def portal_home(request: Request):
     p = need(request, "portal")
@@ -68,6 +73,13 @@ def portal_item(request: Request, item_id: int):
 def portal_body(request: Request, item_id: int):
     p = need(request, "portal")
     return mailbox.frame(request, p, _box(request, p), item_id)
+
+
+@router.get("/portal/q/{_old}")
+def portal_old_address(request: Request, _old: str):
+    """/portal/q/spam and /portal/q/attachment, before both became one list."""
+    need(request, "portal")
+    return back("/portal/q")
 
 
 @router.post("/portal/q")

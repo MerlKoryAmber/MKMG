@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
 {% from "macros.html" import csrf_field, status with context %}
-{% from "mailbox_macros.html" import main_button, view_link with context %}
+{% from "mailbox_macros.html" import main_button, view_link, nothing with context %}
 {% block head %}<link rel="stylesheet" href="/static/mailbox.css?v={{ static_v }}">{% endblock %}
 {% block body_class %} mailbox-page{% if item %} reading{% endif %}{% endblock %}
 {% block topbar %}{% if not box.portal %}<button type="button" class="ghost side-toggle" data-side-toggle aria-label="{{ _("Menu") }}">{{ icon("menu") }}</button>{% endif %}{% endblock %}
@@ -49,6 +49,7 @@
       {% endif %}
     </section>
     <section class="mbx-read" data-reading aria-label="{{ _("Message") }}">{% include "quarantine_pane.html" %}</section>
+    <template data-nothing><span data-view-new hidden>{{ view_link(True) }}</span>{{ nothing() }}</template>
     {% if box.can_act %}
     <section class="mbx-read mbx-many">
       <form method="post" action="{{ box.base }}{{ qs }}" id="mbx-bulk" class="mbx-bar">

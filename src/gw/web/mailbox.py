@@ -97,7 +97,7 @@ def _query(box: Box, f: dict[str, str]):
 
 
 def _one(session, box: Box, item_id: int) -> QuarantineItem | None:
-    item = session.get(QuarantineItem, item_id)
+    item = session.get(QuarantineItem, item_id) if item_id < 2**31 else None
     if item is None or item.kind not in box.kinds:
         return None
     return item if box.recipients is None or item.recipient in box.recipients else None
@@ -141,8 +141,9 @@ def _opened(request: Request, session, s: SettingsService, p, box: Box,
         try:
             raw = qstore.original(session, web(request).vault(), item.id)
             mv = view(raw)
-            remote = item.kind != "virus" and show.body(raw)[1] and s.get("quarantine.view_images") == "on"
-        except (qstore.QuarantineError, OSError, ValueError) as exc:
+            remote = (item.kind != "virus" and s.get("quarantine.view_images") == "on"
+                      and show.wants_remote(raw))
+        except Exception as exc:  # noqa: BLE001 — a broken message must not take the buttons away
             problem = (labels.error(exc, p.language)
                        if isinstance(exc, qstore.QuarantineError) and not box.portal
                        else tr("The message cannot be shown now.", p.language))
@@ -192,11 +193,11 @@ def frame(request: Request, p, box: Box, item_id: int) -> HTMLResponse:
             if how == "source":
                 text, cut = show.source(raw, headers_only=virus)
                 inner = f'<pre class="source">{html.escape(text)}</pre>'
-                note = tr("The text is cut off here.", p.language) if cut else ""
             else:
-                inner, _ = show.body(raw, remote=images, formatted=not virus)
+                inner, cut = show.body(raw, remote=images, formatted=not virus)
                 more = " http: https:" if images and not virus else ""
-        except (qstore.QuarantineError, OSError, ValueError):
+            note = tr("The text is cut off here.", p.language) if cut else ""
+        except Exception:  # noqa: BLE001 — anything can come out of a broken message
             inner, note, status = "", tr("The message cannot be shown now.", p.language), 404
     tail = f'<p class="note">{html.escape(note)}</p>' if note else ""
     return HTMLResponse(
@@ -220,10 +221,12 @@ def act(request: Request, p, box: Box, ids: list[int], data: dict[str, Any]):
     after = None
     if single and data.get("go") == "next" and action in ACTIONS:
         after = _next(request, box, f, ids[0])
-    error = _do(request, p, box, ids, action, data.get("virus_confirmed") == "1")
+    error, done, listed = _do(request, p, box, ids, action, data.get("virus_confirmed") == "1")
     if error:
         return page(request, p, box, ids[0] if single else None, error, 409)
-    return back(box.base + (f"/{after}" if after else "") + qs, DONE.get(action))
+    if ACTIONS.get(action, ("", None))[1] and not listed:
+        action = ACTIONS[action][0]  # say only what was done: the message has no sender to put on a list
+    return back(box.base + (f"/{after}" if after else "") + qs, DONE.get(action) if done else None)
 
 
 def _next(request: Request, box: Box, f: dict[str, str], item_id: int) -> int | None:
@@ -236,10 +239,11 @@ def _next(request: Request, box: Box, f: dict[str, str], item_id: int) -> int | 
     return next(iter(ids[at + 1:at + 2] or ids[max(0, at - 1):at]), None)
 
 
-def _do(request: Request, p, box: Box, ids: list[int], action: str, virus_ok: bool) -> str:
-    w, error = web(request), ""
+def _do(request: Request, p, box: Box, ids: list[int], action: str, virus_ok: bool) -> tuple[str, int, int]:
+    """(what went wrong, messages handled, senders put on a list)."""
+    w, error, done, listed = web(request), "", 0, 0
     if action not in ACTIONS:
-        return ""
+        return "", 0, 0
     with w.factory() as session:
         for item_id in ids:
             item = _one(session, box, item_id)
@@ -253,12 +257,17 @@ def _do(request: Request, p, box: Box, ids: list[int], action: str, virus_ok: bo
                                    run=w.extra.get("sendmail_run") or subprocess.run)
                 else:
                     qstore.delete(session, item_id, actor(p))
+                done += 1
                 if to_list and box.can_list and userlists.is_address(item.sender):
                     userlists.add(session, _owner(session, p, box, item), to_list, item.sender, actor(p))
+                    listed += 1
             except (qstore.QuarantineError, userlists.ListError, OSError, subprocess.SubprocessError) as exc:
                 session.rollback()
-                error = error or _why(exc, box, p.language)
-    return error
+                session.refresh(item)
+                error = error or (tr("This message was already handled.", p.language)
+                                  if isinstance(exc, qstore.QuarantineError) and item.state != "held"
+                                  else _why(exc, box, p.language))
+    return error, done, listed
 
 
 def _why(exc: Exception, box: Box, lang: str) -> str:

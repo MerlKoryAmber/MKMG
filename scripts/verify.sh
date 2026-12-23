@@ -615,12 +615,16 @@ mid=$(sqlv "select q.id from quarantine_items q join messages m using (gw_id) wh
 QM="$CB/portal/q"
 curl -sk -b "$CJL" "$QM" | grep -q "data-row href=\"/portal/q/$mid\"" && ok "the held message is in the list of its owner" || bad "mailbox: item '$mid' not listed"
 h=$(curl -sk -b "$CJL" -D - "$QM/$mid/body")
-grep -qi '^content-security-policy: sandbox;' <<<"$h" && [[ "$h" == *'class="plain"'* || "$h" == *"</style></head>"* ]] && ok "its text is served sandboxed" || bad "mailbox frame: $(head -c 200 <<<"$h")"
+grep -qi '^content-security-policy: sandbox;' <<<"$h" && grep -q '^HTTP/[0-9.]* 200' <<<"$h" && grep -q 'Nothing to see here' <<<"$h" && ok "its text is served sandboxed" || bad "mailbox frame: $(head -c 200 <<<"$h")"
 curl -sk -b "$CJL" "$QM/$mid/body?view=source" | grep -q "$NONCE-mailbox" && ok "the source text is shown" || bad "mailbox: no source text"
 curl -sk -b "$CJL" -o /dev/null "$QM/$mid"
 [[ $(sqlv "select seen_at is not null from quarantine_items where id = :'a';" "$mid") == t ]] && ok "opened: marked as read" || bad "mailbox: not marked as read"
-code=$(curl -sk -b "$CJL" -o /dev/null -w '%{http_code}' -d "csrf=$(csrf_of "$CJL" "/portal/q/$mid")" -d action=release_welcome "$QM/$mid")
-f=$(sink_file "$NONCE-mailbox") && [[ "$code" == 303 ]] && grep -q '^X-MKMG-Released:' "$f" && ok "delivered from the mailbox" || bad "mailbox delivery: $code"
+TL=$(csrf_of "$CJL" "/portal/q/$mid"); two=$(mktemp)
+for _ in 1 2; do curl -sk -b "$CJL" -o /dev/null -w '%{http_code}\n' -d "csrf=$TL" -d action=release_welcome "$QM/$mid" >>"$two" & done; wait
+code=$(sort "$two" | xargs); rm -f "$two"  # two clicks at once: one delivers, the other is told so
+[[ "$code" == "303 409" && $(sqlv "select count(*) from actions_log where action = 'release' and detail like 'spam; item ' || :'a' || '%';" "$mid") == 1 ]] \
+  && ok "two clicks at once deliver once" || bad "two clicks at once: $code"
+f=$(sink_file "$NONCE-mailbox") && grep -q '^X-MKMG-Released:' "$f" && ok "delivered from the mailbox" || bad "mailbox delivery: no copy in the sink"
 [[ $(sqlv "select kind from user_lists where pattern = :'a';" "$NONCE@example.invalid") == welcome ]] && ok "the sender is on the welcomelist" || bad "mailbox: sender not listed"
 sqlv "delete from user_lists where pattern = :'a';" "$NONCE@example.invalid" >/dev/null
 [[ $(LC '%{redirect_url}' "$CB/dashboard") == *"/login"* ]] && ok "the mailbox link does not open the console" || bad "mailbox link opened the console"

@@ -5255,3 +5255,6 @@ msgstr "Задержано из-за вложения"
 
 msgid "Sender or subject"
 msgstr "Отправитель или тема"
+
+msgid "This message was already handled."
+msgstr "С этим письмом уже всё сделано: его доставили, удалили или вышел срок."
