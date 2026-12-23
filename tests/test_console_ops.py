@@ -193,7 +193,7 @@ def test_console_virus_release_needs_role_and_confirmation(app, factory, session
         assert s.get(QuarantineItem, item.id).state == "released"
 
 
-def test_quarantine_view_is_plain_text(app, factory, session, monkeypatch, vault):
+def test_quarantine_view_is_harmless(app, factory, session, monkeypatch, vault):
     client, *_ = app
     raw = (b"Subject: html\nMIME-Version: 1.0\nContent-Type: text/html\n\n"
            b"<script>alert(1)</script><p>Hello <a href='http://x'>click</a><img src='http://t/x.gif'></p>\n")
@@ -203,6 +203,8 @@ def test_quarantine_view_is_plain_text(app, factory, session, monkeypatch, vault
         item = s.scalars(select(QuarantineItem)).one()
     login(client, "claude-admin")
     page = client.get(f"/quarantines/spam/{item.id}").text
+    assert "Hello" not in page  # the text is in a frame of its own
+    page = client.get(f"/quarantines/spam/{item.id}/body").text
     assert "Hello" in page and "click" in page
     assert "<script>alert" not in page and "<img src='http://t" not in page and "href='http://x'" not in page
 

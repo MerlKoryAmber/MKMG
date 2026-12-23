@@ -7,8 +7,9 @@
 <script src="/static/mk-themes/theme.js"></script>
 <link rel="stylesheet" href="/static/mk-themes/themes.css">
 <link rel="stylesheet" href="/static/style.css?v={{ static_v }}">
+{% block head %}{% endblock %}
 </head>
-<body{% if dev_passwordless %} class="dev-on"{% endif %}>
+<body class="{% if dev_passwordless %}dev-on{% endif %}{% block body_class %}{% endblock %}">
 {% if dev_passwordless %}<div class="dev-banner" role="alert">{{ _("Development mode: sign-in without a password. Lab only — turn it off with install.sh --dev-passwordless off.") }}</div>{% endif %}
 <div class="app-shell">
   <aside class="sidebar mk-themed-side">
@@ -38,6 +39,7 @@
   </aside>
   <div class="main mk-themed-body">
     <header class="topbar mk-themed-header">
+      {% block topbar %}{% endblock %}
       <h1>{% if nav_top and nav_child %}<span class="crumb">{{ t(nav_top.label) }} / </span>{% endif %}{{ title }}</h1>
       <div class="user-menu">
         {% if p %}
@@ -100,5 +102,6 @@
   </div>
 </div>
 <script src="/static/app.js?v={{ static_v }}"></script>
+{% block scripts %}{% endblock %}
 </body>
 </html>

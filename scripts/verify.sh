@@ -204,7 +204,7 @@ delete from labels where gw_id in (select gw_id from recipients where address li
 delete from messages where (gw_id in (select gw_id from recipients where address like :'nonce')
                         or env_from like :'nonce') and gw_id not in (select gw_id from quarantine_items);
 delete from ad_unknown where address like :'nonce';
-delete from user_lists where owner like :'nonce';
+delete from user_lists where owner like :'nonce' or pattern like :'nonce';
 delete from rejects where sender like :'nonce' or recipient like :'nonce';
 delete from rule_versions where rule_id in (select id from rules where name like :'nonce');
 delete from rules where name like :'nonce';
@@ -606,6 +606,23 @@ CJL=$(mktemp); LC() { curl -sk -b "$CJL" -c "$CJL" -o /dev/null -w "$1" "${@:2}"
   && ok "the page of the mailbox link signs nobody in by itself" || bad "mailbox link page"
 [[ $(LC '%{redirect_url}' -X POST "$CB$OPEN_LINK") == "$CB/portal" ]] && ok "the mailbox link signs in without a password" || bad "mailbox link refused"
 curl -sk -b "$CJL" "$CB/portal/q/spam?state=released" | grep -q "$NONCE-spamlink" && ok "the owner sees the messages of the mailbox" || bad "mailbox link: message not shown"
+# ADR-0036: a held message in the mailbox of its owner: shown in a frame of its own, delivered with the sender welcomelisted
+$MKMG settings set spam.threshold_low 0 --actor claude-verify >/dev/null && $MKMG settings set spam.threshold_mid 0 --actor claude-verify >/dev/null
+r=$(send_file "$IP" "$NONCE@example.invalid" "$RCPT" "$TESTDATA/clean.eml" "$NONCE-mailbox"); [[ "$r" == "250 250" ]] || bad "mailbox: $r"
+for _ in $(seq 1 60); do [[ $(q_items spam held) -ge 1 ]] && break; sleep 1; done
+restore_thresholds
+mid=$(sqlv "select q.id from quarantine_items q join messages m using (gw_id) where m.env_from like :'nonce' and q.kind = 'spam' and q.state = 'held' limit 1;")
+QM="$CB/portal/q/spam"
+curl -sk -b "$CJL" "$QM" | grep -q "data-row href=\"/portal/q/spam/$mid\"" && ok "the held message is in the list of its owner" || bad "mailbox: item '$mid' not listed"
+h=$(curl -sk -b "$CJL" -D - "$QM/$mid/body")
+grep -qi '^content-security-policy: sandbox;' <<<"$h" && [[ "$h" == *'class="plain"'* || "$h" == *"</style></head>"* ]] && ok "its text is served sandboxed" || bad "mailbox frame: $(head -c 200 <<<"$h")"
+curl -sk -b "$CJL" "$QM/$mid/body?view=source" | grep -q "$NONCE-mailbox" && ok "the source text is shown" || bad "mailbox: no source text"
+curl -sk -b "$CJL" -o /dev/null "$QM/$mid"
+[[ $(sqlv "select seen_at is not null from quarantine_items where id = :'a';" "$mid") == t ]] && ok "opened: marked as read" || bad "mailbox: not marked as read"
+code=$(curl -sk -b "$CJL" -o /dev/null -w '%{http_code}' -d "csrf=$(csrf_of "$CJL" "/portal/q/spam/$mid")" -d action=release_welcome "$QM/$mid")
+f=$(sink_file "$NONCE-mailbox") && [[ "$code" == 303 ]] && grep -q '^X-MKMG-Released:' "$f" && ok "delivered from the mailbox" || bad "mailbox delivery: $code"
+[[ $(sqlv "select kind from user_lists where pattern = :'a';" "$NONCE@example.invalid") == welcome ]] && ok "the sender is on the welcomelist" || bad "mailbox: sender not listed"
+sqlv "delete from user_lists where pattern = :'a';" "$NONCE@example.invalid" >/dev/null
 [[ $(LC '%{redirect_url}' "$CB/dashboard") == *"/login"* ]] && ok "the mailbox link does not open the console" || bad "mailbox link opened the console"
 [[ $(LC '%{http_code}' -X POST "$CB${OPEN_LINK%??}xx") == 404 ]] && ok "a changed link is refused" || bad "changed link accepted"
 [[ $(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d letter=report -d lang=ru --data-urlencode "subject=$NONCE letter {{ count }}" \
@@ -722,8 +739,8 @@ grep -q '"state": "rejected"' "/var/lib/mkmg/requests-done/$FRID.json" 2>/dev/nu
 rm -f "/var/lib/mkmg/requests/$FRID.json" "/var/lib/mkmg/requests-done/$FRID.json"
 rm -f "$CJ" "$CJA"
 
-echo "== count: sink 16 (1b: 4, .exe, 3 archives, 2 released spam, report, test letter, DKIM, DNSBL verdict, 2 after recovery); blocked 1 (+1 web rule); held 5; queue 0"
-n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 16 ]] && ok "sink has 16 of 16" || bad "sink has $n of 16"
+echo "== count: sink 17 (1b: 4, .exe, 3 archives, 3 released spam, report, test letter, DKIM, DNSBL verdict, 2 after recovery); blocked 1 (+1 web rule); held 5; queue 0"
+n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 17 ]] && ok "sink has 17 of 17" || bad "sink has $n of 17"
 [[ $(hits "Spam high") -eq 1 ]] && ok "blocked 1" || bad "blocked $(hits "Spam high")"
 held=$(( $(q_items virus held) + $(q_items attachment held) )); [[ "$held" -eq 5 ]] && ok "quarantine held 5" || bad "quarantine held $held"
 q=$(in_queue "$NONCE"); [[ "$q" -eq 0 ]] && ok "queue: 0 test messages" || bad "queue: $q test messages"

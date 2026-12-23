@@ -1,0 +1,13 @@
+{# The two main buttons of the quarantine: the action, and with the arrow also the list of senders. #}
+{% from "icons.html" import icon %}
+{% macro main_button(action, label, pic, question, to_list) %}
+<span class="mbx-main {{ action }}">
+  <button type="submit" name="action" value="{{ action }}" data-key="{{ "d" if action == "release" else "delete" }}"{% if question %} data-confirm="{{ question }}" data-confirm-label="{{ label }}" data-danger="{{ "1" if action == "delete" else "0" }}"{% endif %}>{{ icon(pic) }}{{ label }}</button>
+  {% if to_list %}
+  <details class="mbx-more"><summary aria-label="{{ _("More") }}">{{ icon("down") }}</summary>
+    {% set more = _("Deliver and welcomelist the sender") if action == "release" else _("Delete and blocklist the sender") %}
+    <div><button type="submit" name="action" value="{{ "release_welcome" if action == "release" else "delete_block" }}" data-key="{{ "w" if action == "release" else "b" }}"{% if question %} data-confirm="{{ question }}" data-confirm-label="{{ label }}" data-danger="{{ "1" if action == "delete" else "0" }}"{% endif %}>{{ icon("shield" if action == "release" else "ban") }}{{ more }}</button></div>
+  </details>
+  {% endif %}
+</span>
+{% endmacro %}

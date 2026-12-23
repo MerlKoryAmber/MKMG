@@ -1,0 +1,290 @@
+"""The quarantine as a mailbox (ADR-0036): messages on the left, the chosen one on the right, the buttons of
+the other gateway over it. One code for the console and for the portal of a mailbox owner; ``Box`` says what is allowed.
+
+The message itself is an answer of its own for a sandboxed frame. The page works without the script too: a
+row is a link to the same page with that message open.
+"""
+
+from __future__ import annotations
+
+import html
+import subprocess
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
+
+from fastapi import Request
+from fastapi.responses import HTMLResponse, Response
+from sqlalchemy import func, or_, select
+
+from gw.db.models import Verdict, utcnow
+from gw.db.models_rules import ActionLog, QuarantineItem, RuleHit
+from gw.i18n import tr
+from gw.mail.subject import clean
+from gw.quarantine import show
+from gw.quarantine import store as qstore
+from gw.quarantine.view import view
+from gw.rules import userlists
+from gw.settings import SettingsService
+from gw.web import labels
+from gw.web.core import actor, back, render, web
+
+LIMIT = 1000
+STATES = ("held", "released", "deleted", "expired")
+# button → (what happens to the message, the personal list its sender goes to)
+ACTIONS = {"release": ("release", None), "delete": ("delete", None),
+           "release_welcome": ("release", "welcome"), "delete_block": ("delete", "block")}
+DONE = {"release": "released", "delete": "deleted", "release_welcome": "released_welcome",
+        "delete_block": "deleted_blocked"}
+FRAME = ("sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:{more}; form-action 'none'; "
+         "base-uri 'none'; frame-ancestors 'self'")
+FRAME_STYLE = """body{margin:14px 16px;font:14px/1.45 "Segoe UI",Roboto,Arial,sans-serif;color:#222;
+background:#fff;overflow-wrap:anywhere}a{color:#0b57a4;text-decoration:underline;cursor:help}img{max-width:100%}
+pre.plain{white-space:pre-wrap;font:inherit;margin:0}@media(max-width:620px){table{max-width:100%!important;width:auto!important}
+img{max-width:100%!important;height:auto!important}}pre.source{white-space:pre-wrap;
+font:12px/1.5 Consolas,monospace;margin:0}p.note{color:#666}"""
+
+
+@dataclass(frozen=True)
+class Box:
+    kind: str
+    base: str  # address of the list
+    title: str
+    folders: tuple[tuple[str, str, bool], ...]  # (address, name, chosen)
+    lists: tuple[tuple[str, str], ...]  # the personal lists: (address, name)
+    recipients: list[str] | None = None  # the portal: only these mailboxes
+    can_act: bool = True
+    can_virus: bool = False
+    can_list: bool = True  # put a sender on the personal list of the recipient
+
+    @property
+    def portal(self) -> bool:
+        return self.recipients is not None
+
+
+# --- which messages ----------------------------------------------------------------------------------------
+def filters(request: Request) -> dict[str, str]:
+    got = request.query_params
+    state = got.get("state", "held")
+    return {"state": state if state in STATES else "", "rcpt": got.get("rcpt", "").strip(),
+            "q": got.get("q", "").strip()}
+
+
+def query_string(f: dict[str, str]) -> str:
+    kept = {k: v for k, v in f.items() if (v != "held" if k == "state" else v)}
+    return "?" + urlencode(kept) if kept else ""
+
+
+def _query(box: Box, f: dict[str, str]):
+    q = select(QuarantineItem).where(QuarantineItem.kind == box.kind)
+    if f["state"]:
+        q = q.where(QuarantineItem.state == f["state"])
+    if box.recipients is not None:
+        q = q.where(QuarantineItem.recipient.in_(box.recipients))
+    elif f["rcpt"]:
+        q = q.where(func.lower(QuarantineItem.recipient).contains(f["rcpt"].lower(), autoescape=True))
+    if f["q"]:
+        text = clean(f["q"]).lower()
+        q = q.where(or_(func.lower(QuarantineItem.sender).contains(text, autoescape=True),
+                        func.lower(QuarantineItem.subject).contains(text, autoescape=True)))
+    return q.order_by(QuarantineItem.created_at.desc(), QuarantineItem.id.desc()).limit(LIMIT)
+
+
+def _one(session, box: Box, item_id: int) -> QuarantineItem | None:
+    item = session.get(QuarantineItem, item_id)
+    if item is None or item.kind != box.kind:
+        return None
+    return item if box.recipients is None or item.recipient in box.recipients else None
+
+
+def _by_day(items: list[QuarantineItem], tz: ZoneInfo, lang: str) -> list[tuple[str, list]]:
+    today = datetime.now(tz).date()
+    names = {today: tr("Today", lang), today - timedelta(days=1): tr("Yesterday", lang)}
+    out: dict[date, list] = {}
+    for i in items:
+        at = i.created_at if i.created_at.tzinfo else i.created_at.replace(tzinfo=UTC)
+        local = at.astimezone(tz)
+        out.setdefault(local.date(), []).append((i, f"{local:%H:%M}"))
+    fmt = "%d.%m.%Y" if lang == "ru" else "%Y-%m-%d"
+    return [(names.get(day) or day.strftime(fmt), rows) for day, rows in out.items()]
+
+
+# --- the page ----------------------------------------------------------------------------------------------
+def page(request: Request, p, box: Box, item_id: int | None = None, error: str = "", status: int = 200):
+    f, part = filters(request), request.query_params.get("part") == "1"
+    ctx: dict[str, Any] = {"item": None}
+    with web(request).factory() as session:
+        s = SettingsService(session)
+        if item_id is not None:
+            item = _one(session, box, item_id)
+            if item is None:
+                return back(box.base + query_string(f))
+            ctx = _opened(request, session, s, p, box, item)
+        tz = ZoneInfo(s.get("rules.timezone"))
+        groups = [] if part else _by_day(list(session.scalars(_query(box, f))), tz, p.language)
+    return render(request, "quarantine_pane.html" if part else "quarantine.html", p, box.title,
+                  status=status, box=box, f=f, qs=query_string(f), groups=groups, error=error,
+                  total=sum(len(rows) for _d, rows in groups), limit=LIMIT, states=STATES, **ctx)
+
+
+def _opened(request: Request, session, s: SettingsService, p, box: Box,
+            item: QuarantineItem) -> dict[str, Any]:
+    mv, problem, remote = None, "", False
+    if item.state == "held":
+        try:
+            raw = qstore.original(session, web(request).vault(), item.id)
+            mv = view(raw)
+            remote = box.kind != "virus" and show.body(raw)[1] and s.get("quarantine.view_images") == "on"
+        except (qstore.QuarantineError, OSError, ValueError) as exc:
+            problem = (labels.error(exc, p.language)
+                       if isinstance(exc, qstore.QuarantineError) and not box.portal
+                       else tr("The message cannot be shown now.", p.language))
+        if item.seen_at is None and box.can_act:
+            item.seen_at = utcnow()
+            session.commit()
+    how = request.query_params.get("view")
+    return {"item": item, "mv": mv, "problem": problem, "remote": remote,
+            "how": how if how in ("source", "images") else "",
+            "listable": box.can_list and userlists.is_address(item.sender),
+            "headers": {k.lower(): v for k, v in reversed(mv.headers)} if mv else {},
+            **({} if box.portal else _history(session, item))}
+
+
+def _history(session, item: QuarantineItem) -> dict[str, Any]:
+    """Why the message is here and who did what to it: for the console only."""
+    mine = (ActionLog.gw_id == item.gw_id, ActionLog.recipient == item.recipient)
+    acts = [a for a in session.scalars(select(ActionLog).where(*mine).order_by(ActionLog.id))
+            if f"{a.detail};".startswith(f"{item.kind}; item {item.id};")]
+    # removed attachments go to the attachment quarantine; the final "quarantine" to the one of the rule
+    others = session.scalar(select(func.count()).select_from(QuarantineItem).where(
+        QuarantineItem.gw_id == item.gw_id, QuarantineItem.recipient == item.recipient,
+        QuarantineItem.kind != item.kind))
+    causes = (("quarantine",) if item.kind != "attachment"
+              else ("remove_attachments",) if others else ("quarantine", "remove_attachments"))
+    caught = list(dict.fromkeys(session.scalars(select(RuleHit.rule_name).where(
+        RuleHit.gw_id == item.gw_id, RuleHit.recipient == item.recipient,
+        RuleHit.action.in_(causes)).order_by(RuleHit.id))))
+    virus = session.scalars(select(Verdict.detail).where(
+        Verdict.gw_id == item.gw_id, Verdict.source == "antivirus", Verdict.result == "virus")).first()
+    return {"acts": acts, "caught": caught, "virus": virus}
+
+
+# --- the message itself ------------------------------------------------------------------------------------
+def frame(request: Request, p, box: Box, item_id: int) -> HTMLResponse:
+    """The text of a message, or its source, for the sandboxed frame of the page."""
+    how, more = request.query_params.get("view", ""), ""
+    note, status = "", 200
+    with web(request).factory() as session:
+        item = _one(session, box, item_id)
+        images = how == "images" and SettingsService(session).get("quarantine.view_images") == "on"
+        try:
+            if item is None:
+                raise ValueError(item_id)
+            raw = qstore.original(session, web(request).vault(), item_id)
+            if how == "source":
+                text, cut = show.source(raw, headers_only=box.kind == "virus")
+                inner = f'<pre class="source">{html.escape(text)}</pre>'
+                note = tr("The text is cut off here.", p.language) if cut else ""
+            else:
+                inner, _ = show.body(raw, remote=images, formatted=box.kind != "virus")
+                more = " http: https:" if images and box.kind != "virus" else ""
+        except (qstore.QuarantineError, OSError, ValueError):
+            inner, note, status = "", tr("The message cannot be shown now.", p.language), 404
+    tail = f'<p class="note">{html.escape(note)}</p>' if note else ""
+    return HTMLResponse(
+        f'<!DOCTYPE html><html><head><meta charset="utf-8"><style>{FRAME_STYLE}</style></head>'
+        f"<body>{inner}{tail}</body></html>", status,
+        {"Content-Security-Policy": FRAME.format(more=more), "X-Frame-Options": "SAMEORIGIN",
+         "Referrer-Policy": "no-referrer"})
+
+
+def download(request: Request, p, box: Box, item_id: int) -> Response:
+    with web(request).factory() as session:
+        item = _one(session, box, item_id)
+        if item is None or box.kind == "virus" or not box.can_act:
+            return back(box.base)
+        try:
+            raw = qstore.original(session, web(request).vault(), item_id)
+        except (qstore.QuarantineError, OSError):
+            return page(request, p, box, item_id, tr("The message cannot be shown now.", p.language), 409)
+        return Response(raw, media_type="message/rfc822", headers={
+            "Content-Disposition": f'attachment; filename="{item.gw_id}.eml"',
+            "Content-Security-Policy": "sandbox; default-src 'none'"})
+
+
+# --- the buttons ------------------------------------------------------------------------------------------
+def chosen(data) -> list[int]:
+    raw = data.get("ids[]", [])
+    raw = [raw] if isinstance(raw, str) else list(raw)
+    return [int(x) for x in raw if str(x).isdigit() and len(str(x)) < 10]
+
+
+def act(request: Request, p, box: Box, ids: list[int], data: dict[str, Any]):
+    """Do what the pressed button says and answer with the page to show next."""
+    f, action = filters(request), str(data.get("action", ""))
+    qs, single = query_string(f), len(ids) == 1 and "ids[]" not in data
+    after = None
+    if single and data.get("go") == "next" and action in ACTIONS:
+        after = _next(request, box, f, ids[0])
+    error = _do(request, p, box, ids, action, data.get("virus_confirmed") == "1")
+    if error:
+        return page(request, p, box, ids[0] if single else None, error, 409)
+    if action == "seen" and single:
+        return back(f"{box.base}/{ids[0]}{qs}")
+    return back(box.base + (f"/{after}" if after else "") + qs, DONE.get(action))
+
+
+def _next(request: Request, box: Box, f: dict[str, str], item_id: int) -> int | None:
+    """The message to open after this one is handled: the one below it, else the one above."""
+    with web(request).factory() as session:
+        ids = [i.id for i in session.scalars(_query(box, f))]
+    if item_id not in ids:
+        return None
+    at = ids.index(item_id)
+    return next(iter(ids[at + 1:at + 2] or ids[max(0, at - 1):at]), None)
+
+
+def _do(request: Request, p, box: Box, ids: list[int], action: str, virus_ok: bool) -> str:
+    w, error = web(request), ""
+    with w.factory() as session:
+        for item_id in ids:
+            item = _one(session, box, item_id)
+            if item is None:
+                continue
+            if action in ("seen", "unseen"):
+                item.seen_at = utcnow() if action == "seen" else None
+                session.commit()
+                continue
+            if action not in ACTIONS:
+                continue
+            what, to_list = ACTIONS[action]
+            try:
+                if what == "release":
+                    qstore.release(session, w.vault(), item_id, actor(p), sendmail=w.sendmail,
+                                   allow_virus=virus_ok and box.can_virus,
+                                   run=w.extra.get("sendmail_run") or subprocess.run)
+                else:
+                    qstore.delete(session, item_id, actor(p))
+                if to_list and box.can_list and userlists.is_address(item.sender):
+                    userlists.add(session, _owner(session, p, box, item), to_list, item.sender, actor(p))
+            except (qstore.QuarantineError, userlists.ListError, OSError, subprocess.SubprocessError) as exc:
+                session.rollback()
+                error = error or _why(exc, box, p.language)
+    return error
+
+
+def _why(exc: Exception, box: Box, lang: str) -> str:
+    if box.portal or not isinstance(exc, qstore.QuarantineError | userlists.ListError):
+        return tr("Some messages could not be handled now; they stay in the quarantine.", lang)
+    return labels.error(exc, lang)
+
+
+def _owner(session, p, box: Box, item: QuarantineItem) -> str:
+    """Whose list: the owner of the mailbox in AD, else the address."""
+    if box.portal:
+        return p.owner_dn or p.name
+    from gw.rules.store import DbDirectory
+
+    return DbDirectory(session).owner(item.recipient.lower()) or item.recipient

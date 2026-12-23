@@ -1,45 +1,67 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf_field, confirm_button, status with context %}
+{% from "icons.html" import icon %}
+{% from "macros.html" import csrf_field, status with context %}
+{% from "mailbox_macros.html" import main_button with context %}
+{% block head %}<link rel="stylesheet" href="/static/mailbox.css?v={{ static_v }}">{% endblock %}
+{% block body_class %} mailbox-page{% if item %} reading{% endif %}{% if box.portal %} own{% endif %}{% endblock %}
+{% block topbar %}{% if not box.portal %}<button type="button" class="ghost side-toggle" data-side-toggle aria-label="{{ _("Menu") }}">{{ icon("menu") }}</button>{% endif %}{% endblock %}
 {% block content %}
-<form method="get" class="toolbar">
-  <div class="field"><label for="q-st">{{ _("State") }}</label>
-    <select id="q-st" name="state">
-      <option value=""{% if not q.state %} selected{% endif %}>{{ _("Any") }}</option>
-      {% for s in ("held", "released", "deleted", "expired") %}<option value="{{ s }}"{% if q.state == s %} selected{% endif %}>{{ status(s)|striptags }}</option>{% endfor %}
-    </select></div>
-  {% if not portal %}<div class="field"><label for="q-r">{{ _("Recipient") }}</label><input id="q-r" type="search" name="rcpt" value="{{ q.rcpt }}"></div>{% endif %}
-  <div class="field"><label for="q-s">{{ _("Sender") }}</label><input id="q-s" type="search" name="sender" value="{{ q.sender }}"></div>
-  <button type="submit" class="ghost">{{ _("Search") }}</button>
-</form>
-<form method="post" action="{{ base }}">
-  {{ csrf_field() }}
-  {% if can_act %}
-  <div class="actions">
-    {% if kind != "virus" or can_virus %}
-    {% if kind == "attachment" %}{{ confirm_button(_("Release selected"), _("The recipients get the selected messages with the attachments as they were received. Continue?"), danger=False, name="action", value="release") }}
-    {% else %}<button type="submit" name="action" value="release">{{ _("Release selected") }}</button>{% endif %}
-    {% endif %}
-    {{ confirm_button(_("Delete selected"), _("Delete the selected messages? They cannot be released afterwards."), name="action", value="delete") }}
-    {% if kind == "virus" and can_virus %}
-    <label class="check-row"><input type="checkbox" name="virus_confirmed" value="1"> {{ _("I understand these messages contain a virus and release them anyway") }}</label>
+<div class="mailbox" data-mailbox="{{ box.base }}{{ qs }}">
+  <nav class="mbx-folders">{% for href, label, on in box.folders %}<a href="{{ href }}"{% if on %} class="on" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+  <form method="get" action="{{ box.base }}" class="mbx-search" role="search">
+    <div class="mbx-find">{{ icon("search") }}<input type="search" name="q" value="{{ f.q }}" placeholder="{{ _("Search by sender or subject") }}" aria-label="{{ _("Search by sender or subject") }}"></div>
+    {% if not box.portal %}<input type="search" name="rcpt" value="{{ f.rcpt }}" class="mbx-rcpt" placeholder="{{ _("Recipient") }}" aria-label="{{ _("Recipient") }}">{% endif %}
+    <select name="state" aria-label="{{ _("State") }}" data-autosubmit="1">
+      <option value="">{{ _("Any state") }}</option>
+      {% for s in states %}<option value="{{ s }}"{% if f.state == s %} selected{% endif %}>{{ status(s)|striptags }}</option>{% endfor %}
+    </select>
+    <button type="submit" class="ghost">{{ _("Search") }}</button>
+    {% for href, label in box.lists %}<a class="btn ghost mbx-tolist" href="{{ href }}">{{ icon("shield" if loop.first else "ban") }}{{ label }}</a>{% endfor %}
+  </form>
+  <div class="mbx-panes">
+    <section class="mbx-list" aria-label="{{ _("Messages") }}">
+      {% if groups %}
+      <div class="mbx-listhead">
+        {% if box.can_act %}<label><input type="checkbox" data-select-all="ids[]"> {{ _("Select all") }}</label>{% endif %}
+        <span class="muted">{% if total >= limit %}{{ _("Newest %(num)d", num=limit) }}{% else %}{{ total }}{% endif %}</span>
+      </div>
+      {% for day, rows in groups %}
+      <h2>{{ day }}</h2>
+      <ul>
+        {% for i, at in rows %}
+        <li class="{% if i.state == "held" and not i.seen_at %}unread{% endif %}{% if item and item.id == i.id %} selected{% endif %}">
+          <a data-row href="{{ box.base }}/{{ i.id }}{{ qs }}"{% if item and item.id == i.id %} aria-current="true"{% endif %}>
+            <span class="mbx-face" aria-hidden="true">{{ (i.sender or "?")[0]|upper }}</span>
+            <span class="mbx-from">{{ i.sender or "<>" }}</span>
+            <span class="mbx-time">{{ at }}</span>
+            <span class="mbx-subject">{{ i.subject or (_("(no subject)") if i.state == "held" else "—") }}</span>
+            {% if i.state != "held" %}{{ status(i.state) }}{% elif box.kind == "spam" and i.score is not none %}<span class="mbx-score" title="{{ _("Spam score") }}">{{ "%.1f"|format(i.score) }}</span>{% endif %}
+            {% if not box.portal %}<span class="mbx-to">{{ i.recipient }}</span>{% endif %}
+          </a>
+          {% if box.can_act and i.state == "held" %}<input type="checkbox" name="ids[]" value="{{ i.id }}" form="mbx-bulk" class="mbx-check" aria-label="{{ _("Select") }} {{ i.subject or i.id }}">{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% endfor %}
+      {% else %}
+      <p class="mbx-empty muted">{% if f.q or f.rcpt or f.state not in ("", "held") %}{{ _("Nothing found.") }}{% elif f.state %}{{ _("No held messages. Released, deleted and expired ones: choose another state above.") }}{% else %}{{ _("The quarantine is empty.") }}{% endif %}</p>
+      {% endif %}
+    </section>
+    <section class="mbx-read" data-reading aria-label="{{ _("Message") }}">{% include "quarantine_pane.html" %}</section>
+    {% if box.can_act %}
+    <section class="mbx-read mbx-many">
+      <form method="post" action="{{ box.base }}{{ qs }}" id="mbx-bulk" class="mbx-bar">
+        {{ csrf_field() }}
+        {% if box.kind != "virus" or box.can_virus %}{{ main_button("release", _("Deliver"), "send", _("The recipients get the selected messages with the attachments as they were received. Continue?") if box.kind == "attachment" else _("Release messages with a virus to their recipients?") if box.kind == "virus" else "", box.kind != "virus" and box.can_list) }}{% endif %}
+        {{ main_button("delete", _("Delete"), "trash", _("Delete the selected messages? They cannot be released afterwards."), box.can_list) }}
+        <button type="submit" name="action" value="seen" class="ghost mbx-cmd" data-key="s">{{ icon("eye") }}{{ _("Mark as read") }}</button>
+        <button type="submit" name="action" value="unseen" class="ghost mbx-cmd">{{ icon("eye-off") }}{{ _("Mark as unread") }}</button>
+        {% if box.kind == "virus" and box.can_virus %}<label class="check-row"><input type="checkbox" name="virus_confirmed" value="1"> {{ _("I understand these messages contain a virus and release them anyway") }}</label>{% endif %}
+      </form>
+      <p class="mbx-empty muted">{{ _("Messages selected:") }} <strong data-count></strong></p>
+    </section>
     {% endif %}
   </div>
-  {% endif %}
-  <div class="table-wrap">
-  <table class="grid">
-    <thead><tr>{% if can_act %}<th><input type="checkbox" data-select-all="ids[]" aria-label="{{ _('Select all') }}"></th>{% endif %}
-      <th>{{ _("Received") }}</th>{% if not portal %}<th>{{ _("Recipient") }}</th>{% endif %}<th>{{ _("Sender") }}</th><th>{{ _("Subject") }}</th>
-      {% if kind == "spam" %}<th>{{ _("Score") }}</th>{% endif %}<th>{{ _("State") }}</th><th>{{ _("Kept until") }}</th></tr></thead>
-    <tbody>
-    {% for i in items %}
-    <tr>{% if can_act %}<td>{% if i.state == "held" %}<input type="checkbox" name="ids[]" value="{{ i.id }}" aria-label="{{ _("Select") }} {{ i.subject or i.id }}">{% endif %}</td>{% endif %}
-      <td>{{ when(i.created_at) }}</td>{% if not portal %}<td>{{ i.recipient }}</td>{% endif %}<td>{{ i.sender or "<>" }}</td>
-      <td><a href="{{ base }}/{{ i.id }}">{{ i.subject or (_("(no subject)") if i.state == "held" else "—") }}</a></td>
-      {% if kind == "spam" %}<td>{{ "%.1f"|format(i.score) if i.score is not none else "" }}</td>{% endif %}
-      <td>{{ status(i.state) }}</td><td>{{ when(i.expires_at) }}</td></tr>
-    {% else %}<tr><td colspan="8" class="muted">{% if q.rcpt or q.sender or q.state not in ("", "held") %}{{ _("Nothing found.") }}{% elif q.state %}{{ _("No held messages. Released, deleted and expired ones: choose another state above.") }}{% else %}{{ _("The quarantine is empty.") }}{% endif %}</td></tr>{% endfor %}
-    </tbody>
-  </table>
-  </div>
-</form>
+</div>
 {% endblock %}
+{% block scripts %}<script src="/static/mailbox.js?v={{ static_v }}"></script>{% endblock %}

@@ -1108,14 +1108,8 @@ msgstr "Домены пересылки"
 msgid "Relaying"
 msgstr "Пересылка"
 
-msgid "Release"
-msgstr "Выпустить"
-
 msgid "Release a message with a virus to its recipient?"
 msgstr "Выпустить письмо с вирусом получателю?"
-
-msgid "Release selected"
-msgstr "Выпустить выбранные"
 
 msgid "Release selected from hold"
 msgstr "Снять задержку с выбранных"
@@ -1124,7 +1118,7 @@ msgid "Released"
 msgstr "Выпущено"
 
 msgid "Released."
-msgstr "Выпущено."
+msgstr "Доставлено."
 
 msgid "Remove"
 msgstr "Убрать"
@@ -1294,9 +1288,6 @@ msgstr "TLS"
 msgid "Task"
 msgstr "Задача"
 
-msgid "Text"
-msgstr "Текст"
-
 msgid "The file matches the current rules."
 msgstr "Файл совпадает с текущими правилами."
 
@@ -1308,9 +1299,6 @@ msgstr "Список пуст."
 
 msgid "The message cannot be shown now."
 msgstr "Письмо сейчас нельзя показать."
-
-msgid "The message could not be handled now. It stays in the quarantine; try again later."
-msgstr "Сейчас не получилось. Письмо остаётся в карантине; попробуйте позже."
 
 msgid "The quarantine is empty."
 msgstr "Карантин пуст."
@@ -1459,9 +1447,6 @@ msgstr "Ваша роль может просматривать конфигур
 msgid "Your role does not allow this page or action."
 msgstr "Ваша роль не даёт доступа к этой странице или действию."
 
-msgid "bytes"
-msgstr "байт"
-
 msgid "done"
 msgstr "выполнено"
 
@@ -1485,9 +1470,6 @@ msgstr "порт"
 
 msgid "self-signed"
 msgstr "самоподписанный"
-
-msgid "shown as plain text: links and images are not opened"
-msgstr "показан как простой текст: ссылки и картинки не открываются"
 
 msgid "the number above"
 msgstr "число выше"
@@ -5188,3 +5170,94 @@ msgstr "Неизвестная переменная: {name}"
 
 msgid "The text cannot be filled in with data"
 msgstr "Текст не заполнить данными"
+
+msgid "A message in the quarantine opens without them. \"On\" adds the button \"Load pictures\": the sender then learns that the message was opened."
+msgstr "Письмо в карантине открывается без них. «Включено» добавляет кнопку «Загрузить картинки»: тогда отправитель узнаёт, что письмо открыли."
+
+msgid "Any state"
+msgstr "Любое состояние"
+
+msgid "Choose a message in the list."
+msgstr "Выберите письмо в списке."
+
+msgid "Delete and blocklist the sender"
+msgstr "Удалить, отправителя — в чёрный список"
+
+msgid "Deliver and welcomelist the sender"
+msgstr "Доставить, отправителя — в белый список"
+
+msgid "Deleted. The sender is on the blocklist."
+msgstr "Удалено. Отправитель в чёрном списке."
+
+msgid "Delivered. The sender is on the welcomelist."
+msgstr "Доставлено. Отправитель в белом списке."
+
+msgid "Deliver"
+msgstr "Доставить"
+
+msgid "Details"
+msgstr "Сведения"
+
+msgid "Download"
+msgstr "Скачать"
+
+msgid "Load pictures"
+msgstr "Загрузить картинки"
+
+msgid "Mark as read"
+msgstr "Прочитано"
+
+msgid "Mark as unread"
+msgstr "Не прочитано"
+
+msgid "Menu"
+msgstr "Меню"
+
+msgid "Messages selected:"
+msgstr "Выбрано писем:"
+
+msgid "More"
+msgstr "Ещё"
+
+#, python-format
+msgid "Newest %(num)d"
+msgstr "Последние %(num)d"
+
+msgid "Normal view"
+msgstr "Обычный вид"
+
+msgid "Pictures of other servers in a message"
+msgstr "Картинки с других серверов в письме"
+
+msgid "Release messages with a virus to their recipients?"
+msgstr "Доставить письма с вирусом получателям?"
+
+msgid "Search by sender or subject"
+msgstr "Поиск по отправителю или теме"
+
+msgid "Sent from the address"
+msgstr "Отправлено с адреса"
+
+msgid "Text of the message"
+msgstr "Текст письма"
+
+msgid "The sender learns that the message was opened."
+msgstr "Отправитель узнает, что письмо открыли."
+
+msgid "The text of the message is not kept any more."
+msgstr "Текст письма больше не хранится."
+
+msgid "Today"
+msgstr "Сегодня"
+
+msgid "Yesterday"
+msgstr "Вчера"
+
+msgid "Source text"
+msgstr "Исходный текст"
+
+msgid "Allowed senders"
+msgstr "Белый список"
+
+msgid "Blocked senders"
+msgstr "Чёрный список"

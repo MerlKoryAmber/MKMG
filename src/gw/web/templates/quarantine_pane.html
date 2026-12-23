@@ -1,0 +1,55 @@
+{# The chosen message: drawn with the page, or alone when the script asks for it (part=1). #}
+{% from "icons.html" import icon %}
+{% from "macros.html" import csrf_field, status, qkind with context %}
+{% from "mailbox_macros.html" import main_button with context %}
+{% if not item %}
+<div class="mbx-none">{{ icon("mail") }}<p>{{ _("Choose a message in the list.") }}</p></div>
+{% else %}
+{% set here = box.base ~ "/" ~ item.id %}{% set sep = "&" if qs else "?" %}
+<div class="mbx-item" data-item="{{ item.id }}" data-seen="{{ "1" if item.seen_at or item.state != "held" else "0" }}">
+  <a class="mbx-back" href="{{ box.base }}{{ qs }}" data-back>{{ icon("back") }}{{ _("Back") }}</a>
+  {% if item.state == "held" %}
+  <form method="post" action="{{ here }}{{ qs }}" class="mbx-bar" data-item-form>
+    {{ csrf_field() }}<input type="hidden" name="go" value="">
+    {% if box.can_act %}
+    {% if box.kind != "virus" or box.can_virus %}{{ main_button("release", _("Deliver"), "send", _("The recipient gets the message with the attachments as they were received. Continue?") if box.kind == "attachment" else _("Release a message with a virus to its recipient?") if box.kind == "virus" else "", listable and box.kind != "virus") }}{% endif %}
+    {{ main_button("delete", _("Delete"), "trash", _("Delete this message? It cannot be released afterwards."), listable) }}
+    <button type="submit" name="action" value="{{ "unseen" if item.seen_at else "seen" }}" class="ghost mbx-cmd" data-key="s">{% if item.seen_at %}{{ icon("eye-off") }}{{ _("Mark as unread") }}{% else %}{{ icon("eye") }}{{ _("Mark as read") }}{% endif %}</button>
+    {% endif %}
+    {% if mv %}
+    {% if how == "source" %}<a class="btn ghost mbx-cmd on" data-pane href="{{ here }}{{ qs }}">{{ icon("mail") }}{{ _("Normal view") }}</a>
+    {% else %}<a class="btn ghost mbx-cmd" data-pane href="{{ here }}{{ qs }}{{ sep }}view=source">{{ icon("code") }}{{ _("Source text") if box.kind != "virus" else _("Headers") }}</a>{% endif %}
+    {% if remote and how != "images" %}<a class="btn ghost mbx-cmd" data-pane href="{{ here }}{{ qs }}{{ sep }}view=images" title="{{ _("The sender learns that the message was opened.") }}">{{ icon("image") }}{{ _("Load pictures") }}</a>{% endif %}
+    {% if box.kind != "virus" and box.can_act %}<a class="btn ghost mbx-cmd" href="{{ here }}/download" download>{{ icon("save") }}{{ _("Download") }}</a>{% endif %}
+    {% endif %}
+    {% if box.kind == "virus" and box.can_virus %}<label class="check-row"><input type="checkbox" name="virus_confirmed" value="1"> {{ _("I understand this message contains a virus and release it anyway") }}</label>{% endif %}
+  </form>
+  {% endif %}
+  <header class="mbx-head">
+    <h2>{{ item.subject or (_("(no subject)") if item.state == "held" else "—") }}</h2>
+    <div class="mbx-who">
+      <span class="mbx-face" aria-hidden="true">{{ (item.sender or "?")[0]|upper }}</span>
+      <div>
+        <div class="mbx-name">{{ headers.get("from") or item.sender or "<>" }}</div>
+        {% if headers.get("from") and (item.sender or "") not in headers.get("from") or (headers.get("from") and not item.sender) %}<div class="muted">{{ _("Sent from the address") }} {{ item.sender or "<>" }}</div>{% endif %}
+        <div class="muted">{{ _("To") }}: {{ item.recipient }}</div>
+      </div>
+      <div class="mbx-when muted">{{ when(item.created_at) }}{% if item.score is not none %}<br>{{ _("Spam score") }}: {{ "%.1f"|format(item.score) }}{% endif %}</div>
+    </div>
+    {% if item.state != "held" %}<p class="muted">{{ status(item.state) }} {{ _("The text of the message is not kept any more.") }}</p>{% endif %}
+    {% if mv and mv.attachments %}<div class="mbx-files">{% for n, t, s in mv.attachments %}<span title="{{ t }}">{{ icon("clip") }}{{ n or _("(no name)") }} <span class="muted">{{ (s / 1024)|round(0, "ceil")|int }} {{ _("KB") }}</span></span>{% endfor %}</div>{% endif %}
+    <details class="mbx-facts"><summary>{{ _("Details") }}</summary>
+      <table class="grid kv">
+        <tr><td>{{ _("Quarantine") }}</td><td>{{ qkind(item.kind) }}</td></tr>
+        <tr><td>{{ _("Kept until") }}</td><td>{{ when(item.expires_at) }}</td></tr>
+        {% if caught %}<tr><td>{{ _("Rule") }}</td><td>{{ caught|join(", ") }}</td></tr>{% endif %}
+        {% if virus %}<tr><td>{{ _("Virus") }}</td><td>{{ virus }}</td></tr>{% endif %}
+        {% for a in acts or [] %}<tr><td>{{ audit_label(a.action) }}</td><td>{{ when(a.at, True) }}, {{ who(a.actor) }}</td></tr>{% endfor %}
+        {% if not box.portal %}<tr><td>{{ _("Message ID") }}</td><td class="mono">{% if p.can("view_tracking") %}<a href="/tracking/{{ item.gw_id }}">{{ item.gw_id }}</a>{% else %}{{ item.gw_id }}{% endif %}</td></tr>{% endif %}
+      </table>
+    </details>
+  </header>
+  {% if problem %}<div class="flash err">{{ problem }}</div>{% endif %}
+  {% if mv %}<iframe class="mbx-body" sandbox title="{{ _("Text of the message") }}" src="{{ here }}/body{% if how %}?view={{ how }}{% endif %}"></iframe>{% endif %}
+</div>
+{% endif %}
