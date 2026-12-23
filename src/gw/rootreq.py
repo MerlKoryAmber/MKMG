@@ -243,10 +243,12 @@ class SafeDir:
         else:
             os.replace(self.path / tmp, self.path / name)
 
-    def unlink(self, name: str) -> None:
+    def unlink(self, name: str, sync: bool = False) -> None:
         try:
             if self.fd is not None:
                 os.unlink(name, dir_fd=self.fd)
+                if sync:
+                    os.fsync(self.fd)
             else:
                 (self.path / name).unlink()
         except FileNotFoundError:
@@ -323,6 +325,8 @@ def run_all(
                 args = check(kind, req.get("args") or {})
                 if (kind in NET_KINDS) is not net:
                     raise RequestError("a request of the other queue")
+                if net:  # at most once: a reboot in the middle must not carry it out again after the return
+                    todo.unlink(name, sync=True)
                 if special and kind in special:
                     rc, text = special[kind]({**args, "actor": str(req.get("actor") or "")[:128]})
                 else:

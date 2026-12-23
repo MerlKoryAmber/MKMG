@@ -608,6 +608,25 @@ def test_network_has_its_own_queue(tmp_path, net, host):
     assert rootreq.result(data, rid)["state"] == "rejected"
 
 
+def test_reboot_in_the_middle_does_not_apply_again(tmp_path, net, host):
+    """Found by a real reboot: the request was still queued when the server went down, so it ran after the return."""
+    data = str(tmp_path / "data")
+    rootreq.submit(data, "net-apply", change(), "a")
+
+    class PowerCut(BaseException):
+        pass
+
+    def cut(args):
+        net.apply({k: v for k, v in args.items() if k != "actor"}, "a")
+        raise PowerCut
+
+    with pytest.raises(PowerCut):
+        rootreq.run_all(data, "/opt/mkmg", run=host, special={"net-apply": cut}, net=True)
+    assert net.boot() is True
+    assert rootreq.run_all(data, "/opt/mkmg", run=host, special=cli_net.handlers(data, lambda: net), net=True) == 0
+    assert net.pending() is None
+
+
 def test_unexpected_error_does_not_stop_the_queue(tmp_path, net, host):
     net.boot, net.audit = None, None
     (net.dir / netapply.UNAUDITED).write_text(json.dumps({"rows": []}))
