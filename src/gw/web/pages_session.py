@@ -216,18 +216,31 @@ def _same_site(request: Request) -> bool:
 def portal_login_page(request: Request):
     from gw.web.core import _lang_of
 
-    lang = _lang_of(request, web(request))
+    return portal_login_view(request, _lang_of(request, web(request)))
+
+
+def portal_login_view(request: Request, lang: str, status: int = 200, asked: bool = False, **ctx):
+    from gw.web.pages_link import can_ask
+
+    with web(request).factory() as session:
+        s = SettingsService(session)
+        ask, password = can_ask(s), s.get("web.portal") == "on"
     return render(
         request,
         "login.html",
         None,
         tr("Quarantine of your mailbox", lang),
+        status=status,
+        lang=lang,
         action="/portal/login",
         next="",
-        name="",
+        **{"name": "", **ctx},
         label_name=tr("Windows (domain) account", lang),
         other_href="/login",
         other_label=tr("Console for administrators", lang),
+        ask_link=ask,
+        asked=asked,
+        no_password=not password,
     )
 
 
@@ -255,21 +268,10 @@ async def portal_login(request: Request):
             PORTAL_THROTTLE.record(key, ok, s.get("web.login_max_failures"), s.get("web.lockout_minutes"))
         if not ok:
             request.state.principal = None
-            return render(
-                request,
-                "login.html",
-                None,
-                tr("Quarantine of your mailbox", lang),
-                status=401,
-                action="/portal/login",
-                next="",
-                name=name,
+            return portal_login_view(
+                request, lang, 401, name=name,
                 error=tr("Wrong user name or password, or the account is locked for a while after "
-                         "failed attempts.", lang),
-                label_name=tr("Windows (domain) account", lang),
-                other_href="/login",
-                other_label=tr("Console for administrators", lang),
-            )
+                         "failed attempts.", lang))
         token = auth.new_session(session, "portal", owner.upn, "user", lang, owner_dn=owner.dn)
     resp = RedirectResponse("/portal", status_code=303)
     _set_cookie(resp, request, token, lang)

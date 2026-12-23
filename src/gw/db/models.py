@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Integer, String, Text
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, validates
 
 
 def utcnow() -> datetime:
@@ -72,6 +72,11 @@ class Audit(Base):
     object: Mapped[str] = mapped_column(String(256))
     old_value: Mapped[str | None] = mapped_column(Text)
     new_value: Mapped[str | None] = mapped_column(Text)
+
+    @validates("actor", "object")
+    def _fit(self, name: str, value: str) -> str:
+        """An address may be longer than the column: PostgreSQL would refuse the whole change."""
+        return value[:self.__table__.c[name].type.length] if value else value
 
 
 class AdAddress(Base):

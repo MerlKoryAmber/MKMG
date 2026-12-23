@@ -275,3 +275,7 @@ def comments(value: str) -> str | None:
         if not isinstance(c, str) or len(c) > 200 or any(ch in c for ch in "\r\n\x00"):
             return f"{k}: a comment is one line of at most 200 characters"
     return None
+
+
+def hex_or_empty(value: str) -> str | None:
+    return None if all(c in "0123456789abcdef" for c in value) else "expected hexadecimal digits"

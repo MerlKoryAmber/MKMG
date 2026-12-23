@@ -44,9 +44,9 @@ CONSOLE_DEFS = [
     ),
     SettingDef(
         key="web.portal",
-        label="Quarantine portal",
-        hint="Let mailbox owners sign in with their Active Directory account to see their own quarantine "
-             "and personal welcome and block lists.",
+        label="Sign in with an Active Directory password",
+        hint="Let mailbox owners sign in with their Active Directory account to see the quarantine of all "
+             "their addresses and their personal welcome and block lists.",
         type=str, default="on", choices=("off", "on"),
     ),
 ]

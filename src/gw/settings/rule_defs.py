@@ -41,10 +41,29 @@ RULE_DEFS = [
     SettingDef(
         key="quarantine.public_url",
         label="Quarantine link address",
-        hint="Address users open from the daily report (https://host:port, without the port it is 443). "
-             "Empty: the report lists messages "
-             "without release links.",
+        hint="Address of this console as the computers of users see it (https://host:port, without the "
+             "port it is 443). Empty: letters have no links.",
         type=str, default="", validate=v.https_url_or_empty,
+    ),
+    SettingDef(
+        key="quarantine.link_login",
+        label="Sign in by a link from the letter",
+        hint="Links in the letters open the quarantine of that address without a password for as long as "
+             "messages are kept. Whoever has the letter can use them. Off: letters lead to the sign-in page.",
+        type=str, default="on", choices=("on", "off"),
+    ),
+    SettingDef(
+        key="quarantine.link_request",
+        label="Send a link on request",
+        hint="The sign-in page of the quarantine offers to send a link to an address, at most once an hour. "
+             "Works together with the sign-in by a link.",
+        type=str, default="off", choices=("off", "on"),
+    ),
+    SettingDef(
+        key="quarantine.link_series",
+        label="Links from the letters revoked",
+        hint="Changes when an administrator revokes the links given out before.",
+        type=str, default="", validate=v.hex_or_empty,
     ),
     SettingDef(
         key="quarantine.report_from",

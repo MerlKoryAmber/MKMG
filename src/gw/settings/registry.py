@@ -35,6 +35,7 @@ class SettingDef:
     choices: tuple[str, ...] = field(default=())
     # Extra check for structured strings (domains, networks, next hops); returns an error text or None.
     validate: Callable[[Any], str | None] | None = None
+    multiline: bool = False
 
     def coerce(self, raw: Any) -> Any:
         """Parse and validate a value; raise SettingError with a clear reason."""
@@ -52,7 +53,9 @@ class SettingDef:
             if self.type in (int, float):
                 raise SettingError(message, "Enter a number") from exc
             raise SettingError(message, "Invalid value") from exc
-        if isinstance(value, str) and any(c in value for c in "\r\n\x00"):
+        if self.multiline and isinstance(value, str):
+            value = value.replace("\r\n", "\n").replace("\r", "\n")
+        if isinstance(value, str) and any(c in value for c in ("\x00" if self.multiline else "\r\n\x00")):
             raise SettingError(f"{self.key}: line breaks are not allowed", "Line breaks are not allowed")
         if self.choices and value not in self.choices:
             raise SettingError(f"{self.key}: {value!r} is not one of {', '.join(self.choices)}",
@@ -78,6 +81,7 @@ from gw.settings.check_defs import CHECK_DEFS  # noqa: E402
 from gw.settings.console_defs import CONSOLE_DEFS  # noqa: E402
 from gw.settings.hardening_defs import HARDENING_DEFS  # noqa: E402
 from gw.settings.kam_defs import KAM_DEFS  # noqa: E402
+from gw.settings.letter_defs import LETTER_DEFS  # noqa: E402
 from gw.settings.mail_defs import MAIL_DEFS  # noqa: E402
 from gw.settings.model_defs import MODEL_DEFS  # noqa: E402
 from gw.settings.outbound_defs import OUTBOUND_DEFS  # noqa: E402
@@ -128,7 +132,8 @@ _DEFS = [
         hint="Colour theme of the console for users who have not chosen one in their menu (as in MK 2FA).",
         type=str, default="standard", choices=("standard", "forest", "steampunk", "itheme"),
     ),
-] + MAIL_DEFS + CHECK_DEFS + RULE_DEFS + CONSOLE_DEFS + OUTBOUND_DEFS + MODEL_DEFS + HARDENING_DEFS + KAM_DEFS
+] + MAIL_DEFS + CHECK_DEFS + RULE_DEFS + CONSOLE_DEFS + OUTBOUND_DEFS + MODEL_DEFS + HARDENING_DEFS \
+    + KAM_DEFS + LETTER_DEFS
 
 REGISTRY: dict[str, SettingDef] = {d.key: d for d in _DEFS}
 

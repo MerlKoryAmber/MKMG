@@ -206,6 +206,18 @@
     if (t.dataset.inSection) { syncSection(t.dataset.inSection); }
     if (t.dataset.submitWith) { t.form.requestSubmit(document.getElementById(t.dataset.submitWith)); }
   });
+  // preview of a letter: a frame that already shows a sandboxed page takes no form any more, so a new one
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest("button[data-new-frame]");
+    var f = b && document.querySelector("iframe[name='" + b.getAttribute("formtarget") + "']");
+    if (!f) { return; }
+    var fresh = f.cloneNode(false);
+    fresh.removeAttribute("src");
+    f.replaceWith(fresh);
+  });
+  // a link from a letter: the page signs in by itself
+  document.querySelectorAll("form[data-send-now]").forEach(function (f) { f.submit(); });
+
   // the backup before the import runs as a root task: go on by itself when it is ready
   document.querySelectorAll("form[data-wait-for]").forEach(function (f) {
     var timer = setInterval(function () {

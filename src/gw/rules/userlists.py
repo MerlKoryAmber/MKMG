@@ -18,7 +18,9 @@ from gw.i18n import N_
 
 KINDS = ("welcome", "block")
 DELTA = {"welcome": -100.0, "block": 100.0}
-_PATTERN = re.compile(r"^(\*\.)?[a-z0-9._%+\-]+(@[a-z0-9.\-]+)?$")
+_DOMAIN = re.compile(r"(\*\.)?[a-z0-9._%+\-]+")
+# every character a sender may have in an unquoted address (RFC 5322, SMTPUTF8); "*" is left out: no masks
+_ADDRESS = re.compile(r"[\w.!#$%&'+/=?^`{|}~\-]+@[\w.\-]+")
 
 
 class ListError(ValueError):
@@ -26,9 +28,6 @@ class ListError(ValueError):
         super().__init__(message)
         self.ui = ui
         self.params: dict[str, object] = {}
-
-
-    pass
 
 
 def owner_key(directory, address: str) -> list[str]:
@@ -40,10 +39,15 @@ def owner_key(directory, address: str) -> list[str]:
 
 def normalise(pattern: str) -> str:
     p = pattern.strip().lower()
-    if not p or not _PATTERN.match(p) or ("@" in p and p.startswith("*.")):
+    if len(p) > 320 or not (_ADDRESS if "@" in p else _DOMAIN).fullmatch(p):
         raise ListError("expected an address (user@example.org), a domain (example.org) or *.example.org",
                         N_("Enter an address (user@example.org), a domain (example.org) or *.example.org"))
     return p
+
+
+def is_address(sender: str | None) -> bool:
+    """This sender can be put on a list by one click: an address, never a bare word that means a domain."""
+    return bool(sender) and len(sender) <= 320 and _ADDRESS.fullmatch(sender.strip().lower()) is not None
 
 
 def matches(pattern: str, sender: str) -> bool:

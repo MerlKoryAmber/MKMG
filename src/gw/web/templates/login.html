@@ -24,6 +24,11 @@
   <details class="dev-password"{% if error %} open{% endif %}>
     <summary>{{ _("Sign in with a password") }}</summary>
   {% endif %}
+  {% if no_password %}
+  <div class="brand-title">MK <span>MG</span></div>
+  <p class="muted">{{ title }}</p>
+  <p>{{ _("Open the link from the letter about your quarantine.") }}</p>
+  {% else %}
   <form method="post" action="{{ action }}">
     {% if not dev_users %}<div class="brand-title">MK <span>MG</span></div>
     <p class="muted">{{ title }}</p>{% endif %}
@@ -47,6 +52,17 @@
     <button type="submit">{{ _("Sign in") }}</button>
     {% if other_href and not dev_users %}<p class="muted"><a href="{{ other_href }}">{{ other_label }}</a></p>{% endif %}
   </form>
+  {% endif %}
+  {% if ask_link %}
+  <form method="post" action="/portal/link" class="ask-link">
+    {% if asked %}<div class="flash ok" role="status">{{ _("If there is a mailbox with this address, the letter with a link is on its way. The next one can be asked for in an hour.") }}</div>{% endif %}
+    <div class="field">
+      <label for="ask-address">{{ _("Or get a link by mail: your address") }}</label>
+      <input id="ask-address" type="email" name="address" autocomplete="email" required>
+    </div>
+    <button type="submit" class="ghost">{{ _("Send me a link") }}</button>
+  </form>
+  {% endif %}
   {% if dev_users %}</details>
   {% if other_href %}<p class="muted"><a href="{{ other_href }}">{{ other_label }}</a></p>{% endif %}
   {% endif %}

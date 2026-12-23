@@ -104,6 +104,10 @@ DIRECT: dict[tuple[str, str], tuple[str, str, Callable[[str], str]]] = {
     ("spamquar", "mailfrom"): ("quarantine", "quarantine.report_from", _same),
     ("spamquar", "reportstyle"): ("quarantine", "quarantine.daily_report",
                                   lambda v: "off" if v == "none" else "on"),
+    ("spamquar", "authmode"): ("quarantine", "quarantine.link_login",
+                               lambda v: "off" if v == "ldap" else "on"),
+    ("spamquar", "quarantinelink"): ("quarantine", "quarantine.link_request",
+                                     lambda v: "off" if v == "0" else "on"),
     ("virusquar", "lifetime"): ("quarantine", "quarantine.virus_retention_days", _same),
     ("clamav", "archivemaxrec"): ("virus", "archive.max_depth", _same),
     ("clamav", "archivemaxfiles"): ("virus", "archive.max_files", _same),
@@ -156,8 +160,8 @@ QUIET |= {("admin", "dkim_sign"), ("admin", "dkim_sign_all_mail")}
 OTHER_PARAMETER = N_("Another parameter")
 # small things without a counterpart: named as in the file. The value of any other parameter is not shown, it
 # may be a secret we know nothing about.
-HARMLESS = {"statlifetime", "demo", "advfilter", "authmode", "viewimages", "allowhrefs", "port", "protocol",
-            "quarantinelink", "scriptedupdates", "log-headers"}
+HARMLESS = {"statlifetime", "demo", "advfilter", "viewimages", "allowhrefs", "port", "protocol",
+            "scriptedupdates", "log-headers"}
 
 
 def convert(backup: Backup, rules: Converted) -> Settings:
@@ -363,6 +367,8 @@ def _ldap(content: str, out: Settings) -> None:
 def _entry(raw: str) -> str:
     """``*@example.org`` is the domain itself; other wildcards have no counterpart."""
     entry = raw.strip().lower()
+    if "?" in entry:  # allowed in an address, but here it could be meant as "any character"
+        raise userlists.ListError("wildcard")
     if entry.startswith("*@"):
         entry = entry[2:]
         if entry.startswith("*"):

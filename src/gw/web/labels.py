@@ -27,6 +27,7 @@ def audit_action(code: str, lang: str) -> str:
         "rule.delete": tr("Rule deleted", lang),
         "rule.order": tr("Order of rules changed", lang),
         "model.forget": tr("Model labels deleted", lang),
+        "letter.test": tr("Test letter sent", lang),
         "report.send": tr("Daily report sent by hand", lang),
         "group.set": tr("Object group saved", lang),
         "group.delete": tr("Object group deleted", lang),
@@ -345,6 +346,8 @@ def actor(raw: str | None, lang: str) -> str:
         return raw[4:]
     if raw.startswith("portal:"):
         return f"{raw[7:]} ({tr('quarantine portal', lang)})"
+    if raw.startswith("link:"):
+        return f"{raw[5:]} ({tr('link from a letter', lang)})"
     if raw.startswith("cli:"):
         return f"{raw[4:]} ({tr('command line', lang)})"
     if raw.startswith("login:"):

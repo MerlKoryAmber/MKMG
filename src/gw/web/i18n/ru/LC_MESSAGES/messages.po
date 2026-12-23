@@ -367,13 +367,6 @@ msgstr "Раз в сутки отправлять каждому получат�
 msgid "Quarantine link address"
 msgstr "Адрес ссылок карантина"
 
-msgid ""
-"Address users open from the daily report (https://host:port, without the port it is 443). Empty: the report lists messages without release "
-"links."
-msgstr ""
-"Адрес, который пользователи открывают из ежедневной сводки (https://хост:порт, без порта — 443). Пусто — в сводке список писем "
-"без ссылок на выпуск."
-
 msgid "Report sender"
 msgstr "Отправитель сводки"
 
@@ -421,13 +414,6 @@ msgstr "Самый короткий допустимый пароль учётн
 
 msgid "Quarantine portal"
 msgstr "Портал карантина"
-
-msgid ""
-"Let mailbox owners sign in with their Active Directory account to see their own quarantine and personal "
-"welcome and block lists."
-msgstr ""
-"Разрешить владельцам ящиков входить учётной записью Active Directory, чтобы видеть свой карантин и личные "
-"белый и чёрный списки."
 
 #, python-format
 msgid "%(num)d day"
@@ -4983,3 +4969,222 @@ msgstr "Относится к блоклистам другого шлюза, а
 
 msgid "Together with the weight for a refusal on connect: {num}."
 msgstr "Вместе с весом для отказа при подключении: {num}."
+
+msgid "A part shown only sometimes:"
+msgstr "Часть, которая видна не всегда:"
+
+msgid "Address of the mailbox"
+msgstr "Адрес ящика"
+
+msgid "Address of this console as the computers of users see it (https://host:port, without the port it is 443). Empty: letters have no links."
+msgstr "Адрес этой консоли, каким его видят компьютеры пользователей (https://имя:порт, без порта — 443). Пусто: в письмах нет ссылок."
+
+msgid "All links from the letters are revoked."
+msgstr "Все ссылки из писем отозваны."
+
+msgid "All links from the letters sent before stop working, and everybody who came by a link is signed out. New letters get new links. Continue?"
+msgstr "Все ссылки из уже отправленных писем перестанут работать, вошедшие по ссылке выйдут. В новых письмах будут новые ссылки. Продолжить?"
+
+msgid "Change the language of letters"
+msgstr "Сменить язык писем"
+
+msgid "Changes when an administrator revokes the links given out before."
+msgstr "Меняется, когда администратор отзывает выданные ссылки."
+
+msgid "Days the link works"
+msgstr "Сколько дней действует ссылка"
+
+msgid "Days until the messages are deleted"
+msgstr "Через сколько дней письма удаляются"
+
+msgid "Enter the address the test letter goes to."
+msgstr "Укажите адрес для пробного письма."
+
+msgid "For example, when a letter got into the wrong hands."
+msgstr "Например, если письмо попало в чужие руки."
+
+msgid "If there is a mailbox with this address, the letter with a link is on its way. The next one can be asked for in an hour."
+msgstr "Если ящик с таким адресом есть, письмо со ссылкой уже отправляется. Следующее можно запросить через час."
+
+msgid "Let mailbox owners sign in with their Active Directory account to see the quarantine of all their addresses and their personal welcome and block lists."
+msgstr "Владельцы ящиков входят с учётной записью Active Directory и видят карантин всех своих адресов и свои белый и чёрный списки."
+
+msgid "Letter with a link"
+msgstr "Письмо со ссылкой"
+
+msgid "Letter with a link, English: subject"
+msgstr "Письмо со ссылкой, английский: тема"
+
+msgid "Letter with a link, English: text"
+msgstr "Письмо со ссылкой, английский: текст"
+
+msgid "Letter with a link, Russian: subject"
+msgstr "Письмо со ссылкой, русский: тема"
+
+msgid "Letter with a link, Russian: text"
+msgstr "Письмо со ссылкой, русский: текст"
+
+msgid "Letters"
+msgstr "Письма"
+
+msgid "Letters go out in another language now:"
+msgstr "Сейчас письма уходят на другом языке:"
+
+msgid "Letters go out in this language."
+msgstr "Письма уходят на этом языке."
+
+msgid "Line {line}: only variables, conditions and one simple loop are possible here"
+msgstr "Строка {line}: здесь возможны только переменные, условия и один простой цикл"
+
+msgid "Link to the whole quarantine"
+msgstr "Ссылка на весь карантин"
+
+msgid "Link to the whole quarantine; empty when there is none"
+msgstr "Ссылка на весь карантин; пусто, если её нет"
+
+msgid "Link: always accept this sender; empty without a sender"
+msgstr "Ссылка: всегда принимать отправителя; пусто, если его нет"
+
+msgid "Link: block this sender; empty without a sender"
+msgstr "Ссылка: блокировать отправителя; пусто, если его нет"
+
+msgid "Link: delete"
+msgstr "Ссылка: удалить"
+
+msgid "Link: deliver; empty when links are off"
+msgstr "Ссылка: доставить; пусто, если ссылки выключены"
+
+msgid "Links from the letters revoked"
+msgstr "Отзыв ссылок из писем"
+
+msgid "Links in the letters open the quarantine of that address without a password for as long as messages are kept. Whoever has the letter can use them. Off: letters lead to the sign-in page."
+msgstr "Ссылки в письмах открывают карантин этого адреса без пароля, пока хранятся письма. Ими может воспользоваться любой, у кого есть письмо. Выключено: письма ведут на страницу входа."
+
+msgid "Mail programs show styles only when they are written in the tags. The plain text of the letter is made from this one."
+msgstr "Почтовые программы показывают оформление, только если оно записано в самих тегах. Простой текст письма получается из этого."
+
+msgid "Name of the gateway"
+msgstr "Имя шлюза"
+
+msgid "Number of messages that did not fit in the letter"
+msgstr "Сколько писем не поместилось"
+
+msgid "Number of new messages"
+msgstr "Число новых писем"
+
+msgid "Open the link from the letter about your quarantine."
+msgstr "Откройте ссылку из письма о вашем карантине."
+
+msgid "Open the quarantine"
+msgstr "Открыть карантин"
+
+msgid "Or get a link by mail: your address"
+msgstr "Или получите ссылку почтой: ваш адрес"
+
+msgid "Preview"
+msgstr "Просмотр"
+
+msgid "Preview with sample messages"
+msgstr "Просмотр на примере"
+
+msgid "Quarantine report"
+msgstr "Сводка карантина"
+
+msgid "Quarantine report, English: subject"
+msgstr "Сводка карантина, английский: тема"
+
+msgid "Quarantine report, English: text"
+msgstr "Сводка карантина, английский: текст"
+
+msgid "Quarantine report, Russian: subject"
+msgstr "Сводка карантина, русский: тема"
+
+msgid "Quarantine report, Russian: text"
+msgstr "Сводка карантина, русский: текст"
+
+msgid "Replace the subject and the text of this letter with the original ones?"
+msgstr "Заменить тему и текст этого письма на исходные?"
+
+msgid "Return the original text"
+msgstr "Вернуть исходный текст"
+
+msgid "Revoke all links"
+msgstr "Отозвать все ссылки"
+
+msgid "Send a link on request"
+msgstr "Высылать ссылку по запросу"
+
+msgid "Send a test letter"
+msgstr "Отправить пробное письмо"
+
+msgid "Send me a link"
+msgstr "Прислать ссылку"
+
+msgid "Sends the text from the form with sample messages; the links in it do not work."
+msgstr "Отправляет текст из формы с примерами писем; ссылки в нём не работают."
+
+msgid "Sign in by a link from the letter"
+msgstr "Вход по ссылке из письма"
+
+msgid "Sign in with an Active Directory password"
+msgstr "Вход по паролю Active Directory"
+
+msgid "Test letter sent"
+msgstr "Отправлено пробное письмо"
+
+msgid "Test letter to the address"
+msgstr "Пробное письмо на адрес"
+
+msgid "Text of the letter (HTML)"
+msgstr "Текст письма (HTML)"
+
+msgid "The messages: {% for m in messages %} … {% endfor %}"
+msgstr "Сами письма: {% for m in messages %} … {% endfor %}"
+
+msgid "The sign-in page of the quarantine offers to send a link to an address, at most once an hour. Works together with the sign-in by a link."
+msgstr "Страница входа в карантин предлагает прислать ссылку на адрес, не чаще раза в час. Работает вместе со входом по ссылке."
+
+msgid "The test letter is handed over to the mail service. The text is not saved by this."
+msgstr "Пробное письмо передано почтовой службе. Текст при этом не сохраняется."
+
+msgid "The test letter was not handed over to the mail service."
+msgstr "Пробное письмо не удалось передать почтовой службе."
+
+msgid "The text is empty"
+msgstr "Текст пуст"
+
+msgid "The text is too long"
+msgstr "Текст слишком длинный"
+
+msgid "There is no link to the quarantine in the text: add {name}"
+msgstr "В тексте нет ссылки на карантин: добавьте {name}"
+
+msgid "This link is not valid any more. Take the link from the newest letter or sign in."
+msgstr "Ссылка больше не действует. Возьмите её из последнего письма или войдите."
+
+msgid "Time zone of the dates"
+msgstr "Часовой пояс дат"
+
+msgid "Variables"
+msgstr "Переменные"
+
+msgid "Variables in double braces are replaced when the letter is sent."
+msgstr "Переменные в двойных фигурных скобках заменяются при отправке."
+
+msgid "When it was received"
+msgstr "Когда получено"
+
+msgid "You are signed in to the console in this browser. Opening the mailbox ends that sign-in."
+msgstr "В этом браузере вы вошли в консоль. Если открыть ящик, этот вход завершится."
+
+msgid "link from a letter"
+msgstr "ссылка из письма"
+
+msgid "Line {line}: the text cannot be read, check the brackets and the names in it"
+msgstr "Строка {line}: текст не разобрать, проверьте скобки и имена в нём"
+
+msgid "Unknown variable: {name}"
+msgstr "Неизвестная переменная: {name}"
+
+msgid "The text cannot be filled in with data"
+msgstr "Текст не заполнить данными"

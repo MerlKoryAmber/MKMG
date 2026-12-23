@@ -36,6 +36,7 @@ FLASH = {
     "unmarked": "The mark is removed.",
     "not_marked": "Not marked: the message has a virus or its check results are gone.",
     "password": "Password changed.",
+    "revoked": "All links from the letters are revoked.",
     "report": "The report is handed over to the mail service.",
 }
 
@@ -136,7 +137,7 @@ def render(
     request: Request, template: str, p: auth.Principal | None, title: str = "", status: int = 200, **ctx: Any
 ) -> HTMLResponse:
     w = web(request)
-    lang = p.language if p is not None else _lang_of(request, w)
+    lang = p.language if p is not None else ctx.get("lang") or _lang_of(request, w)
     with w.factory() as session:
         svc = SettingsService(session)
         tz = ZoneInfo(svc.get("rules.timezone"))
@@ -245,4 +246,4 @@ def back(path: str, ok: str | None = None) -> RedirectResponse:
 
 
 def actor(p: auth.Principal) -> str:
-    return f"web:{p.name}" if p.kind == "console" else f"portal:{p.name}"
+    return f"web:{p.name}" if p.kind == "console" else f"link:{p.name}" if p.by_link else f"portal:{p.name}"
