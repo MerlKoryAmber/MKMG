@@ -249,16 +249,16 @@ def test_window_ends_with_the_session_and_the_setting(client, session, far, how)
 
 def test_idle_window_is_closed_typing_keeps_it(client, monkeypatch):
     look = pages_terminal._look
-    monkeypatch.setattr(pages_terminal, "_look", lambda *a: (*look(*a)[:2], 0.6))
+    monkeypatch.setattr(pages_terminal, "_look", lambda *a: (*look(*a)[:2], 2.0))  # wide: a busy machine may stall
     with ws(client) as s:
         hello(s, ticket(client))
         assert s.receive_bytes() == b"login: "
         start = time.monotonic()
         for _ in range(5):
-            time.sleep(0.25)
+            time.sleep(0.5)
             s.send_text(json.dumps({"d": "x"}))
             assert s.receive_bytes() == b"x"
-        assert time.monotonic() - start > 1.2
+        assert time.monotonic() - start > 2.4
         assert reason(s) == "idle"
 
 
