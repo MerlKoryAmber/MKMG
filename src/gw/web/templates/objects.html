@@ -7,8 +7,8 @@
   <thead><tr><th>{{ _("Group") }}</th><th>{{ _("Description") }}</th><th>{{ _("Objects") }}</th><th>{{ _("Used by rules") }}</th><th></th></tr></thead>
   <tbody>
   {% for g in rows %}
-  <tr>
-    <td><a href="/objects/{{ kind }}/{{ g.id }}">{{ g.name }}</a></td>
+  <tr class="row-link">
+    <td><a class="row-open" href="/objects/{{ kind }}/{{ g.id }}">{{ g.name }}</a></td>
     <td>{{ g.description }}</td>
     <td>{% if g.mode %}<strong>{{ g.mode }}:</strong><br>{% endif %}{% for i in g.objects %}{{ i }}<br>{% else %}<span class="any">{{ _("empty: matches nothing") }}</span>{% endfor %}</td>
     <td>{{ g.used_by|join(", ") or "—" }}</td>

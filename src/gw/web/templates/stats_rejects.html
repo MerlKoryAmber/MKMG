@@ -2,7 +2,7 @@
 {% macro bars(rows, peak) %}
   {% if rows %}<div class="bars">
     {% for r in rows %}
-    <span>{% if r.href %}<a href="{{ r.href }}">{{ r.label }}</a>{% else %}{{ r.label }}{% endif %}</span><span title="{{ r.label }}: {{ r.n }}"><span class="bar w{{ (r.n * 100) // peak }}"></span></span><span>{{ r.n }}</span>
+    <span>{% if r.href %}<a class="quiet" href="{{ r.href }}">{{ r.label }}</a>{% else %}{{ r.label }}{% endif %}</span><span title="{{ r.label }}: {{ r.n }}"><span class="bar w{{ (r.n * 100) // peak }}"></span></span><span>{{ r.n }}</span>
     {% endfor %}
   </div>{% else %}<p class="muted">{{ _("No data for this period.") }}</p>{% endif %}
 {% endmacro %}

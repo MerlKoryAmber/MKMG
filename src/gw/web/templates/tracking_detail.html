@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "macros.html" import status, direction, qkind, mark_buttons with context %}
 {% block content %}
-<p><a href="/tracking">← {{ _("Tracking Center") }}</a></p>
+<p><a class="btn ghost small" href="/tracking">← {{ _("Tracking Center") }}</a></p>
 <div class="cols">
   <div class="card"><h2>{{ _("Message") }}</h2>
     <table class="grid kv">
@@ -32,7 +32,7 @@
   {% endif %}
   {% if items %}
   <div class="card"><h2>{{ _("Quarantine") }}</h2>
-    <table class="grid">{% for i in items %}<tr><td>{{ i.recipient }}</td><td>{{ qkind(i.kind) }}</td><td>{{ status(i.state) }}</td><td>{% if p.can("view_quarantine") %}<a href="/quarantines/{{ i.kind }}/{{ i.id }}">{{ _("Open") }}</a>{% endif %}</td></tr>{% endfor %}</table>
+    <table class="grid">{% for i in items %}<tr{% if p.can("view_quarantine") %} class="row-link"{% endif %}><td>{{ i.recipient }}</td><td>{{ qkind(i.kind) }}</td><td>{{ status(i.state) }}</td><td>{% if p.can("view_quarantine") %}<a class="row-open" href="/quarantines/{{ i.kind }}/{{ i.id }}" aria-label="{{ _("Open") }}: {{ i.recipient }}">{{ _("Open") }}</a>{% endif %}</td></tr>{% endfor %}</table>
   </div>
   {% endif %}
   {% if acts %}

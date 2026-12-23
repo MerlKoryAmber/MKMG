@@ -44,10 +44,10 @@
     <thead><tr><th>{{ _("No.") }}</th><th>{{ _("Name") }}</th><th>{{ _("Direction") }}</th></tr></thead>
     <tbody>
     {% for r in rules %}
-    <tr data-id="{{ r.id }}"{% if editable %} draggable="true"{% endif %}{% if r.id == chosen or not r.enabled %} class="{% if r.id == chosen %}selected{% endif %}{% if not r.enabled %} rule-off{% endif %}"{% endif %}>
+    <tr data-id="{{ r.id }}"{% if editable %} draggable="true"{% endif %} class="row-link{% if r.id == chosen %} selected{% endif %}{% if not r.enabled %} rule-off{% endif %}">
       <td class="order-cell">{% if editable %}<span class="drag-handle" aria-hidden="true">⋮⋮</span>{% endif %}<span data-pos>{{ loop.index }}</span>
         {% if editable %}<button type="button" class="ghost small order-btn" data-move="-1" aria-label="{{ _('Move up') }}" title="{{ _('Move up') }}">↑</button><button type="button" class="ghost small order-btn" data-move="1" aria-label="{{ _('Move down') }}" title="{{ _('Move down') }}">↓</button>{% endif %}</td>
-      <td><a href="/rules?id={{ r.id }}">{{ r.name }}</a> <span class="muted">v{{ r.version }}</span>{% if not r.enabled %} <span class="badge">{{ _("Off") }}</span>{% endif %}
+      <td><a class="row-open" draggable="false" href="/rules?id={{ r.id }}"{% if r.id == chosen %} aria-current="true"{% endif %}>{{ r.name }}</a> <span class="muted">v{{ r.version }}</span>{% if not r.enabled %} <span class="badge">{{ _("Off") }}</span>{% endif %}
         {% set acts = r.actions|join("; ") or _("no actions yet") %}<div class="field-hint one-line" title="{{ acts }}">{{ acts }}</div></td>
       <td>{{ direction(r.direction) }}</td>
     </tr>
@@ -140,7 +140,7 @@
     {%- else %}{% for o in b.rows %}<option value="{{ o.name }}"{% if o.on %} hidden disabled{% endif %}>{{ o.label }}</option>{% endfor %}{% endif %}</select>
     <button type="button" class="small" data-add>{{ _("Add") }}</button>
   </div>
-  <p class="field-hint"><a href="/objects/{{ b.kind }}">{{ _("Create objects") }}</a></p>
+  <p><a class="btn ghost small" href="/objects/{{ b.kind }}">{{ _("Create objects") }}</a></p>
   {% endif %}
 </div>
 {% endfor %}

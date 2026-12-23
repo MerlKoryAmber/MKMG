@@ -10,9 +10,9 @@ import pytest
 from sqlalchemy import select
 
 from console_support import PASSWORD, add_users, csrf, login, make_client, save_rule
-from gw.db.models import Audit, utcnow
+from gw.db.models import Audit, Message, utcnow
 from gw.db.models_console import ConsoleUser, WebSession
-from gw.db.models_rules import Rule
+from gw.db.models_rules import ActionLog, QuarantineItem, Rule
 from gw.mail import filter as mfilter
 from gw.web import auth, nav
 
@@ -415,6 +415,39 @@ def test_russian_admin_tabs_and_errors(app, session):
                                                       "spam.threshold_high": "10", "model.shadow": "off",
                                                       "model.path": "/var/lib/mkmg/model/model.json"})
     assert r.status_code == 400 and "Соблюдайте порядок" in r.text and "must keep the order" not in r.text
+
+
+@pytest.mark.parametrize("path", ["/rules", "/objects/who", "/objects/what", "/objects/action"])
+def test_the_whole_row_opens_not_a_coloured_link(app, path):
+    client, _host = app
+    login(client, "claude-admin")
+    table = re.findall(r"<tbody>.*?</tbody>", client.get(path).text, re.S)[-1]
+    rows = re.findall(r"<tr[^>]*>.*?</tr>", table, re.S)
+    assert rows and all(re.match(r'<tr[^>]*class="row-link', r) and r.count('class="row-open"') == 1 for r in rows)
+    assert not [a for a in re.findall(r"<a [^>]*>", table) if "row-open" not in a]
+
+
+def test_other_lists_open_by_the_row(app, session):
+    client, _host = app
+    login(client, "claude-admin")
+    token = csrf(client, "/objects/when")
+    client.post("/objects/when", data={"csrf": token, "name": "claude-when"})
+    assert re.search(r'<tr class="row-link">\s*<td><a class="row-open" href="/objects/when/', client.get("/objects/when").text)
+    session.add(Message(gw_id="gw-claude-row", direction="in", port=25, env_from="claude-a@example.org"))
+    session.add(ActionLog(actor="claude-admin", action="release", gw_id="gw-claude-row"))
+    session.add(QuarantineItem(gw_id="gw-claude-row", recipient="claude-u@example.local", kind="spam", path="x", expires_at=utcnow()))
+    session.commit()
+    assert re.search(r'<tr class="row-link">.*?<a class="row-open" href="/tracking/gw-claude-row"', client.get("/audit").text)
+    card = client.get("/tracking/gw-claude-row").text
+    assert 'aria-label="Open: claude-u@example.local"' in card and '<tr class="row-link"><td>claude-u@example.local' in card
+
+
+def test_auditor_has_no_window_to_open_in_actions(app):
+    client, _host = app
+    login(client, "claude-audit")
+    page = client.get("/objects/action").text
+    assert "remove-attachments" in page and "row-open" not in page and "row-link" not in page
+    assert 'class="row-open"' in client.get("/rules").text and 'class="row-open"' in client.get("/objects/who").text
 
 
 def test_tracking_row_opens_its_log_under_it(engine, starter, vault, tmp_path, monkeypatch):

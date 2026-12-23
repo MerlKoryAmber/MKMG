@@ -201,7 +201,7 @@ def test_the_links_open_exactly_the_counted_refusals(engine, session, vault, tmp
     client, _host = make_client(engine, vault, tmp_path)
     login(client, "claude-admin")
     page = client.get("/stats/rejects").text
-    links = re.findall(r'<a href="(/tracking\?[^"]+)">([^<]+)</a></span><span title="[^"]*">.*?</span></span>'
+    links = re.findall(r'<a class="quiet" href="(/tracking\?[^"]+)">([^<]+)</a></span><span title="[^"]*">.*?</span></span>'
                        r"<span>(\d+)</span>", page)
     assert {label for _h, label, _n in links} >= {"No such mailbox", "192.0.2.5", "192.0.2.50",
                                                   "claude-n@example.org", "none@example.local"}
