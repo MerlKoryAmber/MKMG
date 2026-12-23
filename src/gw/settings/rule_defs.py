@@ -67,6 +67,19 @@ RULE_DEFS = [
         type=str, default="on", choices=("on", "off"),
     ),
     SettingDef(
+        key="quarantine.preview_users",
+        label="Attachments shown to users",
+        hint="The owner of a mailbox opens pictures, PDF, text, Word and Excel files right in the "
+             "quarantine: as a picture or as text, never the file itself. Administrators always can.",
+        type=str, default="off", choices=("off", "on"),
+    ),
+    SettingDef(
+        key="quarantine.preview_max_mb",
+        label="Largest attachment shown",
+        hint="A larger file is not opened in the quarantine.",
+        type=int, default=20, unit="MB", min=1, max=30,
+    ),
+    SettingDef(
         key="quarantine.link_series",
         label="Links from the letters revoked",
         hint="Changes when an administrator revokes the links given out before.",

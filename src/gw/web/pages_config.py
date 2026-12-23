@@ -147,6 +147,8 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                     "quarantine.link_request",
                     "web.portal",
                     "quarantine.view_images",
+                    "quarantine.preview_users",
+                    "quarantine.preview_max_mb",
                 ],
             ),
             ("letters", "Letters", []),

@@ -54,7 +54,7 @@ UNITS=(mkmg-web mkmg-policy mkmg-console)
 UNIT_DIR=""
 for c in "$HERE" "$HERE/../deploy/systemd"; do [[ -f "$c/mkmg-web.service" ]] && { UNIT_DIR="$c"; break; }; done
 [[ -n "$UNIT_DIR" ]] || { echo "unit files not found next to install.sh or in ../deploy/systemd" >&2; exit 2; }
-for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-root mkmg-backup mkmg-metrics mkmg-rejects mkmg-report mkmg-spamd-kam mkmg-spamrules mkmg-spamrules-recover mkmg-net-recover mkmg-net mkmg-terminal@; do
+for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-root mkmg-backup mkmg-metrics mkmg-rejects mkmg-report mkmg-spamd-kam mkmg-spamrules mkmg-spamrules-recover mkmg-net-recover mkmg-net mkmg-terminal@ mkmg-preview@; do
   [[ -f "$UNIT_DIR/$u.service" ]] || { echo "$u.service missing in $UNIT_DIR" >&2; exit 2; }
 done
 CONF_DIR=""
@@ -97,8 +97,8 @@ fi
 
 # --- packages: install only what is missing, never upgrade others ---------------------------------
 need=()
-for p in postgresql-server python3 python3-pip postfix postfix-lmdb openssl spamassassin clamd clamav-data clamav-update unbound libarchive \
-         checkpolicy policycoreutils-python-utils; do rpm -q "$p" >/dev/null 2>&1 || need+=("$p"); done
+for p in postgresql-server python3 python3-pip postfix postfix-lmdb openssl spamassassin clamd clamav-data clamav-update unbound libarchive poppler-utils \
+         google-noto-sans-vf-fonts checkpolicy policycoreutils-python-utils; do rpm -q "$p" >/dev/null 2>&1 || need+=("$p"); done
 if ((${#need[@]})); then log "dnf install ${need[*]}"; dnf -y -q install "${need[@]}"; fi
 
 # --- PostgreSQL ----------------------------------------------------------------------------------
@@ -246,6 +246,9 @@ install -m 644 "$UNIT_DIR/mkmg-net.path" /etc/systemd/system/mkmg-net.path
 # ADR-0030: the server console; the socket is for the console's group, a window is one /bin/login
 install -m 644 "$UNIT_DIR/mkmg-terminal.socket" /etc/systemd/system/mkmg-terminal.socket
 install -m 644 "$UNIT_DIR/mkmg-terminal@.service" /etc/systemd/system/mkmg-terminal@.service
+# ADR-0037: attachments of the quarantine are opened by a process of its own for each file
+install -m 644 "$UNIT_DIR/mkmg-preview.socket" /etc/systemd/system/mkmg-preview.socket
+install -m 644 "$UNIT_DIR/mkmg-preview@.service" /etc/systemd/system/mkmg-preview@.service
 # the package updates the rules without a check and without a way back: ours does it instead (uninstall unmasks)
 sa_timer="$(systemctl is-enabled sa-update.timer 2>/dev/null || true)"
 if [[ "$sa_timer" != masked ]]; then
@@ -268,7 +271,7 @@ systemctl enable --now mkmg-quarantine.timer >/dev/null 2>&1
 systemctl enable --now mkmg-backup.timer mkmg-metrics.timer mkmg-rejects.timer mkmg-report.timer mkmg-spamrules.timer >/dev/null 2>&1
 systemctl enable mkmg-spamrules-recover.service mkmg-net-recover.service >/dev/null 2>&1
 systemctl enable --now mkmg-root.path mkmg-net.path >/dev/null 2>&1
-systemctl enable --now mkmg-terminal.socket >/dev/null 2>&1
+systemctl enable --now mkmg-terminal.socket mkmg-preview.socket >/dev/null 2>&1
 
 # --- health; roll the symlink back if the new release does not come up --------------------------
 wait_health() {
@@ -355,6 +358,7 @@ if [[ -n "$PREV" && "$PREV" != "$REL" && -x "$PREV/venv/bin/mkmg" ]]; then
     fi
   fi
   "$PREV/venv/bin/mkmg" net --help >/dev/null 2>&1 || systemctl disable --now mkmg-net-recover.service mkmg-net.path mkmg-terminal.socket >/dev/null 2>&1 || true
+  "$PREV/venv/bin/python" -I -c "import gw.quarantine.preview" 2>/dev/null || systemctl disable --now mkmg-preview.socket >/dev/null 2>&1 || true
   "$PREV/venv/bin/mkmg" report --help >/dev/null 2>&1 || systemctl disable --now mkmg-report.timer >/dev/null 2>&1 || true
   systemctl restart mkmg-console 2>/dev/null || true  # it may already run the new release
   # an older release may not have the policy command: Postfix then answers 451 (retry), mail waits

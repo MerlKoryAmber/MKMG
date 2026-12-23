@@ -21,7 +21,8 @@ PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
 ReadWritePaths=/var/lib/mkmg /var/spool/postfix/maildrop
-MemoryMax=512M
+# a message of 50 MB is taken apart in about 400 MB (ADR-0037)
+MemoryMax=768M
 
 [Install]
 WantedBy=multi-user.target

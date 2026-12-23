@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from email.message import EmailMessage
 
 from gw.mail import safe_mime
+from gw.quarantine import preview
 from gw.rules import facts as F
 
 MAX_TEXT = 64 * 1024
@@ -43,6 +44,26 @@ class MessageView:
     text: str
     attachments: list[tuple[str, str, int]]  # name, content type, size
     truncated: bool
+    kinds: tuple[str, ...] = ()  # of each attachment: how it can be shown (preview.kind_of)
+
+
+def attachment(msg: EmailMessage, n: int) -> tuple[str, bytes] | None:
+    """(name, content) of the attachment number n of ``MessageView.attachments``."""
+    for i, (name, _ctype, data) in enumerate(_attached(msg)):
+        if i == n:
+            return name, data
+    return None
+
+
+def _attached(msg: EmailMessage):
+    for part in msg.walk():
+        if not part.is_multipart() and _is_file(part):
+            yield (well_formed(safe_mime.filename(part) or ""), part.get_content_type(),
+                   part.get_payload(decode=True) or b"")
+
+
+def _is_file(part: EmailMessage) -> bool:
+    return bool(safe_mime.filename(part)) or part.get_content_disposition() == "attachment"
 
 
 def view(raw: bytes | EmailMessage) -> MessageView:
@@ -51,18 +72,15 @@ def view(raw: bytes | EmailMessage) -> MessageView:
     for name in SHOWN_HEADERS:
         for value in msg.get_all(name, []) or []:
             headers.append((name.title(), well_formed(str(value))))
-    text, attachments = "", []
+    attachments, kinds = [], []
+    for name, ctype, data in _attached(msg):
+        attachments.append((name, ctype, len(data)))
+        kinds.append(preview.kind_of(name, data))
     plain = page = None
     for part in msg.walk():
-        if part.is_multipart():
+        if part.is_multipart() or _is_file(part):
             continue
         ctype = part.get_content_type()
-        name = safe_mime.filename(part)
-        disposition = part.get_content_disposition()
-        if name or disposition == "attachment":
-            payload = part.get_payload(decode=True) or b""
-            attachments.append((well_formed(name or ""), ctype, len(payload)))
-            continue
         try:
             content = part.get_content()
         except Exception:  # noqa: BLE001 — anything can come out of a broken part
@@ -73,4 +91,4 @@ def view(raw: bytes | EmailMessage) -> MessageView:
             page = content
     text = plain if plain is not None else html_text(page or "")
     text = well_formed("\n".join(line.rstrip(" \t") for line in text.split("\n")))
-    return MessageView(headers, text[:MAX_TEXT], attachments, len(text) > MAX_TEXT)
+    return MessageView(headers, text[:MAX_TEXT], attachments, len(text) > MAX_TEXT, tuple(kinds))

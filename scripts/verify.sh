@@ -30,7 +30,7 @@ setting() { $MKMG settings get "$1" | python3 -c 'import json,sys; print(json.lo
 # its term ends (owner 22.12.2026).
 ORIG_AD_SERVERS=$(setting ad.servers)
 ORIG_LOW=$(setting spam.threshold_low); ORIG_MID=$(setting spam.threshold_mid)
-ORIG_PUBLIC_URL=$(setting quarantine.public_url); ORIG_SERIES=$(setting quarantine.link_series); ORIG_LINK=$(setting quarantine.link_login)
+ORIG_PUBLIC_URL=$(setting quarantine.public_url); ORIG_SERIES=$(setting quarantine.link_series); ORIG_LINK=$(setting quarantine.link_login); ORIG_PREVIEW=$(setting quarantine.preview_users 2>/dev/null || echo off)
 ORIG_DKIM_SIGN=$(setting dkim.sign); ORIG_DKIM_SEL=$(setting dkim.selector)
 ORIG_TRANSPORTS=$(setting mail.transports); ORIG_RATE=$(setting out.rate_limit_per_domain)
 ORIG_HOSTS=$(setting mail.delivery_hosts); ORIG_SCORES=$(setting spam.custom_scores)
@@ -83,6 +83,8 @@ cleanup() {
     restore_thresholds
     $MKMG settings set quarantine.public_url "$ORIG_PUBLIC_URL" --actor claude-verify >/dev/null 2>&1
     $MKMG settings set quarantine.link_login "$ORIG_LINK" --actor claude-verify >/dev/null 2>&1
+    $MKMG settings set quarantine.preview_users "$ORIG_PREVIEW" --actor claude-verify >/dev/null 2>&1
+    [[ "$(setting quarantine.preview_users)" == "$ORIG_PREVIEW" ]] || problems+=("quarantine.preview_users is not $ORIG_PREVIEW")
     $MKMG settings set quarantine.link_series "$ORIG_SERIES" --actor claude-verify >/dev/null 2>&1  # links the owner has work again
     [[ "$(setting quarantine.link_login)/$(setting quarantine.link_series)" == "$ORIG_LINK/$ORIG_SERIES" ]] || problems+=("links from the letters are not as before the run")
     $MKMG settings set dkim.sign "$ORIG_DKIM_SIGN" --actor claude-verify >/dev/null 2>&1
@@ -608,7 +610,7 @@ CJL=$(mktemp); LC() { curl -sk -b "$CJL" -c "$CJL" -o /dev/null -w "$1" "${@:2}"
 grep -q "$NONCE-spamlink" <<<"$(curl -sk -b "$CJL" "$CB/portal/q?state=released")" && ok "the owner sees the messages of the mailbox" || bad "mailbox link: message not shown"
 # ADR-0036: a held message in the mailbox of its owner: shown in a frame of its own, delivered with the sender welcomelisted
 $MKMG settings set spam.threshold_low 0 --actor claude-verify >/dev/null && $MKMG settings set spam.threshold_mid 0 --actor claude-verify >/dev/null
-r=$(send_file "$IP" "$NONCE@example.invalid" "$RCPT" "$TESTDATA/clean.eml" "$NONCE-mailbox"); [[ "$r" == "250 250" ]] || bad "mailbox: $r"
+r=$(send_file "$IP" "$NONCE@example.invalid" "$RCPT" "$TESTDATA/attachments.eml" "$NONCE-mailbox"); [[ "$r" == "250 250" ]] || bad "mailbox: $r"
 for _ in $(seq 1 60); do [[ $(q_items spam held) -ge 1 ]] && break; sleep 1; done
 restore_thresholds
 mid=$(sqlv "select q.id from quarantine_items q join messages m using (gw_id) where m.env_from like :'nonce' and q.kind = 'spam' and q.state = 'held' limit 1;")
@@ -617,6 +619,48 @@ grep -q "data-row href=\"/portal/q/$mid\"" <<<"$(curl -sk -b "$CJL" "$QM")" && o
 h=$(curl -sk -b "$CJL" -D - "$QM/$mid/body")
 grep -qi '^content-security-policy: sandbox;' <<<"$h" && grep -q '^HTTP/[0-9.]* 200' <<<"$h" && grep -q 'Nothing to see here' <<<"$h" && ok "its text is served sandboxed" || bad "mailbox frame: $(head -c 200 <<<"$h")"
 grep -q "$NONCE-mailbox" <<<"$(curl -sk -b "$CJL" "$QM/$mid/body?view=source")" && ok "the source text is shown" || bad "mailbox: no source text"
+# ADR-0037: its attachments, opened by a service of its own; users see them only when the setting says so
+$MKMG settings set quarantine.preview_users off --actor claude-verify >/dev/null
+h=$(curl -sk -b "$CJL" -D - "$QM/$mid/body?file=0"); grep -q '^HTTP/[0-9.]* 404' <<<"$h" && grep -q 'This file is not shown\|просмотра нет' <<<"$h" && ok "attachments: not shown to users while off" || bad "attachments shown while off"
+$MKMG settings set quarantine.preview_users on --actor claude-verify >/dev/null
+grep -q 'src="data:image/png;base64,' <<<"$(curl -sk -b "$CJL" "$QM/$mid/body?file=0")" && ok "attachments: a picture" || bad "attachments: no picture"
+h=$(curl -sk -b "$CJL" -D - "$QM/$mid/body?file=1")
+grep -q 'Page 1 of 2\|Страница 1 из 2' <<<"$h" && grep -q 'src="data:image/' <<<"$h" && grep -qi '^content-security-policy: sandbox;' <<<"$h" \
+  && dark=$(/opt/mkmg/current/venv/bin/python -I -c 'import base64,io,re,sys
+from PIL import Image
+im = Image.open(io.BytesIO(base64.b64decode(re.search(r"base64,([^\"]+)", sys.stdin.read())[1]))).convert("L")
+print(sum(im.histogram()[:100]))' <<<"$h") && ((dark > 2000)) \
+  && ok "attachments: the first page of a PDF, its text is drawn ($dark dark points)" || bad "attachments: PDF: $(tail -c 300 <<<"$h")"
+grep -q 'claude contract text' <<<"$(curl -sk -b "$CJL" "$QM/$mid/body?file=2")" && ok "attachments: the text of a Word file" || bad "attachments: no text of Word"
+grep -q "/portal/q/$mid?file=2" <<<"$(curl -sk -b "$CJL" "$QM/$mid")" && ! grep -q "/portal/q/$mid?file=3" <<<"$(curl -sk -b "$CJL" "$QM/$mid")" \
+  && ok "attachments: an archive has no preview" || bad "attachments: links in the message"
+$MKMG settings set quarantine.preview_users "$ORIG_PREVIEW" --actor claude-verify >/dev/null
+# a program under the very same limits: what a broken-in reader of files could reach
+props=(); while read -r l; do props+=(-p "$l"); done < <(sed -n '/^\[Service\]/,$p' /etc/systemd/system/mkmg-preview@.service \
+  | grep -E '^[A-Z][A-Za-z]+=' | grep -vE '^(Type|ExecStart|Standard|Syslog|RuntimeMax|TimeoutStop)' \
+  | sed 's/^RestrictAddressFamilies=none$/RestrictAddressFamilies=/')  # for systemd-run "none" is the empty value
+out=$(systemd-run --quiet --pipe --wait "${props[@]}" /opt/mkmg/current/venv/bin/python -I - 2>&1 <<'PY'
+import os, socket
+def can(what, f):
+    try:
+        f(); print("REACHED", what)
+    except (OSError, ValueError) as e:
+        pass
+can("key", lambda: open("/etc/mkmg/mail.key", "rb").read())
+can("env", lambda: open("/etc/mkmg/mkmg.env").read())
+can("mail", lambda: os.listdir("/var/lib/mkmg"))
+can("queue", lambda: os.listdir("/var/spool/postfix"))
+can("log", lambda: open("/var/log/messages"))
+can("network", lambda: socket.create_connection(("127.0.0.1", 25), 3))
+can("sockets", lambda: socket.socket(socket.AF_UNIX))
+can("disk", lambda: open("/tmp/x", "wb", 0).write(b"x"))
+if os.getpid() != 1: print("REACHED other processes: pid", os.getpid())
+print("probe done, uid", "root" if os.getuid() == 0 else "own")
+PY
+)
+[[ "$out" == "probe done, uid own" ]] && ok "attachments: the reader reaches no key, mail, network, disk" || bad "attachments: isolation: $(head -c 400 <<<"$out")"
+[[ "$(stat -c '%a %U:%G' /run/mkmg-preview.sock 2>/dev/null)" == "660 root:mkmg" ]] && systemctl is-active --quiet mkmg-preview.socket \
+  && ok "attachments: socket 660 root:mkmg" || bad "attachments: $(stat -c '%a %U:%G' /run/mkmg-preview.sock 2>&1)"
 curl -sk -b "$CJL" -o /dev/null "$QM/$mid"
 [[ $(sqlv "select seen_at is not null from quarantine_items where id = :'a';" "$mid") == t ]] && ok "opened: marked as read" || bad "mailbox: not marked as read"
 TL=$(csrf_of "$CJL" "/portal/q/$mid"); two=$(mktemp)

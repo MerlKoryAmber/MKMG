@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import html
 import subprocess
+import threading
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
@@ -24,15 +27,27 @@ from gw.db.models_rules import ActionLog, QuarantineItem, RuleHit
 from gw.i18n import tr
 from gw.mail.safe_mime import parse
 from gw.mail.subject import clean
-from gw.quarantine import show
+from gw.quarantine import preview, show
 from gw.quarantine import store as qstore
-from gw.quarantine.view import view
+from gw.quarantine.view import attachment, view
 from gw.rules import userlists
 from gw.settings import SettingsService
 from gw.web import labels
 from gw.web.core import actor, back, render, web
 
 LIMIT = 1000
+_large = threading.Lock()
+
+
+def _one_at_a_time(item: QuarantineItem):
+    """Taking a message apart needs up to ten times its size: large ones wait for each other."""
+    try:
+        large = Path(item.path).stat().st_size > 2 * 1024 * 1024
+    except OSError:
+        large = False  # reading it says what is wrong
+    return _large if large else nullcontext()
+
+
 STATES = ("held", "released", "deleted", "expired")
 # button → (what happens to the message, the personal list its sender goes to)
 ACTIONS = {"release": ("release", None), "delete": ("delete", None),
@@ -45,7 +60,12 @@ FRAME_STYLE = """body{margin:14px 16px;font:14px/1.45 "Segoe UI",Roboto,Arial,sa
 background:#fff;overflow-wrap:anywhere}a{color:#0b57a4;text-decoration:underline;cursor:help}img{max-width:100%}
 pre.plain{white-space:pre-wrap;font:inherit;margin:0}@media(max-width:620px){table{max-width:100%!important;width:auto!important}
 img{max-width:100%!important;height:auto!important}}pre.source{white-space:pre-wrap;
-font:12px/1.5 Consolas,monospace;margin:0}p.note{color:#666}"""
+font:12px/1.5 Consolas,monospace;margin:0}.note{color:#666;font-weight:normal}
+p.para{white-space:pre-wrap;margin:0 0 8px}
+h3{font-size:14px;margin:16px 0 6px}img.page{display:block;border:1px solid #ddd}
+.wide{overflow-x:auto;margin:0 0 12px}
+table.sheet{border-collapse:collapse;font-size:13px}table.sheet td{border:1px solid #d5d5d5;padding:3px 8px;
+vertical-align:top;white-space:pre-wrap;max-width:420px}table.sheet td:empty{min-width:20px}"""
 
 
 @dataclass(frozen=True)
@@ -140,10 +160,12 @@ def _opened(request: Request, session, s: SettingsService, p, box: Box,
     mv, problem, remote = None, "", False
     if item.state == "held":
         try:
-            msg = parse(qstore.original(session, web(request).vault(), item.id))
-            mv = view(msg)
-            remote = (item.kind != "virus" and s.get("quarantine.view_images") == "on"
-                      and show.wants_remote(msg))
+            with _one_at_a_time(item):
+                msg = parse(qstore.original(session, web(request).vault(), item.id))
+                mv = view(msg)
+                remote = (item.kind != "virus" and s.get("quarantine.view_images") == "on"
+                          and show.wants_remote(msg))
+                del msg
         except Exception as exc:  # noqa: BLE001 — a broken message must not take the buttons away
             problem = (labels.error(exc, p.language)
                        if isinstance(exc, qstore.QuarantineError) and not box.portal
@@ -151,12 +173,25 @@ def _opened(request: Request, session, s: SettingsService, p, box: Box,
         if item.seen_at is None and box.can_act:
             item.seen_at = utcnow()
             session.commit()
-    how = request.query_params.get("view")
-    return {"item": item, "mv": mv, "problem": problem, "remote": remote,
-            "how": how if how in ("source", "images") else "",
+    how, n = request.query_params.get("view"), request.query_params.get("file", "")
+    kinds = mv.kinds if mv and _may_preview(session, s, box, item) else ()
+    n = _number(n)
+    file = n if 0 <= n < len(kinds) and kinds[n] else None
+    return {"kinds": kinds, "file": file,
+            "item": item, "mv": mv, "problem": problem, "remote": remote,
+            "how": how if how in ("source", "images") and file is None else "",
             "listable": box.can_list and userlists.is_address(item.sender),
             "headers": {k.lower(): v for k, v in reversed(mv.headers)} if mv else {},
             **({} if box.portal else _history(session, item))}
+
+
+def _may_preview(session, s: SettingsService, box: Box, item: QuarantineItem) -> bool:
+    """Attachments are shown to a user when the setting says so, and never when a virus was found."""
+    if item.kind == "virus" or box.portal and s.get("quarantine.preview_users") != "on":
+        return False
+    found = session.scalars(select(Verdict.id).where(
+        Verdict.gw_id == item.gw_id, Verdict.source == "antivirus", Verdict.result == "virus")).first()
+    return found is None
 
 
 def _history(session, item: QuarantineItem) -> dict[str, Any]:
@@ -180,8 +215,10 @@ def _history(session, item: QuarantineItem) -> dict[str, Any]:
 
 # --- the message itself ------------------------------------------------------------------------------------
 def frame(request: Request, p, box: Box, item_id: int) -> HTMLResponse:
-    """The text of a message, or its source, for the sandboxed frame of the page."""
-    how, more = request.query_params.get("view", ""), ""
+    """The text of a message, its source or an attachment, for the sandboxed frame of the page."""
+    how, more, n = request.query_params.get("view", ""), "", request.query_params.get("file", "")
+    if n:
+        return _file_frame(request, p, box, item_id, _number(n))
     note, status = "", 200
     with web(request).factory() as session:
         item = _one(session, box, item_id)
@@ -190,20 +227,55 @@ def frame(request: Request, p, box: Box, item_id: int) -> HTMLResponse:
             if item is None:
                 raise ValueError(item_id)
             virus = item.kind == "virus"
-            raw = qstore.original(session, web(request).vault(), item_id)
-            if how == "source":
-                text, cut = show.source(raw, headers_only=virus)
-                inner = f'<pre class="source">{html.escape(text)}</pre>'
-            else:
-                inner, cut = show.body(raw, remote=images, formatted=not virus)
-                more = " http: https:" if images and not virus else ""
+            with _one_at_a_time(item):
+                raw = qstore.original(session, web(request).vault(), item_id)
+                if how == "source":
+                    text, cut = show.source(raw, headers_only=virus)
+                    inner = f'<pre class="source">{html.escape(text)}</pre>'
+                else:
+                    inner, cut = show.body(raw, remote=images, formatted=not virus)
+                    more = " http: https:" if images and not virus else ""
+                del raw
             note = tr("The text is cut off here.", p.language) if cut else ""
         except Exception:  # noqa: BLE001 — anything can come out of a broken message
             inner, note, status = "", tr("The message cannot be shown now.", p.language), 404
     tail = f'<p class="note">{html.escape(note)}</p>' if note else ""
+    return _framed(inner + tail, status, more)
+
+
+def _number(n: str) -> int:
+    return int(n) if n.isdecimal() and len(n) < 6 else -1
+
+
+def _file_frame(request: Request, p, box: Box, item_id: int, n: int) -> HTMLResponse:
+    try:
+        with preview.turn():
+            return _file(request, p, box, item_id, n)
+    except preview.Busy:
+        return _framed(preview.busy(p.language), 503)
+
+
+def _file(request: Request, p, box: Box, item_id: int, n: int) -> HTMLResponse:
+    with web(request).factory() as session:
+        s, found = SettingsService(session), None
+        item = _one(session, box, item_id)
+        try:
+            if item is not None and _may_preview(session, s, box, item):
+                with _one_at_a_time(item):
+                    found = attachment(parse(qstore.original(session, web(request).vault(), item_id)), n)
+        except Exception:  # noqa: BLE001 — anything can come out of a broken message
+            found = None
+        limit = s.get("quarantine.preview_max_mb")
+    if found is None:
+        return _framed(f'<p class="note">{html.escape(tr("This file is not shown.", p.language))}</p>', 404)
+    # the database is free again: opening a file may take a while
+    return _framed(preview.page(*found, p.language, limit, web(request).extra.get("preview_ask")))
+
+
+def _framed(inner: str, status: int = 200, more: str = "") -> HTMLResponse:
     return HTMLResponse(
         f'<!DOCTYPE html><html><head><meta charset="utf-8"><style>{FRAME_STYLE}</style></head>'
-        f"<body>{inner}{tail}</body></html>", status,
+        f"<body>{inner}</body></html>", status,
         {"Content-Security-Policy": FRAME.format(more=more), "X-Frame-Options": "SAMEORIGIN",
          "Referrer-Policy": "no-referrer"})
 

@@ -28,6 +28,9 @@ if grep -q '"phase": "pending"' /etc/mkmg/net/console.json 2>/dev/null; then  # 
 fi
 rm -f /etc/systemd/system/mkmg-net.path
 systemctl disable --now mkmg-terminal.socket >/dev/null 2>&1 || true
+systemctl disable --now mkmg-preview.socket >/dev/null 2>&1 || true
+systemctl stop 'mkmg-preview@*.service' >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/mkmg-preview.socket /etc/systemd/system/mkmg-preview@.service
 systemctl stop 'mkmg-terminal@*.service' >/dev/null 2>&1 || true  # open windows of the server console
 rm -f /etc/systemd/system/mkmg-terminal.socket /etc/systemd/system/mkmg-terminal@.service
 # a running change of the spam rules ends first: cut short, it would leave SpamAssassin without its rules

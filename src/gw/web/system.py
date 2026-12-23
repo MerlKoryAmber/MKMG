@@ -23,6 +23,7 @@ STATUS_UNITS = (
     *OUR_SERVICES,
     "mkmg-root.path",
     "mkmg-terminal.socket",
+    "mkmg-preview.socket",
     "mkmg-quarantine.timer",
     "mkmg-rejects.timer",
     "mkmg-metrics.timer",

@@ -53,6 +53,7 @@
 | `settings/outbound_defs.py` | `dkim.*`, `notify.admin_address`, `mail.transports`, `out.rate_limit_per_domain` |
 | `quarantine/show.py` | HTML письма для рамки: разрешённые теги, картинки, исходный текст (ADR-0036) |
 | `web/mailbox.py`, `templates/quarantine*.html`, `templates/mailbox_macros.html`, `static/mailbox.*` | карантин как почта: список, письмо, действия; общий для портала (`/portal/q`) и консоли, различия — `Box` |
+| `quarantine/preview.py`, `quarantine/preview_worker.py` | просмотр вложений (ADR-0037): вид файла по содержимому, очередь, проверка ответа службы; разборщик — отдельный процесс без доступа к шлюзу |
 | `quarantine/view.py` | безопасный показ письма: заголовки, текст (HTML → текст), список вложений |
 | `settings/console_defs.py` | `web.session_idle_minutes` 60, `web.login_max_failures` 5, `web.lockout_minutes` 15, `web.password_min_length` 12, `web.portal` |
 | `web/quarantine.py` | `GET/POST /quarantine/{token}?do=…`: одно письмо, доставить / удалить / белый / чёрный список только POST; вирус — отказ |
@@ -143,6 +144,7 @@
 | `deploy/systemd/mkmg-web.service`, `mkmg-policy.service`, `mkmg-test-sink.service` | юниты: веб, policy+выкачка AD, тестовый приёмник (только `--test-sink`) |
 | `mkmg-spamd-kam.service`, `mkmg-spamrules.service/.timer`, `mkmg-spamrules-recover.service` | KAM (ADR-0022): второй SpamAssassin на 127.0.0.1:10027; обновление правил раз в сутки; возврат прерванного обновления при загрузке |
 | `mkmg-net.path` + `mkmg-net.service`, `mkmg-net-recover.service` | заявки сети (своя очередь `requests-net/`); возврат неподтверждённой сети при загрузке до NetworkManager |
+| `mkmg-preview.socket` + `mkmg-preview@.service` | просмотр вложений: `/run/mkmg-preview.sock` (660 root:mkmg), процесс на файл, 512 МБ, 20 с |
 | `mkmg-terminal.socket` + `mkmg-terminal@.service` | консоль сервера: `/run/mkmg-terminal.sock` (660 root:mkmg), не больше двух окон |
 | `mkmg-console.service`, `mkmg-root.path` + `mkmg-root.service` | консоль HTTPS (mkmg, группа systemd-journal); root-задачи по файлам запросов |
 | `/var/lib/mkmg/tls/console.{crt,key}`, `requests/`, `requests-done/`, `tls-upload/` | сертификат консоли (самоподписанный до замены), очередь запросов к root |
