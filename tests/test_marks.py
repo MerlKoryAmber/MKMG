@@ -6,6 +6,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.exc import StaleDataError
 
 from console_support import add_users, csrf, login, make_client
 from gw.db.models import Audit, Message, Verdict
@@ -89,16 +91,72 @@ def test_nothing_to_learn_from(session):
 
 def test_the_timer_was_faster(session, monkeypatch):
     message(session)
-    real = labels._apply
+    real, calls = labels._apply, []
 
     def late(s, latest, out):
+        calls.append(1)
         real(s, latest, out)
-        s.commit()
-        s.add(Label(gw_id="gw-1", label="ham", source="console", received_at=NOW, features="{}", features_version=1))
+        if len(calls) == 1:  # the same row from another connection, with another label
+            s.add(Label(gw_id="gw-1", label="spam", source="link", received_at=NOW, features="{}",
+                        features_version=1))
+            with pytest.raises(IntegrityError):
+                s.flush()
+            s.rollback()
+            s.add(Label(gw_id="gw-1", label="spam", source="link", received_at=NOW, features="{}",
+                        features_version=1))
+            s.commit()
+            raise IntegrityError("insert", {}, Exception("unique"))
 
     monkeypatch.setattr(labels, "_apply", late)
     assert labels.mark(session, "gw-1", "label.ham", "web:a")
-    assert taught(session) == {"gw-1": ("ham", "console")}
+    assert taught(session) == {"gw-1": ("ham", "console")} and len(calls) == 2
+
+
+@pytest.mark.parametrize("error", [IntegrityError("x", {}, Exception()), StaleDataError("x")])
+def test_the_timer_tries_again(session, monkeypatch, error):
+    message(session)
+    labels.mark(session, "gw-1", "label.spam", "web:a")
+    real, calls = labels._apply, []
+
+    def busy(*args):
+        calls.append(1)
+        if len(calls) == 1:
+            raise error
+        real(*args)
+
+    monkeypatch.setattr(labels, "_apply", busy)
+    labels.collect(session)
+    assert len(calls) == 2 and taught(session) == {"gw-1": ("spam", "console")}
+
+
+def test_a_removed_mark_outlives_the_term_of_the_actions(session):
+    from gw.mail import retention
+
+    s = SettingsService(session)
+    s.set("learn.senders", "example.org", "test")
+    message(session)
+    labels.mark(session, "gw-1", "label.spam", "web:a")
+    labels.mark(session, "gw-1", "label.clear", "web:a")
+    session.add(ActionLog(actor="web:a", action="label.clear", gw_id="gw-gone"))
+    session.commit()
+    later = NOW + timedelta(days=retention.effective_days(session, retention.ACTIONS) + 1)
+    s.set("tracking.message_days", 3650, "test")
+    assert retention.purge(session, later)[retention.ACTIONS] == 2
+    assert [(a.action, a.gw_id) for a in session.scalars(select(ActionLog))] == [("label.clear", "gw-1")]
+    labels.collect(session)
+    assert taught(session) == {}
+
+
+def test_forgetting_a_removal_does_not_bring_back_what_was_before(session):
+    message(session)
+    session.add(ActionLog(actor="link:u@example.local", action="release", gw_id="gw-1", detail="spam; item 1"))
+    session.commit()
+    labels.collect(session)
+    labels.mark(session, "gw-1", "label.clear", "web:a")
+    session.add(Audit(actor="a", action="model.forget", object="console", at=NOW + timedelta(hours=1)))
+    session.commit()
+    labels.collect(session)
+    assert taught(session) == {}
 
 
 def test_console(engine, starter, vault, tmp_path):
@@ -119,7 +177,7 @@ def test_console(engine, starter, vault, tmp_path):
     assert "Remove the mark" in page and "Marked as not spam" in page and "label.ham" not in page
     assert post(mark="spam", view="row").headers["location"] == "/tracking/gw-1/log"
     assert taught(starter) == {"gw-1": ("spam", "console")}
-    assert post(mark="release", view="card").headers["location"] == "/tracking/gw-1"  # no such mark
+    assert post(mark="release", view="card").headers["location"] == "/tracking/gw-1?ok=not_marked"
     assert post(mark="clear", view="card").headers["location"] == "/tracking/gw-1?ok=unmarked"
     assert taught(starter) == {}
     assert client.post("/tracking/gw-1/mark", data={"mark": "ham"}, follow_redirects=False).status_code != 303

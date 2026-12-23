@@ -4441,8 +4441,8 @@ msgstr "Документ с макросами"
 msgid "Document not checked for macros"
 msgstr "Документ, не проверенный на макросы"
 
-msgid "Matches only while \"Macro check\" is on (Virus Detector → Macros). A password, damage or a limit makes a document not checked. The action Remove attachments removes the whole attachment, also an archive with such a document."
-msgstr "Срабатывает, только пока включена «Проверка макросов» (Детектор вирусов → Макросы). Документ не проверен, если у него пароль, он повреждён или достигнут предел. Действие «Снять вложения» убирает вложение целиком, и архив с таким документом тоже."
+msgid "Matches only while \"Macro check\" is on (Virus Detector → Macros). Not checked: a password, damage or a limit, also when it is the archive that could not be opened in full. The action Remove attachments removes the whole attachment, also an archive with such a document."
+msgstr "Срабатывает, только пока включена «Проверка макросов» (Детектор вирусов → Макросы). Не проверен: пароль, повреждение или предел, в том числе если до конца не открылся архив. Действие «Снять вложения» убирает вложение целиком, и архив с таким документом тоже."
 
 msgid "no documents"
 msgstr "нет документов"
@@ -4485,3 +4485,6 @@ msgstr "Только учит модель: письмо не пересылае
 
 msgid "Mark for the model"
 msgstr "Отметка для модели"
+
+msgid "Not marked: the message has a virus or its check results are gone."
+msgstr "Отметка не поставлена: в письме вирус, либо результатов проверки уже нет."

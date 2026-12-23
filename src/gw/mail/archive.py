@@ -10,7 +10,8 @@ the antivirus verdict ``partial`` instead of ``clean`` (a password too). Trouble
 delays the message; only a clamd that refuses to answer does, as in the antivirus check itself (one that is
 slow only uses up the time limit: ``partial``).
 
-The same process looks for macros in Office documents, also in archives and in one another (ADR-0033).
+A second run of that process looks for macros in Office documents, also in archives and in one another
+(ADR-0033): apart, so that no document can take the time or the answers of the archive check.
 The verdict ``macros``: ``no_documents``, ``no_macros``, ``found``, ``partial`` (password, damage, limit).
 """
 
@@ -26,7 +27,7 @@ from subprocess import TimeoutExpired
 from subprocess import run as start
 
 from gw.mail import office_macros, scanners
-from gw.mail.archive_worker import HEAD, NAMES, TAIL, blank, clean, is_archive
+from gw.mail.archive_worker import HEAD, NAMES, TAIL, blank, clean, is_archive, no_macros
 from gw.mail.scanners import CheckUnavailable, Result
 from gw.rules import facts as F
 
@@ -74,9 +75,12 @@ def _worker(job: dict, data: list[bytes], timeout: float) -> tuple[list[dict], s
     return [json.loads(x) for x in said.split(b"\n")[:-1]], why
 
 
-def _open(job: dict, data: list[bytes], run: Callable) -> list[dict]:
+def _open(job: dict, found: dict[str, tuple[str, bytes, bool]], run: Callable,
+          lost: Callable[[str], dict]) -> list[dict]:
     """Answers for every item. A crash costs the item it happened on: a new process takes the rest."""
     out: list[dict] = []
+    data = [d for _n, d, _p in found.values()]
+    job = {**job, "items": [{"name": n, "size": len(d)} for n, d, _p in found.values()]}
     end = time.monotonic() + job["seconds"]
     while len(out) < len(data):
         left = end - time.monotonic()
@@ -91,7 +95,7 @@ def _open(job: dict, data: list[bytes], run: Callable) -> list[dict]:
         if len(out) < len(data):
             why = why or "failed"
             rest = len(data) - len(out) if why == "time" or time.monotonic() >= end else 1
-            out += [{**blank(), "archive": True, "partial": why} for _ in range(rest)]
+            out += [lost(why) for _ in range(rest)]
     return out
 
 
@@ -110,57 +114,59 @@ def examine(raw: bytes, limits: Limits, antivirus: Result | None, clamd: tuple[s
     only. ``archives``, ``macros``: which of the two checks are on. What the rules need about every attachment
     is in ``data`` of the verdict ``archive``, also when that check is off."""
     scan = archives and antivirus is not None and antivirus.result in ("clean", "partial")
-    off = Result("archive", "not_checked", detail="switched off")
-    no_macros = Result("macros", "no_documents" if macros else "not_checked",
-                       detail=None if macros else "switched off")
+    verdict = Result("archive", "no_archive") if archives else Result("archive", "not_checked",
+                                                                      detail="switched off")
+    said = Result("macros", "no_documents") if macros else Result("macros", "not_checked",
+                                                                  detail="switched off")
     try:
         found = _attachments(raw, macros)
     except Exception as exc:  # noqa: BLE001 — a broken structure is the business of the MIME check
         if scan:
             antivirus = _unseen(antivirus)
-        said = f"structure: {type(exc).__name__}"
-        return (Result("archive", "partial", detail=said) if archives else off, antivirus,
-                replace(no_macros, result="partial", detail=said) if macros else no_macros)
-    if not found:
-        return Result("archive", "no_archive") if archives else off, antivirus, no_macros
+        broken = {"result": "partial", "detail": f"structure: {type(exc).__name__}"}
+        return (replace(verdict, **broken) if archives else verdict, antivirus,
+                replace(said, **broken) if macros else said)
+    end = time.monotonic() + limits.seconds
     size = sum(len(d) for _n, d, _p in found.values())
-    job = {"items": [{"name": n, "size": len(d)} for n, d, _p in found.values()], "files": limits.files,
-           "depth": limits.depth, "bytes": limits.unpacked, "seconds": limits.seconds,
-           "memory": BASE_MEMORY + 2 * size + 2 * limits.unpacked,
-           "clamd": list(clamd or scanners.CLAMD) if scan else None, "macros": macros}
-    items = _open(job, [d for _n, d, _p in found.values()], run)
-    for (_n, _d, packed), i in zip(found.values(), items, strict=True):
-        if macros and i["partial"] and not i["macros"] and not packed:  # the process ended on this document
-            i.update(archive=False, partial=None, office=True, macros_unseen=i["partial"])
-    verdict, antivirus = _verdict(found, items, antivirus, scan) if archives else (off, antivirus)
-    if macros:
-        no_macros, about = _macros(found, items)
+    job = {"files": limits.files, "depth": limits.depth, "bytes": limits.unpacked, "seconds": limits.seconds,
+           "memory": BASE_MEMORY + 2 * size + 2 * limits.unpacked}
+    packed = {key: f for key, f in found.items() if f[2]}
+    if archives and packed:
+        items = _open({**job, "clamd": list(clamd or scanners.CLAMD) if scan else None}, packed, run, _lost)
+        verdict, antivirus = _verdict(packed, items, antivirus, scan)
+    if macros and found:  # a run of its own on the time that is left: the two verdicts above are settled
+        job |= {"macros": True, "seconds": max(end - time.monotonic(), 0)}
+        items = _open(job, found, run, _lost_macros)
+        said, about = _macros(found, items)
         data = dict(verdict.data or {})
         for key, (there, unseen) in about.items():
             data[key] = replace(data.get(key, F.Archive()), macros=there, macros_unseen=unseen)
         verdict = replace(verdict, data=data)
-    return verdict, antivirus, no_macros
+    return verdict, antivirus, said
+
+
+def _lost(why: str) -> dict:
+    return {**blank(), "archive": True, "partial": why}
+
+
+def _lost_macros(why: str) -> dict:
+    return {**no_macros(), "unseen": why}
 
 
 def _macros(found: dict[str, tuple[str, bytes, bool]],
             items: list[dict]) -> tuple[Result, dict[str, tuple[bool, bool]]]:
     """(the verdict, {key of an attachment: (it has macros, not everything in it was seen)})."""
-    about, notes, documents = {}, [], False
+    about, notes = {}, []
     for (key, (name, _data, _p)), i in zip(found.items(), items, strict=True):
-        why = i["macros_unseen"]
-        if not why and (i["encrypted"] or i["partial"]) and (
-                i["office"] or not i["files"] or office_macros.NAMES.search(name)
-                or any(office_macros.NAMES.search(n) for n in i["files"])):
-            why = "encrypted" if i["encrypted"] else i["partial"]  # a document may be in what was not seen
-        documents = documents or i["office"]
+        why = i["unseen"]
         if not i["macros"] and not why:
             continue
-        about[key] = (bool(i["macros"]), bool(why) and not i["macros"])
+        about[key] = (bool(i["macros"]), not i["macros"])
         shown = clean(name) or "(no name)"
         notes.append(shown if i["macros"] else
                      f"{shown} [{'password' if why == 'encrypted' else f'not checked in full: {why}'}]")
     result = ("found" if any(m for m, _u in about.values()) else "partial" if about
-              else "no_macros" if documents else "no_documents")
+              else "no_macros" if any(i["office"] for i in items) else "no_documents")
     detail = " | ".join(notes)
     if len(detail) > SHOWN:
         detail = detail[:SHOWN] + "…"

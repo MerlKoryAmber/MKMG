@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import struct
+import time
 
 import pytest
 from sqlalchemy import select
@@ -26,9 +28,12 @@ except OSError:
     pytest.skip("libarchive is not installed", allow_module_level=True)
 
 CLEAN = Result("antivirus", "clean")
+ARTICLE = b'ContentType="application/vnd.ms-office.vbaProject" macrosPresent="yes"'
+MHT = (b"MIME-Version: 1.0\nContent-Type: multipart/related; boundary=q\n\n--q\nContent-Type: text/html\n\n<p>\n--q\n"
+       b"Content-Type: application/x-mso\nContent-Transfer-Encoding: base64\n\n%s\n--q--\n")
 PLAIN = compound(("WordDocument", b"x"))
 XLM_TYPE = b'<Override PartName="/xl/a.xml" ContentType="application/vnd.ms-excel.macrosheet+xml"/>'
-WORD_XML = b'<?xml version="1.0"?><w:wordDocument%s><w:binData w:name="editdata.mso">%s</w:binData></w:wordDocument>'
+WORD_XML = b'<?xml version="1.0"?><w:wordDocument xmlns:w="w"%s><w:binData w:name="editdata.mso">%s</w:binData></w:wordDocument>'
 
 
 def ask(*files, antivirus=None, clamd=None, archives=True, **limits):
@@ -44,7 +49,7 @@ FOUND = {
     "renamed.docx": docx({"word/other.bin": VBA}),
     "by-type.docm": docx({"word/v.bin": b"?"}, b'<Default ContentType="application/vnd.ms-office.vbaProject"/>'),
     "a.xlsm": docx({"xl/macrosheets/sheet1.xml": b"<x/>"}, XLM_TYPE),
-    "utf16.xlsm": zipped({"[Content_Types].xml": f'<?xml version="1.0"?><T>{XLM_TYPE.decode()}</T>'.encode("utf-16")}),
+    "utf16.xlsm": zipped({"[Content_Types].xml": f'<?xml version="1.0"?><Types>{XLM_TYPE.decode()}</Types>'.encode("utf-16")}),
     "a.xls": compound(("Workbook", workbook(0, 1))),
     "a.ppt": compound(("PowerPoint Document", slides(VBA))),
     "raw.ppt": compound(("PowerPoint Document", slides(VBA, packed=False))),
@@ -57,7 +62,15 @@ FOUND = {
     "letter.msg": compound(("__substg1.0_37010102", VBA)),
     "word.xml": WORD_XML % (b' w:macrosPresent="yes"', b""),
     "word2.xml": WORD_XML % (b"", active(VBA)),
-    "page.mht": b"MIME-Version: 1.0\nContent-Type: multipart/related\n\n" + active(VBA),
+    "word3.xml": WORD_XML % (b' w:macrosPresent="y&#101;s"', b""),
+    "spaced.xml": WORD_XML % (b"", b" \n ".join(active(VBA)[i:i + 5] for i in range(0, len(active(VBA)), 5))),
+    "flat.xml": b'<p:package xmlns:p="p"><p:part p:contentType="application/vnd.ms-office.vbaProject"/></p:package>',
+    "page.mht": MHT % active(VBA),
+    "sheet.mso": base64.b64decode(active(VBA)),
+    "escaped.xlsm": docx({"xl/a.xml": b"<x/>"}, XLM_TYPE.replace(b"macrosheet", b"macro&#115;heet")),
+    "sheet.xlsm": docx({"xl/a.xml": b'<xm:macrosheet xmlns:xm="m"/>'}),
+    "many.doc": compound(("Package", docx({"word/vbaProject.bin": VBA, **{f"a/{i}.png": b"1" for i in range(1100)}})),
+                         ("Zlast", b"x" * 70000)),
     "a.odt": zipped({"mimetype": b"application/vnd.oasis.opendocument.text", "Basic/Standard/Module1.xml": b"<x/>"}),
 }
 
@@ -73,6 +86,8 @@ NONE = {
     "a.doc": PLAIN,
     "small.doc": compound(("WordDocument", b"x"), ("Data", b"y" * 200), small=True),
     "a.docx": docx({"word/media/image1.png": b"x"}),
+    "article.docx": docx({"word/document2.xml": b"<w:t xmlns:w='w'>" + ARTICLE + b"</w:t>"}),
+    "article.xml": WORD_XML % (b"", ARTICLE),
     "a.xls": compound(("Workbook", workbook(0, 2))),
     "a.ppt": compound(("PowerPoint Document", slides(PLAIN))),
     "in-zip.zip": zipped({"a.docx": docx()}),
@@ -90,8 +105,10 @@ def test_no_macros(name):
 
 @pytest.mark.parametrize(("name", "data"), [
     ("a.txt", b"the stream is called _VBA_PROJECT, type application/vnd.ms-office.vbaProject"),
-    ("a.zip", zipped({"a.txt": b"1"})), ("a.pdf", b"%PDF-1.4"), ("a.xml", b"<?xml version='1.0'?><a/>"),
-    ("pass.zip", locked(zipped({"a.txt": b"1"})))])
+    ("b.txt", b"Note: the type is application/vnd.ms-office.vbaProject"),
+    ("a.html", b"<html><package><br>" + ARTICLE), ("b.html", b"<p a='1' " + ARTICLE + b"></p>"),
+    ("a.eml", b"Subject: x\nContent-Type: text/plain\n\nhello"),
+    ("a.zip", zipped({"a.txt": b"1"})), ("a.pdf", b"%PDF-1.4"), ("a.xml", b"<?xml version='1.0'?><a/>")])
 def test_not_a_document(name, data):
     assert ask((name, data))[2] == Result("macros", "no_documents")
 
@@ -104,6 +121,13 @@ PARTIAL = {
     "cut.xls": (compound(("Workbook", workbook(0)[:-4] + b"\x01\0\xff\xff")), "not checked in full: format"),
     "bad.xml": (WORD_XML % (b"", b"QWN0aXZlTWlt" * 9), "not checked in full: format"),
     "pass.zip": (locked(zipped({"a.docm": docm()})), "password"),
+    "pass-any.zip": (locked(zipped({"a.txt": b"1"})), "password"),
+    "pass.odt": (zipped({"mimetype": b"application/vnd.oasis.opendocument.text", "encrypted-package": b"x",
+                         "META-INF/manifest.xml": b"<m><manifest:encryption-data/></m>"}), "password"),
+    "files.zip": (zipped({**{f"{i}.txt": b"1" for i in range(1000)}, "z.docm": docm()}),
+                  "not checked in full: files"),
+    "cut.xml": ((WORD_XML % (b"", b""))[:-9], "not checked in full: format"),
+    "bad.mso": (b"ActiveMime" + bytes(90), "not checked in full: format"),
 }
 
 
@@ -130,7 +154,36 @@ def test_hostile_chains_end():
     for i in range(24, 512, 4):  # any field of the header wrong
         bad = bytearray(PLAIN)
         bad[i:i + 4] = b"\xfe\xff\xff\x7f"
-        office_macros.scan(bytes(bad))
+        try:
+            office_macros.scan("", bytes(bad))
+        except office_macros.Found:
+            raise AssertionError(i) from None
+
+
+def test_a_heavy_document_takes_nothing_from_the_archive_next_to_it():
+    """Hundreds of streams on the same sectors, each unpacks to a lot: only the macro check runs out."""
+    one = slides(b"PK\x03\x04" + bytes(60 << 20))
+    heavy = bytearray(compound(("PowerPoint Document", one), *[("PowerPoint Document", b"x")] * 200))
+    first = heavy.find("PowerPoint Document".encode("utf-16le"))
+    for n in range(1, 201):
+        heavy[first + n * 128 + 116:first + n * 128 + 124] = heavy[first + 116:first + 124]
+    files = [("a.ppt", bytes(heavy)), ("b.zip", zipped({"a.txt": b"claude-test-virus"}))]
+    began = time.monotonic()
+    with fake_clamd() as (addr, _seen):
+        v, av, m = archive.examine(message(*files), archive.Limits(seconds=8), CLEAN, addr, macros=True)
+    assert (v.result, av.result, m.result) == ("clean", "virus", "partial") and time.monotonic() - began < 16
+    assert [a.files for a in v.data.values() if a.files] == [("a.txt",)]
+    # one budget for the whole document, not one for every stream
+    spent = office_macros.Budget(lambda: None)
+    office_macros._compound(bytes(heavy), spent)
+    assert spent.left < 0
+
+
+def test_wanted_is_quick_on_hostile_text():
+    for text in (b"<" * 5_000_000, b"<" + b"a" * 5_000_000, b"a" * 5_000_000, b"<a:" * 2_000_000, b"\n" * 5_000_000):
+        began = time.monotonic()
+        office_macros.wanted(text)
+        assert time.monotonic() - began < 3
 
 
 def test_limits(monkeypatch):
@@ -139,7 +192,7 @@ def test_limits(monkeypatch):
     m = ask(("a.doc", nest), depth=2)[2]
     assert (m.result, m.detail) == ("partial", "a.doc [not checked in full: depth]")
     monkeypatch.setattr(office_macros, "BUDGET", 5000)
-    assert office_macros.scan(compound(("Workbook", workbook(0) + bytes(9000))))[1] == "size"
+    assert office_macros.scan("", compound(("Workbook", workbook(0) + bytes(9000))))[1] == "size"
 
 
 def test_archive_and_antivirus_verdicts_stay_as_they_were():
@@ -174,6 +227,13 @@ def test_a_crash_on_a_document_is_not_an_archive_trouble():
     v, av, m = archive.examine(message(("a.doc", PLAIN)), archive.Limits(), CLEAN, ("127.0.0.1", 1), crash,
                                macros=True)
     assert (v.result, av.result, m.result) == ("no_archive", "clean", "partial") and len(calls) == 1
+
+    def crash_on_macros(job, data, timeout):
+        return ([], "failed") if job.get("macros") else archive._worker(job, data, timeout)
+
+    v, av, m = archive.examine(message(("a.zip", zipped({"a.docm": docm()}))), archive.Limits(), None, None,
+                               crash_on_macros, macros=True)
+    assert (v.result, m.result, m.detail) == ("clean", "partial", "a.zip [not checked in full: failed]")
 
     def down(_job, _data, _timeout):
         return [{"clamd_error": "clamd: down"}], None

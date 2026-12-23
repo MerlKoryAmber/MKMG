@@ -295,7 +295,7 @@ async def tracking_mark(request: Request, gw_id: str):
         done = action in model_labels.MARKS and model_labels.mark(session, gw_id, action, actor(p))
     if data.get("view") == "row":
         return back(f"/tracking/{quote(gw_id, safe='')}/log")
-    ok = None if not done else "unmarked" if action == "label.clear" else "marked"
+    ok = "not_marked" if not done else "unmarked" if action == "label.clear" else "marked"
     return back(f"/tracking/{quote(gw_id, safe='')}", ok)
 
 

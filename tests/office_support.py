@@ -70,7 +70,7 @@ def zipped(files):
 
 
 def docx(extra=None, types=b""):
-    return zipped({"[Content_Types].xml": b'<?xml version="1.0"?><Types>' + types + b"</Types>",
+    return zipped({"[Content_Types].xml": b'<?xml version="1.0"?><Types xmlns="t">' + types + b"</Types>",
                    "word/document.xml": b"<w:document/>", **(extra or {})})
 
 

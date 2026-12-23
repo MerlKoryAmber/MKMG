@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from gw.db.models import Audit, Message, Verdict
 from gw.db.models_model import Label
@@ -19,6 +20,7 @@ from gw.model import senders
 
 LABEL_OF = {"release": "ham", "delete": "spam"}
 MARKS = {"label.ham": "ham", "label.spam": "spam", "label.clear": None}  # None: a person wants no label here
+BUSY = (IntegrityError, StaleDataError)  # somebody else has just added, changed or deleted the same label
 SOURCE_KINDS = ("portal", "link", "cli")
 
 
@@ -43,6 +45,14 @@ def forgotten(session: Session) -> dict:
 
 def collect(session: Session) -> Collected:
     """Idempotent: one label per message, the latest human action wins."""
+    try:
+        return _collect(session)
+    except BUSY:  # a mark was made meanwhile: once more, from what is there now
+        session.rollback()
+        return _collect(session)
+
+
+def _collect(session: Session) -> Collected:
     out = Collected()
     # quarantine actions log "<kind>; item <id>" (gw.quarantine.store._log); only spam items, only people
     acts = session.scalars(
@@ -56,6 +66,7 @@ def collect(session: Session) -> Collected:
     for a in acts:
         kind = source_kind(a.actor)
         if kind in forgot and a.at <= forgot[kind]:
+            latest.pop(a.gw_id, None)  # it had taken the place of what was done before: that does not return
             continue
         latest[a.gw_id] = ((MARKS | LABEL_OF)[a.action], kind, a.at)
     _apply(session, latest, out)
@@ -106,11 +117,14 @@ def mark(session: Session, gw_id: str, action: str, actor: str) -> bool:
     act = ActionLog(actor=actor, action=action, gw_id=gw_id)
     session.add(act)
     session.commit()  # the action is the source: whatever happens next, ``collect`` makes the label from it
-    try:
-        _apply(session, {gw_id: (MARKS[action], source_kind(actor), act.at)}, Collected())
-        session.commit()
-    except IntegrityError:  # the timer has just added it
-        session.rollback()
+    latest = {gw_id: (MARKS[action], source_kind(actor), act.at)}
+    for _ in range(2):
+        try:
+            _apply(session, latest, Collected())
+            session.commit()
+            break
+        except BUSY:
+            session.rollback()
     return True
 
 
