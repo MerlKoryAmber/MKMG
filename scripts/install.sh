@@ -323,6 +323,12 @@ if wait_health && wait_port 10040; then
   systemctl enable --now postfix >/dev/null 2>&1
   PORT_IN="$(mail_port mail.port_in 25)"; PORT_OUT="$(mail_port mail.port_out 26)"
   if wait_port "$PORT_IN" && wait_port "$PORT_OUT"; then
+    if ((OPEN_FW)) && systemctl is-active --quiet firewalld; then  # listed but closed: /etc/mkmg from a backup
+      for p in $(cat /etc/mkmg/firewall-ports); do
+        firewall-cmd -q --query-port="$p" || firewall-cmd -q --add-port="$p"
+        firewall-cmd -q --permanent --query-port="$p" || firewall-cmd -q --permanent --add-port="$p"
+      done
+    fi
     if [[ -f /etc/mkmg/firewall-ports ]]; then log "firewalld, ports opened by MK MG: $(cat /etc/mkmg/firewall-ports)"; fi
     # it may have moved while this script ran (a port nobody confirmed goes back by itself)
     c="$(sed -n 's/^MKMG_CONSOLE_PORT=//p' "$ENVFILE" | tail -1)"; CONSOLE_PORT="${c:-8006}"

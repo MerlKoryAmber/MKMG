@@ -115,6 +115,10 @@ class ConsolePort(Net):
         if note:
             print(note)
 
+    def _check(self, port: int) -> None:
+        if not MIN_PORT <= port <= 65535 or port in INTERNAL_PORTS or self.busy(port):
+            raise NetError(N_("This port is already used by another service on the server."))
+
     def apply_port(self, port: int, actor: str) -> str:
         with self._lock():
             old = current(self.env_file)
@@ -122,8 +126,7 @@ class ConsolePort(Net):
                 raise NetError(N_("Another change is waiting for confirmation."))
             if port == old:
                 raise NetError(N_("The console already uses this port."))
-            if not MIN_PORT <= port <= 65535 or port in INTERNAL_PORTS or self.busy(port):
-                raise NetError(N_("This port is already used by another service on the server."))
+            self._check(port)
             deadline = datetime.now(UTC) + timedelta(seconds=CONFIRM_SECONDS)
             st = {"id": secrets.token_hex(8), "old": old, "new": port, "actor": actor,
                   "deadline": deadline.isoformat()}
@@ -159,6 +162,8 @@ class ConsolePort(Net):
 
     def set_here(self, port: int) -> str:
         """At the server itself: nobody is locked out, so no waiting; ends a waiting change of the web too."""
+        if port != current(self.env_file):
+            self._check(port)  # before the waiting change loses its way back
         st = read_state(self.dir)
         if st.get("phase") == "pending":
             self.keep_port(st["id"], "cli")

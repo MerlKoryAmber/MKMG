@@ -16,7 +16,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from gw import admin_mail, config, consoleport, netconf, rootreq
 from gw.i18n import N_, tr
-from gw.mail import dkim_sign, dnsbl_catalog, firewall, retention
+from gw.mail import dkim_sign, dnsbl_catalog, firewall, postfix, retention
 from gw.rules.store import _audit
 from gw.settings import REGISTRY, SettingError, SettingsService
 from gw.settings.validators import INTERNAL_PORTS, items
@@ -219,8 +219,14 @@ def _listens(port: int) -> bool:
 
 def _taken_ports(w, svc: SettingsService, posted: dict[str, Any]) -> dict[str, SettingError]:
     """A changed port that something else on the server has: said here, not after the task has failed."""
-    # what Postfix listens on now; a learning port that is off may belong to somebody else
+    # what our Postfix has now, also when the last change was refused by root and never applied; a learning
+    # port that is off may belong to somebody else
     ours = {svc.get(k) for k in PORT_KEYS if k not in SWITCHES or svc.get(SWITCHES[k]) == "on"}
+    try:
+        master = Path(w.extra.get("master_cf") or "/etc/postfix/master.cf").read_text(encoding="utf-8")
+        ours = set(postfix.ports_of(master).values()) or ours
+    except OSError:
+        pass
     probe = w.extra.get("port_probe") or _listens
     st = consoleport.read_state(_net_dir(w))
     console = {_console_port(w), *((st["old"], st["new"]) if st.get("phase") == "pending" else ())}

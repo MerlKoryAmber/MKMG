@@ -38,6 +38,12 @@ def _both(run, verb: str, port: str) -> bool:
     return ok and perm
 
 
+def _open(run, port: str) -> tuple[bool, bool]:
+    """(open now, open after a restart)"""
+    return (run(["firewall-cmd", "-q", f"--query-port={port}"], check=False).returncode == 0,
+            run(["firewall-cmd", "-q", "--permanent", f"--query-port={port}"], check=False).returncode == 0)
+
+
 def _listed(path: Path) -> list[str]:
     return path.read_text(encoding="utf-8").split() if path.exists() else []
 
@@ -54,13 +60,19 @@ def _sync(ports: Iterable[int], run, managed: Path, state: Path, other: Path) ->
         return "firewall: firewalld is not running, nothing changed"
     notes, failed, now = [], [], []
     for p in want:  # open first: a port that only changes its purpose is never closed in between
-        if p not in prev and p not in _listed(other) and _both(run, "query", p):
-            continue  # open already, not by us: it is not ours to close later either
+        if p not in prev and p not in _listed(other):
+            now_open, after_restart = _open(run, p)
+            if now_open or after_restart:  # not by us: it is not ours to close later either
+                if not (now_open and after_restart):
+                    when = "until a restart" if now_open else "after a restart"
+                    notes.append(f"{p} was opened by somebody else only {when}: open it yourself")
+                continue
         if p in prev or _both(run, "add", p):
             now.append(p)
             if p not in prev:
                 notes.append(f"opened {p}")
         else:
+            _both(run, "remove", p)  # half open would look like somebody else's port next time
             failed.append(f"could not open {p}")
     for p in prev:
         if p in want:

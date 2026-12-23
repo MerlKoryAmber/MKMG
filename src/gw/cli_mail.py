@@ -133,18 +133,19 @@ def apply_ports(files: dict[str, str], etc: Path, backup: Path, wait: float = 15
         print(f"port {', '.join(map(str, busy))} is already in use by another service: choose another port "
               "(nothing applied)", file=sys.stderr)
         return 1
-    if not say(selinux_ports.sync([*want.values(), *had.values()])):  # before Postfix asks for the ports
+    if not say(selinux_ports.sync(want.values(), keep=had.values())):  # before Postfix asks for the ports
         print("choose another port (nothing applied)", file=sys.stderr)
         return 1
+    was_active = _postfix_active()
     ok, text = postfix.apply(files, etc, backup)
     print(text, file=sys.stdout if ok else sys.stderr)
     if not ok:
         return 1
-    if new and _postfix_active():
+    if was_active:  # a reload answers before its master has the ports, and without a port the master ends
         until = time.monotonic() + wait
-        while (deaf := [p for p in new if not firewall.port_busy(p)]) and time.monotonic() < until:
+        while (deaf := [p for p in want.values() if not firewall.port_busy(p)]) and time.monotonic() < until:
             time.sleep(0.5)
-        if deaf:  # its master ends when it cannot get a port: the previous files, and start it again
+        if deaf:  # the previous files, and start it again
             postfix.apply(before, etc, backup)
             subprocess.run(["systemctl", "restart", "postfix"], check=False)
             selinux_ports.sync(had.values())

@@ -37,16 +37,17 @@ def _types(run) -> dict[str, str]:
     return out
 
 
-def sync(ports: Iterable[int], run=subprocess.run, state: Path = STATE) -> str:
-    """Returns a note for the log, empty when nothing changed; "ERROR …" when Postfix could not listen."""
+def sync(ports: Iterable[int], run=subprocess.run, state: Path = STATE, keep: Iterable[int] = ()) -> str:
+    """``keep``: ports still in use until the change is done, their labels of ours stay for now.
+    Returns a note for the log, empty when nothing changed; "ERROR …" when Postfix could not listen."""
     def call(*argv: str) -> int:
         try:
             return run(list(argv), capture_output=True, text=True, check=False, timeout=120).returncode
         except (OSError, subprocess.SubprocessError):
             return 1
 
-    want = {str(p) for p in ports if p and p not in STOCK}
     prev = set(state.read_text(encoding="utf-8").split()) if state.exists() else set()
+    want = {str(p) for p in ports if p and p not in STOCK} | ({str(p) for p in keep} & prev)
     if want == prev or call("/usr/sbin/selinuxenabled") != 0:
         return ""
     types = _types(run)

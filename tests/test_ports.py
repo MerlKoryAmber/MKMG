@@ -117,6 +117,18 @@ def test_port_opened_by_somebody_else_is_never_closed(tmp_path):
     assert managed.read_text().split() == ["25/tcp", "8006/tcp"]
     firewall.sync_main_ports([25, 26, 8006], run, managed, learnt)
     assert run.now == run.kept == {"25/tcp", "26/tcp", "8006/tcp", "8443/tcp"}
+    run.kept.discard("8443/tcp")  # somebody's port of this session only
+    assert "until a restart" in firewall.sync_main_ports([25, 8443, 8006], run, managed, learnt)
+    firewall.sync_main_ports([25, 26, 8006], run, managed, learnt)
+    assert "8443/tcp" in run.now and "8443/tcp" not in run.kept
+
+
+def test_port_that_could_not_be_opened_is_not_left_half_open(tmp_path):
+    managed = tmp_path / "ports"
+    managed.write_text("25/tcp\n")
+    run = Firewalld("25/tcp", fail=["--permanent --add-port=2600/tcp"])
+    assert firewall.sync_main_ports([25, 2600], run, managed, tmp_path / "learn").startswith("ERROR")
+    assert run.now == {"25/tcp"} and managed.read_text().split() == ["25/tcp"]
 
 
 def test_selinux_labels_only_our_ports(tmp_path):
@@ -163,6 +175,16 @@ def test_selinux_label_of_somebody_else_is_never_touched(tmp_path):
     assert "10005/tcp is a mail port" in selinux_ports.sync([25, 10005], run, state)  # a range is a default
 
 
+def test_selinux_port_with_a_foreign_label_can_be_left(tmp_path):
+    def run(argv, **_):
+        return subprocess.CompletedProcess(argv, 0, PORTS_L if "-l" in argv else "Enforcing", "")
+
+    state = tmp_path / "se"
+    state.write_text("26\n")
+    assert not selinux_ports.sync([25, 2600], run, state, keep=[25, 8080, 26]).startswith("ERROR")
+    assert state.read_text().split() == ["26", "2600"]  # 26 is still in use, 8080 was never ours
+
+
 # --- one apply: Postfix, SELinux and firewall together
 @pytest.fixture
 def applied(session, tmp_path, monkeypatch):
@@ -183,9 +205,10 @@ def applied(session, tmp_path, monkeypatch):
     monkeypatch.setattr(firewall, "port_busy", lambda p: p in env.busy)
     monkeypatch.setattr(firewall, "sync_main_ports", lambda p: env.log.append(("main", list(p))) or "")
     monkeypatch.setattr(firewall, "sync_learn_ports", lambda p: env.log.append(("learn", list(p))) or "")
-    monkeypatch.setattr(selinux_ports, "sync", lambda p: env.log.append(("se", sorted(p))) or env.selinux)
+    monkeypatch.setattr(selinux_ports, "sync", lambda p, keep=(): env.log.append(("se", sorted(p), sorted(keep))) or env.selinux)
     monkeypatch.setattr(consoleport, "open_ports", lambda: env.console)
-    monkeypatch.setattr(cli_mail, "_postfix_active", lambda: True)
+    # as in life: the master that cannot get a port has ended by the time somebody asks
+    monkeypatch.setattr(cli_mail, "_postfix_active", lambda: "postfix" not in env.log or not env.deaf)
     monkeypatch.setattr(cli_mail.subprocess, "run",
                         lambda argv, **_: env.log.append(" ".join(argv)) or subprocess.CompletedProcess(argv, 0))
 
@@ -202,8 +225,8 @@ def applied(session, tmp_path, monkeypatch):
 
 def test_apply_moves_everything_together(applied):
     assert applied.go(mail__port_out=2600, learn__ham_enabled="on") == 0
-    assert applied.log == [("se", [25, 25, 26, 2527, 2600]), "postfix", ("learn", [0, 2527]),
-                           ("main", [25, 2600, 8006]), ("se", [25, 2527, 2600])]
+    assert applied.log == [("se", [25, 2527, 2600], [25, 26]), "postfix", ("learn", [0, 2527]),
+                           ("main", [25, 2600, 8006]), ("se", [25, 2527, 2600], [])]
 
 
 @pytest.mark.parametrize("why", ["busy", "console", "selinux"])
@@ -332,6 +355,16 @@ def test_the_server_itself_ends_a_waiting_change(tmp_path, port):
     assert srv.port == port and srv.state["phase"] == "kept" and srv.fw[-1] == [port]
 
 
+def test_a_bad_port_at_the_server_does_not_confirm_the_waiting_one(tmp_path):
+    srv = Server(tmp_path)
+    c = srv.make(tmp_path)
+    c.apply_port(9443, "admin")
+    srv.busy.add(9555)
+    with pytest.raises(NetError):
+        c.set_here(9555)
+    assert srv.state["phase"] == "pending"
+
+
 def test_console_is_asked_where_it_listens(tmp_path):
     env = tmp_path / "e"
     for line, want in (("", "127.0.0.1"), ("MKMG_CONSOLE_HOST=0.0.0.0", "127.0.0.1"),
@@ -407,6 +440,21 @@ def test_ports_are_saved_in_the_web(console):
     db.expire_all()
     assert r.status_code == 303 and SettingsService(db).get("mail.port_out") == 2600
     assert [x["kind"] for x in requests(tmp)] == ["apply"]
+
+
+def test_a_refused_port_can_be_changed_back(engine, starter, vault, tmp_path):
+    """Root refused 2600: the setting has it, Postfix still has 26, and 26 answers the probe."""
+    add_users(starter)
+    master = tmp_path / "master.cf"
+    master.write_text(render(SettingsService(starter))["master.cf"], encoding="utf-8")
+    client, _host = make_client(engine, vault, tmp_path, net_dir=str(tmp_path), console_port=8006,
+                                master_cf=str(master), port_probe=lambda p: p in (25, 26))
+    login(client, "claude-admin")
+    url = "/config/mailproxy?tab=ports"
+    token = csrf(client, url)
+    for port in ("2600", "26"):
+        r = client.post(url, data={"csrf": token, "mail.port_out": port}, follow_redirects=False)
+        assert r.status_code == 303, port
 
 
 def test_console_port_is_asked_for_and_confirmed_on_the_new_address(console):
