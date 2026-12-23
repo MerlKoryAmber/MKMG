@@ -17,7 +17,7 @@
     {{ main_button("delete", _("Delete"), "trash", _("Delete this message? It cannot be released afterwards."), listable) }}
     {% endif %}
     {% if mv %}
-    {% if remote and how != "images" %}<a class="btn ghost mbx-cmd" data-pane href="{{ here }}{{ qs }}{{ sep }}view=images" title="{{ _("The sender learns that the message was opened.") }}">{{ icon("image") }}{{ _("Load pictures") }}</a>{% endif %}
+    {% if remote and how != "images" and file is none %}<a class="btn ghost mbx-cmd" data-pane href="{{ here }}{{ qs }}{{ sep }}view=images" title="{{ _("The sender learns that the message was opened.") }}">{{ icon("image") }}{{ _("Load pictures") }}</a>{% endif %}
     {% endif %}
     {% if item.kind == "virus" and box.can_virus %}<label class="check-row"><input type="checkbox" name="virus_confirmed" value="1"> {{ _("I understand this message contains a virus and release it anyway") }}</label>{% endif %}
   </form>
@@ -34,7 +34,7 @@
       <div class="mbx-when muted">{{ when(item.created_at) }}{% if item.score is not none %}<br>{{ _("Spam score") }}: {{ "%.1f"|format(item.score) }}{% endif %}</div>
     </div>
     {% if item.state != "held" %}<p class="muted">{{ status(item.state) }} {{ _("The text of the message is not kept any more.") }}</p>{% endif %}
-    {% if mv and mv.attachments %}<div class="mbx-files">{% for n, t, s in mv.attachments %}<span title="{{ t }}">{{ icon("clip") }}{{ n or _("(no name)") }} <span class="muted">{{ (s / 1024)|round(0, "ceil")|int }} {{ _("KB") }}</span></span>{% endfor %}</div>{% endif %}
+    {% if mv and mv.attachments %}<div class="mbx-files">{% for n, t, s in mv.attachments %}{% set open = kinds and kinds[loop.index0] %}<{{ "a" if open else "span" }}{% if open %} data-pane href="{{ here }}{{ qs }}{{ sep }}file={{ loop.index0 }}"{% if file == loop.index0 %} aria-current="true"{% endif %}{% endif %} class="mbx-file" title="{{ _("Show the attachment") if open else _("This file is not shown.") if kinds else t }}">{{ icon("clip") }}{{ n or _("(no name)") }} <span class="muted">{{ (s / 1024)|round(0, "ceil")|int }} {{ _("KB") }}</span></{{ "a" if open else "span" }}>{% endfor %}</div>{% endif %}
     <details class="mbx-facts"><summary>{{ _("Details") }}</summary>
       <table class="grid kv">
         <tr><td>{{ _("Quarantine") }}</td><td>{{ qkind(item.kind) }}</td></tr>
@@ -47,6 +47,7 @@
     </details>
   </header>
   {% if problem %}<div class="flash err">{{ problem }}</div>{% endif %}
-  {% if mv or how == "source" and item.state == "held" %}<iframe class="mbx-body" sandbox title="{{ _("Text of the message") }}" src="{{ here }}/body{% if how %}?view={{ how }}{% endif %}"></iframe>{% endif %}
+  {% if file is not none %}<div class="mbx-shown"><a class="btn ghost" data-pane href="{{ here }}{{ qs }}">{{ icon("back") }}{{ _("Back to the message") }}</a><span>{{ mv.attachments[file][0] or _("(no name)") }}</span></div>{% endif %}
+  {% if mv or how == "source" and item.state == "held" %}<iframe class="mbx-body" sandbox title="{{ _("Text of the message") if file is none else _("Attachment") }}" src="{{ here }}/body{% if file is not none %}?file={{ file }}{% elif how %}?view={{ how }}{% endif %}"></iframe>{% endif %}
 </div>
 {% endif %}

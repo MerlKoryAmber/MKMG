@@ -85,8 +85,13 @@
 .mbx-who > div { overflow-wrap: anywhere; line-height: 1.45; }
 .mbx-when { text-align: right; font-size: 12.5px; }
 .mbx-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.mbx-files > span { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--border);
+.mbx-files > .mbx-file { color: var(--text); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--border);
   border-radius: 6px; overflow-wrap: anywhere; }
+.mbx-files > span.mbx-file { color: var(--muted); border-style: dashed; }
+.mbx-files > a.mbx-file:hover, .mbx-files > a.mbx-file[aria-current] { border-color: var(--accent); }
+.mbx-shown { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border); flex: none; }
+.mbx-shown .btn { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.mbx-shown > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mbx-facts { margin-top: 10px; }
 .mbx-facts summary { cursor: pointer; color: var(--muted); }
 .mbx-item > .flash { margin: 12px 16px; }
@@ -124,6 +129,7 @@
   .mbx-back { display: flex; align-items: center; gap: 8px; padding: 13px 14px; color: var(--link); text-decoration: none;
     border-bottom: 1px solid var(--border); }
   .mbx-item .mbx-bar { order: 9; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--border); }
+  .mbx-item:has(.mbx-shown) .mbx-head,
   .mbx-item .mbx-cmd, .mbx-item .mbx-main.delete, .mbx-item .mbx-more { display: none !important; }
   .mbx-item .mbx-main.release { flex: 1; margin: 0; }
   .mbx-item .mbx-main.release > button { flex: 1; justify-content: center; min-height: 50px; border-radius: 10px; font-size: 17px; }

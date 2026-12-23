@@ -1,0 +1,14 @@
+[Unit]
+Description=MK MG: local socket of the attachment preview (ADR-0037)
+
+[Socket]
+ListenStream=/run/mkmg-preview.sock
+SocketUser=root
+SocketGroup=mkmg
+SocketMode=0660
+Accept=yes
+MaxConnections=4
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

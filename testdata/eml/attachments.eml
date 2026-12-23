@@ -1,0 +1,54 @@
+From: Claude Test <claude-test@example.invalid>
+To: Test <test@example.local>
+Subject: claude attachments
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="claude-b"
+
+--claude-b
+Content-Type: text/plain; charset=utf-8
+
+Nothing to see here.
+--claude-b
+Content-Type: image/png
+Content-Disposition: attachment; filename="picture.png"
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgoAAAANSUhEUgAAADwAAAAeCAIAAAD/+uoYAAAASUlEQVR4nNXOQREAMAjAsK7KkT4P
+fLhGQR4MNRIkQRIkQRIkQRIkQRIkQRIkQRIkQRIkQRIkQRIkQRIkQRIkQRIkQRIkQV4HNj4rzQC8
+xohxRwAAAABJRU5ErkJggg==
+--claude-b
+Content-Type: application/pdf
+Content-Disposition: attachment; filename="bill.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgL09wZW5BY3Rp
+b24gPDwgL1MgL0phdmFTY3JpcHQgL0pTIChhcHAuYWxlcnRcKDFcKSkgPj4gPj4KZW5kb2JqCjIg
+MCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUiA0IDAgUl0gL0NvdW50IDIgPj4KZW5k
+b2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA1
+OTUgODQyXSAvQ29udGVudHMgNSAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRiA2IDAgUiA+
+PiA+PiA+PgplbmRvYmoKNCAwIG9iago8PCAvVHlwZSAvUGFnZSAvUGFyZW50IDIgMCBSIC9NZWRp
+YUJveCBbMCAwIDU5NSA4NDJdID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggNTMgPj4Kc3Ry
+ZWFtCkJUIC9GIDM2IFRmIDcyIDcwMCBUZCAoY2xhdWRlIHByZXZpZXcgdGVzdCkgVGogRVQgICAg
+CmVuZHN0cmVhbQplbmRvYmoKNiAwIG9iago8PCAvVHlwZSAvRm9udCAvU3VidHlwZSAvVHlwZTEg
+L0Jhc2VGb250IC9IZWx2ZXRpY2EgPj4KZW5kb2JqCnhyZWYKMCA3CjAwMDAwMDAwMDAgNjU1MzUg
+ZiAKMDAwMDAwMDAwOSAwMDAwMCBuIAowMDAwMDAwMTEyIDAwMDAwIG4gCjAwMDAwMDAxNzUgMDAw
+MDAgbiAKMDAwMDAwMDMwMCAwMDAwMCBuIAowMDAwMDAwMzcxIDAwMDAwIG4gCjAwMDAwMDA0NzQg
+MDAwMDAgbiAKdHJhaWxlciA8PCAvU2l6ZSA3IC9Sb290IDEgMCBSID4+CnN0YXJ0eHJlZgo1NDQK
+JSVFT0YK
+--claude-b
+Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document
+Content-Disposition: attachment; filename="contract.docx"
+Content-Transfer-Encoding: base64
+
+UEsDBBQAAAAIAJWYl131LpSFewAAAKYAAAARAAAAd29yZC9kb2N1bWVudC54bWxFzkEOwyAMBMCv
+oDygjnroAVH+QsFNImGMjCPS3zekh15mZa1Wsus2cdwJi5qDcmm2P6dVtVqAFlek0G5csZzdm4WC
+nqcs0FlSFY7Y2lYWynCf5wdQ2MrkXbcvTp+RdSAD9TGHPaGJXFRCVKN4qIPRDOWyXv7W8P/MfwFQ
+SwECFAAUAAAACACVmJdd9S6UhXsAAACmAAAAEQAAAAAAAAAAAAAAgAEAAAAAd29yZC9kb2N1bWVu
+dC54bWxQSwUGAAAAAAEAAQA/AAAAqgAAAAAA
+--claude-b
+Content-Type: application/zip
+Content-Disposition: attachment; filename="data.zip"
+Content-Transfer-Encoding: base64
+
+UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==
+--claude-b--

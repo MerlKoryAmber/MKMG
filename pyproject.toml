@@ -26,6 +26,7 @@ dependencies = [
     "pynacl>=1.5,<2",
     "idna>=3.7,<4",
     "websockets>=13,<17",
+    "pillow>=11.3,<13",
 ]
 
 [project.optional-dependencies]

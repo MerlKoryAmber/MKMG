@@ -5258,3 +5258,55 @@ msgstr "Отправитель или тема"
 
 msgid "This message was already handled."
 msgstr "С этим письмом уже всё сделано: его доставили, удалили или вышел срок."
+
+msgid "Attachments shown to users"
+msgstr "Просмотр вложений для пользователей"
+
+msgid "The owner of a mailbox opens pictures, PDF, text, Word and Excel files right in the quarantine: as a picture or as text, never the file itself. Administrators always can."
+msgstr "Владелец ящика открывает картинки, PDF, текст, файлы Word и Excel прямо в карантине: картинкой или текстом, сам файл не выдаётся. Администраторам просмотр доступен всегда."
+
+msgid "Largest attachment shown"
+msgstr "Наибольший размер вложения для просмотра"
+
+msgid "A larger file is not opened in the quarantine."
+msgstr "Файл большего размера в карантине не открывается."
+
+msgid "This file cannot be shown: it is damaged or of an unknown kind."
+msgstr "Файл показать нельзя: он повреждён или неизвестного вида."
+
+msgid "The file is protected with a password."
+msgstr "Файл защищён паролем."
+
+msgid "The file is too large to be shown."
+msgstr "Файл слишком большой для просмотра."
+
+msgid "Other files are being opened now. Try again in a minute."
+msgstr "Сейчас открываются другие файлы. Повторите через минуту."
+
+msgid "The preview service does not answer. Try again later."
+msgstr "Служба просмотра не отвечает. Повторите позже."
+
+msgid "This file is not shown."
+msgstr "Для этого файла просмотра нет."
+
+#, python-format
+msgid "Page 1 of %(n)s"
+msgstr "Страница 1 из %(n)s"
+
+msgid "Text only: layout, pictures and macros are not shown."
+msgstr "Только текст: оформление, картинки и макросы не показаны."
+
+msgid "hidden sheet"
+msgstr "скрытый лист"
+
+msgid "There is no text in the document."
+msgstr "В документе нет текста."
+
+msgid "Only the beginning is shown."
+msgstr "Показано только начало."
+
+msgid "Show the attachment"
+msgstr "Показать вложение"
+
+msgid "Back to the message"
+msgstr "К письму"
