@@ -417,6 +417,24 @@ def test_russian_admin_tabs_and_errors(app, session):
     assert r.status_code == 400 and "Соблюдайте порядок" in r.text and "must keep the order" not in r.text
 
 
+@pytest.mark.parametrize("path", ["/rules", "/objects/who", "/objects/what", "/objects/action"])
+def test_the_whole_row_opens_not_a_coloured_link(app, path):
+    client, _host = app
+    login(client, "claude-admin")
+    table = re.findall(r"<tbody>.*?</tbody>", client.get(path).text, re.S)[-1]
+    rows = re.findall(r"<tr[^>]*>.*?</tr>", table, re.S)
+    assert rows and all(re.match(r'<tr[^>]*class="row-link', r) and r.count('class="row-open"') == 1 for r in rows)
+    assert not [a for a in re.findall(r"<a [^>]*>", table) if "row-open" not in a]
+
+
+def test_auditor_has_no_window_to_open_in_actions(app):
+    client, _host = app
+    login(client, "claude-audit")
+    page = client.get("/objects/action").text
+    assert "remove-attachments" in page and "row-open" not in page and "row-link" not in page
+    assert 'class="row-open"' in client.get("/rules").text and 'class="row-open"' in client.get("/objects/who").text
+
+
 def test_tracking_row_opens_its_log_under_it(engine, starter, vault, tmp_path, monkeypatch):
     from console_support import add_users, login, make_client
     from gw.db.models import Message, Recipient

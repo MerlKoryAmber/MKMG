@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "macros.html" import csrf_field, confirm_button with context %}
 {% block content %}
-<p><a href="/objects/{{ g.kind }}">← {{ kind_label }}</a></p>
+<p><a class="btn ghost small" href="/objects/{{ g.kind }}">← {{ kind_label }}</a></p>
 <form method="post" class="card">
   {{ csrf_field() }}<input type="hidden" name="action" value="save">
   <h2>{{ _("Group") }}</h2>

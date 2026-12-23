@@ -73,7 +73,7 @@
 <table class="grid">
   <thead><tr><th>{{ _("Received") }}</th><th>{{ _("Disagreement") }}</th><th>{{ _("Model probability") }}</th><th>{{ _("Spam score") }}</th></tr></thead>
   <tbody>{% for r in c.recent %}
-  <tr><td><a href="/tracking/{{ r.gw_id }}">{{ when(r.at) }}</a></td>
+  <tr class="row-link"><td><a class="row-open" href="/tracking/{{ r.gw_id }}">{{ when(r.at) }}</a></td>
     <td>{{ _("Only the model says spam") if r.kind == "model_only" else _("Only SpamAssassin says spam") }}</td>
     <td>{{ "%.2f"|format(r.model) if r.model is not none else "—" }}</td><td>{{ "%.1f"|format(r.sa) if r.sa is not none else "—" }}</td></tr>
   {% endfor %}</tbody>

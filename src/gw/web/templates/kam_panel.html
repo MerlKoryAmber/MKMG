@@ -31,7 +31,7 @@
 <div class="card"><table class="grid">
   <thead><tr><th>{{ _("Received") }}</th><th>{{ _("With KAM") }}</th><th>{{ _("Spam score") }}</th><th>{{ _("KAM adds") }}</th></tr></thead>
   <tbody>{% for r in c.recent %}
-  <tr><td><a href="/tracking/{{ r.gw_id }}">{{ when(r.at) }}</a></td><td>{{ _("reaches the threshold") if r.kind == "added" else _("no longer reaches it") }}</td>
+  <tr class="row-link"><td><a class="row-open" href="/tracking/{{ r.gw_id }}">{{ when(r.at) }}</a></td><td>{{ _("reaches the threshold") if r.kind == "added" else _("no longer reaches it") }}</td>
     <td>{{ "%.1f"|format(r.sa) }}</td><td>{{ "%+.1f"|format(r.kam) }}</td></tr>
   {% endfor %}</tbody></table></div>
 {% elif not c.total %}<p class="muted">{{ _("No messages with a KAM score in this period: choose Shadow or On above.") }}</p>{% endif %}

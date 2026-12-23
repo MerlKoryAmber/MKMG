@@ -346,6 +346,18 @@
     });
   });
 
+  // a list row opens with a click anywhere on it: its .row-open is the link or button that does the work
+  function openRow(ev) {
+    var tr = ev.target.closest("tr.row-link"), to = tr && tr.querySelector(".row-open");
+    if (!to || ev.button > 1 || ev.target.closest("a, button, input, select, textarea, label")) { return; }
+    var sel = window.getSelection();
+    if (!tr.draggable && !sel.isCollapsed && sel.containsNode(tr, true)) { return; }  // copying a piece of text
+    if (to.href && (ev.button === 1 || ev.ctrlKey || ev.metaKey || ev.shiftKey)) { window.open(to.href, "_blank"); return; }
+    if (ev.button === 0) { to.click(); }
+  }
+  document.addEventListener("click", openRow);
+  document.addEventListener("auxclick", openRow);
+
   // --- settings in the the other gateway manner ------------------------------------------------------------------------
   function dialog(name) { return document.querySelector("[data-dialog='" + name + "']"); }
   function openDialog(d) {

@@ -117,6 +117,10 @@ table.list-edit td { border-bottom: 0; padding: 3px 0; }
 table.list-edit td.row-actions { width: 1%; padding-left: 8px; white-space: nowrap; }
 tr.row-link { cursor: pointer; }
 tr.row-link:hover td { background: var(--surface-2); }
+/* what opens the row: plain text, the whole row is the target (app.js) */
+.row-open, button.row-open { font: inherit; font-weight: 600; color: var(--heading); text-decoration: none; text-align: left; background: none; border: 0;
+  border-radius: 3px; padding: 0; cursor: pointer; }
+.row-open:focus-visible { outline: 2px solid var(--ir-accent); outline-offset: 2px; }
 .card h2 { font-size: 15px; margin: 0 0 12px; color: var(--heading); }
 fieldset.settings-section { border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
   padding: 14px 18px; margin: 0 0 16px; }
@@ -304,6 +308,7 @@ table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light
 .toast.ok { background: var(--surface); border: 1px solid var(--ok); color: var(--ok); }
 .toast.gone { opacity: 0; transform: translateY(8px); pointer-events: none; }
 .rule-list tr.selected td { background: var(--surface-2); }
+.rule-list tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--ir-accent); }
 .rule-block table.grid td.row-tools { width: 1%; white-space: nowrap; text-align: right; }
 /* Save of the rule stays in sight while its blocks are changed */
 .rule-save { position: sticky; top: calc(var(--topbar-h) + 6px); z-index: 4; flex-wrap: wrap; background: var(--surface); }
