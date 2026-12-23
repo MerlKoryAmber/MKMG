@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf_field, tabs as tabbar with context %}
+{% from "macros.html" import csrf_field, confirm_button, tabs as tabbar with context %}
 {% from "settings_macros.html" import props, list_grid with context %}
 {% block content %}
 {{ tabbar(tabs, tab) }}
@@ -44,6 +44,14 @@
   <form method="post" action="/config/report/send" class="actions">{{ csrf_field() }}
     <button type="submit" class="ghost">{{ _("Send the daily report now") }}</button>
     <span class="muted">{{ _("To the administrator address, also when the daily report is off: a way to try the address.") }}</span>
+  </form>
+</div>
+{% endif %}
+{% if page == "spam" and tab == "quarantine" and editable %}
+<div class="card">
+  <form method="post" action="/config/spam/revoke-links" class="actions">{{ csrf_field() }}
+    {{ confirm_button(_("Revoke all links"), _("All links from the letters sent before stop working, and everybody who came by a link is signed out. New letters get new links. Continue?")) }}
+    <span class="muted">{{ _("For example, when a letter got into the wrong hands.") }}</span>
   </form>
 </div>
 {% endif %}

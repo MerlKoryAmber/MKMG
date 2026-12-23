@@ -20,7 +20,7 @@ from gw.mail import dkim_sign, dnsbl_catalog, firewall, postfix, retention
 from gw.rules.store import _audit
 from gw.settings import REGISTRY, SettingError, SettingsService
 from gw.settings.validators import INTERNAL_PORTS, items
-from gw.web import labels, pages_kam, pages_model, pages_network, setting_forms
+from gw.web import labels, pages_kam, pages_letters, pages_model, pages_network, setting_forms
 from gw.web.core import actor, back, form, need, render, web
 
 router = APIRouter()
@@ -56,7 +56,6 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                     "web.login_max_failures",
                     "web.lockout_minutes",
                     "web.password_min_length",
-                    "web.portal",
                     "terminal.enabled",
                     "terminal.idle_minutes",
                 ],
@@ -144,8 +143,12 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                     "quarantine.daily_report",
                     "quarantine.public_url",
                     "quarantine.report_from",
+                    "quarantine.link_login",
+                    "quarantine.link_request",
+                    "web.portal",
                 ],
             ),
+            ("letters", "Letters", []),
         ],
         True,
     ),
@@ -482,6 +485,8 @@ def _route(page: str):
         p = need(request, "view_config")
         if page == "system" and not tab:  # the other gateway opens Configuration at its first tab
             return back(pages_network.PATH)
+        if (page, tab) == ("spam", "letters"):  # a page of its own
+            return back(pages_letters.PATH)
         return _page(request, p, page, tab, days=days)
 
     async def post(request: Request, tab: str = ""):

@@ -1,6 +1,7 @@
 """Quarantine portal for mailbox owners (as the the other gateway user quarantine; ADR-0013 п. 6).
 
-A signed-in owner sees only the items of their own addresses and aliases (AD owner), can release spam and
+A signed-in owner sees only the items of their own addresses and aliases (AD owner), or of the one address
+of the link they came by (ADR-0035), can release spam and
 attachment items (never a virus) and delete them, and keeps personal welcome / block lists.
 """
 
@@ -9,7 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Request
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from gw.db.models import AdAddress
 from gw.db.models_rules import QuarantineItem
@@ -30,12 +31,16 @@ def _list_title(kind: str, lang: str) -> str:
 
 
 def my_addresses(session, p) -> list[str]:
+    if p.by_link:  # as written in the messages: letters of an address may differ in case
+        held = session.scalars(select(QuarantineItem.recipient).distinct().where(
+            func.lower(QuarantineItem.recipient) == p.name))
+        return list({p.name, *held})
     return [a for (a,) in session.execute(select(AdAddress.address).where(AdAddress.owner_dn == p.owner_dn))]
 
 
 def _list_owners(session, p) -> list[str]:
     """Entries may be kept under an address too (imported from the other gateway): they work, so the owner sees them."""
-    return [p.owner_dn, *my_addresses(session, p)]
+    return [p.name] if p.by_link else [p.owner_dn, *my_addresses(session, p)]
 
 
 @router.get("/portal")
@@ -181,7 +186,7 @@ async def portal_lists_action(request: Request, kind: str):
                 userlists.remove(session, int(data.get("id", 0)), actor(p),
                                  owners=_list_owners(session, p))
                 return back(f"/portal/lists/{kind}", "deleted")
-            userlists.add(session, p.owner_dn, kind, str(data.get("pattern", "")), actor(p))
+            userlists.add(session, p.owner_dn or p.name, kind, str(data.get("pattern", "")), actor(p))
         except (userlists.ListError, ValueError) as exc:
             rows = userlists.entries(session, kind, _list_owners(session, p))
             return render(

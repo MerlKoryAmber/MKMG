@@ -30,7 +30,7 @@ setting() { $MKMG settings get "$1" | python3 -c 'import json,sys; print(json.lo
 # its term ends (owner 22.12.2026).
 ORIG_AD_SERVERS=$(setting ad.servers)
 ORIG_LOW=$(setting spam.threshold_low); ORIG_MID=$(setting spam.threshold_mid)
-ORIG_PUBLIC_URL=$(setting quarantine.public_url)
+ORIG_PUBLIC_URL=$(setting quarantine.public_url); ORIG_SERIES=$(setting quarantine.link_series); ORIG_LINK=$(setting quarantine.link_login)
 ORIG_DKIM_SIGN=$(setting dkim.sign); ORIG_DKIM_SEL=$(setting dkim.selector)
 ORIG_TRANSPORTS=$(setting mail.transports); ORIG_RATE=$(setting out.rate_limit_per_domain)
 ORIG_HOSTS=$(setting mail.delivery_hosts); ORIG_SCORES=$(setting spam.custom_scores)
@@ -82,6 +82,9 @@ cleanup() {
     [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] || problems+=("ad.servers is not $ORIG_AD_SERVERS")
     restore_thresholds
     $MKMG settings set quarantine.public_url "$ORIG_PUBLIC_URL" --actor claude-verify >/dev/null 2>&1
+    $MKMG settings set quarantine.link_login "$ORIG_LINK" --actor claude-verify >/dev/null 2>&1
+    $MKMG settings set quarantine.link_series "$ORIG_SERIES" --actor claude-verify >/dev/null 2>&1  # links the owner has work again
+    [[ "$(setting quarantine.link_login)/$(setting quarantine.link_series)" == "$ORIG_LINK/$ORIG_SERIES" ]] || problems+=("links from the letters are not as before the run")
     $MKMG settings set dkim.sign "$ORIG_DKIM_SIGN" --actor claude-verify >/dev/null 2>&1
     $MKMG settings set dkim.selector "$ORIG_DKIM_SEL" --actor claude-verify >/dev/null 2>&1
     $MKMG settings set out.rate_limit_per_domain "$ORIG_RATE" --actor claude-verify >/dev/null 2>&1
@@ -428,6 +431,7 @@ r=$(send_file "$IP" "$NONCE@example.invalid" "$RCPT" "$TESTDATA/clean.eml" "$NON
 for _ in $(seq 1 60); do [[ $(q_items spam held) -ge 1 ]] && break; sleep 1; done
 restore_thresholds
 $MKMG settings set quarantine.public_url "https://quarantine.example.local" --actor claude-verify >/dev/null
+$MKMG settings set quarantine.link_login on --actor claude-verify >/dev/null
 # ADR-0026: two records older than any term, one of them with a message held in the quarantine
 runuser -u mkmg -- psql -qtA -d mkmg -v ON_ERROR_STOP=1 -v nonce="$NONCE" -v a="gw-vold$$" -v b="gw-vheld$$" <<'SQL' >/dev/null || bad "old records not prepared"
 insert into messages (gw_id, received_at, port, direction, env_from, outcome)
@@ -446,6 +450,8 @@ for _ in $(seq 1 60); do rep=$(grep -l '^Subject: Quarantine report' $(grep -rl 
 [[ -n "$rep" ]] && ok "daily report in the sink" || bad "no daily report"
 # the report also lists what earlier runs left in the quarantine: only the link of this run's message is used
 token=$(grep -A6 -- "$NONCE-spamlink" "$rep" 2>/dev/null | grep -o 'https://quarantine.example.local/quarantine/[^ ]*' | head -1 | sed 's#.*/quarantine/##')
+OPEN_LINK=$(grep -o 'https://quarantine.example.local/quarantine/open/[^ ]*' "$rep" 2>/dev/null | head -1 | tr -d '\r' | sed 's#https://quarantine.example.local##')
+grep -q '^Content-Type: text/html' "$rep" 2>/dev/null && ok "the report has an HTML part" || bad "no HTML part in the report"
 code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/quarantine/$token")
 [[ "$code" == 200 ]] && ok "link page opens (GET 200)" || bad "link page: $code"
 [[ $(q_items spam held) -eq 1 ]] && ok "GET changed nothing" || bad "GET changed the item"
@@ -594,6 +600,26 @@ if [[ -s "$RULES_BAK" ]] && ! diff -q <($MKMG rules export 2>/dev/null) "$RULES_
 fi
 grep -q 'could not be read' <<<"$(curl -sk -b "$CJ" "$CB/queues")" && bad "queue not readable by the console" || ok "Queues page reads the Postfix queue"
 [[ $(curl -sk -b "$CJ" "$CB/admin?tab=syslog&unit=postfix&lines=50" | grep -c 'postfix/') -ge 1 ]] && ok "Syslog page reads the journal" || bad "journal not readable"
+# ADR-0035: the link from the report of stage 4b signs in to that mailbox only; the letters are templates
+CJL=$(mktemp); LC() { curl -sk -b "$CJL" -c "$CJL" -o /dev/null -w "$1" "${@:2}"; }
+[[ $(LC '%{http_code}' "$CB$OPEN_LINK") == 200 && $(sqlv "select count(*) from web_sessions where user_name = lower(:'a');" "$RCPT") == 0 ]] \
+  && ok "the page of the mailbox link signs nobody in by itself" || bad "mailbox link page"
+[[ $(LC '%{redirect_url}' -X POST "$CB$OPEN_LINK") == "$CB/portal" ]] && ok "the mailbox link signs in without a password" || bad "mailbox link refused"
+curl -sk -b "$CJL" "$CB/portal/q/spam?state=released" | grep -q "$NONCE-spamlink" && ok "the owner sees the messages of the mailbox" || bad "mailbox link: message not shown"
+[[ $(LC '%{redirect_url}' "$CB/dashboard") == *"/login"* ]] && ok "the mailbox link does not open the console" || bad "mailbox link opened the console"
+[[ $(LC '%{http_code}' -X POST "$CB${OPEN_LINK%??}xx") == 404 ]] && ok "a changed link is refused" || bad "changed link accepted"
+[[ $(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d letter=report -d lang=ru --data-urlencode "subject=$NONCE letter {{ count }}" \
+  --data-urlencode "html=<p>claude {{ address }}</p>" --data-urlencode "to=$NONCE-letter@example.org" "$CB/config/spam/letters/test") == 200 ]] \
+  && ok "test letter from the web" || bad "test letter refused"
+f=$(for _ in $(seq 1 60); do x=$(grep -rl "^Subject: $NONCE letter 2" "$SINK" 2>/dev/null | head -1); [[ -n "$x" ]] && echo "$x" && break; sleep 1; done)
+[[ -n "$f" ]] && grep -q 'claude user@example.org' "$f" && ok "the test letter is in the sink, filled in" || bad "no test letter in the sink"
+[[ $(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d "csrf=$T" -d letter=report -d lang=ru -d subject=x --data-urlencode "html={{ nothing }}" "$CB/config/spam/letters") == 400 ]] \
+  && ok "a wrong template is not saved" || bad "wrong template saved"
+curl -sk -b "$CJ" -o /dev/null -d "csrf=$T" "$CB/config/spam/revoke-links"
+[[ $(LC '%{redirect_url}' "$CB/portal") == "$CB/portal/login" && $(LC '%{http_code}' "$CB$OPEN_LINK") == 404 \
+  && $(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/quarantine/$token") == 404 ]] \
+  && ok "revoked: the sign-in and both kinds of links ended" || bad "a revoked link still works"
+rm -f "$CJL"
 before=$(ls /var/lib/mkmg/requests-done 2>/dev/null | wc -l)
 curl -sk -b "$CJ" -o /dev/null -d "csrf=$T" -d action=apply "$CB/admin"
 res=""; for _ in $(seq 1 120); do

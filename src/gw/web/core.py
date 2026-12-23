@@ -36,6 +36,7 @@ FLASH = {
     "unmarked": "The mark is removed.",
     "not_marked": "Not marked: the message has a virus or its check results are gone.",
     "password": "Password changed.",
+    "revoked": "All links from the letters are revoked.",
     "report": "The report is handed over to the mail service.",
 }
 
@@ -245,4 +246,4 @@ def back(path: str, ok: str | None = None) -> RedirectResponse:
 
 
 def actor(p: auth.Principal) -> str:
-    return f"web:{p.name}" if p.kind == "console" else f"portal:{p.name}"
+    return f"web:{p.name}" if p.kind == "console" else f"link:{p.name}" if p.by_link else f"portal:{p.name}"

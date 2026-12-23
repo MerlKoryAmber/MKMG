@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}" data-theme="{{ theme }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{ title }} — MK MG</title>
+<script src="/static/mk-themes/theme.js"></script>
+<link rel="stylesheet" href="/static/mk-themes/themes.css">
+<link rel="stylesheet" href="/static/style.css?v={{ static_v }}">
+</head>
+<body>
+<div class="login-page">
+  <div class="login-box">
+    <div class="brand-title">MK <span>MG</span></div>
+    <p class="muted">{{ title }}</p>
+    {% if address %}
+    <form method="post" action="{{ action }}"{% if auto %} data-send-now{% endif %}>
+      <p>{{ address }}</p>
+      {% if console %}<p class="flash warn">{{ _("You are signed in to the console in this browser. Opening the mailbox ends that sign-in.") }}</p>{% endif %}
+      <button type="submit">{{ _("Open the quarantine") }}</button>
+    </form>
+    {% else %}
+    <p>{{ _("This link is not valid any more. Take the link from the newest letter or sign in.") }}</p>
+    <p><a href="/portal/login">{{ _("Sign in") }}</a></p>
+    {% endif %}
+  </div>
+</div>
+<script src="/static/app.js?v={{ static_v }}"></script>
+</body>
+</html>

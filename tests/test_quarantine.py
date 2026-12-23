@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
@@ -174,7 +175,7 @@ def test_daily_report_and_link_page(factory, engine, starter, monkeypatch, vault
         assert report.send_daily(s, vault.key, run=sm) == 1
         assert report.send_daily(s, vault.key, run=sm) == 0  # already reported
     body = sm.calls[0][1].decode()
-    token = body.split("/quarantine/")[1].split()[0]
+    token = re.search(r"/quarantine/(\d+\.[^?\s]+)\?do=release", body)[1]
     client = TestClient(create_app(engine, vault=lambda: vault))
     page = client.get(f"/quarantine/{token}")
     assert page.status_code == 200 and "u@example.local" in page.text

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field, confirm_button, tabs as tabbar with context %}
+{% block content %}
+{{ tabbar(tabs, "letters") }}
+{{ tabbar(choices, current) }}
+<p class="muted">{% if used %}{{ _("Letters go out in this language.") }}{% else %}{{ _("Letters go out in another language now:") }} {{ in_use }}. <a href="/config">{{ _("Change the language of letters") }}</a>{% endif %}
+  {% if changed %}<span class="badge">{{ _("changed from default") }}</span>{% endif %}</p>
+<div class="letter-edit">
+<form method="post" action="{{ action }}" class="card" id="letter-form">
+  {{ csrf_field() }}<input type="hidden" name="letter" value="{{ letter }}"><input type="hidden" name="lang" value="{{ letter_lang }}">
+  <div class="field{% if errors.subject %} error{% endif %}"><label for="l-subject">{{ _("Subject") }}</label>
+    <input id="l-subject" type="text" name="subject" value="{{ value.subject }}" maxlength="500"{% if not editable %} readonly{% endif %}>
+    {% if errors.subject %}<div class="err">{{ errors.subject }}</div>{% endif %}</div>
+  <div class="field{% if errors.html %} error{% endif %}"><label for="l-html">{{ _("Text of the letter (HTML)") }}</label>
+    <textarea id="l-html" name="html" rows="22" class="mono" spellcheck="false"{% if not editable %} readonly{% endif %}>
+{{ value.html }}</textarea>
+    <div class="field-hint">{{ _("Mail programs show styles only when they are written in the tags. The plain text of the letter is made from this one.") }}</div>
+    {% if errors.html %}<div class="err">{{ errors.html }}</div>{% endif %}</div>
+  {% if editable %}
+  <div class="actions">
+    <button type="submit">{{ _("Save") }}</button>
+    <button type="submit" class="ghost" formaction="{{ action }}/preview" formtarget="letter-preview" data-new-frame>{{ _("Preview") }}</button>
+  </div>
+  <div class="field"><label for="l-to">{{ _("Test letter to the address") }}</label>
+    <input id="l-to" type="email" name="to" value="{{ to }}">
+    <div class="field-hint">{{ _("Sends the text from the form with sample messages; the links in it do not work.") }}</div></div>
+  <button type="submit" class="ghost" formaction="{{ action }}/test">{{ _("Send a test letter") }}</button>
+  {% endif %}
+</form>
+<div>
+  <div class="card">
+    <h2>{{ _("Preview with sample messages") }}</h2>
+    <iframe name="letter-preview" class="letter-preview" title="{{ _('Preview with sample messages') }}"{% if not errors %} src="{{ action }}/preview?letter={{ letter }}&amp;lang={{ letter_lang }}"{% endif %}></iframe>
+  </div>
+  <div class="card">
+    <h2>{{ _("Variables") }}</h2>
+    <table class="grid kv">{% for name, text in variables %}<tr><td class="mono">{{ "{{ " }}{{ name }}{{ " }}" }}</td><td>{{ text }}</td></tr>{% endfor %}</table>
+    <p class="field-hint">{{ _("A part shown only sometimes:") }} <span class="mono">{% raw %}{% if portal_url %} … {% endif %}{% endraw %}</span></p>
+  </div>
+  {% if editable and changed %}
+  <form method="post" action="{{ action }}" class="card">{{ csrf_field() }}
+    <input type="hidden" name="letter" value="{{ letter }}"><input type="hidden" name="lang" value="{{ letter_lang }}"><input type="hidden" name="action" value="reset">
+    {{ confirm_button(_("Return the original text"), _("Replace the subject and the text of this letter with the original ones?")) }}
+  </form>
+  {% endif %}
+</div>
+</div>
+{% endblock %}

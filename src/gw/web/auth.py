@@ -92,6 +92,11 @@ class Principal:
     csrf: str
     owner_dn: str | None = None
 
+    @property
+    def by_link(self) -> bool:
+        """Signed in by a link from a letter: one address (``name``), not all of an AD owner (ADR-0035)."""
+        return self.kind == "portal" and self.owner_dn is None
+
     def can(self, perm: str) -> bool:
         return perm in PERMS.get(self.role, frozenset())
 
@@ -336,6 +341,10 @@ def find_session(session: Session, token: str | None, now: datetime | None = Non
             session.delete(row)
             session.commit()
             return None
+    elif SettingsService(session).get("web.portal" if row.owner_dn else "quarantine.link_login") != "on":
+        session.delete(row)  # this way of signing in was turned off
+        session.commit()
+        return None
     if touch and now - seen > TOUCH_EVERY:
         row.last_seen_at = now
         session.commit()
