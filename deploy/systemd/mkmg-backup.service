@@ -1,12 +1,12 @@
 [Unit]
-Description=MK MG backup: database, gateway data and keys (ADR-0016)
+Description=MK MG backup of the settings and rules (ADR-0038)
 After=postgresql.service
 Wants=postgresql.service
 
 [Service]
 Type=oneshot
 EnvironmentFile=/etc/mkmg/mkmg.env
-ExecStart=/opt/mkmg/current/venv/bin/mkmg backup run
+ExecStart=/opt/mkmg/current/venv/bin/mkmg backup run --scheduled
 Nice=10
 IOSchedulingClass=idle
 PrivateTmp=yes

@@ -1884,22 +1884,19 @@ msgstr ""
 "собрано, чтобы перегрузить проверки."
 
 msgid "Backup folder"
-msgstr "Папка бэкапов"
+msgstr "Папка копий"
 
 msgid "Deepest MIME nesting"
 msgstr "Наибольшая вложенность MIME"
 
 msgid "Keep backups for"
-msgstr "Хранить бэкапы"
+msgstr "Хранить копии"
 
 msgid "Messages checked at the same time"
 msgstr "Писем на проверке одновременно"
 
 msgid "Most MIME parts in a message"
 msgstr "Наибольшее число частей MIME в письме"
-
-msgid "Older backups are deleted after a new one is written and checked."
-msgstr "Более старые бэкапы удаляются после того, как новый записан и проверен."
 
 msgid ""
 "Parallel filter processes per direction. More means higher throughput and more memory (SpamAssassin and "
@@ -1920,13 +1917,6 @@ msgstr "Предел времени на проверку одного пись�
 
 msgid "Warn when deferred messages exceed"
 msgstr "Предупреждать, когда отложенных писем больше"
-
-msgid ""
-"Where the daily backup (database, quarantine, keys) is written. Readable by root only. Better on another "
-"disk or a mounted share."
-msgstr ""
-"Куда пишется ежедневный бэкап (база, карантин, ключи). Читает только root. Лучше на другом диске или "
-"подключённой шаре."
 
 msgid "levels"
 msgstr "уровней"
@@ -3595,9 +3585,6 @@ msgstr "Центр отслеживания показывает тему каж
 msgid "Keep subjects for"
 msgstr "Хранить темы"
 
-msgid "Then the subject is erased once a day; the record of the message stays. Also applies to messages that have left the quarantine. Backups keep subjects until the backup itself is deleted."
-msgstr "Потом тема стирается (раз в сутки), запись о письме остаётся. Относится и к письмам, вышедшим из карантина. В резервной копии темы живут, пока не удалена сама копия."
-
 msgid "Keep records of messages for"
 msgstr "Хранить записи о письмах"
 
@@ -4940,9 +4927,6 @@ msgstr "Вес для правил снижается до того же чис�
 msgid "The rules were changed by someone else just now. Nothing was imported, try again."
 msgstr "Правила только что изменил кто-то другой. Ничего не импортировано, попробуйте ещё раз."
 
-msgid "With a large quarantine this takes long; other server tasks of the console wait until it ends."
-msgstr "При большом карантине это долго; другие системные задачи консоли ждут её окончания."
-
 msgid "Lines of own SpamAssassin rules (custom.cf)"
 msgstr "Строк своих правил SpamAssassin (custom.cf)"
 
@@ -5316,3 +5300,232 @@ msgstr "Открываю файл…"
 
 msgid "The rule could not be opened. Check the connection and try again."
 msgstr "Не удалось открыть правило. Проверьте связь и попробуйте ещё раз."
+
+msgid "Then the subject is erased once a day; the record of the message stays. Also applies to messages that have left the quarantine."
+msgstr "Потом тема стирается раз в сутки, запись о письме остаётся. Действует и на письма, которые ушли из карантина."
+
+msgid "Where backups are written. Readable by root only, they hold keys. Better on another disk or a mounted share."
+msgstr "Куда пишутся копии. Читает только root: в них ключи. Лучше другой диск или подключённая сетевая папка."
+
+msgid "Older backups, also those made by hand, are deleted after the next scheduled one."
+msgstr "Копии старше срока, и сделанные вручную тоже, удаляются после очередной копии."
+
+msgid "Daily backup"
+msgstr "Ежедневная копия"
+
+msgid "Make a backup of the settings and rules every day."
+msgstr "Каждый день делать копию настроек и правил."
+
+msgid "Hour of the daily backup"
+msgstr "Час ежедневной копии"
+
+msgid "0 to 23, in the time zone for rules. A missed one is made as soon as the server runs again."
+msgstr "От 0 до 23, в часовом поясе правил. Пропущенная копия делается, как только сервер снова работает."
+
+msgid "This is not a backup of the gateway."
+msgstr "Это не резервная копия шлюза."
+
+msgid "The backup is damaged."
+msgstr "Резервная копия повреждена."
+
+msgid "The backup was made by a newer version of the gateway: update the gateway first."
+msgstr "Копия сделана более новой версией шлюза: сначала обновите шлюз."
+
+msgid "The password does not fit, or the file is damaged."
+msgstr "Пароль не подходит или файл повреждён."
+
+msgid "The file is too large for a backup of the gateway."
+msgstr "Файл слишком большой для копии шлюза."
+
+msgid "There is no such backup any more."
+msgstr "Такой копии больше нет."
+
+msgid "The backup has no enabled administrator account."
+msgstr "В копии нет ни одной включённой учётки администратора."
+
+msgid "Rules, objects and personal lists"
+msgstr "Правила, объекты и личные списки"
+
+msgid "The rules, objects and lists of the users here are replaced by those of the backup."
+msgstr "Правила, объекты и списки пользователей заменяются теми, что в копии."
+
+msgid "Settings, console accounts, keys and certificates"
+msgstr "Настройки, учётки консоли, ключи и сертификаты"
+
+msgid "Replaced by those of the backup. Ports, the network, the backup folder and your own account stay as they are. The console may restart."
+msgstr "Заменяются теми, что в копии. Порты, сеть, папка копий и ваша учётка остаются как есть. Консоль может перезапуститься."
+
+msgid "Password of the AD account"
+msgstr "Пароль учётки AD"
+
+msgid "Certificate of the mail service"
+msgstr "Сертификат почтовой службы"
+
+msgid "Certificate of the console"
+msgstr "Сертификат консоли"
+
+msgid "The server is busy with another task: try again in a minute."
+msgstr "Сервер занят другой задачей: повторите через минуту."
+
+#, python-format
+msgid "The task failed: %(error)s"
+msgstr "Задача не выполнена: %(error)s"
+
+#, python-format
+msgid "The password of the file: at least %(num)d characters."
+msgstr "Пароль файла: не короче %(num)d символов."
+
+msgid "The passwords are not the same."
+msgstr "Пароли не совпадают."
+
+msgid "Choose the file of a backup."
+msgstr "Выберите файл копии."
+
+msgid "DKIM key"
+msgstr "Ключ DKIM"
+
+msgid "Console accounts"
+msgstr "Учётки консоли"
+
+msgid "long text"
+msgstr "длинный текст"
+
+msgid "Backup/Restore"
+msgstr "Резервные копии"
+
+msgid "The backup is made."
+msgstr "Копия сделана."
+
+msgid "The backup is in the list."
+msgstr "Копия добавлена в список."
+
+msgid "Backup restored"
+msgstr "Восстановлено из копии"
+
+msgid "Backup downloaded"
+msgstr "Копия скачана"
+
+msgid "Backup uploaded"
+msgstr "Копия загружена"
+
+msgid "Backup deleted"
+msgstr "Копия удалена"
+
+msgid "Refresh the list of backups"
+msgstr "Обновить список копий"
+
+msgid "Compare a backup with the present state"
+msgstr "Сравнить копию с текущим состоянием"
+
+msgid "Restore a backup"
+msgstr "Восстановить из копии"
+
+msgid "Encrypt a backup for the download"
+msgstr "Зашифровать копию для скачивания"
+
+msgid "Take in an uploaded backup"
+msgstr "Принять загруженную копию"
+
+msgid "Delete a backup"
+msgstr "Удалить копию"
+
+msgid "A backup has the rules, objects, personal lists, settings, console accounts, keys and certificates. Mail in the quarantine, the journal and the statistics are not in it: they are covered by the backup of the virtual machine."
+msgstr "В копии правила, объекты, личные списки, настройки, учётки консоли, ключи и сертификаты. Писем карантина, журнала и статистики в ней нет: их хранит копия виртуальной машины."
+
+msgid "Backup now"
+msgstr "Сделать копию"
+
+msgid "Upload a file"
+msgstr "Загрузить файл"
+
+msgid "Made"
+msgstr "Сделана"
+
+msgid "File"
+msgstr "Файл"
+
+msgid "Download"
+msgstr "Скачать"
+
+msgid "The backup will be deleted for good. Continue?"
+msgstr "Копия будет удалена навсегда. Продолжить?"
+
+msgid "No backups yet."
+msgstr "Копий пока нет."
+
+msgid "Click a backup to see what a restore would change. Nothing changes until you confirm."
+msgstr "Щёлкните по копии, чтобы увидеть, что изменит восстановление. До подтверждения ничего не меняется."
+
+msgid "Schedule and storage"
+msgstr "Расписание и хранение"
+
+msgid "The file holds keys and passwords, so it is encrypted. Choose a password for it: without the password nobody can open the file, you neither."
+msgstr "В файле ключи и пароли, поэтому он шифруется. Задайте для него пароль: без пароля файл не откроет никто, и вы тоже."
+
+msgid "Password of the file"
+msgstr "Пароль файла"
+
+#, python-format
+msgid "At least %(num)d characters."
+msgstr "Не короче %(num)d символов."
+
+msgid "Once more"
+msgstr "Ещё раз"
+
+msgid "A backup downloaded from this or another gateway. It only joins the list: nothing is restored yet."
+msgstr "Копия, скачанная с этого или другого шлюза. Она только попадёт в список: восстановления ещё не будет."
+
+msgid "All backups"
+msgstr "Все копии"
+
+msgid "Backup of"
+msgstr "Копия от"
+
+#, python-format
+msgid "changes: %(num)d"
+msgstr "изменений: %(num)d"
+
+msgid "This part cannot be restored:"
+msgstr "Этот раздел восстановить нельзя:"
+
+msgid "Will come back"
+msgstr "Вернётся"
+
+msgid "Will change"
+msgstr "Изменится"
+
+msgid "Will be removed"
+msgstr "Удалится"
+
+msgid "Keys and passwords that differ:"
+msgstr "Отличаются ключи и пароли:"
+
+msgid "Restore"
+msgstr "Восстановить"
+
+msgid "The ticked parts will be replaced by those of the backup. Continue?"
+msgstr "Отмеченные разделы будут заменены тем, что в копии. Продолжить?"
+
+msgid "A backup of the present state is made first. Mail is received all the time."
+msgstr "Сначала делается копия текущего состояния. Почта принимается всё время."
+
+msgid "The backup is being restored."
+msgstr "Идёт восстановление."
+
+msgid "This takes up to a minute; the page goes on by itself."
+msgstr "Это займёт до минуты, страница обновится сама."
+
+msgid "If the certificate of the console changes, the browser may ask about it: then reload this page."
+msgstr "Если сменится сертификат консоли, браузер может предупредить о нём: тогда обновите страницу."
+
+msgid "Nothing was restored."
+msgstr "Ничего не восстановлено."
+
+msgid "The backup is restored."
+msgstr "Восстановлено."
+
+msgid "The services did not take the new configuration. Correct it, or restore the state before."
+msgstr "Службы не приняли новую конфигурацию. Исправьте её или верните прежнее состояние."
+
+msgid "The state before it is in the list too:"
+msgstr "Прежнее состояние тоже в списке:"

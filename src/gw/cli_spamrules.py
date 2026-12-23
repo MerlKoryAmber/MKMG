@@ -206,11 +206,12 @@ def _need_root() -> bool:
 
 
 def cmd_update(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
-    from gw.cli_ops import _setting_as_service_user as setting
+    from gw.backup_root import Service
     from gw.mail import sa_rules
 
     if not _need_root():
         return 2
+    setting = Service().setting
     store, rc = sa_rules.Store(), 0
     with lock():
         try:

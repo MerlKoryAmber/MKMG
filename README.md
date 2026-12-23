@@ -34,24 +34,15 @@ mkmg users add admin --role admin               # затем https://<хост>:
 ```bash
 mkmg doctor                      # права и владельцы ключей и секретов
 mkmg metrics                     # очередь и исходы в формате Prometheus (таймер пишет /var/lib/mkmg/metrics/mkmg.prom)
-mkmg backup run                  # root: база + /var/lib/mkmg + /etc/mkmg в backup.dir, проверка, чистка старых (таймер 03:30)
-mkmg backup check /var/backups/mkmg/mkmg-<дата>-<время>
+mkmg backup run                  # root: копия правил, настроек и ключей в backup.dir (по часам — таймер раз в час)
+mkmg backup restore <файл>       # root: показать, что изменит восстановление; --apply — восстановить
 mkmg net show                    # сеть и время сервера (ADR-0029); правка — в консоли: Configuration → Network/Time
 mkmg net revert                  # root: вернуть прежнюю сеть, пока новая ждёт «Оставить» (если консоль недоступна)
 mkmg report daily --show         # показать ежедневный отчёт администратору, не отправляя (ADR-0027)
 ```
 
-Бэкап содержит ключи (ключ шифрования карантина, DKIM, TLS) — держать на другом диске или шаре с доступом только root.
-
-**Восстановление** (вручную, необратимо для текущих данных — сначала свежий `mkmg backup run`):
-
-1. `mkmg backup check <папка>`; остановить приём и таймеры: `systemctl stop postfix mkmg-policy mkmg-web mkmg-console
-   mkmg-metrics.timer mkmg-backup.timer mkmg-quarantine.timer mkmg-report.timer`.
-2. База: `runuser -u postgres -- dropdb mkmg && runuser -u postgres -- createdb -O mkmg mkmg`,
-   затем `runuser -u mkmg -- pg_restore -d mkmg <папка>/db.dump`.
-3. Файлы: `tar -xzf <папка>/etc.tar.gz -C /etc` и `tar -xzf <папка>/data.tar.gz -C /var/lib`,
-   затем `restorecon -R /var/lib/mkmg`.
-4. `mkmg db upgrade && mkmg postfix apply && mkmg checks apply`, запустить службы; `verify.sh` — только в лаборатории.
+Копия и восстановление — в консоли: Configuration → Backup/Restore ([руководство](docs/guide/backup.md)). В копии
+правила, настройки, учётки и ключи; карантин и журнал хранит копия виртуальной машины.
 
 Проверки устойчивости (только лаборатория с `--test-sink`): `failtest.sh --rcpt <ящик>` — отказы AD, базы, диска
 карантина, ClamAV, DNS со сверкой числами; `loadtest.sh --rcpt <ящик> --rate 20 --seconds 60` — нагрузка.

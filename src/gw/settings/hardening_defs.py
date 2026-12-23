@@ -50,10 +50,27 @@ HARDENING_DEFS = [
         max=50,
     ),
     SettingDef(
+        key="backup.schedule",
+        label="Daily backup",
+        hint="Make a backup of the settings and rules every day.",
+        type=str,
+        default="on",
+        choices=("on", "off"),
+    ),
+    SettingDef(
+        key="backup.hour",
+        label="Hour of the daily backup",
+        hint="0 to 23, in the time zone for rules. A missed one is made as soon as the server runs again.",
+        type=int,
+        default=3,
+        min=0,
+        max=23,
+    ),
+    SettingDef(
         key="backup.dir",
         label="Backup folder",
-        hint="Where the daily backup (database, quarantine, keys) is written. Readable by root only. Better "
-        "on another disk or a mounted share.",
+        hint="Where backups are written. Readable by root only, they hold keys. Better on another disk or a "
+        "mounted share.",
         type=str,
         default="/var/backups/mkmg",
         validate=_abs_path,
@@ -61,7 +78,7 @@ HARDENING_DEFS = [
     SettingDef(
         key="backup.keep_days",
         label="Keep backups for",
-        hint="Older backups are deleted after a new one is written and checked.",
+        hint="Older backups, also those made by hand, are deleted after the next scheduled one.",
         type=int,
         default=14,
         unit="days",

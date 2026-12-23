@@ -116,6 +116,7 @@ table.grid tbody tr.selected td { background: var(--ir-accent-light); }
 .modal-card input:not([type=checkbox]):not([type=radio]), .modal-card select { max-width: none; }
 table.list-edit { margin-bottom: 8px; }
 table.list-edit td { border-bottom: 0; padding: 3px 0; }
+td.row-actions > .actions { margin: 0; flex-wrap: nowrap; justify-content: flex-end; }
 table.list-edit td.row-actions { width: 1%; padding-left: 8px; white-space: nowrap; }
 tr.row-link { cursor: pointer; }
 tr.row-link:hover td { background: var(--surface-2); }

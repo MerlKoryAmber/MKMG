@@ -218,10 +218,10 @@ class _Builder:
         lang, rows = self.lang, _host(self.lang)
         self.out.sections.append((tr("Server", lang), rows))
         ok_at, failed_at = read_backup(self.data_dir)
-        if ok_at is None or self.now - ok_at > BACKUP_AGE:
+        if self.s.get("backup.schedule") == "on" and (ok_at is None or self.now - ok_at > BACKUP_AGE):
             self.bad(tr("No successful backup for more than a day, the last one: %(time)s", lang)
                      % {"time": self.when(ok_at)})
-        elif failed_at and failed_at > ok_at:
+        elif failed_at and (ok_at is None or failed_at > ok_at):
             self.bad(tr("The last backup failed (%(time)s)", lang) % {"time": self.when(failed_at)})
         rows.append((tr("Last successful backup", lang), self.when(ok_at)))
         for path, used, free in self.disks((*DISKS, self.s.get("backup.dir"))):

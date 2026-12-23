@@ -59,10 +59,16 @@ KINDS = (
     "port-apply",
     "port-keep",
     "backup",
+    "backup-index",
+    "backup-show",
+    "backup-restore",
+    "backup-give",
+    "backup-take",
+    "backup-delete",
 )
-BACKUP_SECONDS = 3 * 3600  # a full quarantine takes its time; mkmg-root.service waits longer
 NET_KINDS = ("net-apply", "net-keep", "net-revert", "net-audit", "timezone", "port-apply", "port-keep")
 MAX_SIZE = 256 * 1024
+MAX_SHOW = 256 * 1024  # what a restore would change, read by the console only
 SELECTOR = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 REQ_ID = re.compile(r"^[0-9]{14}-[0-9a-f]{8}$")
 
@@ -136,6 +142,10 @@ def check(kind: str, args: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(zone, str) or len(zone) > 64 or not netconf.ZONE.fullmatch(zone):
             raise RequestError("timezone: a name such as Europe/Berlin")
         return {"zone": zone}
+    if kind.startswith("backup-"):
+        from gw import backup_root
+
+        return backup_root.check_args(kind, args)
     return {}
 
 
@@ -218,6 +228,7 @@ class SafeDir:
     def open(self, name: str, flags: int, mode: int = 0o600) -> int:
         if "/" in name or "\\" in name or name in ("", ".", ".."):
             raise RequestError("bad file name")
+        flags |= getattr(os, "O_BINARY", 0)  # Windows of a developer: no line ends of its own
         if self.fd is not None:
             return os.open(name, flags | NOFOLLOW, mode, dir_fd=self.fd)
         return os.open(self.path / name, flags | NOFOLLOW, mode)
@@ -281,7 +292,7 @@ def commands(kind: str, args: dict[str, Any], mkmg: str) -> list[list[str]]:
     ids = args.get("ids")
     if kind == "apply":
         return [[mkmg, "postfix", "apply"], [mkmg, "checks", "apply"]]
-    if kind == "backup":  # before an import from the other gateway (ADR-0034)
+    if kind == "backup":
         return [[mkmg, "backup", "run"]]
     if kind == "queue-flush":
         return [["/usr/sbin/postqueue", "-f"]]
@@ -345,13 +356,14 @@ def run_all(
                     for argv in commands(kind, args, mkmg):
                         stdin = "\n".join(args["ids"]) + "\n" if argv[-1] == "-" else None
                         proc = run(argv, input=stdin, capture_output=True, text=True,
-                                   timeout=BACKUP_SECONDS if kind == "backup" else 600, check=False)
+                                   timeout=600, check=False)
                         text += (proc.stdout or "") + (proc.stderr or "")
                         rc = proc.returncode
                         if rc != 0:
                             break
+                limit = MAX_SHOW if kind == "backup-show" else 4000
                 outcome = {"id": rid, "kind": kind, "actor": req.get("actor", ""), "rc": rc,
-                           "output": text[-4000:], "done_at": datetime.now(UTC).isoformat(), "state": "done"}
+                           "output": text[-limit:], "done_at": datetime.now(UTC).isoformat(), "state": "done"}
             except (RequestError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
                 outcome = {"id": rid, "kind": "?", "actor": "", "rc": 2, "output": str(exc)[:2000],
                            "done_at": datetime.now(UTC).isoformat(), "state": "rejected"}

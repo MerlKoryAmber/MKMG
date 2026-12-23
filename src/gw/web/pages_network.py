@@ -49,7 +49,8 @@ ROOT_REFUSALS = (
 
 def tabs(lang: str) -> list[tuple[str, str, str]]:
     return [("network", tr("Network/Time", lang), PATH),
-            ("options", tr("Options", lang), "/config?tab=options")]
+            ("options", tr("Options", lang), "/config?tab=options"),
+            ("backup", tr("Backup/Restore", lang), "/config/backup")]
 
 
 # --- the draft ---------------------------------------------------------------------------------------------

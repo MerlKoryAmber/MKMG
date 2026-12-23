@@ -217,7 +217,7 @@ def cmd_dkim_show(_cfg: config.BootstrapConfig, args: argparse.Namespace) -> int
 
 
 def cmd_root_run(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
-    from gw import cli_mail, cli_net, netapply
+    from gw import backup_root, cli_mail, cli_net, netapply
 
     if not cli_mail._is_root():
         print("error: run as root (service mkmg-root)", file=sys.stderr)
@@ -230,7 +230,9 @@ def cmd_root_run(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
 
     special = {"ad-secret": secret, "certificate": lambda a: install_certificate(cfg.data_dir, a["name"]),
                "dkim-keygen": lambda a: dkim_keygen(a["selector"], a["bits"]),
-               **cli_net.handlers(cfg.data_dir)}
+               **cli_net.handlers(cfg.data_dir),
+               **backup_root.handlers(
+                   lambda: backup_root.Backups(cfg.data_dir, ad_secret=cfg.ad_secret_file))}
     if (netapply.netconf.NET_DIR / netapply.UNAUDITED).exists():  # a return at boot, its line still owed
         with contextlib.suppress(Exception):
             cli_net.net().audit_boot()
