@@ -33,6 +33,7 @@ MHT = (b"MIME-Version: 1.0\nContent-Type: multipart/related; boundary=q\n\n--q\n
        b"Content-Type: application/x-mso\nContent-Transfer-Encoding: base64\n\n%s\n--q--\n")
 FODT = (b'<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
         b'xmlns:o="http://openoffice.org/2004/office">%s</office:document>')
+ODT = zipped({"mimetype": b"application/vnd.oasis.opendocument.text", "content.xml": b"<x/>"})
 PLAIN = compound(("WordDocument", b"x"))
 XLM_TYPE = b'<Override PartName="/xl/a.xml" ContentType="application/vnd.ms-excel.macrosheet+xml"/>'
 WORD_XML = b'<?xml version="1.0"?><w:wordDocument xmlns:w="w"%s><w:binData w:name="editdata.mso">%s</w:binData></w:wordDocument>'
@@ -71,6 +72,10 @@ FOUND = {
     "digits.mht": b"X-Foo1: a\n" + MHT % active(VBA),
     "long.mht": b"X-Foo: " + b"a" * 70000 + b"\n" + MHT % active(VBA),
     "prefix.xml": '<ж:wordDocument xmlns:ж="w" ж:macrosPresent="yes"/>'.encode(),
+    "a.sxw": zipped({"mimetype": b"application/vnd.sun.xml.writer", "Basic/Standard/M.xml": b"<x/>"}),
+    "manifest.odt": zipped({"Basic/Standard/M.xml": b"<x/>", "META-INF/manifest.xml":
+                            b'<m t="application/vnd.oasis.opendocument.text"/>'}),
+    "ole.fodt": FODT % (b"<office:binary-data>" + base64.b64encode(VBA) + b"</office:binary-data>"),
     "a.fodt": FODT % b'<o:module o:name="M">Sub Main</o:module>',
     "sheet.mso": base64.b64decode(active(VBA)),
     "escaped.xlsm": docx({"xl/a.xml": b"<x/>"}, XLM_TYPE.replace(b"macrosheet", b"macro&#115;heet")),
@@ -95,6 +100,8 @@ NONE = {
     "article.docx": docx({"word/document2.xml": b"<w:t xmlns:w='w'>" + ARTICLE + b"</w:t>"}),
     "article.xml": WORD_XML % (b"", ARTICLE),
     "a.fodt": FODT % b"<o:libraries/>",
+    "scripts.zip": zipped({"Scripts/a.js": b"1", "c.doc": compound(("Package", ODT))}),
+    "scripts.doc": compound(("P1", ODT), ("P2", zipped({"Scripts/a.js": b"1"}))),
     "a.xls": compound(("Workbook", workbook(0, 2))),
     "a.ppt": compound(("PowerPoint Document", slides(PLAIN))),
     "in-zip.zip": zipped({"a.docx": docx()}),
@@ -140,6 +147,7 @@ PARTIAL = {
     "cut.xml": ((WORD_XML % (b"", b""))[:-9], "not checked in full: format"),
     "odd.xml": (WORD_XML % (b"", active(VBA)[:80] + b"<x/>" + active(VBA)[80:]), "not checked in full: format"),
     "late.xml": (b"\n" + WORD_XML % (b' w:macrosPresent="yes"', b""), "not checked in full: format"),
+    "comment.xml": (b"\n<!-- <x> -->" + WORD_XML % (b' w:macrosPresent="yes"', b""), "not checked in full: format"),
     "ebcdic.xml": ("<?xml version='1.0'?><w:wordDocument xmlns:w='w' w:macrosPresent='yes'/>".encode("cp037"),
                    "not checked in full: format"),
     "whole.odt": (zipped({"mimetype": b"application/vnd.oasis.opendocument.text", "encrypted-package": b"x"}),

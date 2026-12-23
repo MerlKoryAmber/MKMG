@@ -35,7 +35,6 @@ ODF_MACRO = re.compile(r"^(Basic/[^/]+/(?!script-l[bc]\.xml$)[^/]+\.xml|Scripts/
 
 _MACRO_TYPE = re.compile(r"\s*application/vnd\.ms-(office\.vbaProject|excel\.(intl)?macrosheet)\b", re.I)
 _ROOT = re.compile(rb"<([^\s<>/:]{1,200}:)?(package|wordDocument|macrosheet|document)[\s/>]")
-_FIRST = re.compile(rb"<(?![?!])")  # the first element: not a declaration, not a comment
 _EBCDIC = "<?xml".encode("cp037")
 _XML = re.compile(rb"\s*<")
 _MIME = re.compile(rb"^(mime-version|content-(type|transfer-encoding|location))[ \t]*:", re.I | re.M)
@@ -240,6 +239,15 @@ def _compound(data: bytes, budget: Budget) -> tuple[str | None, list[bytes]]:
     return why, inner
 
 
+def _first(text: bytes) -> re.Match | None:
+    """Is the first element one of ours? Declarations and comments before it do not count."""
+    at = text.find(b"<")
+    while at >= 0 and text[at + 1:at + 2] in (b"?", b"!"):
+        after = text.find(b"-->", at) if text.startswith(b"<!--", at) else at + 1
+        at = text.find(b"<", after) if after >= 0 else -1
+    return _ROOT.match(text, at) if at >= 0 else None
+
+
 class _Other(Exception):
     """XML that is no document of ours."""
 
@@ -272,7 +280,7 @@ def _xml(name: str, data: bytes, budget: Budget) -> tuple[bool, str | None, list
             if (key == "contenttype" and _MACRO_TYPE.match(value)) or (
                     key == "macrospresent" and value.strip().lower() in ("yes", "true", "on", "1")):
                 raise Found
-        coded = [] if tag.lower() in ("bindata", "binarydata") else None
+        coded = [] if tag.lower() in ("bindata", "binarydata", "binary-data") else None
 
     def chars(text: str) -> None:
         if coded is not None:
@@ -297,8 +305,7 @@ def _xml(name: str, data: bytes, budget: Budget) -> tuple[bool, str | None, list
     except _Other:
         return False, None, []
     except expat.ExpatError:
-        first = _FIRST.search(plain := _plain(data))
-        m = first and _ROOT.match(plain, first.start())
+        m = _first(plain := _plain(data))
         ours = root or types or (m and (m[2] != b"document" or b"opendocument" in plain))
         return (True, "format", inner) if ours else (False, None, [])
     except Unseen as exc:

@@ -58,6 +58,7 @@ NAMES = re.compile(r"\.(zipx?|7z|rar|r\d\d|ace|arj|cab|t?gz|t?bz2?|t?xz|zst|lz|l
                    r"|vhdx?|wim|cpio|xar|z\d\d|(zip|7z|rar|tar|gz)\.\d{3})$", re.I)
 OFFICE = re.compile(r"\.(do[ct][xm]|xl[st][xmb]|xlam|pp[tsa][xm]|od[tspgf]|ot[tsp]|vs[dst][xm]|xps|oxps)$",
                     re.I)
+ODF = (b"application/vnd.oasis.opendocument", b"application/vnd.sun.xml.")  # the second: OpenOffice 1
 PACKED_NAME = re.compile(r"\.(gz|bz2?|xz|lzma|zst|lz4|lz|z)$", re.I)
 TAR_NAME = re.compile(r"\.(tgz|tbz2?|txz)$", re.I)
 # what a document consists of; with anything else inside it is shown and checked like any other archive
@@ -273,16 +274,17 @@ class Reader:
         """Macros in a document that is not a zip, and in what is embedded in it."""
         document, why, inner = office.scan(name, data, self._tick)
         self.office = self.office or document
-        if name == "mimetype" and data.startswith(b"application/vnd.oasis.opendocument"):
-            self._part(path.removesuffix("mimetype/"), "odf")
+        for part, known in (("mimetype", data.startswith(ODF)), ("META-INF/manifest.xml", ODF[0] in data)):
+            if known and path.endswith(part + "/"):
+                self._part(path.removesuffix(part + "/"), "odf")
         if name.rpartition("/")[2].lower() == "manifest.xml" and b"encryption-data" in data:
             why = "encrypted"  # ODF: the parts are encrypted one by one, the zip knows nothing of it
-        for blob in inner:
+        for n, blob in enumerate(inner):
             self.bytes_left -= len(blob)
             if depth >= self.max_depth or self.bytes_left < 0:
                 why = why or ("size" if self.bytes_left < 0 else "depth")
                 break
-            self.open("", blob, depth + 1, out, "")
+            self.open("", blob, depth + 1, out, f"{path}\0{n}/")  # a path of its own: no name has a zero
         out["partial"] = out["partial"] or why
 
     def _part(self, path: str, what: str) -> None:
