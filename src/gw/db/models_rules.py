@@ -20,6 +20,8 @@ class ObjectGroup(Base):
     name: Mapped[str] = mapped_column(String(128), unique=True)
     kind: Mapped[str] = mapped_column(String(8))  # who | what | when
     description: Mapped[str] = mapped_column(Text, default="")
+    # any | all | not_all | none: how many of the items must match (ADR-0034)
+    mode: Mapped[str] = mapped_column(String(8), default="any", server_default="any")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     updated_by: Mapped[str] = mapped_column(String(128), default="")
 

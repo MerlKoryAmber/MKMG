@@ -13,7 +13,7 @@ from gw.db.models import utcnow
 from gw.db.models_rules import ObjectGroup, ObjectItem, Rule, RuleVersion
 from gw.i18n import N_
 from gw.rules.engine import RuleError, prepare_group, prepare_rule
-from gw.rules.store import _audit, _group_dict, _norm_group, _norm_rule, _rule_dict
+from gw.rules.store import _audit, _group_dict, _norm_group, _norm_rule, _rule_dict, lock
 from gw.settings import SettingsService
 
 
@@ -24,10 +24,11 @@ def _prepared_groups(
     for g in session.scalars(select(ObjectGroup)):
         if g.name == drop:
             continue
-        out[g.name] = prepare_group(g.name, g.kind, [(i.type, i.value) for i in g.items], s.get)
+        out[g.name] = prepare_group(g.name, g.kind, [(i.type, i.value) for i in g.items], s.get, g.mode)
     if replace is not None:
         out[replace["name"]] = prepare_group(
-            replace["name"], replace["kind"], [(i["type"], i["value"]) for i in replace["items"]], s.get
+            replace["name"], replace["kind"], [(i["type"], i["value"]) for i in replace["items"]], s.get,
+            replace.get("mode", "any")
         )
     return out
 
@@ -62,6 +63,7 @@ def check(session: Session, data: dict[str, Any], rule_id: int | None) -> dict[s
 
 def save_rule(session: Session, data: dict[str, Any], actor: str, rule_id: int | None = None) -> Rule:
     """Create (``rule_id`` None) or change a rule; renaming is allowed, names stay unique."""
+    lock(session)
     r = check(session, data, rule_id)
     if rule_id is None:
         row, old = Rule(name=r["name"], version=0), None
@@ -87,9 +89,10 @@ def ordered(session: Session) -> list[Rule]:
     return sorted(session.scalars(select(Rule)), key=lambda r: (-r.priority, r.name))
 
 
-def reorder(session: Session, ids: list[int], actor: str, audit: bool = True) -> None:
+def reorder(session: Session, ids: list[int], actor: str, audit: bool = True, commit: bool = True) -> None:
     """The console's order (drag and drop) becomes the priorities: 100, 90, 80… (closer with many rules).
     The rule bodies and versions do not change; one audit line keeps the order before and after."""
+    lock(session)
     rows = ordered(session)
     if sorted(ids) != sorted(r.id for r in rows) or len(set(ids)) != len(ids):
         raise RuleError("the rule list changed meanwhile: open it again")
@@ -103,10 +106,12 @@ def reorder(session: Session, ids: list[int], actor: str, audit: bool = True) ->
     after = [by_id[i].name for i in ids]
     if audit and after != before:
         _audit(session, actor, "rule.order", N_("Order of rules"), {"order": before}, {"order": after})
-    session.commit()
+    if commit:
+        session.commit()
 
 
 def delete_rule(session: Session, rule_id: int, actor: str) -> None:
+    lock(session)
     row = session.get(Rule, rule_id)
     if row is None:
         raise RuleError("no such rule")
@@ -129,6 +134,7 @@ def save_group(
 ) -> ObjectGroup:
     """Create or change a group. A rename is carried into every rule that uses the group (new versions)."""
     g = _norm_group(data)
+    lock(session)  # the same order of locks everywhere: no deadlock with an import
     s = SettingsService(session)
     row = session.get(ObjectGroup, group_id) if group_id is not None else None
     if group_id is not None and row is None:
@@ -156,7 +162,7 @@ def save_group(
         session.add(row)
     elif old == g:
         return row
-    row.name, row.description = g["name"], g["description"]
+    row.name, row.description, row.mode = g["name"], g["description"], g.get("mode", "any")
     row.updated_by, row.updated_at = actor, utcnow()
     if row.id is not None:
         session.execute(delete(ObjectItem).where(ObjectItem.group_id == row.id))
@@ -173,6 +179,7 @@ def save_group(
 
 
 def delete_group(session: Session, group_id: int, actor: str) -> None:
+    lock(session)
     row = session.get(ObjectGroup, group_id)
     if row is None:
         raise RuleError("no such group")
@@ -193,7 +200,8 @@ FIELDS = ("from", "to", "what", "when", "actions")
 def _data(row: Rule) -> dict[str, Any]:
     return {"name": row.name, "direction": row.direction, "priority": row.priority,
             "enabled": bool(row.enabled),
-            **{f: list((row.body or {}).get(f) or []) for f in FIELDS}}
+            **{f: list((row.body or {}).get(f) or []) for f in FIELDS},
+            **({"modes": dict(row.body["modes"])} if (row.body or {}).get("modes") else {})}
 
 
 def create_rule(session: Session, name: str, direction: str, actor: str) -> Rule:
@@ -206,12 +214,16 @@ def create_rule(session: Session, name: str, direction: str, actor: str) -> Rule
 
 
 def draft(row: Rule, name: str, direction: str, enabled: bool,
-          blocks: dict[str, list[str]]) -> dict[str, Any]:
+          blocks: dict[str, list[str]], modes: dict[str, str] | None = None) -> dict[str, Any]:
     """The rule as the page wants it. An action that is not a name (an old import) cannot be shown as an
     object, so it is kept."""
     old = _data(row)
     out = {**old, "name": name.strip(), "direction": direction, "enabled": enabled,
            **{f: list(dict.fromkeys(blocks.get(f) or [])) for f in FIELDS}}
+    out.pop("modes", None)
+    kept = {f: m for f, m in (modes or {}).items() if m != "any" and out.get(f)}
+    if kept:
+        out["modes"] = kept
     names = [a for a in old["actions"] if isinstance(a, str)]
     out["actions"] = (old["actions"] if out["actions"] == names  # not touched: the order stays too
                       else [a for a in old["actions"] if not isinstance(a, str)] + out["actions"])
@@ -233,6 +245,7 @@ def widening(row: Rule, new: dict[str, Any]) -> list[str]:
 def save_draft(session: Session, rule_id: int, version: int, new: dict[str, Any], actor: str) -> Rule:
     """The whole rule in one step: one version, one audit line (owner 22.12.2026). ``version`` is the one the
     page was opened with: what somebody else saved meanwhile is never overwritten."""
+    lock(session)
     row = session.get(Rule, rule_id, with_for_update=True, populate_existing=True)
     if row is None:
         raise RuleError("no such rule")

@@ -39,6 +39,7 @@ TREE: tuple[Node, ...] = (
             Node("/config/virus", "Virus Detector", "view_config"),
             Node("/config/users", "User Management", "view_config"),
             Node("/config/certificates", "Certificates", "view_config"),
+            Node("/config/import", "Import from another gateway", "edit_config"),
         ),
     ),
     Node(

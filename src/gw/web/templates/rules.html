@@ -110,11 +110,14 @@
 {% for b in detail.blocks %}
 <div class="card rule-block{% if b.field == 'actions' %} wide{% endif %}" id="block-{{ b.field }}" data-block>
   <h2>{{ b.title }}</h2>
-  {% if b.field == "from" %}<p class="field-hint">{{ _("Senders: the envelope sender (MAIL FROM), not the From: header. Who objects; any of them matches. Empty: any sender.") }}</p>
+  {% if b.field == "from" %}<p class="field-hint">{{ _("Senders: the envelope sender (MAIL FROM), not the From: header. Who objects. Empty: any sender.") }}</p>
   {% elif b.field == "to" %}<p class="field-hint">{{ _("Recipients: the envelope recipient (RCPT TO). The decision is made for every recipient separately. Empty: any recipient.") }}</p>
-  {% elif b.field == "what" %}<p class="field-hint">{{ _("Content: spam score, virus, MIME, headers, attachments. What objects; any of them matches. Empty: any content.") }}</p>
+  {% elif b.field == "what" %}<p class="field-hint">{{ _("Content: spam score, virus, MIME, headers, attachments. What objects. Empty: any content.") }}</p>
   {% elif b.field == "when" %}<p class="field-hint">{{ _("Time of receipt. When objects. Empty: any time.") }}</p>
   {% else %}<p class="field-hint">{{ _("Changes to the message run first, then the final action. One final action per rule. Own actions are made in Action Objects.") }}</p>{% endif %}
+  {% if b.modes and editable %}<div class="field block-mode{% if not b.count %} hidden{% endif %}" data-mode><label for="mode-{{ b.field }}">{{ _("Match") }}</label><select id="mode-{{ b.field }}" name="mode_{{ b.field }}" title="{{ _('How many of the objects of this block must match.') }}">
+    {% for m, label in b.modes %}<option value="{{ m }}"{% if b.mode == m %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+  {% elif b.count and b.mode != "any" %}<p><strong>{{ b.modes|selectattr(0, "equalto", b.mode)|map(attribute=1)|first }}</strong></p>{% endif %}
   <table class="grid">
     <tbody>
     {% for row in b.rows if row.on or editable %}

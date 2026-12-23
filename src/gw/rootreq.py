@@ -58,7 +58,9 @@ KINDS = (
     "timezone",
     "port-apply",
     "port-keep",
+    "backup",
 )
+BACKUP_SECONDS = 3 * 3600  # a full quarantine takes its time; mkmg-root.service waits longer
 NET_KINDS = ("net-apply", "net-keep", "net-revert", "net-audit", "timezone", "port-apply", "port-keep")
 MAX_SIZE = 256 * 1024
 SELECTOR = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
@@ -279,6 +281,8 @@ def commands(kind: str, args: dict[str, Any], mkmg: str) -> list[list[str]]:
     ids = args.get("ids")
     if kind == "apply":
         return [[mkmg, "postfix", "apply"], [mkmg, "checks", "apply"]]
+    if kind == "backup":  # before an import from the other gateway (ADR-0034)
+        return [[mkmg, "backup", "run"]]
     if kind == "queue-flush":
         return [["/usr/sbin/postqueue", "-f"]]
     if kind in ("queue-delete", "queue-hold", "queue-release", "queue-requeue"):
@@ -340,8 +344,8 @@ def run_all(
                     rc, text = 0, ""
                     for argv in commands(kind, args, mkmg):
                         stdin = "\n".join(args["ids"]) + "\n" if argv[-1] == "-" else None
-                        proc = run(argv, input=stdin, capture_output=True, text=True, timeout=600,
-                                   check=False)
+                        proc = run(argv, input=stdin, capture_output=True, text=True,
+                                   timeout=BACKUP_SECONDS if kind == "backup" else 600, check=False)
                         text += (proc.stdout or "") + (proc.stderr or "")
                         rc = proc.returncode
                         if rc != 0:

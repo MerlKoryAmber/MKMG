@@ -6,7 +6,8 @@ After=postgresql.service
 Type=oneshot
 EnvironmentFile=/etc/mkmg/mkmg.env
 ExecStart=/opt/mkmg/current/venv/bin/mkmg root run-requests
-TimeoutStartSec=15min
+# a backup before an import from the other gateway may take hours with a full quarantine; every other command has 10 minutes
+TimeoutStartSec=4h
 # a killed update of the spam rules (ADR-0022): the rules before it come back at once
 ExecStopPost=-/opt/mkmg/current/venv/bin/mkmg spamrules recover
 TimeoutStopSec=10min

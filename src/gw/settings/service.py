@@ -82,7 +82,7 @@ class SettingsService:
         self.session.commit()
         return value
 
-    def set_many(self, raw: dict[str, Any], actor: str) -> dict[str, SettingError]:
+    def set_many(self, raw: dict[str, Any], actor: str, commit: bool = True) -> dict[str, SettingError]:
         """Change several settings at once (a console form): all are checked first, then all are written in
         one transaction. Returns {key: error}; nothing is written when there is any error."""
         errors: dict[str, SettingError] = {}
@@ -117,7 +117,8 @@ class SettingsService:
                 row.value, row.updated_by, row.updated_at = new, actor, utcnow()
             self.session.add(Audit(actor=actor, action="setting.set", object=key, old_value=old,
                                    new_value=new))
-        self.session.commit()
+        if commit:
+            self.session.commit()
         return {}
 
     def _check_order(self, key: str, value: Any) -> None:

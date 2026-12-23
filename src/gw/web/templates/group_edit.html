@@ -10,6 +10,10 @@
     <div class="field-hint">{{ _("Renaming carries the new name into every rule that uses the group.") }}</div></div>
   <div class="field"><label for="g-desc">{{ _("Description") }}</label>
     <input id="g-desc" type="text" name="description" value="{{ g.description }}"{% if not editable %} disabled{% endif %}></div>
+  <div class="field"><label for="g-mode">{{ _("Match") }}</label>
+    <select id="g-mode" name="mode"{% if not editable %} disabled{% endif %}>{% for m, label in modes %}<option value="{{ m }}"{% if g.mode == m %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <div class="field-hint">{{ _("How many of the objects below must match for the group to match. An empty group matches nothing, so with \"None must match\" it matches everything.") }}
+    {% if g.kind == "what" %}{{ _("Objects about attachments are compared with every attachment separately; the text of the message matches none of them. So \"None must match\" with a file name matches also mail without attachments, and Remove attachments then takes every attachment except the listed ones.") }}{% endif %}</div></div>
   {% if editable %}<button type="submit">{{ _("Save") }}</button>{% endif %}
   <p class="muted">{{ _("Used by rules:") }} {{ used|join(", ") or "—" }}</p>
 </form>

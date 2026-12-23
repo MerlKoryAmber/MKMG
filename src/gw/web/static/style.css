@@ -121,6 +121,9 @@ fieldset.settings-section legend + * { clear: both; }
 .field .err { color: var(--err); font-size: 12.5px; margin-top: 3px; }
 .check-row { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
 .choice-stack { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.table-wrap.picks-wrap { margin: 10px 0; }
+table.grid.picks th:first-child, table.grid.picks td:first-child { width: 36px; }
+table.grid.picks td:nth-child(2) { width: 26%; }
 input[type=text], input[type=password], input[type=number], input[type=search], input[type=datetime-local],
 input[type=time], select, textarea {
   font: inherit; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg);

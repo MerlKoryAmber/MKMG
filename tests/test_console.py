@@ -232,7 +232,8 @@ def test_any_is_a_choice_in_every_block(app, session):
         page = client.get(f"/rules?id={rid}").text
         out = {}
         for field in ("from", "to", "what", "when", "actions"):
-            block = page.split(f'id="block-{field}"')[1].split("</select>")[0]
+            block = page.split(f'id="block-{field}"')[1]
+            block = re.sub(r'(?s)<select id="mode-.*?</select>', "", block, count=1).split("</select>")[0]
             out[field] = re.findall(r'<option value="([^"]*)"( selected)?[^>]*>([^<]*)', block)[:2]
         return page, out
 

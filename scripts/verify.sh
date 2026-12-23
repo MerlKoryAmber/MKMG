@@ -166,7 +166,7 @@ cleanup() {
     problems+=("postgresql does not answer: start it, then: mkmg settings set ad.servers '$ORIG_AD_SERVERS'")
   fi
   grep -rl -- "$NONCE" "$SINK" 2>/dev/null | xargs -r rm -f
-  rm -f /etc/mkmg/dkim/claude-verify.key "$RULES_BAK.s6" "$RULES_BAK.ra" "$RULES_BAK.eml" /var/lib/mkmg/model/claude-verify.json
+  rm -f /etc/mkmg/dkim/claude-verify.key "$RULES_BAK.s6" "$RULES_BAK.ra" "$RULES_BAK.eml" "$RULES_BAK.tgz" "$RULES_BAK.cjg" /var/lib/mkmg/model/claude-verify.json
   [[ ${#problems[@]} -eq 0 ]] && rm -f "$RULES_BAK"
   if [[ -e /etc/mkmg/net/pending.json ]] && grep -q claude-verify /etc/mkmg/net/pending.json; then  # stopped half-way
     $MKMG net settle --id "$(python3 -I -c 'import json; print(json.load(open("/etc/mkmg/net/pending.json"))["id"])')" >/dev/null 2>&1 \
@@ -201,6 +201,7 @@ delete from labels where gw_id in (select gw_id from recipients where address li
 delete from messages where (gw_id in (select gw_id from recipients where address like :'nonce')
                         or env_from like :'nonce') and gw_id not in (select gw_id from quarantine_items);
 delete from ad_unknown where address like :'nonce';
+delete from user_lists where owner like :'nonce';
 delete from rejects where sender like :'nonce' or recipient like :'nonce';
 delete from rule_versions where rule_id in (select id from rules where name like :'nonce');
 delete from rules where name like :'nonce';
@@ -921,6 +922,62 @@ for m in ham spam clear; do
 done
 [[ "$marks" == "ham: ham console; spam: spam console; clear: none; " ]] && ok "marks become labels ($marks)" || bad "marks: $marks"
 rm -f "$CJM"
+
+echo "== ADR-0034: import of a the other gateway backup through the console; \"none of\" in a group"
+PG="$NONCE-import"; CJG="$RULES_BAK.cjg"; PGF="$RULES_BAK.tgz"
+/opt/mkmg/current/venv/bin/python -I - "$PGF" "$PG" <<'PY'
+import io, sys, tarfile
+path, tag = sys.argv[1:3]
+x = lambda s: "\\\\x" + s.encode().hex()
+def table(name, cols, *rows):
+    return f"COPY {name} ({cols}) FROM stdin;\n" + "".join("\t".join(map(str, r)) + "\n" for r in rows) + "\\.\n"
+db = (table("objectgroup", "id, name, info, class", (1, f"{tag}-who", "", "who"), (2, f"{tag}-mark", "", "action"))
+      + table("object", "id, objecttype, objectgroup_id, value", (1, 1001, 1, x(f"{tag}-not@example.org")),
+              (2, 1001, 1, x(f"{tag}-nor@example.org")), (3, 4003, 2, x("X-Claude-Import:yes")))
+      + table("objectgroup_attributes", "objectgroup_id, name, value", (1, "invert", x("1")))
+      + table("rule", "id, name, priority, active, direction", (1, f"{tag}-rule", 90, 1, 0))
+      + table("rulegroup", "objectgroup_id, rule_id, grouptype", (1, 1, 0), (2, 1, 4))
+      + table("userprefs", "pmail, name, data, mtime", (f"{tag}-user@example.org", "WL", "friend@example.org", 1)))
+def tar(files, mode):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode=mode) as t:
+        for name, data in files.items():
+            i = tarfile.TarInfo(name); i.size = len(data); t.addfile(i, io.BytesIO(data))
+    return buf.getvalue()
+conf = "section: mail\n\trelay 10.0.0.5\n\nsection: spamquar\n\tlifetime 77\n"
+open(path, "wb").write(tar({"./config_backup.tar": tar({"etc/pmg/pmg.conf": conf.encode()}, "w"), "./Proxmox_ruledb.sql": db.encode(),
+                            "./version.txt": b"product: pmg-api\nversion: 8.2.0/claude\n"}, "w:gz"))
+PY
+PGB=$($MKMG rules export); PGQ=$(setting quarantine.retention_days); PGH=$(setting mail.inbound_next_hop)
+c_login "$CJG" claude-verify-admin "$CPW" >/dev/null; PGT=$(csrf_of "$CJG" /config/import); PGU="$CB/config/import"
+loc=$(curl -sk -b "$CJG" -o /dev/null -w '%{redirect_url}' --form-string "csrf=$PGT" -F "file=@$PGF;type=application/gzip" "$PGU"); job=${loc##*job=}
+page=$(curl -sk -b "$CJG" "$PGU?job=$job")
+[[ "$job" =~ ^[0-9a-f]{32}$ ]] && grep -q "$PG-rule" <<<"$page" && grep -q 'set:mail.inbound_next_hop' <<<"$page" && [[ "$($MKMG rules export)" == "$PGB" ]] \
+  && ok "the other gateway backup read, the page shows it, nothing changed" || bad "the other gateway import: upload '$loc'"
+curl -sk -b "$CJG" -o /dev/null -d "csrf=$PGT" -d "job=$job" -d mode=add -d go=1 -d 'section[]=rules' -d 'section[]=lists' -d 'row[]=rule:1' -d 'row[]=list:welcome' \
+  -d 'row[]=set:quarantine.retention_days' "$PGU/choose"
+for _ in $(seq 1 120); do st=$(curl -sk -b "$CJG" "$PGU/state?job=$job"); [[ "$st" == *wait* ]] || break; sleep 1; done
+curl -sk -b "$CJG" -o /dev/null -d "csrf=$PGT" -d "job=$job" "$PGU/run"
+PGN=$(sqlv "select count(*) from user_lists where owner like :'nonce';")
+[[ "$st" == *ready* && "$PGN" == 1 && "$(setting quarantine.retention_days)" == "$PGQ" && "$(setting mail.inbound_next_hop)" == "$PGH" ]] \
+  && $MKMG rules export | /opt/mkmg/current/venv/bin/python -I -c 'import sys, yaml
+r = [r for r in yaml.safe_load(sys.stdin)["rules"] if r["name"] == sys.argv[1]]
+sys.exit(not (len(r) == 1 and r[0]["enabled"] is False))' "$PG-rule" \
+  && ok "imported after our own backup: the rule is off, 1 list entry; sections without a tick are untouched" || bad "the other gateway import: state $st, list $PGN"
+PGD=$(grep -l '"kind": "backup"' /var/lib/mkmg/requests-done/*.json 2>/dev/null | tail -1); PGD=$(sed -n 's/.*backup OK: \([^ ]*\).*/\1/p' "${PGD:-/dev/null}")
+[[ -n "$PGD" && -s "$PGD/db.dump" ]] && $MKMG backup check "$PGD" >/dev/null && ok "the backup before the import is good: $PGD" || bad "backup before the import: '$PGD'"
+$MKMG rules export | /opt/mkmg/current/venv/bin/python -I -c 'import sys, yaml
+d = yaml.safe_load(sys.stdin)
+for r in d["rules"]:
+    if r["name"] == sys.argv[1]: r["enabled"], r["priority"] = True, 100
+yaml.safe_dump(d, sys.stdout, allow_unicode=True, sort_keys=False)' "$PG-rule" > "$RULES_BAK.ra"
+$MKMG rules import "$RULES_BAK.ra" --apply --actor claude-verify >/dev/null || bad "the other gateway import: rule on"
+r1=$(smtp "$PORT_IN" "$PG-not@example.org" "$RCPT" "$PG-s-not"); r2=$(smtp "$PORT_IN" "$PG-yes@example.org" "$RCPT" "$PG-s-yes")
+f1=$(sink_file "$PG-s-not"); f2=$(sink_file "$PG-s-yes")
+[[ "$r1 $r2" == "250 250 250 250" && -n "$f1" && -n "$f2" ]] && ! grep -qi '^X-Claude-Import:' "$f1" && grep -qi '^X-Claude-Import: yes' "$f2" \
+  && ok "\"none of\": the rule acts on every sender but those in the group" || bad "none of: $r1 / $r2, '$f1' '$f2'"
+$MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null; [[ "$($MKMG rules export)" == "$PGB" ]] && ok "rules restored after the the other gateway import" || bad "rules restore after the the other gateway import"
+rm -f "$CJG" "$PGF"
 
 echo "== ADR-0022: KAM rules in a second SpamAssassin: shadow, own score, influence, failure, updates"
 KM="$NONCE-km"

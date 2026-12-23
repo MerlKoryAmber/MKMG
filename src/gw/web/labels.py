@@ -17,7 +17,8 @@ LONG_LIST = 5  # an audit line of a longer list names only what was added and re
 AUDIT_KEYS = {"name": N_("Name"), "direction": N_("Direction"), "priority": N_("Priority"),
               "enabled": N_("Rule is on"), "from": N_("From"), "to": N_("To"), "what": N_("What"),
               "when": N_("When"), "actions": N_("Action"), "description": N_("Description"),
-              "items": N_("Objects"), "kind": N_("Kind")}
+              "items": N_("Objects"), "kind": N_("Kind"), "mode": N_("Match"),
+              "modes": N_("Match in the blocks")}
 
 
 def audit_action(code: str, lang: str) -> str:
@@ -30,6 +31,7 @@ def audit_action(code: str, lang: str) -> str:
         "group.set": tr("Object group saved", lang),
         "group.delete": tr("Object group deleted", lang),
         "setting.set": tr("Setting changed", lang),
+        "import.run": tr("Import from another gateway", lang),
         "user.add": tr("Console account added", lang),
         "user.set": tr("Console account changed", lang),
         "user.delete": tr("Console account deleted", lang),
@@ -108,6 +110,7 @@ def task(kind: str, lang: str) -> str:
         "queue-release": tr("Release held messages", lang),
         "queue-requeue": tr("Requeue messages", lang),
         "restart": tr("Restart a service", lang),
+        "backup": tr("Make a backup", lang),
         "ad-secret": tr("Change the AD password", lang),
         "ad-sync": tr("Download the mailbox list from AD", lang),
         "certificate": tr("Install a certificate", lang),
@@ -391,6 +394,7 @@ def _fields(raw: str | None) -> dict:
 
 def _named(fields: dict, lang: str) -> list[str]:
     from gw.rules.actions import BUILTIN
+    from gw.web.pages_objects import MODE_LABELS
 
     out = []
     for k, v in fields.items():
@@ -399,6 +403,11 @@ def _named(fields: dict, lang: str) -> list[str]:
         elif k == "direction":
             shown = {"in": tr("Inbound", lang), "out": tr("Outbound", lang),
                      "both": tr("Both directions", lang)}.get(str(v), _plain(v))
+        elif k == "mode":
+            shown = tr(MODE_LABELS.get(str(v), str(v)), lang)
+        elif k == "modes" and isinstance(v, dict):
+            shown = "; ".join(f"{tr(AUDIT_KEYS.get(f, f), lang)}: {tr(MODE_LABELS.get(m, str(m)), lang)}"
+                              for f, m in v.items())
         elif k == "actions" and isinstance(v, list):
             shown = _plain([tr(BUILTIN[x][1], lang) if isinstance(x, str) and x in BUILTIN else x for x in v])
         else:
