@@ -53,7 +53,7 @@ def image(data: bytes) -> tuple[dict, bytes]:
         im.draft("RGB", (SIDE, SIDE))
         if im.mode.startswith(("I", "F")):  # 16 bits of grey
             im = im.convert("I").point(lambda v: v * (1 / 256)).convert("L")
-        elif im.mode not in ("RGB", "L", "RGBA"):  # black and white, or a palette: cannot be made smaller smoothly
+        elif im.mode not in ("RGB", "L", "RGBA"):  # a palette cannot be made smaller smoothly
             im = im.convert("L" if im.mode == "1" else "RGBA")
         im.thumbnail((SIDE, SIDE))
         im = ImageOps.exif_transpose(im).convert("RGBA")
