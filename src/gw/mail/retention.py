@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import ColumnElement, and_, delete, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
-from gw.db.models import Message, Recipient, utcnow
+from gw.db.models import Audit, Message, Recipient, utcnow
 from gw.db.models_rules import ActionLog, QuarantineItem
 from gw.settings import SettingsService
 
@@ -79,4 +79,9 @@ def purge(session: Session, now: datetime | None = None) -> dict[str, int]:
             done[key] += n
             if not n:
                 break
+    # sign-ins live as long as actions; other lines of the audit log stay
+    session.execute(delete(Audit).where(Audit.action.like("login.%"),
+                                        Audit.at < now - timedelta(days=effective_days(session, ACTIONS)))
+                    .execution_options(synchronize_session=False))
+    session.commit()
     return done

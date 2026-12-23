@@ -19,6 +19,17 @@
   </tbody>
 </table>
 </div>
+<h2 class="spaced">{{ _("Sign-ins") }}</h2>
+<div class="table-wrap">
+<table class="grid">
+  <thead><tr><th>{{ _("When") }}</th><th>{{ _("Account") }}</th><th>{{ _("Action") }}</th><th>{{ _("From where") }}</th></tr></thead>
+  <tbody>
+  {% for a in logins %}
+  <tr><td>{{ when(a.at, True) }}</td><td>{{ a.object or "—" }}</td><td>{{ audit_label(a.action) }}</td><td>{{ audit_pair(a.action, None, a.new_value)[1][0] or "—" }}</td></tr>
+  {% else %}<tr><td colspan="4" class="muted">—</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
 <h2 class="spaced">{{ _("Actions on messages (release, delete)") }}</h2>
 <div class="table-wrap">
 <table class="grid">

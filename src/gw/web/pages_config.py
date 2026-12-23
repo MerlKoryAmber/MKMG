@@ -198,6 +198,13 @@ CHOICE_LABELS = {
     "always": "Always",
     "error": "Only when it failed",
     "never": "Never",
+    "udp": "UDP",
+    "tcp": "TCP",
+    "tls": "TLS (encrypted)",
+    "json": "JSON",
+    "cef": "CEF",
+    "newline": "A line break",
+    "length": "Their length in front (octet counting)",
 }
 PATHS = {
     "system": "/config",
@@ -305,6 +312,7 @@ def field_view(
         "value": value,
         "choices": [(c, tr(CHOICE_LABELS.get(c, c), lang)) for c in d.choices],
         "number": d.type in (int, float),
+        "multiline": d.multiline,
         "step": "1" if d.type is int else "0.1",
         "min": d.min,
         "max": d.max,

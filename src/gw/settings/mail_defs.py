@@ -176,8 +176,8 @@ MAIL_DEFS = [
     SettingDef(
         key="tracking.action_days",
         label="Keep actions on messages for",
-        hint="Who released or deleted a quarantined message and when (Audit Log, lower table). What the spam "
-             "model learned from these actions stays.",
+        hint="Who released or deleted a quarantined message and when, and sign-ins (Audit Log). What the "
+             "spam model learned from these actions stays.",
         type=int, default=365, unit="days", min=7, max=3650,
     ),
     # --- SMTP session options Mail Proxy → Options (pmg.conf, section mail) ---------------

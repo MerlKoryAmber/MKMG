@@ -15,7 +15,7 @@ from gw.i18n import LANGUAGES, tr
 from gw.mail import ad
 from gw.settings import SettingsService
 from gw.web import auth, nav
-from gw.web.core import COOKIE, back, form, need, principal, render, web
+from gw.web.core import COOKIE, actor, back, client_ip, form, need, principal, render, web
 
 
 class _Throttle:
@@ -107,7 +107,7 @@ async def login(request: Request):
     lang = str(data.get("lang", "en"))
     lang = lang if lang in LANGUAGES else "en"
     with web(request).factory() as session:
-        user = auth.login_console(session, name, password)
+        user = auth.login_console(session, name, password, client_ip=client_ip(request))
         if isinstance(user, str):
             # one text for a wrong password and a lock: the answer does not confirm that an account exists
             text = tr("Wrong user name or password, or the account is locked for a while after "
@@ -176,6 +176,7 @@ async def logout(request: Request):
     if p is not None:
         await form(request, p)
         with web(request).factory() as session:
+            auth.note_login(session, "login.out", p.name, client_ip(request), actor=actor(p))
             auth.end_session(session, request.cookies.get(COOKIE))
     resp = RedirectResponse("/login?out=1" if web(request).extra.get("dev_passwordless") else "/login",
                             status_code=303)
@@ -267,11 +268,15 @@ async def portal_login(request: Request):
             ok = ok and owner is not None and bool(owner.upn)
             PORTAL_THROTTLE.record(key, ok, s.get("web.login_max_failures"), s.get("web.lockout_minutes"))
         if not ok:
+            auth.note_login(session, "login.portal.failed", (owner.upn or owner.sam) if owner else None,
+                            client_ip(request))
+            session.commit()
             request.state.principal = None
             return portal_login_view(
                 request, lang, 401, name=name,
                 error=tr("Wrong user name or password, or the account is locked for a while after "
                          "failed attempts.", lang))
+        auth.note_login(session, "login.portal", owner.upn, client_ip(request))
         token = auth.new_session(session, "portal", owner.upn, "user", lang, owner_dn=owner.dn)
     resp = RedirectResponse("/portal", status_code=303)
     _set_cookie(resp, request, token, lang)
@@ -283,6 +288,7 @@ async def portal_logout(request: Request):
     p = need(request, "portal")
     await form(request, p)
     with web(request).factory() as session:
+        auth.note_login(session, "login.portal.out", p.name, client_ip(request), actor=actor(p))
         auth.end_session(session, request.cookies.get(COOKIE))
     resp = back("/portal/login")
     resp.delete_cookie(COOKIE, path="/")

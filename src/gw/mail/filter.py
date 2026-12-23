@@ -26,6 +26,7 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from gw import events
 from gw.db.engine import storable
 from gw.db.models import Message, Recipient, utcnow
 from gw.gwid import new_gw_id
@@ -129,6 +130,8 @@ def set_outcome(session: Session, gw_id: str, outcome: str) -> None:
         for r in msg.recipients:
             if r.status not in dispatch.DONE:
                 r.status = outcome
+        if outcome != "deferred":
+            events.message_done(session, gw_id)  # its failure stays inside
         session.commit()
 
 

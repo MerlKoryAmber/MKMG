@@ -48,6 +48,7 @@ LOG_UNITS = (
     "mkmg-spamrules",
     "mkmg-backup",
     "mkmg-report",
+    "mkmg-syslog",
 )
 _SAFE_TEXT = re.compile(r"^[A-Za-z0-9@._+\-]{1,320}$")
 

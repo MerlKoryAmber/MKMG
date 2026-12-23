@@ -41,6 +41,8 @@ FLASH = {
     "not_marked": "Not marked: the message has a virus or its check results are gone.",
     "password": "Password changed.",
     "revoked": "All links from the letters are revoked.",
+    "event_sent": "The server took the test event.",
+    "event_sent_udp": "The test event is sent. UDP gives no answer: look for it on the server.",
     "report": "The report is handed over to the mail service.",
 }
 
@@ -75,6 +77,10 @@ class Web:
 
 def web(request: Request) -> Web:
     return request.app.state.web
+
+
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else ""
 
 
 # every file whose link carries ?v=: the browser keeps those for a year (app.py)

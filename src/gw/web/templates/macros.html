@@ -24,6 +24,8 @@
       {% if f.min is not none %}min="{{ f.min }}"{% endif %} {% if f.max is not none %}max="{{ f.max }}"{% endif %}
       {% if not editable %}disabled{% endif %}>
     {% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}
+  {% elif f.multiline %}
+    <textarea id="s-{{ f.key }}" name="{{ f.key }}" rows="10" class="mono" spellcheck="false"{% if not editable %} disabled{% endif %}>{{ f.value }}</textarea>
   {% else %}
     <input id="s-{{ f.key }}" type="text" name="{{ f.key }}" value="{{ f.value }}"{% if not editable %} disabled{% endif %}>
   {% endif %}

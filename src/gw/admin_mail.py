@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from gw import __version__
+from gw import __version__, syslog_out
 from gw.db.engine import storable
 from gw.db.models import utcnow
 from gw.db.models_rejects import Reject
@@ -132,6 +132,7 @@ class _Builder:
     def build(self) -> Report:
         lang = self.lang
         parts = ((tr("Services", lang), self.services), (tr("Postfix queue", lang), self.queue),
+                 (tr("Log forwarding", lang), self.events),
                  (tr("Rule updates", lang), self.updates), (tr("Mailbox list", lang), self.mailboxes),
                  (tr("Mail of the day", lang), self.mail), (tr("Quarantine", lang), self.quarantine),
                  (tr("Server", lang), self.server))
@@ -173,6 +174,18 @@ class _Builder:
         self.out.sections.append((tr("Postfix queue", self.lang), [
             (tr("Messages", self.lang), "—" if error else str(len(queued))),
             (tr("Deferred messages", self.lang), "—" if error else str(deferred))]))
+
+    def events(self) -> None:
+        if self.s.get("syslog.enabled") != "on":
+            return
+        st = syslog_out.read_state(self.data_dir)
+        if since := st.get("failing_since"):
+            self.bad(tr("The syslog server has not taken events since %(time)s: %(error)s", self.lang)
+                     % {"time": self.when(datetime.fromisoformat(since)),
+                        "error": str(st.get("error"))[:300]})
+        if st.get("lost"):
+            self.bad(tr("Events dropped before the syslog server took them: %(num)d", self.lang)
+                     % {"num": int(st["lost"])})
 
     def updates(self) -> None:
         names = {"stock": tr("SpamAssassin rules", self.lang), "kam": tr("KAM rules", self.lang)}

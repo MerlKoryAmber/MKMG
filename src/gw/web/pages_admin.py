@@ -392,12 +392,14 @@ def audit(request: Request, who: str = "", what: str = "", limit: int = 300):
     limit = min(max(limit, 10), 5000)
     with web(request).factory() as session:
         q = select(Audit)
+        signs = Audit.action.like("login.%")
         if who.strip():
             q = q.where(func.lower(Audit.actor).contains(who.strip().lower()))
         if what.strip():
             text = what.strip().lower()
             q = q.where(or_(func.lower(Audit.action).contains(text), func.lower(Audit.object).contains(text)))
-        rows = list(session.scalars(q.order_by(Audit.id.desc()).limit(limit)))
+        rows = list(session.scalars(q.where(~signs).order_by(Audit.id.desc()).limit(limit)))
+        logins = list(session.scalars(q.where(signs).order_by(Audit.id.desc()).limit(limit)))
         acts = list(session.scalars(select(ActionLog).order_by(ActionLog.id.desc()).limit(100)))
         ids = {a.gw_id for a in acts if a.gw_id}
         known = set(session.scalars(select(Message.gw_id).where(Message.gw_id.in_(ids))))
@@ -407,6 +409,7 @@ def audit(request: Request, who: str = "", what: str = "", limit: int = 300):
         p,
         tr("Audit Log", p.language),
         rows=rows,
+        logins=logins,
         acts=acts,
         known=known,
         q={"who": who, "what": what, "limit": limit},

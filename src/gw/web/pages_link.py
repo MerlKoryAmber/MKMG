@@ -21,7 +21,7 @@ from gw.mail import ad
 from gw.quarantine import links, report
 from gw.settings import SettingsService
 from gw.web import auth
-from gw.web.core import principal, render, web
+from gw.web.core import client_ip, principal, render, web
 from gw.web.pages_session import _set_cookie, portal_login_view
 
 log = logging.getLogger("mkmg.links")
@@ -110,6 +110,7 @@ def open_mailbox(request: Request, token: str, replace: str = Form("")):
     if (console and replace != "1") or request.headers.get("sec-fetch-site", "none") not in OWN_PAGE:
         return _ask(request, token, address, lang, auto=False, console=console)
     with web(request).factory() as session:
+        auth.note_login(session, "login.link", address.lower(), client_ip(request))
         cookie = auth.new_session(session, "portal", address.lower(), "user", lang)
     resp = RedirectResponse("/portal", status_code=303)
     _set_cookie(resp, request, cookie, lang)

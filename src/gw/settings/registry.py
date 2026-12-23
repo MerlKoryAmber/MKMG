@@ -86,6 +86,7 @@ from gw.settings.mail_defs import MAIL_DEFS  # noqa: E402
 from gw.settings.model_defs import MODEL_DEFS  # noqa: E402
 from gw.settings.outbound_defs import OUTBOUND_DEFS  # noqa: E402
 from gw.settings.rule_defs import RULE_DEFS  # noqa: E402
+from gw.settings.syslog_defs import SYSLOG_DEFS  # noqa: E402
 
 _DEFS = [
     SettingDef(
@@ -133,7 +134,7 @@ _DEFS = [
         type=str, default="standard", choices=("standard", "forest", "steampunk", "itheme"),
     ),
 ] + MAIL_DEFS + CHECK_DEFS + RULE_DEFS + CONSOLE_DEFS + OUTBOUND_DEFS + MODEL_DEFS + HARDENING_DEFS \
-    + KAM_DEFS + LETTER_DEFS
+    + KAM_DEFS + LETTER_DEFS + SYSLOG_DEFS
 
 REGISTRY: dict[str, SettingDef] = {d.key: d for d in _DEFS}
 

@@ -70,6 +70,17 @@ def hostname_or_empty(value: str) -> str | None:
     return None if _DOMAIN.match(value) else "expected a fully qualified host name, e.g. mx.example.local"
 
 
+def host_or_empty(value: str) -> str | None:
+    """A host name (a short one too) or an IP address without brackets."""
+    if value == "" or _HOST.match(value):
+        return None
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return "expected a host name or an IP address, e.g. siem.example.local"
+    return None
+
+
 def _octet(text: str) -> bool:
     def num(s: str) -> int | None:
         return int(s) if s.isdigit() and len(s) <= 3 and int(s) <= 255 else None

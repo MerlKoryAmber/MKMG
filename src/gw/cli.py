@@ -21,6 +21,7 @@ import urllib.request
 from gw import (
     __version__,
     cli_console,
+    cli_events,
     cli_mail,
     cli_model,
     cli_net,
@@ -136,6 +137,7 @@ def build_parser() -> argparse.ArgumentParser:
     cli_spamrules.add_parsers(sub)
     cli_report.add_parsers(sub)
     cli_net.add_parsers(sub)
+    cli_events.add_parsers(sub)
     return p
 
 
