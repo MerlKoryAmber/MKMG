@@ -3,16 +3,17 @@
 .mailbox-page.dev-on .main { height: calc(100vh - 37px); }
 .mailbox-page .content { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px 16px 16px; }
 .mailbox { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-.ico { width: 18px; height: 18px; flex: none; vertical-align: -4px; }
 .mbx-folders, .mbx-back, .side-toggle { display: none; }
 
-.mbx-search { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.mbx-search input, .mbx-search select { width: auto; }
-.mbx-find { position: relative; flex: 0 1 280px; }
+.mbx-search { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mbx-search input, .mbx-search select { width: auto; min-width: 0; }
+.mbx-search select { max-width: 150px; }
+.mbx-search button, .mbx-search .btn { padding-left: 11px; padding-right: 11px; }
+.mbx-find { position: relative; flex: 0 1 225px; }
 .mbx-find .ico { position: absolute; left: 10px; top: 9px; color: var(--muted); }
 .mbx-find input { width: 100%; padding-left: 36px; }
-.mbx-search .mbx-rcpt { flex: 0 1 180px; }
-.mbx-search .btn { display: inline-flex; align-items: center; gap: 6px; }
+.mbx-search .mbx-rcpt { flex: 0 0 130px; }
+.mbx-search .btn, .mbx-view button { display: inline-flex; align-items: center; gap: 6px; }
 
 .mbx-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 32%) minmax(0, 1fr); gap: 10px; }
 .mbx-list, .mbx-read { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; min-height: 0; }
@@ -37,6 +38,7 @@
 .unread .mbx-from, .unread .mbx-subject { font-weight: 700; color: var(--heading); }
 .mbx-time { font-size: 12px; color: var(--muted); justify-self: end; }
 .unread .mbx-time { color: var(--ir-accent); font-weight: 600; }
+.mbx-score .ico { width: 13px; height: 13px; vertical-align: -2px; margin-right: 3px; }
 .mbx-score { justify-self: end; font-size: 12px; padding: 1px 7px; border-radius: 10px; color: var(--warn);
   background: color-mix(in srgb, var(--warn) 16%, transparent); }
 /* the box to tick takes the place of the letter, as in Outlook */
@@ -56,20 +58,19 @@
   border-bottom: 1px solid var(--border); background: var(--surface-2); }
 .mbx-cmd { display: inline-flex !important; align-items: center; gap: 5px; padding: 6px 7px !important; font-size: 13px; border-color: transparent !important; }
 .mbx-cmd:hover { border-color: var(--border) !important; background: var(--surface) !important; }
-.mbx-cmd.on { background: var(--ir-accent-light) !important; }
+.mailbox:has(.mbx-check:checked) .mbx-view { visibility: hidden; }
 
-/* the two main buttons: larger, green and red of the theme */
+/* the two main buttons: larger, solid, as the main button of the panel but green and red of the theme */
 .mbx-main { --tone: var(--ok); position: relative; display: inline-flex; margin-right: 6px; }
-.mbx-main.delete { --tone: var(--err); margin-right: 8px; }
-.mbx-main > button, .mbx-more > summary { min-height: 44px; border: 1px solid var(--tone); color: var(--tone);
-  background: color-mix(in srgb, var(--tone) 16%, var(--surface)); }
-.mbx-main > button { display: inline-flex; align-items: center; gap: 9px; padding: 0 17px; font-size: 15.5px; border-radius: 8px; }
-.mbx-main > button .ico { width: 21px; height: 21px; }
-.mbx-main:has(.mbx-more) > button { border-radius: 8px 0 0 8px; }
-.mbx-more > summary { display: grid; place-items: center; width: 36px; border-left: 0; border-radius: 0 8px 8px 0; cursor: pointer; list-style: none; }
+.mbx-main.delete { --tone: color-mix(in srgb, var(--err) 88%, #fff); margin-right: 8px; }
+.mbx-main > button, .mbx-more > summary { min-height: 42px; border: 0; background: var(--tone); color: var(--on-accent); }
+.mbx-main > button { display: inline-flex; align-items: center; gap: 9px; padding: 0 18px; font-size: 15px; border-radius: 6px; }
+.mbx-main > button .ico { width: 20px; height: 20px; }
+.mbx-main:has(.mbx-more) > button { border-radius: 6px 0 0 6px; }
+.mbx-more > summary { display: grid; place-items: center; width: 34px; border-radius: 0 6px 6px 0; cursor: pointer; list-style: none;
+  border-left: 1px solid color-mix(in srgb, var(--on-accent) 35%, var(--tone)); }
 .mbx-more > summary::-webkit-details-marker { display: none; }
-.mbx-main > button:hover, .mbx-more > summary:hover, .mbx-more[open] > summary { filter: none;
-  background: color-mix(in srgb, var(--tone) 30%, var(--surface)); }
+.mbx-main > button:hover, .mbx-more > summary:hover, .mbx-more[open] > summary { filter: brightness(1.1); }
 .mbx-main button:focus-visible, .mbx-more > summary:focus-visible { outline: 2px solid var(--tone); outline-offset: 2px; }
 .mbx-more > div { position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; padding: 4px; border-radius: 8px;
   border: 1px solid var(--border); background: var(--surface); box-shadow: 0 6px 20px rgba(0,0,0,.4); }
@@ -112,7 +113,7 @@
   .mbx-find { flex: 1 1 100%; }
   .mbx-search input { font-size: 16px; }
   .mbx-search .mbx-rcpt { flex: 1 1 100%; }
-  .mbx-search select, .mbx-search button, .mbx-tolist, .mbx-listhead, .mbx-check { display: none !important; }
+  .mbx-search select, .mbx-search button, .mbx-tolist, .mbx-view, .mbx-listhead, .mbx-check { display: none !important; }
   .mbx-panes { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .mbx-list, .mbx-read { border: 0; border-radius: 0; }
   .mbx-list a { grid-template-columns: 44px minmax(0, 1fr) auto; padding: 13px 14px 13px 11px; font-size: 15px; }

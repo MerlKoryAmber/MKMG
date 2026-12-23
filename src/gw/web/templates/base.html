@@ -9,21 +9,17 @@
 <link rel="stylesheet" href="/static/style.css?v={{ static_v }}">
 {% block head %}{% endblock %}
 </head>
-<body class="{% if dev_passwordless %}dev-on{% endif %}{% block body_class %}{% endblock %}">
+{% set portal_side = p and p.kind == "portal" %}
+<body class="{% if dev_passwordless %}dev-on{% endif %}{% if portal_side %} portal-side{% endif %}{% block body_class %}{% endblock %}">
 {% if dev_passwordless %}<div class="dev-banner" role="alert">{{ _("Development mode: sign-in without a password. Lab only — turn it off with install.sh --dev-passwordless off.") }}</div>{% endif %}
 <div class="app-shell">
-  <aside class="sidebar mk-themed-side">
+  {% if not portal_side %}<aside class="sidebar mk-themed-side">
     <div class="sidebar-brand">
       <div class="brand-title">MK <span>MG</span></div>
       <div class="brand-sub">{{ _("Mail gateway") }} {{ version }}</div>
     </div>
     <nav class="sidebar-nav">
       {% block nav %}
-      {% if p and p.kind == "portal" %}
-        {% for href, label in (("/portal/q/spam", _("Spam Quarantine")), ("/portal/q/attachment", _("Attachment Quarantine")), ("/portal/lists/welcome", _("My welcomelist")), ("/portal/lists/block", _("My blocklist"))) %}
-        <a class="nav-item top{% if path.startswith(href) or (path == "/portal" and loop.first) %} active{% endif %}" href="{{ href }}">{{ label }}</a>
-        {% endfor %}
-      {% endif %}
       {% for node, kids, own in tree %}
         {% if own %}
         <a class="nav-item top{% if nav_top == node and not nav_child %} active{% endif %}" href="{{ node.path }}">{{ t(node.label) }}</a>
@@ -36,10 +32,11 @@
       {% endfor %}
       {% endblock %}
     </nav>
-  </aside>
+  </aside>{% endif %}
   <div class="main mk-themed-body">
     <header class="topbar mk-themed-header">
       {% block topbar %}{% endblock %}
+      {% if portal_side %}<a class="brand-title top-brand" href="/portal">MK <span>MG</span></a>{% endif %}
       <h1>{% if nav_top and nav_child %}<span class="crumb">{{ t(nav_top.label) }} / </span>{% endif %}{{ title }}</h1>
       <div class="user-menu">
         {% if p %}

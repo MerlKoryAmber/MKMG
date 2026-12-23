@@ -89,9 +89,9 @@ def test_link_opens_only_its_mailbox(app, session, factory, vault):
     assert "Sale" in home and "Not yours" not in home and "Bad" not in home
     token = csrf(client, "/portal")
     ids = [str(other.id), str(virus.id)]
-    client.post("/portal/q/spam", data={"csrf": token, "action": "delete", "ids[]": ids})
-    assert client.get(f"/portal/q/spam/{other.id}", follow_redirects=False).status_code == 303
-    client.post("/portal/q/spam", data={"csrf": token, "action": "release", "ids[]": [str(mine.id)]})
+    client.post("/portal/q", data={"csrf": token, "action": "delete", "ids[]": ids})
+    assert client.get(f"/portal/q/{other.id}", follow_redirects=False).status_code == 303
+    client.post("/portal/q", data={"csrf": token, "action": "release", "ids[]": [str(mine.id)]})
     client.post("/portal/lists/welcome", data={"csrf": token, "action": "add", "pattern": "friend.example"})
     with factory() as s:
         state = {i.id: i.state for i in s.scalars(select(QuarantineItem))}

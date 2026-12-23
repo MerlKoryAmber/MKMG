@@ -32,6 +32,9 @@
     }).then(function (html) {
       if (mine !== asked) { return; }
       pane.innerHTML = html;
+      var view = pane.querySelector("[data-view-new]");  // the switch of the view stands over the list
+      box.querySelector("[data-view]").innerHTML = view.innerHTML;
+      view.remove();
       document.body.classList.add("reading");
       if (keep) { history.pushState({}, "", href); }
       mark(pathOf(href));
@@ -74,7 +77,7 @@
   });
 
   // the keys of the other gateway; by place, so that they work with the Russian layout too
-  var KEYS = {KeyD: "d", KeyW: "w", KeyB: "b", KeyS: "s", Delete: "delete"};
+  var KEYS = {KeyD: "d", KeyW: "w", KeyB: "b", Delete: "delete"};
   document.addEventListener("keydown", function (ev) {
     var t = ev.target;
     if (ev.ctrlKey || ev.altKey || ev.metaKey || document.querySelector(".modal-overlay:not(.hidden)") ||

@@ -132,7 +132,6 @@ def test_a_virus_is_plain_text_only(app, session, vault):
     base = f"/quarantines/virus/{n}"
     page = client.get(base).text
     assert "Download" not in page and "Load pictures" not in page
-    assert client.get(base + "/download", follow_redirects=False).status_code == 303
     body = client.get(base + "/body?view=images")
     assert "Hello" in body.text and "track.example" not in body.text and "<p" not in body.text.split("<pre")[1]
     source = client.get(base + "/body?view=source").text
@@ -153,8 +152,8 @@ def test_the_whole_row_is_the_link_and_opening_marks_it_read(app, session, facto
     part = client.get(f"{SPAM}/{n}?part=1").text
     assert "<html" not in part and 'data-seen="1"' in part and "Deliver" in part
     assert state(factory, n) == ("held", True) and '<li class="unread' not in client.get(SPAM).text
-    r = client.post(f"{SPAM}/{n}", data={"csrf": csrf(client), "action": "unseen"}, follow_redirects=False)
-    assert r.headers["location"] == SPAM and state(factory, n) == ("held", False)
+    assert "data-view-new" in part and f'{SPAM}/{n}?view=source"' in part  # the switch for the bar over the list
+    assert f'data-view><a class="btn ghost" data-pane href="{SPAM}/{n}"' in client.get(f"{SPAM}/{n}?view=source").text
 
 
 def test_search_and_filters_survive_the_action(app, session, factory, vault):
@@ -210,12 +209,9 @@ def test_who_may_press_what(app, session, factory, vault):
     n = put(session, vault)
     login(client, "claude-audit")
     page = client.get(f"{SPAM}/{n}").text
-    assert 'name="ids[]"' not in page and "Deliver" not in page and "Download" not in page and "Source text" in page
-    assert client.get(f"{SPAM}/{n}/download").status_code == 403
+    assert 'name="ids[]"' not in page and "Deliver" not in page and "Source text" in page
     assert client.post(f"{SPAM}/{n}", data={"csrf": csrf(client), "action": "delete"}).status_code == 403
     login(client, "claude-admin")
-    r = client.get(f"{SPAM}/{n}/download")
-    assert r.content == PAGE and r.headers["content-disposition"] == 'attachment; filename="gw-1.eml"'
     assert client.get(f"/quarantines/attachment/{n}/body").status_code == 404  # another quarantine
 
 
@@ -224,20 +220,24 @@ def test_the_portal_shows_only_its_own(app, session, factory, vault):
     client, host = app
     mine, other = put(session, vault), put(session, vault, 2, rcpt="z@example.local", subject="Not yours")
     virus = put(session, vault, 3, kind="virus", subject="Bad")
+    exe = put(session, vault, 4, kind="attachment", subject="Setup")
     enter(client, session, vault)
-    page = client.get(f"/portal/q/spam/{mine}").text
-    assert "Sale" in page and "Not yours" not in page and "Message ID" not in page and "data-side-toggle" not in page
+    page = client.get(f"/portal/q/{mine}").text
+    assert "Sale" in page and "Not yours" not in page and "Message ID" not in page and "<aside" not in page
+    assert "Setup" in page and "Held because of its attachment" in page and "Bad" not in page  # one list
+    assert "Continue?" in client.get(f"/portal/q/{exe}?part=1").text
+    assert "Continue?" not in client.get(f"/portal/q/{mine}?part=1").text
+    assert 'href="/portal"' in client.get("/portal/lists/block").text
     assert 'href="/portal/lists/welcome"' in page and 'name="rcpt"' not in page
     for n in (other, virus):
-        for kind in ("spam", "virus", "attachment"):
-            for tail in ("", "/body", "/body?view=source", "/download"):
-                r = client.get(f"/portal/q/{kind}/{n}{tail}", follow_redirects=False)
-                assert r.status_code in (303, 404) and b"Hello" not in r.content, (kind, n, tail)
-            client.post(f"/portal/q/{kind}/{n}", data={"csrf": csrf(client, "/portal"), "action": "seen"})
-            client.post(f"/portal/q/{kind}", data={"csrf": csrf(client, "/portal"), "action": "delete_block", "ids[]": str(n)})
+        for tail in ("", "/body", "/body?view=source"):
+            r = client.get(f"/portal/q/{n}{tail}", follow_redirects=False)
+            assert r.status_code in (303, 404) and b"Hello" not in r.content, (n, tail)
+        client.post(f"/portal/q/{n}", data={"csrf": csrf(client, "/portal"), "action": "release"})
+        client.post("/portal/q", data={"csrf": csrf(client, "/portal"), "action": "delete_block", "ids[]": str(n)})
     assert state(factory, other) == state(factory, virus) == ("held", False)
-    assert "Hello" in client.get(f"/portal/q/spam/{mine}/body").text
-    client.post(f"/portal/q/spam/{mine}", data={"csrf": csrf(client, "/portal"), "action": "release_welcome"})
+    assert "Hello" in client.get(f"/portal/q/{mine}/body").text
+    client.post(f"/portal/q/{mine}", data={"csrf": csrf(client, "/portal"), "action": "release_welcome"})
     with factory() as s:
         row = s.scalars(select(UserList)).one()
         assert (row.owner, row.kind, row.created_by) == ("u@example.local", "welcome", "link:u@example.local")

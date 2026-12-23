@@ -605,21 +605,21 @@ CJL=$(mktemp); LC() { curl -sk -b "$CJL" -c "$CJL" -o /dev/null -w "$1" "${@:2}"
 [[ $(LC '%{http_code}' "$CB$OPEN_LINK") == 200 && $(sqlv "select count(*) from web_sessions where user_name = lower(:'a');" "$RCPT") == 0 ]] \
   && ok "the page of the mailbox link signs nobody in by itself" || bad "mailbox link page"
 [[ $(LC '%{redirect_url}' -X POST "$CB$OPEN_LINK") == "$CB/portal" ]] && ok "the mailbox link signs in without a password" || bad "mailbox link refused"
-curl -sk -b "$CJL" "$CB/portal/q/spam?state=released" | grep -q "$NONCE-spamlink" && ok "the owner sees the messages of the mailbox" || bad "mailbox link: message not shown"
+curl -sk -b "$CJL" "$CB/portal/q?state=released" | grep -q "$NONCE-spamlink" && ok "the owner sees the messages of the mailbox" || bad "mailbox link: message not shown"
 # ADR-0036: a held message in the mailbox of its owner: shown in a frame of its own, delivered with the sender welcomelisted
 $MKMG settings set spam.threshold_low 0 --actor claude-verify >/dev/null && $MKMG settings set spam.threshold_mid 0 --actor claude-verify >/dev/null
 r=$(send_file "$IP" "$NONCE@example.invalid" "$RCPT" "$TESTDATA/clean.eml" "$NONCE-mailbox"); [[ "$r" == "250 250" ]] || bad "mailbox: $r"
 for _ in $(seq 1 60); do [[ $(q_items spam held) -ge 1 ]] && break; sleep 1; done
 restore_thresholds
 mid=$(sqlv "select q.id from quarantine_items q join messages m using (gw_id) where m.env_from like :'nonce' and q.kind = 'spam' and q.state = 'held' limit 1;")
-QM="$CB/portal/q/spam"
-curl -sk -b "$CJL" "$QM" | grep -q "data-row href=\"/portal/q/spam/$mid\"" && ok "the held message is in the list of its owner" || bad "mailbox: item '$mid' not listed"
+QM="$CB/portal/q"
+curl -sk -b "$CJL" "$QM" | grep -q "data-row href=\"/portal/q/$mid\"" && ok "the held message is in the list of its owner" || bad "mailbox: item '$mid' not listed"
 h=$(curl -sk -b "$CJL" -D - "$QM/$mid/body")
 grep -qi '^content-security-policy: sandbox;' <<<"$h" && [[ "$h" == *'class="plain"'* || "$h" == *"</style></head>"* ]] && ok "its text is served sandboxed" || bad "mailbox frame: $(head -c 200 <<<"$h")"
 curl -sk -b "$CJL" "$QM/$mid/body?view=source" | grep -q "$NONCE-mailbox" && ok "the source text is shown" || bad "mailbox: no source text"
 curl -sk -b "$CJL" -o /dev/null "$QM/$mid"
 [[ $(sqlv "select seen_at is not null from quarantine_items where id = :'a';" "$mid") == t ]] && ok "opened: marked as read" || bad "mailbox: not marked as read"
-code=$(curl -sk -b "$CJL" -o /dev/null -w '%{http_code}' -d "csrf=$(csrf_of "$CJL" "/portal/q/spam/$mid")" -d action=release_welcome "$QM/$mid")
+code=$(curl -sk -b "$CJL" -o /dev/null -w '%{http_code}' -d "csrf=$(csrf_of "$CJL" "/portal/q/$mid")" -d action=release_welcome "$QM/$mid")
 f=$(sink_file "$NONCE-mailbox") && [[ "$code" == 303 ]] && grep -q '^X-MKMG-Released:' "$f" && ok "delivered from the mailbox" || bad "mailbox delivery: $code"
 [[ $(sqlv "select kind from user_lists where pattern = :'a';" "$NONCE@example.invalid") == welcome ]] && ok "the sender is on the welcomelist" || bad "mailbox: sender not listed"
 sqlv "delete from user_lists where pattern = :'a';" "$NONCE@example.invalid" >/dev/null

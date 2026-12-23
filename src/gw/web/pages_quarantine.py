@@ -25,7 +25,7 @@ def _box(p, kind: str) -> mailbox.Box | None:
     if kind not in TITLES:
         return None
     return mailbox.Box(
-        kind, f"/quarantines/{kind}", tr(TITLES[kind], p.language),
+        (kind,), f"/quarantines/{kind}", tr(TITLES[kind], p.language),
         tuple((f"/quarantines/{k}", tr(name, p.language), k == kind) for k, name in FOLDERS.items()),
         (("/userlists/welcome", tr("Allowed senders", p.language)),
          ("/userlists/block", tr("Blocked senders", p.language)))
@@ -52,13 +52,6 @@ def quarantine_body(request: Request, kind: str, item_id: int):
     p = need(request, "view_quarantine")
     box = _box(p, kind)
     return mailbox.frame(request, p, box, item_id) if box else back("/dashboard")
-
-
-@router.get("/quarantines/{kind}/{item_id}/download")
-def quarantine_download(request: Request, kind: str, item_id: int):
-    p = need(request, "act_quarantine")
-    box = _box(p, kind)
-    return mailbox.download(request, p, box, item_id) if box else back("/dashboard")
 
 
 @router.post("/quarantines/{kind}")

@@ -39,71 +39,53 @@ def _list_owners(session, p) -> list[str]:
     return [p.name] if p.by_link else [p.owner_dn, *my_addresses(session, p)]
 
 
-def _box(request: Request, p, kind: str) -> mailbox.Box:
+def _box(request: Request, p) -> mailbox.Box:
+    """One list: a mailbox owner need not know why the gateway keeps attachments apart (owner 23.12.2026)."""
     lang = p.language
     with web(request).factory() as session:
         mine = my_addresses(session, p)
     return mailbox.Box(
-        kind, f"/portal/q/{kind}",
-        tr("Spam Quarantine", lang) if kind == "spam" else tr("Attachment Quarantine", lang),
-        (("/portal/q/spam", tr("Spam", lang), kind == "spam"),
-         ("/portal/q/attachment", tr("Attachments", lang), kind == "attachment")),
+        PORTAL_KINDS, "/portal/q", tr("Quarantine", lang), (),
         (("/portal/lists/welcome", tr("Allowed senders", lang)),
          ("/portal/lists/block", tr("Blocked senders", lang))),
         recipients=mine)
 
 
 @router.get("/portal")
+@router.get("/portal/q")
 def portal_home(request: Request):
     p = need(request, "portal")
-    return mailbox.page(request, p, _box(request, p, "spam"))
+    return mailbox.page(request, p, _box(request, p))
 
 
-@router.get("/portal/q/{kind}")
-def portal_kind(request: Request, kind: str):
+@router.get("/portal/q/{item_id:int}")
+def portal_item(request: Request, item_id: int):
     p = need(request, "portal")
-    return mailbox.page(request, p, _box(request, p, kind)) if kind in PORTAL_KINDS else back("/portal")
+    return mailbox.page(request, p, _box(request, p), item_id)
 
 
-@router.get("/portal/q/{kind}/{item_id}")
-def portal_item(request: Request, kind: str, item_id: int):
+@router.get("/portal/q/{item_id:int}/body")
+def portal_body(request: Request, item_id: int):
     p = need(request, "portal")
-    return (mailbox.page(request, p, _box(request, p, kind), item_id) if kind in PORTAL_KINDS
-            else back("/portal"))
+    return mailbox.frame(request, p, _box(request, p), item_id)
 
 
-@router.get("/portal/q/{kind}/{item_id}/body")
-def portal_body(request: Request, kind: str, item_id: int):
-    p = need(request, "portal")
-    return (mailbox.frame(request, p, _box(request, p, kind), item_id) if kind in PORTAL_KINDS
-            else back("/portal"))
-
-
-@router.get("/portal/q/{kind}/{item_id}/download")
-def portal_download(request: Request, kind: str, item_id: int):
-    p = need(request, "portal")
-    return (mailbox.download(request, p, _box(request, p, kind), item_id) if kind in PORTAL_KINDS
-            else back("/portal"))
-
-
-@router.post("/portal/q/{kind}")
-async def portal_bulk(request: Request, kind: str):
+@router.post("/portal/q")
+async def portal_bulk(request: Request):
     p = need(request, "portal")
     data = await form(request, p)
-    return await _act(request, p, kind, mailbox.chosen(data), data)
+    return await _act(request, p, mailbox.chosen(data), data)
 
 
-@router.post("/portal/q/{kind}/{item_id}")
-async def portal_item_act(request: Request, kind: str, item_id: int):
+@router.post("/portal/q/{item_id:int}")
+async def portal_item_act(request: Request, item_id: int):
     p = need(request, "portal")
     data = await form(request, p)
-    return await _act(request, p, kind, [item_id], data)
+    return await _act(request, p, [item_id], data)
 
 
-async def _act(request: Request, p, kind: str, ids: list[int], data):
-    if kind not in PORTAL_KINDS:
-        return back("/portal")
-    return await run_in_threadpool(lambda: mailbox.act(request, p, _box(request, p, kind), ids, data))
+async def _act(request: Request, p, ids: list[int], data):
+    return await run_in_threadpool(lambda: mailbox.act(request, p, _box(request, p), ids, data))
 
 
 @router.get("/portal/lists/{kind}")

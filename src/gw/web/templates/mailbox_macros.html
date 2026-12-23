@@ -11,3 +11,11 @@
   {% endif %}
 </span>
 {% endmacro %}
+
+{# Normal view or source of the opened message; stands beside the lists, changes with the message. #}
+{% macro view_link() %}
+{%- if item and mv %}{% set here = box.base ~ "/" ~ item.id ~ qs %}
+{%- if how == "source" %}<a class="btn ghost" data-pane href="{{ here }}">{{ icon("mail") }}{{ _("Normal view") }}</a>
+{%- else %}<a class="btn ghost" data-pane href="{{ here }}{{ "&" if qs else "?" }}view=source">{{ icon("code") }}{{ _("Source text") if item.kind != "virus" else _("Headers") }}</a>{% endif %}
+{%- else %}<button type="button" class="ghost" disabled>{{ icon("code") }}{{ _("Source text") }}</button>{% endif %}
+{%- endmacro %}

@@ -5198,17 +5198,8 @@ msgstr "Доставить"
 msgid "Details"
 msgstr "Сведения"
 
-msgid "Download"
-msgstr "Скачать"
-
 msgid "Load pictures"
 msgstr "Загрузить картинки"
-
-msgid "Mark as read"
-msgstr "Прочитано"
-
-msgid "Mark as unread"
-msgstr "Не прочитано"
 
 msgid "Menu"
 msgstr "Меню"
@@ -5231,9 +5222,6 @@ msgstr "Картинки с других серверов в письме"
 
 msgid "Release messages with a virus to their recipients?"
 msgstr "Доставить письма с вирусом получателям?"
-
-msgid "Search by sender or subject"
-msgstr "Поиск по отправителю или теме"
 
 msgid "Sent from the address"
 msgstr "Отправлено с адреса"
@@ -5261,3 +5249,9 @@ msgstr "Белый список"
 
 msgid "Blocked senders"
 msgstr "Чёрный список"
+
+msgid "Held because of its attachment"
+msgstr "Задержано из-за вложения"
+
+msgid "Sender or subject"
+msgstr "Отправитель или тема"

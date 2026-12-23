@@ -16,7 +16,7 @@ from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from fastapi import Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse
 from sqlalchemy import func, or_, select
 
 from gw.db.models import Verdict, utcnow
@@ -49,7 +49,7 @@ font:12px/1.5 Consolas,monospace;margin:0}p.note{color:#666}"""
 
 @dataclass(frozen=True)
 class Box:
-    kind: str
+    kinds: tuple[str, ...]  # the portal shows its spam and its attachments together
     base: str  # address of the list
     title: str
     folders: tuple[tuple[str, str, bool], ...]  # (address, name, chosen)
@@ -58,6 +58,10 @@ class Box:
     can_act: bool = True
     can_virus: bool = False
     can_list: bool = True  # put a sender on the personal list of the recipient
+
+    @property
+    def kind(self) -> str:
+        return self.kinds[0] if len(self.kinds) == 1 else ""
 
     @property
     def portal(self) -> bool:
@@ -78,7 +82,7 @@ def query_string(f: dict[str, str]) -> str:
 
 
 def _query(box: Box, f: dict[str, str]):
-    q = select(QuarantineItem).where(QuarantineItem.kind == box.kind)
+    q = select(QuarantineItem).where(QuarantineItem.kind.in_(box.kinds))
     if f["state"]:
         q = q.where(QuarantineItem.state == f["state"])
     if box.recipients is not None:
@@ -94,7 +98,7 @@ def _query(box: Box, f: dict[str, str]):
 
 def _one(session, box: Box, item_id: int) -> QuarantineItem | None:
     item = session.get(QuarantineItem, item_id)
-    if item is None or item.kind != box.kind:
+    if item is None or item.kind not in box.kinds:
         return None
     return item if box.recipients is None or item.recipient in box.recipients else None
 
@@ -126,7 +130,8 @@ def page(request: Request, p, box: Box, item_id: int | None = None, error: str =
         groups = [] if part else _by_day(list(session.scalars(_query(box, f))), tz, p.language)
     return render(request, "quarantine_pane.html" if part else "quarantine.html", p, box.title,
                   status=status, box=box, f=f, qs=query_string(f), groups=groups, error=error,
-                  total=sum(len(rows) for _d, rows in groups), limit=LIMIT, states=STATES, **ctx)
+                  total=sum(len(rows) for _d, rows in groups), limit=LIMIT, states=STATES, part=part,
+                  files=any(i.kind == "attachment" for _d, rows in groups for i, _at in rows), **ctx)
 
 
 def _opened(request: Request, session, s: SettingsService, p, box: Box,
@@ -136,7 +141,7 @@ def _opened(request: Request, session, s: SettingsService, p, box: Box,
         try:
             raw = qstore.original(session, web(request).vault(), item.id)
             mv = view(raw)
-            remote = box.kind != "virus" and show.body(raw)[1] and s.get("quarantine.view_images") == "on"
+            remote = item.kind != "virus" and show.body(raw)[1] and s.get("quarantine.view_images") == "on"
         except (qstore.QuarantineError, OSError, ValueError) as exc:
             problem = (labels.error(exc, p.language)
                        if isinstance(exc, qstore.QuarantineError) and not box.portal
@@ -182,14 +187,15 @@ def frame(request: Request, p, box: Box, item_id: int) -> HTMLResponse:
         try:
             if item is None:
                 raise ValueError(item_id)
+            virus = item.kind == "virus"
             raw = qstore.original(session, web(request).vault(), item_id)
             if how == "source":
-                text, cut = show.source(raw, headers_only=box.kind == "virus")
+                text, cut = show.source(raw, headers_only=virus)
                 inner = f'<pre class="source">{html.escape(text)}</pre>'
                 note = tr("The text is cut off here.", p.language) if cut else ""
             else:
-                inner, _ = show.body(raw, remote=images, formatted=box.kind != "virus")
-                more = " http: https:" if images and box.kind != "virus" else ""
+                inner, _ = show.body(raw, remote=images, formatted=not virus)
+                more = " http: https:" if images and not virus else ""
         except (qstore.QuarantineError, OSError, ValueError):
             inner, note, status = "", tr("The message cannot be shown now.", p.language), 404
     tail = f'<p class="note">{html.escape(note)}</p>' if note else ""
@@ -198,20 +204,6 @@ def frame(request: Request, p, box: Box, item_id: int) -> HTMLResponse:
         f"<body>{inner}{tail}</body></html>", status,
         {"Content-Security-Policy": FRAME.format(more=more), "X-Frame-Options": "SAMEORIGIN",
          "Referrer-Policy": "no-referrer"})
-
-
-def download(request: Request, p, box: Box, item_id: int) -> Response:
-    with web(request).factory() as session:
-        item = _one(session, box, item_id)
-        if item is None or box.kind == "virus" or not box.can_act:
-            return back(box.base)
-        try:
-            raw = qstore.original(session, web(request).vault(), item_id)
-        except (qstore.QuarantineError, OSError):
-            return page(request, p, box, item_id, tr("The message cannot be shown now.", p.language), 409)
-        return Response(raw, media_type="message/rfc822", headers={
-            "Content-Disposition": f'attachment; filename="{item.gw_id}.eml"',
-            "Content-Security-Policy": "sandbox; default-src 'none'"})
 
 
 # --- the buttons ------------------------------------------------------------------------------------------
@@ -231,8 +223,6 @@ def act(request: Request, p, box: Box, ids: list[int], data: dict[str, Any]):
     error = _do(request, p, box, ids, action, data.get("virus_confirmed") == "1")
     if error:
         return page(request, p, box, ids[0] if single else None, error, 409)
-    if action == "seen" and single:
-        return back(f"{box.base}/{ids[0]}{qs}")
     return back(box.base + (f"/{after}" if after else "") + qs, DONE.get(action))
 
 
@@ -248,16 +238,12 @@ def _next(request: Request, box: Box, f: dict[str, str], item_id: int) -> int | 
 
 def _do(request: Request, p, box: Box, ids: list[int], action: str, virus_ok: bool) -> str:
     w, error = web(request), ""
+    if action not in ACTIONS:
+        return ""
     with w.factory() as session:
         for item_id in ids:
             item = _one(session, box, item_id)
             if item is None:
-                continue
-            if action in ("seen", "unseen"):
-                item.seen_at = utcnow() if action == "seen" else None
-                session.commit()
-                continue
-            if action not in ACTIONS:
                 continue
             what, to_list = ACTIONS[action]
             try:

@@ -1,7 +1,8 @@
 {# The chosen message: drawn with the page, or alone when the script asks for it (part=1). #}
 {% from "icons.html" import icon %}
 {% from "macros.html" import csrf_field, status, qkind with context %}
-{% from "mailbox_macros.html" import main_button with context %}
+{% from "mailbox_macros.html" import main_button, view_link with context %}
+{% if part %}<span data-view-new hidden>{{ view_link() }}</span>{% endif %}
 {% if not item %}
 <div class="mbx-none">{{ icon("mail") }}<p>{{ _("Choose a message in the list.") }}</p></div>
 {% else %}
@@ -12,17 +13,13 @@
   <form method="post" action="{{ here }}{{ qs }}" class="mbx-bar" data-item-form>
     {{ csrf_field() }}<input type="hidden" name="go" value="">
     {% if box.can_act %}
-    {% if box.kind != "virus" or box.can_virus %}{{ main_button("release", _("Deliver"), "send", _("The recipient gets the message with the attachments as they were received. Continue?") if box.kind == "attachment" else _("Release a message with a virus to its recipient?") if box.kind == "virus" else "", listable and box.kind != "virus") }}{% endif %}
+    {% if item.kind != "virus" or box.can_virus %}{{ main_button("release", _("Deliver"), "send", _("The recipient gets the message with the attachments as they were received. Continue?") if item.kind == "attachment" else _("Release a message with a virus to its recipient?") if item.kind == "virus" else "", listable and item.kind != "virus") }}{% endif %}
     {{ main_button("delete", _("Delete"), "trash", _("Delete this message? It cannot be released afterwards."), listable) }}
-    <button type="submit" name="action" value="{{ "unseen" if item.seen_at else "seen" }}" class="ghost mbx-cmd" data-key="s">{% if item.seen_at %}{{ icon("eye-off") }}{{ _("Mark as unread") }}{% else %}{{ icon("eye") }}{{ _("Mark as read") }}{% endif %}</button>
     {% endif %}
     {% if mv %}
-    {% if how == "source" %}<a class="btn ghost mbx-cmd on" data-pane href="{{ here }}{{ qs }}">{{ icon("mail") }}{{ _("Normal view") }}</a>
-    {% else %}<a class="btn ghost mbx-cmd" data-pane href="{{ here }}{{ qs }}{{ sep }}view=source">{{ icon("code") }}{{ _("Source text") if box.kind != "virus" else _("Headers") }}</a>{% endif %}
     {% if remote and how != "images" %}<a class="btn ghost mbx-cmd" data-pane href="{{ here }}{{ qs }}{{ sep }}view=images" title="{{ _("The sender learns that the message was opened.") }}">{{ icon("image") }}{{ _("Load pictures") }}</a>{% endif %}
-    {% if box.kind != "virus" and box.can_act %}<a class="btn ghost mbx-cmd" href="{{ here }}/download" download>{{ icon("save") }}{{ _("Download") }}</a>{% endif %}
     {% endif %}
-    {% if box.kind == "virus" and box.can_virus %}<label class="check-row"><input type="checkbox" name="virus_confirmed" value="1"> {{ _("I understand this message contains a virus and release it anyway") }}</label>{% endif %}
+    {% if item.kind == "virus" and box.can_virus %}<label class="check-row"><input type="checkbox" name="virus_confirmed" value="1"> {{ _("I understand this message contains a virus and release it anyway") }}</label>{% endif %}
   </form>
   {% endif %}
   <header class="mbx-head">
