@@ -98,7 +98,7 @@ fi
 # --- packages: install only what is missing, never upgrade others ---------------------------------
 need=()
 for p in postgresql-server python3 python3-pip postfix postfix-lmdb openssl spamassassin clamd clamav-data clamav-update unbound libarchive poppler-utils \
-         checkpolicy policycoreutils-python-utils; do rpm -q "$p" >/dev/null 2>&1 || need+=("$p"); done
+         google-noto-sans-vf-fonts checkpolicy policycoreutils-python-utils; do rpm -q "$p" >/dev/null 2>&1 || need+=("$p"); done
 if ((${#need[@]})); then log "dnf install ${need[*]}"; dnf -y -q install "${need[@]}"; fi
 
 # --- PostgreSQL ----------------------------------------------------------------------------------
