@@ -21,6 +21,11 @@ if [[ -e /etc/mkmg/net/pending.json ]]; then
   /opt/mkmg/current/venv/bin/mkmg net revert || { log "the network change is not returned, nothing more is removed"; exit 1; }
 fi
 systemctl disable --now mkmg-net.path >/dev/null 2>&1 || true
+systemctl stop mkmg-console-port.timer >/dev/null 2>&1 || true
+if grep -q '"phase": "pending"' /etc/mkmg/net/console.json 2>/dev/null; then  # the new port of the console stays
+  /opt/mkmg/current/venv/bin/mkmg console-port set "$(sed -n 's/^MKMG_CONSOLE_PORT=//p' /etc/mkmg/mkmg.env | tail -1)" >/dev/null 2>&1 \
+    || rm -f /etc/mkmg/net/console.json
+fi
 rm -f /etc/systemd/system/mkmg-net.path
 systemctl disable --now mkmg-terminal.socket >/dev/null 2>&1 || true
 systemctl stop 'mkmg-terminal@*.service' >/dev/null 2>&1 || true  # open windows of the server console

@@ -80,7 +80,7 @@ MODEL_DEFS = [
     ),
     SettingDef(
         key="learn.enabled",
-        label="Port for spam: on",
+        label="Take spam samples",
         hint="On: messages sent to this port from the allowed networks become spam labels for the model. "
         "They are never delivered; only their check results are kept, not the text. A message forwarded as "
         "an attachment is taken from the attachment.",
@@ -100,7 +100,7 @@ MODEL_DEFS = [
     ),
     SettingDef(
         key="learn.ham_enabled",
-        label="Port for normal mail: on",
+        label="Take normal mail samples",
         hint="On: messages sent to this port from the allowed networks become not-spam labels for the model. "
         "They are never delivered; only their check results are kept, not the text. A message with a virus "
         "is "

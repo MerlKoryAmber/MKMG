@@ -214,3 +214,26 @@ def test_path_features_are_left_out_only_with_port_samples(session):
                       received_at=NOW))
     session.commit()
     assert kept in [set(r[0]) for r in labels.rows_by_time(session)]
+
+
+def test_labels_go_with_the_sender_even_when_the_message_record_is_gone(session):
+    listed(session, "example.org")
+    message(session, "gw-1", "ann@example.org", SPF)
+    labels.collect(session)
+    session.delete(session.get(Message, "gw-1"))
+    session.commit()
+    listed(session, "")
+    labels.collect(session)
+    assert taught(session) == {}
+
+
+@pytest.mark.parametrize(("kind", "forgotten"), [("virus", False), ("spam", True)])
+def test_a_message_a_person_acted_on_is_left_to_the_person(session, kind, forgotten):
+    listed(session, "example.org")
+    message(session, "gw-1", "ann@example.org", SPF)
+    session.add(ActionLog(actor="admin", action="delete", gw_id="gw-1", detail=f"{kind}; item 1", at=NOW))
+    if forgotten:  # "delete these labels": the deed is still known
+        session.add(Audit(actor="admin", action="model.forget", object="console", at=NOW + timedelta(hours=1)))
+    session.commit()
+    labels.collect(session)
+    assert taught(session) == {}

@@ -4334,11 +4334,11 @@ msgstr "Исходящий порт"
 msgid "Port for normal mail samples"
 msgstr "Порт для обычных писем"
 
-msgid "Port for normal mail: on"
-msgstr "Порт для обычных писем: включён"
+msgid "Take normal mail samples"
+msgstr "Принимать образцы обычных писем"
 
-msgid "Port for spam: on"
-msgstr "Порт для спама: включён"
+msgid "Take spam samples"
+msgstr "Принимать образцы спама"
 
 msgid "Port of the console"
 msgstr "Порт консоли"
@@ -4390,12 +4390,6 @@ msgstr "Консоль переезжает на порт %(num)d."
 msgid "The console restarts and moves to the new address. Open it there within 3 minutes and sign in: this confirms the port. Otherwise the previous port returns by itself."
 msgstr "Консоль перезапустится и переедет на новый адрес. Откройте её там в течение 3 минут и войдите: этим порт подтверждается. Иначе прежний порт вернётся сам."
 
-msgid "The console works on the new port. The port is confirmed."
-msgstr "Консоль работает на новом порту. Порт подтверждён."
-
-msgid "The direction of a message is decided by the port it arrives on, never by its addresses. The firewall of the server opens the new port and closes the old one by itself."
-msgstr "Направление письма определяет порт, на который оно пришло, а не адреса в нём. Firewall сервера сам откроет новый порт и закроет прежний."
-
 msgid "The new address does not open? Wait 3 minutes and go back to the previous one:"
 msgstr "Новый адрес не открывается? Подождите 3 минуты и вернитесь на прежний:"
 
@@ -4413,3 +4407,21 @@ msgstr "Этот порт на сервере уже занят другой с�
 
 msgid "Who may send samples"
 msgstr "Кто может присылать образцы"
+
+msgid "The direction of a message is decided by the port it arrives on, never by its addresses."
+msgstr "Направление письма определяет порт, на который оно пришло, а не адреса в нём."
+
+msgid "The firewall of the server opens the new port and closes the old one by itself."
+msgstr "Firewall сервера сам откроет новый порт и закроет прежний."
+
+msgid "The firewall of the server is not managed by the gateway: open a new port there yourself."
+msgstr "Firewall сервера шлюз не ведёт: новый порт откройте там сами."
+
+msgid "The new port of the console is confirmed."
+msgstr "Новый порт консоли подтверждён."
+
+msgid "The console works on the new port, it is being confirmed."
+msgstr "Консоль работает на новом порту, порт подтверждается."
+
+msgid "New port of the console stays: another service has the previous one"
+msgstr "Новый порт консоли остаётся: прежний занят другой службой"

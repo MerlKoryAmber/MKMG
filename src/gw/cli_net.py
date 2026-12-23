@@ -137,9 +137,8 @@ def cmd_port(_cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
     try:
         if args.p_cmd == "settle":
             print(port().settle_port(args.id))
-        else:  # at the server itself nobody is locked out: no waiting for a sign-in
-            print(port().apply_port(args.port, "cli"))
-            print(port().keep_port(consoleport.read_state()["id"], "cli"))
+        else:
+            print(port().set_here(args.port))
     except (netconf.NetError, Failed) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

@@ -312,6 +312,8 @@ if wait_health && wait_port 10040; then
     || echo "WARNING: clamd not listening yet; the filter defers mail (exit 75) until it is" >&2
   # its cache is opened by the reload in `postfix apply`: the label must be right before it
   if command -v selinuxenabled >/dev/null && selinuxenabled; then restorecon -R /var/lib/postfix || true; fi
+  # the file says that the firewall is ours: `postfix apply` opens the ports and lists them in it
+  if ((OPEN_FW)) && systemctl is-active --quiet firewalld; then touch /etc/mkmg/firewall-ports; fi
   if ! "$PREFIX/current/venv/bin/mkmg" postfix apply; then
     echo "postfix configuration not applied. Fix the settings (mkmg settings set ...)," >&2
     echo "then run: mkmg postfix apply && systemctl enable --now postfix" >&2
@@ -321,13 +323,9 @@ if wait_health && wait_port 10040; then
   systemctl enable --now postfix >/dev/null 2>&1
   PORT_IN="$(mail_port mail.port_in 25)"; PORT_OUT="$(mail_port mail.port_out 26)"
   if wait_port "$PORT_IN" && wait_port "$PORT_OUT"; then
-    if ((OPEN_FW)) && systemctl is-active --quiet firewalld; then
-      for p in "$PORT_IN" "$PORT_OUT" "$CONSOLE_PORT"; do
-        firewall-cmd -q --add-port="$p/tcp" && firewall-cmd -q --permanent --add-port="$p/tcp"
-      done
-      echo "$PORT_IN/tcp $PORT_OUT/tcp $CONSOLE_PORT/tcp" > /etc/mkmg/firewall-ports  # uninstall removes only these
-      log "firewalld: $PORT_IN/tcp, $PORT_OUT/tcp and $CONSOLE_PORT/tcp open (no reload)"
-    fi
+    if [[ -f /etc/mkmg/firewall-ports ]]; then log "firewalld, ports opened by MK MG: $(cat /etc/mkmg/firewall-ports)"; fi
+    # it may have moved while this script ran (a port nobody confirmed goes back by itself)
+    c="$(sed -n 's/^MKMG_CONSOLE_PORT=//p' "$ENVFILE" | tail -1)"; CONSOLE_PORT="${c:-8006}"
     wait_port "$CONSOLE_PORT" && log "console: https://$(hostname):$CONSOLE_PORT/" \
       || echo "WARNING: console not listening on $CONSOLE_PORT (journalctl -u mkmg-console)" >&2
     if [[ -z "$("$PREFIX/current/venv/bin/mkmg" users list 2>/dev/null)" ]]; then

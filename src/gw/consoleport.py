@@ -30,6 +30,7 @@ TIMER = "mkmg-console-port"
 KEY = "MKMG_CONSOLE_PORT"
 CONFIRM_SECONDS = 180
 RETRY_SECONDS = 30
+GIVE_UP = timedelta(minutes=10)  # after the deadline: the previous port stays set, no more restarts
 MIN_PORT = 1024  # the console does not run as root
 ENV_FILE = Path(config.ENV_FILE)
 
@@ -55,13 +56,20 @@ def open_ports(env_file: Path = ENV_FILE, net_dir: Path = netconf.NET_DIR) -> li
     return list(dict.fromkeys([current(env_file), *both]))
 
 
+def _host(env_file: Path = ENV_FILE) -> str:
+    """Where to ask the console: the address it is bound to, loopback when it listens everywhere."""
+    host = config.read_env_file(str(env_file)).get("MKMG_CONSOLE_HOST") or config.DEFAULT_CONSOLE_HOST
+    return {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)  # noqa: S104 — compared, not bound
+
+
 def alive(port: int, seconds: float = 40) -> bool:
     """The console answers over HTTPS on this port (its certificate is not the question here)."""
+    host = _host()
     ctx = ssl.create_default_context()
     ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
     until = time.monotonic() + seconds
     while time.monotonic() < until:
-        conn = http.client.HTTPSConnection("127.0.0.1", port, timeout=5, context=ctx)
+        conn = http.client.HTTPSConnection(host, port, timeout=5, context=ctx)
         try:
             conn.request("GET", "/health")
             if json.loads(conn.getresponse().read(4096)).get("component") == "console":
@@ -123,6 +131,7 @@ class ConsolePort(Net):
             # the way back first: whatever stops this process, the timer returns the port
             self._do(["/usr/bin/systemd-run", "--quiet", "--collect", f"--unit={TIMER}",
                       f"--on-active={CONFIRM_SECONDS + 5}", f"--on-unit-inactive={RETRY_SECONDS}",
+                      "--timer-property=AccuracySec=1s",
                       self.mkmg, "console-port", "settle", "--id", st["id"]])
             self._state(st, "pending")
             try:
@@ -130,6 +139,8 @@ class ConsolePort(Net):
                 self._set_env(port)
                 self._restart(port)
             except (Failed, OSError) as exc:
+                if current(self.env_file) == port:
+                    self._set_env(old)  # the new port does not work: no question of keeping it
                 self._back(st, "failed")
                 raise Failed(f"{exc}\nthe console is back on port {old}") from exc
             self._tell(actor, "console.port.set", old, port)
@@ -146,24 +157,50 @@ class ConsolePort(Net):
             self._tell(actor, "console.port.keep", st["old"], st["new"])
             return f"console: port {st['new']} confirmed"
 
+    def set_here(self, port: int) -> str:
+        """At the server itself: nobody is locked out, so no waiting; ends a waiting change of the web too."""
+        st = read_state(self.dir)
+        if st.get("phase") == "pending":
+            self.keep_port(st["id"], "cli")
+        if port != current(self.env_file):
+            self.apply_port(port, "cli")
+            self.keep_port(read_state(self.dir)["id"], "cli")
+        elif not self.alive(port):
+            self._restart(port)
+        return f"console: port {port}"
+
     def settle_port(self, change_id: str) -> str:
         with self._lock():
             st = read_state(self.dir)
             if st.get("phase") == "pending" and st.get("id") == change_id:
-                self._back(st, "timeout")
+                if not self._back(st, "timeout"):
+                    return (f"port {st['old']} is taken by another service now: "
+                            f"the console stays on port {st['new']}")
                 return f"nobody opened the console on port {st['new']}: port {st['old']} is back"
             if st.get("id") == change_id or st.get("phase") != "pending":
                 self._stop_port_timer()
             return "nothing to return"
 
-    def _back(self, st: dict[str, Any], reason: str) -> None:
-        """The state stays "pending" until the old port answers: the timer tries again."""
+    def _back(self, st: dict[str, Any], reason: str) -> bool:
+        """The state stays "pending" until the old port answers: the timer tries again, but not for ever.
+        False: the old port is taken by somebody else, the new one, which works, stays."""
+        if current(self.env_file) == st["new"] and self.busy(st["old"]):
+            self._state(st, "kept", "busy")
+            self._ports()
+            self._tell("root", "console.port.keep.busy", st["old"], st["new"])
+            self._stop_port_timer()
+            return False
         self._set_env(st["old"])
-        self._restart(st["old"])
+        try:
+            self._restart(st["old"])
+        except Failed:
+            if datetime.now(UTC) < datetime.fromisoformat(st["deadline"]) + GIVE_UP:
+                raise
         self._state(st, "returned", reason)
         self._ports()
         self._tell("root", f"console.port.return.{reason}", st["new"], st["old"])
         self._stop_port_timer()
+        return True
 
     def boot_port(self) -> bool:
         """Before the console starts: a change nobody confirmed does not survive a reboot."""

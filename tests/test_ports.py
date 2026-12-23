@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import subprocess
+from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
 
 from console_support import add_users, csrf, login, make_client
-from gw import cli_net, config, consoleport, rootreq
+from firewall_support import Firewalld
+from gw import cli_mail, cli_net, config, consoleport, rootreq
 from gw.consoleport import ConsolePort
 from gw.db.models import Audit
 from gw.mail import firewall, policy, postfix, selinux_ports
@@ -82,39 +85,146 @@ class Run:
 
 def test_firewall_follows_the_main_ports(tmp_path):
     managed, learnt = tmp_path / "ports", tmp_path / "learn"
-    run = Run()
+    run = Firewalld("25/tcp", "26/tcp", "8006/tcp")
     assert firewall.sync_main_ports([25, 26, 8006], run, managed, learnt) == "" and not run.calls  # not ours
     managed.write_text("25/tcp 26/tcp 8006/tcp\n")
     assert firewall.sync_main_ports([25, 26, 8006], run, managed, learnt) == ""
     note = firewall.sync_main_ports([25, 2600, 8006], run, managed, learnt)
     assert "opened 2600/tcp" in note and "closed 26/tcp" in note
     assert managed.read_text().split() == ["25/tcp", "2600/tcp", "8006/tcp"]
-    assert not any("reload" in c for c in run.calls)
+    assert run.now == run.kept == {"25/tcp", "2600/tcp", "8006/tcp"}
+    assert not any("reload" in " ".join(c) for c in run.calls)
 
 
 def test_port_that_changes_its_purpose_stays_open(tmp_path):
     managed, learnt = tmp_path / "ports", tmp_path / "learn"
     managed.write_text("25/tcp 26/tcp 8006/tcp\n")
     learnt.write_text("2525/tcp\n")
-    run = Run()  # 26 becomes a learning port, 2525 the outbound one: the learning ports go first
+    run = Firewalld("25/tcp", "26/tcp", "8006/tcp", "2525/tcp")  # 26 and 2525 change places
     firewall.sync_learn_ports([26], run, managed, learnt)
     firewall.sync_main_ports([25, 2525, 8006], run, managed, learnt)
-    last = {}
-    for c in run.calls:
-        if "-port=" in c:
-            last[c.split("-port=")[1]] = "add" if "--add" in c else "remove"
-    assert last.get("2525/tcp") != "remove" and last.get("26/tcp") != "remove"
+    assert run.now == run.kept == {"25/tcp", "26/tcp", "8006/tcp", "2525/tcp"}
+    firewall.sync_learn_ports([], run, managed, learnt)
+    firewall.sync_main_ports([25, 2525, 8006], run, managed, learnt)
+    assert run.now == {"25/tcp", "8006/tcp", "2525/tcp"}
+
+
+def test_port_opened_by_somebody_else_is_never_closed(tmp_path):
+    managed, learnt = tmp_path / "ports", tmp_path / "learn"
+    managed.write_text("25/tcp 26/tcp 8006/tcp\n")
+    run = Firewalld("25/tcp", "26/tcp", "8006/tcp", "8443/tcp")
+    firewall.sync_main_ports([25, 8443, 8006], run, managed, learnt)
+    assert managed.read_text().split() == ["25/tcp", "8006/tcp"]
+    firewall.sync_main_ports([25, 26, 8006], run, managed, learnt)
+    assert run.now == run.kept == {"25/tcp", "26/tcp", "8006/tcp", "8443/tcp"}
 
 
 def test_selinux_labels_only_our_ports(tmp_path):
     state, run = tmp_path / "se", Run()
     assert "2527/tcp" in selinux_ports.sync([25, 26, 2527], run, state)
     assert state.read_text().split() == ["26", "2527"]
-    assert not any(" 25" in c and c.endswith(" 25") for c in run.calls) and not any("-m" in c.split() for c in run.calls)
+    assert not any("port -a" in c and c.endswith(" 25") for c in run.calls) and not any("-m" in c.split() for c in run.calls)
     assert selinux_ports.sync([25, 26, 2527], run, state) == ""
     assert "2527/tcp released" in selinux_ports.sync([25, 26], run, state)
+    assert "-m" not in " ".join(run.calls).split()
     off = Run(fail=["selinuxenabled"])
     assert selinux_ports.sync([25, 2600], off, tmp_path / "none") == "" and len(off.calls) == 1
+
+
+PORTS_L = """smtp_port_t                    tcp      25, 465, 587, 2700
+http_cache_port_t              tcp      8080, 8118, 10001-10010
+http_cache_port_t              udp      3130
+unreserved_port_t              tcp      61000-65535, 1024-32767
+"""
+
+
+@pytest.mark.parametrize(("mode", "fail", "error"), [("Enforcing", True, True), ("Permissive", True, False),
+                                                     ("Enforcing", False, False)])
+def test_selinux_failure_stops_only_where_it_matters(tmp_path, mode, fail, error):
+    def run(argv, **_):
+        out = mode if argv[0].endswith("getenforce") else PORTS_L if "-l" in argv else ""
+        return subprocess.CompletedProcess(argv, 1 if fail and "-a" in argv else 0, out, "")
+
+    assert selinux_ports.sync([25, 2600], run, tmp_path / "se").startswith("ERROR") is error
+
+
+def test_selinux_label_of_somebody_else_is_never_touched(tmp_path):
+    calls = []
+
+    def run(argv, **_):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, PORTS_L if "-l" in argv else "Enforcing", "")
+
+    state = tmp_path / "se"
+    note = selinux_ports.sync([25, 8080], run, state)
+    assert note.startswith("ERROR") and "http_cache_port_t" in note
+    assert selinux_ports.sync([25, 2700], run, state) == ""  # a mail port already, by the administrator
+    assert not state.exists() and not any("-a" in c or "-d" in c for c in calls)
+    assert "10005/tcp is a mail port" in selinux_ports.sync([25, 10005], run, state)  # a range is a default
+
+
+# --- one apply: Postfix, SELinux and firewall together
+@pytest.fixture
+def applied(session, tmp_path, monkeypatch):
+    """apply_ports with everything outside the process replaced; ``log`` keeps the order."""
+    env = SimpleNamespace(log=[], busy=set(), deaf=False, console=[8006], etc=tmp_path / "etc", selinux="")
+    env.etc.mkdir()
+    svc = SettingsService(session)
+
+    def apply(files, etc, _backup):
+        env.log.append("postfix")
+        for name, text in files.items():
+            (etc / name).write_text(text, encoding="utf-8")
+        if not env.deaf:
+            env.busy |= set(postfix.ports_of(files["master.cf"]).values())
+        return True, "applied"
+
+    monkeypatch.setattr(postfix, "apply", apply)
+    monkeypatch.setattr(firewall, "port_busy", lambda p: p in env.busy)
+    monkeypatch.setattr(firewall, "sync_main_ports", lambda p: env.log.append(("main", list(p))) or "")
+    monkeypatch.setattr(firewall, "sync_learn_ports", lambda p: env.log.append(("learn", list(p))) or "")
+    monkeypatch.setattr(selinux_ports, "sync", lambda p: env.log.append(("se", sorted(p))) or env.selinux)
+    monkeypatch.setattr(consoleport, "open_ports", lambda: env.console)
+    monkeypatch.setattr(cli_mail, "_postfix_active", lambda: True)
+    monkeypatch.setattr(cli_mail.subprocess, "run",
+                        lambda argv, **_: env.log.append(" ".join(argv)) or subprocess.CompletedProcess(argv, 0))
+
+    def go(**settings):
+        for k, v in settings.items():
+            svc.set(k.replace("__", "."), v, "test")
+        env.log.clear()
+        return cli_mail.apply_ports(render(svc), env.etc, tmp_path / "b", wait=0)
+
+    env.go = go
+    assert go() == 0
+    return env
+
+
+def test_apply_moves_everything_together(applied):
+    assert applied.go(mail__port_out=2600, learn__ham_enabled="on") == 0
+    assert applied.log == [("se", [25, 25, 26, 2527, 2600]), "postfix", ("learn", [0, 2527]),
+                           ("main", [25, 2600, 8006]), ("se", [25, 2527, 2600])]
+
+
+@pytest.mark.parametrize("why", ["busy", "console", "selinux"])
+def test_apply_with_a_port_we_cannot_have_changes_nothing(applied, why):
+    if why == "busy":
+        applied.busy.add(2600)
+    elif why == "console":
+        applied.console = [9443, 2600]  # the previous port of a console that waits for a sign-in
+    else:
+        applied.selinux = "ERROR SELinux: port 2600 belongs to x"
+    was = (applied.etc / "master.cf").read_text(encoding="utf-8")
+    assert applied.go(mail__port_out=2600) == 1
+    assert "postfix" not in applied.log and (applied.etc / "master.cf").read_text(encoding="utf-8") == was
+
+
+def test_apply_goes_back_when_postfix_does_not_listen(applied):
+    applied.deaf = True
+    was = (applied.etc / "master.cf").read_text(encoding="utf-8")
+    assert applied.go(mail__port_out=2600) == 1
+    assert (applied.etc / "master.cf").read_text(encoding="utf-8") == was
+    assert "systemctl restart postfix" in applied.log and not any(x[0] == "main" for x in applied.log)
 
 
 # --- the console port, root side
@@ -191,6 +301,43 @@ def test_return_that_fails_is_tried_again(tmp_path):
     srv.broken.clear()
     c.settle_port(srv.state["id"])
     assert srv.state["phase"] == "returned" and srv.port == 8006
+
+
+def test_return_does_not_restart_the_console_for_ever(tmp_path):
+    srv = Server(tmp_path)
+    c = srv.make(tmp_path)
+    c.apply_port(9443, "admin")
+    srv.broken.add(8006)
+    st = {**srv.state, "deadline": (datetime.now(UTC) - consoleport.GIVE_UP * 2).isoformat()}
+    (srv.net / consoleport.STATE).write_text(json.dumps(st), encoding="utf-8")
+    c.settle_port(st["id"])
+    assert srv.state["phase"] == "returned" and consoleport.current(srv.env) == 8006
+
+
+def test_previous_port_taken_meanwhile_keeps_the_new_one(tmp_path):
+    srv = Server(tmp_path)
+    c = srv.make(tmp_path)
+    c.apply_port(9443, "admin")
+    srv.busy.add(8006)
+    assert "stays on port 9443" in c.settle_port(srv.state["id"])
+    assert srv.port == 9443 and srv.state["phase"] == "kept" and srv.fw[-1] == [9443]
+
+
+@pytest.mark.parametrize("port", [8006, 9443, 9555])
+def test_the_server_itself_ends_a_waiting_change(tmp_path, port):
+    srv = Server(tmp_path)
+    c = srv.make(tmp_path)
+    c.apply_port(9443, "admin")
+    c.set_here(port)
+    assert srv.port == port and srv.state["phase"] == "kept" and srv.fw[-1] == [port]
+
+
+def test_console_is_asked_where_it_listens(tmp_path):
+    env = tmp_path / "e"
+    for line, want in (("", "127.0.0.1"), ("MKMG_CONSOLE_HOST=0.0.0.0", "127.0.0.1"),
+                       ("MKMG_CONSOLE_HOST=10.0.0.5", "10.0.0.5")):
+        env.write_text(line + "\n", encoding="utf-8")
+        assert consoleport._host(env) == want
 
 
 def test_reboot_before_the_confirmation(tmp_path):
@@ -275,8 +422,25 @@ def test_console_port_is_asked_for_and_confirmed_on_the_new_address(console):
     assert "moved to port 9443" in client.get("/dashboard").text  # reached by another way: not a confirmation
     assert [x["kind"] for x in requests(tmp)] == ["port-apply"]
     for _ in range(2):
-        assert "The port is confirmed" in client.get("https://testserver:9443/dashboard").text
+        assert "it is being confirmed" in client.get("https://testserver:9443/dashboard").text
     assert [(x["kind"], x["args"]) for x in requests(tmp)][1:] == [("port-keep", {"id": "a" * 16})]
+    (tmp / "net" / consoleport.STATE).write_text(json.dumps(
+        {"id": "a" * 16, "old": 8006, "new": 9443, "phase": "kept"}), encoding="utf-8")
+    said = ["port of the console is confirmed" in client.get("https://testserver:9443/dashboard").text for _ in "12"]
+    assert said == [True, False]
+
+
+def test_learning_port_taken_by_another_service_cannot_be_turned_on(engine, starter, vault, tmp_path):
+    add_users(starter)
+    client, _host = make_client(engine, vault, tmp_path, net_dir=str(tmp_path), console_port=8006,
+                                port_probe=lambda p: p in (2527, 25))
+    login(client, "claude-admin")
+    url = "/config/spam?tab=learn"
+    token = csrf(client, url)
+    r = client.post(url, data={"csrf": token, "learn.ham_enabled": "on"}, follow_redirects=False)
+    assert r.status_code == 400 and "already used by another service" in r.text and requests(tmp_path) == []
+    r = client.post(url, data={"csrf": token, "learn.enabled": "on"}, follow_redirects=False)
+    assert r.status_code == 303
 
 
 def test_only_an_administrator_moves_the_console(console):

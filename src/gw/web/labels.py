@@ -50,6 +50,8 @@ def audit_action(code: str, lang: str) -> str:
         "terminal.close": tr("Server console closed", lang),
         "console.port.set": tr("Port of the console changed, waiting for a sign-in there", lang),
         "console.port.keep": tr("Port of the console confirmed", lang),
+        "console.port.keep.busy": tr(
+            "New port of the console stays: another service has the previous one", lang),
         "console.port.return.timeout": tr(
             "Previous port of the console returned: nobody opened the new one", lang),
         "console.port.return.failed": tr(

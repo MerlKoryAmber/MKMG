@@ -167,12 +167,10 @@ def test_learning_port_in_postfix(session):
 
 
 def test_firewall_opens_and_closes_only_its_port(tmp_path):
-    calls = []
+    from firewall_support import Firewalld
 
-    def run_(cmd, **_):
-        calls.append(cmd)
-        return type("R", (), {"returncode": 0})()
-
+    run_ = Firewalld("25/tcp", "26/tcp", "8006/tcp")
+    calls = run_.calls
     managed, state = tmp_path / "firewall-ports", tmp_path / "learn-port"
     assert "yourself" in firewall.sync_learn_ports([2525], run_, managed, state) and not calls  # not ours
     managed.write_text("25/tcp 26/tcp 8006/tcp\n")
@@ -291,9 +289,9 @@ def test_firewall_failed_close_is_kept(tmp_path):
     managed.write_text("25/tcp\n")
     state.write_text("2525/tcp\n")
 
-    def run_(cmd, **_):
-        return type("R", (), {"returncode": 1 if "--remove-port=2525/tcp" in " ".join(cmd) else 0})()
+    from firewall_support import Firewalld
 
+    run_ = Firewalld("25/tcp", "2525/tcp", fail=["--remove-port=2525/tcp"])
     note = firewall.sync_learn_ports([0], run_, managed, state)
     assert note.startswith("ERROR") and "could not close" in note and state.exists()
     note = firewall.sync_learn_ports([2600], run_, managed, state)  # the new port is still opened

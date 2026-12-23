@@ -184,6 +184,9 @@ def _port_pending(request: Request, w: Web, p: auth.Principal | None) -> dict[st
     if p is None or p.kind != "console" or not p.can("edit_config"):
         return None
     st = consoleport.read_state(Path(w.extra.get("net_dir") or netconf.NET_DIR))
+    if st.get("phase") == "kept" and w.extra.get("port_kept") == st.get("id"):
+        w.extra["port_kept"] = None  # said once
+        return st
     if st.get("phase") != "pending":
         return None
     reached = (request.url.port or 443) == st.get("new")

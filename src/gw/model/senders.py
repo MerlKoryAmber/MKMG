@@ -61,14 +61,15 @@ def confirmed(verdicts: list[tuple[str, str, float | None, str | None]], sender:
 
 
 def collect(session: Session) -> int:
-    """Add the labels that are missing; drop those whose sender is no longer in the list. Returns how many
-    were added. What a person decided about a message always wins (``labels.collect`` runs first)."""
+    """Add the labels that are missing; drop those whose sender is no longer in the list, or no longer known:
+    the record of the message is gone after its term, new messages have taken its place. Returns how many were
+    added. What a person decided about a message always wins (``labels.collect`` runs first)."""
     from gw.model.labels import forgotten
 
     svc = SettingsService(session)
     entries = entries_of(svc)
     gone = [i for i, sender in session.execute(
-        select(Label.id, Message.env_from).join(Message, Message.gw_id == Label.gw_id)
+        select(Label.id, Message.env_from).outerjoin(Message, Message.gw_id == Label.gw_id)
         .where(Label.source == SOURCE)) if not matches(sender or "", entries)]
     for i in range(0, len(gone), 1000):
         session.execute(delete(Label).where(Label.id.in_(gone[i:i + 1000])))

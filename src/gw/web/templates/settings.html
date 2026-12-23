@@ -25,7 +25,7 @@
 {% if not editable %}<p class="muted">{{ _("Your role can view the configuration but not change it.") }}</p>
 {% elif page != "system" %}<p class="muted">{{ _("Every change also applies the mail service configuration (a root task).") }}</p>{% endif %}
 {% if console_port %}
-<p class="field-hint">{{ _("The direction of a message is decided by the port it arrives on, never by its addresses. The firewall of the server opens the new port and closes the old one by itself.") }}</p>
+<p class="field-hint">{{ _("The direction of a message is decided by the port it arrives on, never by its addresses.") }} {% if firewall_ours %}{{ _("The firewall of the server opens the new port and closes the old one by itself.") }}{% else %}{{ _("The firewall of the server is not managed by the gateway: open a new port there yourself.") }}{% endif %}</p>
 <h2 class="spaced">{{ _("Port of the console") }}</h2>
 <div class="card">
   {% if editable %}

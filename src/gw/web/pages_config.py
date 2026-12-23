@@ -7,15 +7,16 @@ SpamAssassin / ClamAV / Unbound also asks the root service to apply the files (`
 from __future__ import annotations
 
 import socket
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 
-from gw import admin_mail, config, consoleport, rootreq
+from gw import admin_mail, config, consoleport, netconf, rootreq
 from gw.i18n import N_, tr
-from gw.mail import dkim_sign, dnsbl_catalog, retention
+from gw.mail import dkim_sign, dnsbl_catalog, firewall, retention
 from gw.rules.store import _audit
 from gw.settings import REGISTRY, SettingError, SettingsService
 from gw.settings.validators import INTERNAL_PORTS, items
@@ -203,6 +204,7 @@ PATHS = {
 
 
 PORT_KEYS = ("mail.port_in", "mail.port_out", "learn.port", "learn.ham_port")
+SWITCHES = {"learn.port": "learn.enabled", "learn.ham_port": "learn.ham_enabled"}
 PORT_TAKEN = "This port is already used by another service on the server."
 
 
@@ -217,17 +219,26 @@ def _listens(port: int) -> bool:
 
 def _taken_ports(w, svc: SettingsService, posted: dict[str, Any]) -> dict[str, SettingError]:
     """A changed port that something else on the server has: said here, not after the task has failed."""
-    ours = {svc.get(k) for k in PORT_KEYS}
+    # what Postfix listens on now; a learning port that is off may belong to somebody else
+    ours = {svc.get(k) for k in PORT_KEYS if k not in SWITCHES or svc.get(SWITCHES[k]) == "on"}
     probe = w.extra.get("port_probe") or _listens
+    st = consoleport.read_state(_net_dir(w))
+    console = {_console_port(w), *((st["old"], st["new"]) if st.get("phase") == "pending" else ())}
     out = {}
     for k in PORT_KEYS:
+        switch = SWITCHES.get(k)
+        turned_on = switch in posted and posted[switch] == "on" and svc.get(switch) != "on"
         try:
-            port = REGISTRY[k].coerce(posted[k]) if k in posted else None
+            port = REGISTRY[k].coerce(posted.get(k, svc.get(k)))
         except SettingError:
             continue  # the registry refuses it when saving
-        if port is not None and port not in ours and (port == _console_port(w) or probe(port)):
-            out[k] = SettingError(f"{k}: port {port} is in use", PORT_TAKEN)
+        if (turned_on or port != svc.get(k)) and port not in ours and (port in console or probe(port)):
+            out[k if k in posted else switch] = SettingError(f"{k}: port {port} is in use", PORT_TAKEN)
     return out
+
+
+def _net_dir(w) -> Path:
+    return Path(w.extra.get("net_dir") or netconf.NET_DIR)
 
 
 def _console_port(w) -> int:
@@ -362,6 +373,7 @@ def _page(
         ask=ask,
         domains=domains,
         console_port=_console_port(w) if (page, tab) == ("mailproxy", "ports") else None,
+        firewall_ours=firewall.MANAGED.exists(),
         other_links=_other_links(w) if (page, tab) == ("mailproxy", "ports") else "",
         dkim=dkim,
         grids=grids,

@@ -137,7 +137,8 @@ cleanup() {
       $MKMG postfix apply >/dev/null 2>&1
     fi
     [[ "$(setting learn.enabled)" == "$ORIG_LEARN" ]] || problems+=("learn.enabled is not $ORIG_LEARN")
-    if [[ "$(setting mail.port_in)/$(setting mail.port_out)" != "$ORIG_IN/$ORIG_OUT" || "$(setting learn.ham_enabled)" != "$ORIG_HAM" ]]; then
+    if [[ "$(setting mail.port_in)/$(setting mail.port_out)" != "$ORIG_IN/$ORIG_OUT" || "$(setting learn.ham_enabled)" != "$ORIG_HAM" ]] \
+        || ! ss -Hltn "sport = :$ORIG_IN" | grep -q . || ! ss -Hltn "sport = :$ORIG_OUT" | grep -q .; then
       $MKMG settings set learn.ham_enabled "$ORIG_HAM" --actor claude-verify >/dev/null 2>&1
       $MKMG settings set mail.port_in "$ORIG_IN" --actor claude-verify >/dev/null 2>&1
       $MKMG settings set mail.port_out "$ORIG_OUT" --actor claude-verify >/dev/null 2>&1
@@ -153,7 +154,6 @@ cleanup() {
     for m in candidate last_train; do
       [[ -e "$RULES_BAK.$m" ]] && cp -p "$RULES_BAK.$m" /var/lib/mkmg/model/$m.json && rm -f "$RULES_BAK.$m"
     done
-    [[ "$(firewall-cmd --list-ports 2>/dev/null | tr ' ' '\n' | sort)" == "$(tr ' ' '\n' <<<"$FW_BEFORE" | sort)" ]] || problems+=("firewalld ports differ from before the run")
     if [[ -s "$RULES_BAK" ]] && ! diff -q <($MKMG rules export 2>/dev/null) "$RULES_BAK" >/dev/null; then
       $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null 2>&1 \
         || problems+=("rules not restored: mkmg rules import $RULES_BAK --apply")
@@ -175,6 +175,7 @@ cleanup() {
   id=$(pending_port); [[ -z "$id" ]] || $MKMG console-port settle --id "$id" >/dev/null 2>&1
   [[ "$($MKMG console-port show | sed -n 's/^ "port": \([0-9]*\).*/\1/p')" == "$ORIG_CONSOLE_PORT" ]] \
     || $MKMG console-port set "$ORIG_CONSOLE_PORT" >/dev/null 2>&1 || problems+=("the console port is not $ORIG_CONSOLE_PORT")
+  [[ "$(firewall-cmd --list-ports 2>/dev/null | tr ' ' '\n' | sort)" == "$(tr ' ' '\n' <<<"$FW_BEFORE" | sort)" ]] || problems+=("firewalld ports differ from before the run")
   rm -f /var/lib/mkmg/net-draft.json
   $MKMG settings set terminal.enabled "$ORIG_TERM" --actor claude-verify >/dev/null 2>&1
   [[ "$(setting terminal.enabled)" == "$ORIG_TERM" ]] || problems+=("terminal.enabled is not $ORIG_TERM")
@@ -1081,8 +1082,8 @@ $MKMG settings set learn.networks "127.0.0.1" --actor claude-verify >/dev/null
 $MKMG settings set learn.ham_enabled on --actor claude-verify >/dev/null
 out=$($MKMG postfix apply 2>&1)
 for _ in $(seq 1 10); do ss -ltnH "sport = :$HAM_PORT" | grep -q . && break; sleep 1; done
-ss -ltnH "sport = :$HAM_PORT" | grep -q . && ! ss -ltnH "sport = :$LEARN_PORT" | grep -q . \
-  && ok "port $HAM_PORT for normal mail listens, the spam one stays closed" || bad "ham port: $out"
+ss -ltnH "sport = :$HAM_PORT" | grep -q . && { [[ "$ORIG_LEARN" == on ]] || ! ss -ltnH "sport = :$LEARN_PORT" | grep -q .; } \
+  && ok "port $HAM_PORT for normal mail listens, the spam one is as it was" || bad "ham port: $out"
 [[ ! -f /etc/mkmg/firewall-ports ]] || { firewall-cmd --list-ports | grep -qw "$HAM_PORT/tcp" && ok "firewall: $HAM_PORT/tcp opened" || bad "firewall: $HAM_PORT/tcp not open"; }
 LH="$NONCE-ham"; since=$(date '+%Y-%m-%d %H:%M:%S')
 r=$(smtp "$HAM_PORT" "$LH@example.org" "$RCPT" "$LH")
@@ -1114,12 +1115,15 @@ insert into verdicts (gw_id, source, result, at)
 SQL
 list_labels() { echo "select coalesce(string_agg(right(gw_id, 2), ' ' order by gw_id), '') from labels where source = 'senders' and gw_id like :'n';" \
   | runuser -u mkmg -- psql -qtA -d mkmg -v n="$LK%"; }
-$MKMG settings set learn.senders "list.example.org" --actor claude-verify >/dev/null
+others() { runuser -u mkmg -- psql -qtA -d mkmg -c "select count(*) from labels where source = 'senders' and gw_id not like '$LK%'"; }
+runuser -u mkmg -- $MKMG labels collect >/dev/null; others_before=$(others)  # the owner's list and labels stay
+$MKMG settings set learn.senders "$ORIG_SENDERS list.example.org" --actor claude-verify >/dev/null
 runuser -u mkmg -- $MKMG labels collect >/dev/null; got=$(list_labels)
 [[ "$got" == l1 ]] && ok "list of senders: only the confirmed message of a listed sender became a label" || bad "list labels: '$got'"
 $MKMG settings set learn.senders "$ORIG_SENDERS" --actor claude-verify >/dev/null
 runuser -u mkmg -- $MKMG labels collect >/dev/null; got=$(list_labels)
 [[ -z "$got" ]] && ok "a sender taken off the list takes its labels along" || bad "labels left: '$got'"
+[[ "$(others)" == "$others_before" ]] && ok "labels of the owner's senders untouched ($others_before)" || bad "owner's labels: $others_before → $(others)"
 
 echo "== ADR-0032: mail ports and the console port are settings"
 free_port() { local p; for p in $(seq "$1" $(($1 + 50))); do ss -HltnO "sport = :$p" | grep -q . || { echo "$p"; return; }; done; }
@@ -1166,7 +1170,8 @@ wait_phase() { for _ in $(seq 1 60); do grep -q "\"phase\": \"$1\"" /etc/mkmg/ne
 con_up "$NEW_CON" && wait_phase pending && ! ss -Hltn "sport = :$ORIG_CONSOLE_PORT" | grep -q . \
   && ok "console moved to $NEW_CON, waits for a sign-in there" || bad "console on $NEW_CON: $(cat /etc/mkmg/net/console.json 2>&1)"
 systemctl is-active --quiet mkmg-console-port.timer && ok "the return is scheduled" || bad "no return timer"
-[[ $(curl -sk -o /dev/null -w '%{http_code}' "https://127.0.0.1:$NEW_CON/login") == 200 && -n "$(pending_port)" ]] && ok "the sign-in page alone confirms nothing" || bad "confirmed without a sign-in"
+for u in "login?out=1" dashboard; do curl -sk -o /dev/null "https://127.0.0.1:$NEW_CON/$u"; done; sleep 3
+[[ -n "$(pending_port)" ]] && ok "a visitor who did not sign in confirms nothing" || bad "confirmed without a sign-in"
 $MKMG console-port settle --id "$(pending_port)" >/dev/null 2>&1
 con_up "$ORIG_CONSOLE_PORT" && ! ss -Hltn "sport = :$NEW_CON" | grep -q . && ! systemctl is-active --quiet mkmg-console-port.timer \
   && ok "nobody signed in: the console is back on $ORIG_CONSOLE_PORT" || bad "console did not return"
