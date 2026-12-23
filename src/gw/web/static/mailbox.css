@@ -61,21 +61,21 @@
 .mailbox:has(.mbx-check:checked) .mbx-view { visibility: hidden; }
 
 /* the two main buttons: larger, solid, as the main button of the panel but green and red of the theme */
-.mbx-main { --tone: var(--ok); position: relative; display: inline-flex; margin-right: 6px; }
-.mbx-main.delete { --tone: color-mix(in srgb, var(--err) 88%, #fff); margin-right: 8px; }
-.mbx-main > button, .mbx-more > summary { min-height: 42px; border: 0; background: var(--tone); color: var(--on-accent); }
+.mbx-main { --tone: color-mix(in srgb, var(--ok) 74%, #000); position: relative; display: inline-flex; margin-right: 6px; }
+.mbx-main.delete { --tone: color-mix(in srgb, var(--err) 74%, #000); margin-right: 8px; }
+.mbx-main > button, .mbx-more > summary { min-height: 42px; border: 0; background: var(--tone); color: #fff; }
 .mbx-main > button { display: inline-flex; align-items: center; gap: 9px; padding: 0 18px; font-size: 15px; border-radius: 6px; }
 .mbx-main > button .ico { width: 20px; height: 20px; }
 .mbx-main:has(.mbx-more) > button { border-radius: 6px 0 0 6px; }
 .mbx-more > summary { display: grid; place-items: center; width: 34px; border-radius: 0 6px 6px 0; cursor: pointer; list-style: none;
-  border-left: 1px solid color-mix(in srgb, var(--on-accent) 35%, var(--tone)); }
+  border-left: 1px solid color-mix(in srgb, #000 35%, var(--tone)); }
 .mbx-more > summary::-webkit-details-marker { display: none; }
 .mbx-main > button:hover, .mbx-more > summary:hover, .mbx-more[open] > summary { filter: brightness(1.1); }
 .mbx-main button:focus-visible, .mbx-more > summary:focus-visible { outline: 2px solid var(--tone); outline-offset: 2px; }
 .mbx-more > div { position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; padding: 4px; border-radius: 8px;
   border: 1px solid var(--border); background: var(--surface); box-shadow: 0 6px 20px rgba(0,0,0,.4); }
 .mbx-more > div button { display: flex; align-items: center; gap: 8px; white-space: nowrap; padding: 10px 14px; border: 0;
-  background: transparent; color: var(--tone); }
+  background: transparent; color: var(--fg); }
 .mbx-more > div button:hover { background: var(--surface-2); }
 
 .mbx-head { padding: 14px 16px 10px; border-bottom: 1px solid var(--border); max-height: 45%; overflow-y: auto; flex: none; }
