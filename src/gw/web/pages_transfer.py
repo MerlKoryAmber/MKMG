@@ -1,4 +1,4 @@
-"""Configuration → Import from another gateway (ADR-0034): upload a backup, choose what to take, import.
+"""Configuration, tab "Import from another gateway" (ADR-0034): upload a backup, choose what to take, import.
 
 The file is read from the upload and never kept; what was read of it (no passwords, no keys) stays in
 the memory of the console, for two hours after it was last used. Our own backup is made before anything is
@@ -23,7 +23,7 @@ from gw.transfer import backup as source_backup
 from gw.transfer import plan
 from gw.rules.engine import RuleError
 from gw.settings.registry import REGISTRY, SettingError
-from gw.web import labels, setting_forms
+from gw.web import labels, pages_network, setting_forms
 from gw.web.core import actor, back, form, need, render, web
 
 router = APIRouter()
@@ -128,8 +128,8 @@ def _page(request: Request, p, token: str = "", error: str = "", status: int = 2
             ctx["step"] = "choose"
         if ctx["step"] == "choose":
             ctx |= _choice(w, job, p.language)
-    return render(request, "transfer.html", p, tr("Import from another gateway", p.language), status=status,
-                  error=error, **ctx)
+    return render(request, "transfer.html", p, tr("Configuration", p.language), status=status,
+                  tabs=pages_network.tabs(p), tab="import", error=error, **ctx)
 
 
 def _choice(w, job: plan.Job, lang: str) -> dict[str, Any]:

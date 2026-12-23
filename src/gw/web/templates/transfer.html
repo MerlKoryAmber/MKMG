@@ -1,10 +1,11 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf_field, file_pick, direction with context %}
+{% from "macros.html" import csrf_field, file_pick, direction, tabs as tabbar with context %}
 {% macro list_change(r) %}
 <span class="muted">{{ _("%(num)d entries now", num=r.now|length) }}</span>, {{ _("%(num)d will be there", num=r.new|length) }}.
 {% if r.added %}<div>{{ _("Coming in or changing:") }} <span class="mono">{{ r.added[:20]|join(", ") }}</span>{% if r.added|length > 20 %} {{ _("and %(num)d more", num=r.added|length - 20) }}{% endif %}</div>{% endif %}
 {% endmacro %}
 {% block content %}
+{{ tabbar(tabs, tab) }}
 {% if step == "upload" %}
 <form method="post" action="/config/import" enctype="multipart/form-data" class="card">
   {{ csrf_field() }}

@@ -47,10 +47,14 @@ ROOT_REFUSALS = (
 )
 
 
-def tabs(lang: str) -> list[tuple[str, str, str]]:
-    return [("network", tr("Network/Time", lang), PATH),
-            ("options", tr("Options", lang), "/config?tab=options"),
-            ("backup", tr("Backup/Restore", lang), "/config/backup")]
+def tabs(p) -> list[tuple[str, str, str]]:
+    lang = p.language
+    out = [("network", tr("Network/Time", lang), PATH),
+           ("options", tr("Options", lang), "/config?tab=options"),
+           ("backup", tr("Backup/Restore", lang), "/config/backup")]
+    if p.can("edit_config"):  # needed once, when the gateway takes the place of the other gateway: not in the menu
+        out.append(("import", tr("Import from another gateway", lang), "/config/import"))
+    return out
 
 
 # --- the draft ---------------------------------------------------------------------------------------------
@@ -227,7 +231,7 @@ def _page(request: Request, p, error: str = "", opened: str = "", posted: dict[s
         except (KeyError, ValueError, OSError):
             now = None
     return render(
-        request, "network.html", p, tr("Configuration", lang), status=status, tabs=tabs(lang), tab="network",
+        request, "network.html", p, tr("Configuration", lang), status=status, tabs=tabs(p), tab="network",
         net=state, time=time, now=now, zones=netconf.zones(w.run) if editable else [],
         will={i["uuid"]: i for i in netconf.merged(draft.args, state)} if state else {},
         dns=draft.args.get("dns") or (state or {}).get("dns"),

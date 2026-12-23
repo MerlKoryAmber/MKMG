@@ -488,6 +488,16 @@ def client(engine, starter, vault, tmp_path):
     return c
 
 
+def test_the_import_is_a_tab_of_configuration_and_not_in_the_menu(client):
+    page = client.get(PATH).text
+    assert page.count(f'href="{PATH}"') == 1  # the tab; the menu has none
+    for path in ("/config", "/config?tab=options", "/config/backup"):
+        assert f'href="{PATH}"' in client.get(path).text
+    login(client, "claude-audit")
+    assert f'href="{PATH}"' not in client.get("/config/backup").text
+    assert client.get(PATH).status_code == 403
+
+
 def upload(client, data=None, **kw):
     return client.post(PATH, data={"csrf": csrf(client, PATH)},
                        files={"file": ("claude.tgz", data or make(office()))}, follow_redirects=False, **kw)

@@ -361,7 +361,7 @@ def _page(
     base = PATHS[page]
     items = [(t, tr(label, p.language), f"{base}?tab={t}") for t, label, _k in tabs]
     if page == "system":  # Network/Time first
-        items = pages_network.tabs(p.language)
+        items = pages_network.tabs(p)
     return render(
         request,
         "settings.html",
