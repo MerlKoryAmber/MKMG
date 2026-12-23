@@ -16,11 +16,14 @@ from gw.mail.safe_mime import parse
 
 @dataclass(frozen=True)
 class Archive:
-    """What the archive check found in an attachment (ADR-0023)."""
+    """What the archive check and the macro check found in an attachment (ADR-0023, ADR-0033)."""
 
     files: tuple[str, ...] = ()  # with the path inside; a file of an archive in it: "inner.zip/a.exe"
     encrypted: bool = False
     partial: bool = False  # damaged, unknown format or a limit: not everything was seen
+    # ADR-0033; for a document that is no archive only these two are set
+    macros: bool = False
+    macros_unseen: bool = False
 
 
 @dataclass(frozen=True)

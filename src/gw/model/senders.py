@@ -64,7 +64,7 @@ def collect(session: Session) -> int:
     """Add the labels that are missing; drop those whose sender is no longer in the list, or no longer known:
     the record of the message is gone after its term, new messages have taken its place. Returns how many were
     added. What a person decided about a message always wins (``labels.collect`` runs first)."""
-    from gw.model.labels import forgotten
+    from gw.model.labels import MARKS, forgotten
 
     svc = SettingsService(session)
     entries = entries_of(svc)
@@ -94,7 +94,7 @@ def collect(session: Session) -> int:
         ids = [r.gw_id for r in part]
         have = dict(session.execute(select(Label.gw_id, Label.source).where(Label.gw_id.in_(ids))).all())
         people = set(session.scalars(select(ActionLog.gw_id).where(
-            ActionLog.gw_id.in_(ids), ActionLog.action.in_(("release", "delete")),
+            ActionLog.gw_id.in_(ids), ActionLog.action.in_(("release", "delete", *MARKS)),
             ActionLog.actor != "system")))
         verdicts: dict[str, list] = {}
         for v in session.scalars(select(Verdict).where(Verdict.gw_id.in_(ids))):

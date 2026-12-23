@@ -40,6 +40,8 @@ TYPE_LABELS = {
     "archive_dangerous": "Dangerous file in an archive (extension list in settings)",
     "archive_encrypted": "Archive with a password",
     "archive_partial": "Archive not checked in full",
+    "macros": "Document with macros",
+    "macros_unseen": "Document not checked for macros",
     "external": "Outside our domains",
     "internal": "In our domains",
     "size_over": "Message larger than",
@@ -280,8 +282,7 @@ def item_from_form(kind: str, data: dict[str, Any]) -> dict[str, Any]:
                 "end": data.get("end") or "24:00",
             },
         }
-    if t in ("virus", "av_partial", "dangerous_attachment", "archive_dangerous", "archive_encrypted",
-             "archive_partial"):
+    if t in (*objects.WITHOUT_VALUE, *objects.DANGEROUS):
         return {"type": t, "value": None}
     if t == "size_over":
         try:

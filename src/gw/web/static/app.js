@@ -261,6 +261,21 @@
       return r.text();
     }).then(function (html) { box.innerHTML = html; }).catch(function () { show("expand-failed"); });
   }
+  // a form inside an opened row (the marks): the answer is that row again, the page and its filters stay
+  document.addEventListener("submit", function (ev) {
+    var f = ev.target.closest("form[data-row-form]"), b = ev.submitter;
+    if (!f || !b) { return; }
+    ev.preventDefault();
+    var box = f.parentElement, data = new URLSearchParams(new FormData(f));
+    data.set(b.name, b.value);
+    f.querySelectorAll("button").forEach(function (x) { x.disabled = true; });
+    fetch(f.action, {method: "POST", body: data, credentials: "same-origin"}).then(function (r) {
+      if (!r.ok || !/\/log$/.test(new URL(r.url).pathname)) { throw new Error(String(r.status)); }
+      return r.text();
+    }).then(function (html) { box.innerHTML = html; }).catch(function () {
+      box.replaceChildren(document.getElementById("expand-failed").content.cloneNode(true));
+    });
+  });
   document.querySelectorAll("tr[data-expand]").forEach(function (tr) {
     tr.addEventListener("click", function (ev) {
       var btn = ev.target.closest(".expand-btn");

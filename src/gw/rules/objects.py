@@ -9,6 +9,7 @@ What: ``spam_score`` ({min} or {setting}), ``virus``, ``av_partial``, ``mime`` (
 ``dangerous_attachment`` (extensions from the setting ``rules.dangerous_extensions``),
 ``archive_filename`` ({regex}: a file in an archive), ``archive_dangerous`` (the same extensions, in an
 archive), ``archive_encrypted``, ``archive_partial`` (only while "Archive check" is on, ADR-0023),
+``macros``, ``macros_unseen`` (a document with macros, one not checked; "Macro check", ADR-0033),
 ``model_score``
 ({min} 0..1: the model's probability of spam; present only when the model may influence mail, ADR-0018),
 ``dnsbl_score`` ({min} or {setting}: sum of the blocklist weights asked by the filter, ADR-0020; a threshold
@@ -34,12 +35,13 @@ WHO_TYPES = ("email", "domain", "regex", "network", "ad_user", "ad_group", "exte
 WHAT_TYPES = ("spam_score", "virus", "av_partial", "mime", "spf", "dkim", "dmarc", "header", "size_over",
               "content_type", "filename", "dangerous_attachment",
               "archive_filename", "archive_dangerous", "archive_encrypted", "archive_partial",
-              "model_score", "dnsbl_score", "kam_score")
+              "macros", "macros_unseen", "model_score", "dnsbl_score", "kam_score")
 WHEN_TYPES = ("timeframe",)
 TYPES = {"who": WHO_TYPES, "what": WHAT_TYPES, "when": WHEN_TYPES}
 # what-items that describe attachments: remove_attachments removes the parts they match
 ATTACHMENT_TYPES = ("content_type", "filename", "dangerous_attachment", "archive_filename",
-                    "archive_dangerous", "archive_encrypted", "archive_partial")
+                    "archive_dangerous", "archive_encrypted", "archive_partial", "macros", "macros_unseen")
+WITHOUT_VALUE = ("virus", "av_partial", "archive_encrypted", "archive_partial", "macros", "macros_unseen")
 DANGEROUS = ("dangerous_attachment", "archive_dangerous")
 _HHMM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
@@ -98,7 +100,7 @@ def prepare(kind: str, type_: str, value: Any, setting: Callable[[str], Any]) ->
 
 
 def _prepare_what(type_: str, value: Any, setting: Callable[[str], Any]) -> Item:
-    if type_ in ("virus", "av_partial", "archive_encrypted", "archive_partial"):
+    if type_ in WITHOUT_VALUE:
         return Item(type_, None)
     if not isinstance(value, dict) and type_ not in DANGEROUS:
         raise ObjectError(f"{type_}: expected a mapping, got {value!r}")
@@ -224,6 +226,10 @@ def attachment_matches(item: Item, att: Attachment) -> bool:
         return att.archive.encrypted
     if item.type == "archive_partial":
         return att.archive.partial
+    if item.type == "macros":
+        return att.archive.macros
+    if item.type == "macros_unseen":
+        return att.archive.macros_unseen
     return False
 
 

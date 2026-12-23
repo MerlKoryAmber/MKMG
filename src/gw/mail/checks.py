@@ -39,6 +39,7 @@ class CheckConfig:
     kam_timeout: float = 20.0
     kam_scores: str = ""  # own scores: of KAM rules, of both instances
     custom_scores: str = ""
+    macros: bool = False  # ADR-0033
     archives: bool = False  # ADR-0023
     archive_scan: bool = True  # their contents to ClamAV once more, unpacked
     archive_limits: archive.Limits = archive.Limits()
@@ -62,6 +63,7 @@ class CheckConfig:
             # never the reason why the whole check runs out of time and the message has to wait
             kam_timeout=min(float(s.get("kam.timeout_seconds")), s.get("filter.time_limit_seconds") / 3),
             kam_scores=s.get("kam.scores"), custom_scores=s.get("spam.custom_scores"),
+            macros=s.get("macros.check") == "on",
             archives=s.get("archive.check") == "on", archive_scan=s.get("archive.scan") == "on",
             archive_limits=archive.Limits(
                 files=s.get("archive.max_files"), depth=s.get("archive.max_depth"),
@@ -122,16 +124,18 @@ def run_checks(raw: bytes, direction: str, client_ip: str | None, cfg: CheckConf
 
 
 def _archives(raw: bytes, cfg: CheckConfig, sv: Services, antivirus: Result) -> list[Result]:
-    """[antivirus, archive]: a virus or something unreadable in an archive changes the antivirus verdict."""
-    if not cfg.archives:
-        return [antivirus, Result("archive", "not_checked", detail="switched off")]
+    """[antivirus, archive, macros]: a virus or something unreadable in an archive changes the antivirus
+    verdict, macros never do."""
+    if not cfg.archives and not cfg.macros:
+        return [antivirus, *(Result(s, "not_checked", detail="switched off") for s in ("archive", "macros"))]
     scan = cfg.archive_scan and (sv.clamav is None or sv.clamd is not None)
-    verdict, changed = archive.inspect(raw, cfg.archive_limits, antivirus if scan else None, sv.clamd)
-    return [changed or antivirus, verdict]
+    verdict, changed, macros = archive.examine(raw, cfg.archive_limits, antivirus if scan else None, sv.clamd,
+                                               archives=cfg.archives, macros=cfg.macros)
+    return [changed or antivirus, verdict, macros]
 
 
 def archives_of(results: list[Result]) -> dict:
-    """What the rules need to know about each archive."""
+    """What the rules need to know about each archive and document."""
     return next((r.data for r in results if r.source == "archive" and r.data), {})
 
 
@@ -171,6 +175,8 @@ def headers(results: list[Result], hold: str | None) -> list[tuple[str, str]]:
            ("X-MKMG-MIME", by["mime"].result)]
     if "archive" in by:
         out.append(("X-MKMG-Archive", by["archive"].result))
+    if "macros" in by:
+        out.append(("X-MKMG-Macros", by["macros"].result))
     spam = by.get("spam")
     if spam is not None and spam.result == "scored":
         out.append(("X-MKMG-Spam-Score", f"{spam.score:.1f}"))

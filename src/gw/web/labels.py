@@ -65,6 +65,9 @@ def audit_action(code: str, lang: str) -> str:
         "redirect": tr("Sent to another recipient", lang),
         "notify": tr("Notification sent", lang),
         "bcc": tr("Copy sent", lang),
+        "label.ham": tr("Marked as not spam", lang),
+        "label.spam": tr("Marked as spam", lang),
+        "label.clear": tr("Mark removed", lang),
     }
     if code in labels:
         return labels[code]
@@ -160,6 +163,9 @@ def result(code: str, lang: str) -> str:
         "partial": tr("not fully scanned", lang),
         "encrypted": tr("with a password", lang),
         "no_archive": tr("no archives", lang),
+        "no_documents": tr("no documents", lang),
+        "no_macros": tr("no macros", lang),
+        "found": tr("macros found", lang),
         "scored": tr("scored", lang),
         "skipped": tr("skipped", lang),
         "not_checked": tr("not checked", lang),
@@ -179,6 +185,7 @@ def check(source: str, lang: str) -> str:
         "mime": tr("Message structure (MIME)", lang),
         "antivirus": tr("Antivirus", lang),
         "archive": tr("Archives", lang),
+        "macros": tr("Office macros", lang),
         "spam": tr("Spam filter", lang),
         "kam": tr("KAM rules", lang),
         "spf": "SPF",

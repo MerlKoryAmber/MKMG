@@ -405,6 +405,7 @@ def test_a_crash_costs_one_attachment_only(monkeypatch, tmp_path):
         '        data = stdin.read(it["size"])\n',
         '        data = stdin.read(it["size"])\n        if it["name"] == "crash.zip":\n            __import__("os")._exit(3)\n')
     w.write_text(src, "utf-8")
+    (tmp_path / "office_macros.py").write_bytes(archive.WORKER.with_name("office_macros.py").read_bytes())
     monkeypatch.setattr(archive, "WORKER", w)
     v, _ = archive.inspect(message(("a.zip", NEST), ("crash.zip", NEST), ("b.zip", EVIL)), archive.Limits(), None)
     got = {n: (a.partial, bool(a.files)) for n, a in zip("acb", v.data.values(), strict=True)}
@@ -594,7 +595,7 @@ def test_no_header_stops_the_filter():
             scanners.mime(raw)
             f = F.build(raw, "in", "a@example.org", None, {})
             assert all(isinstance(a.filename, str) for a in f.attachments)
-            archive._attachments(raw)
+            archive._attachments(raw, True)
             modify.remove_attachments(raw, every, "gw-claude", "ru")
             modify.add_disclaimer(raw, "text")
             view.view(raw)

@@ -1,3 +1,5 @@
+{% from "macros.html" import mark_buttons with context %}
+{% if msg %}{{ mark_buttons(msg.gw_id, marks, "row") }}{% endif %}
 {% if refused %}<pre class="logs">{{ when(refused.at, True) }}  {% if refused.service == "postscreen" %}{{ _("Connection check (DNS blocklists, greeting)") }}{% else %}{{ _("SMTP session (recipient, SPF, limits, access)") }}{% endif %}
 
 {{ _("Client") }}: {{ refused.client_ip or "—" }}

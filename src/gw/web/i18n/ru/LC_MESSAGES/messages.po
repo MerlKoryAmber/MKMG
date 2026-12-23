@@ -4425,3 +4425,63 @@ msgstr "Консоль работает на новом порту, порт п�
 
 msgid "New port of the console stays: another service has the previous one"
 msgstr "Новый порт консоли остаётся: прежний занят другой службой"
+
+msgid "Macro check"
+msgstr "Проверка макросов"
+
+msgid "Note whether Office documents have macros: attached, in an archive or one inside another. Only records the result; the rules decide (What objects \"Document with macros\", \"Document not checked for macros\", starter rule Office macros). The limits of the Archives tab apply. Off: these objects never match."
+msgstr "Отмечать, есть ли макросы в документах Office: во вложении, в архиве или в документе внутри документа. Только записывает результат, решают правила (объекты «Что»: «Документ с макросами», «Документ, не проверенный на макросы», стартовое правило Office macros). Действуют пределы вкладки «Архивы». Выключено: эти объекты не срабатывают."
+
+msgid "Macros"
+msgstr "Макросы"
+
+msgid "Document with macros"
+msgstr "Документ с макросами"
+
+msgid "Document not checked for macros"
+msgstr "Документ, не проверенный на макросы"
+
+msgid "Matches only while \"Macro check\" is on (Virus Detector → Macros). A password, damage or a limit makes a document not checked. The action Remove attachments removes the whole attachment, also an archive with such a document."
+msgstr "Срабатывает, только пока включена «Проверка макросов» (Детектор вирусов → Макросы). Документ не проверен, если у него пароль, он повреждён или достигнут предел. Действие «Снять вложения» убирает вложение целиком, и архив с таким документом тоже."
+
+msgid "no documents"
+msgstr "нет документов"
+
+msgid "no macros"
+msgstr "макросов нет"
+
+msgid "macros found"
+msgstr "есть макросы"
+
+msgid "Office macros"
+msgstr "Макросы Office"
+
+msgid "Marked as not spam"
+msgstr "Отмечено как не спам"
+
+msgid "Marked as spam"
+msgstr "Отмечено как спам"
+
+msgid "Mark removed"
+msgstr "Отметка снята"
+
+msgid "The mark is saved. Only the learning model uses it."
+msgstr "Отметка сохранена. Её использует только обучаемая модель."
+
+msgid "The mark is removed."
+msgstr "Отметка снята."
+
+msgid "No mark for the model"
+msgstr "Отметки для модели нет"
+
+msgid "This is spam"
+msgstr "Это спам"
+
+msgid "Remove the mark"
+msgstr "Снять отметку"
+
+msgid "Only teaches the model: the message is not sent again, the sender goes to no list."
+msgstr "Только учит модель: письмо не пересылается, отправитель не попадает ни в какой список."
+
+msgid "Mark for the model"
+msgstr "Отметка для модели"

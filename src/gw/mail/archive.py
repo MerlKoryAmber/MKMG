@@ -9,6 +9,9 @@ it once more, unpacked: a virus found there is a virus of the message, and what 
 the antivirus verdict ``partial`` instead of ``clean`` (a password too). Trouble with an archive never
 delays the message; only a clamd that refuses to answer does, as in the antivirus check itself (one that is
 slow only uses up the time limit: ``partial``).
+
+The same process looks for macros in Office documents, also in archives and in one another (ADR-0033).
+The verdict ``macros``: ``no_documents``, ``no_macros``, ``found``, ``partial`` (password, damage, limit).
 """
 
 from __future__ import annotations
@@ -22,8 +25,8 @@ from pathlib import Path
 from subprocess import TimeoutExpired
 from subprocess import run as start
 
-from gw.mail import scanners
-from gw.mail.archive_worker import HEAD, NAMES, TAIL, clean, is_archive
+from gw.mail import office_macros, scanners
+from gw.mail.archive_worker import HEAD, NAMES, TAIL, blank, clean, is_archive
 from gw.mail.scanners import CheckUnavailable, Result
 from gw.rules import facts as F
 
@@ -41,15 +44,18 @@ class Limits:
     seconds: float = 30.0
 
 
-def _attachments(raw: bytes) -> dict[str, tuple[str, bytes]]:
-    """{key: (name, contents)} of what may be an archive; the same file attached twice is opened once."""
-    out: dict[str, tuple[str, bytes]] = {}
+def _attachments(raw: bytes, macros: bool) -> dict[str, tuple[str, bytes, bool]]:
+    """{key: (name, contents, may be an archive)} of what has to be opened, each file once."""
+    out: dict[str, tuple[str, bytes, bool]] = {}
     for part in F.parse(raw).walk():
         if part.is_multipart() or (att := F.attachments_of_part(part)) is None:
             continue
         data = F.payload(part)
-        if data and (is_archive(data[:HEAD], data[-TAIL:]) or NAMES.search(att.filename)):
-            out.setdefault(F.key_of(att.filename, data), (att.filename, data))
+        if not data:
+            continue
+        packed = is_archive(data[:HEAD], data[-TAIL:]) or NAMES.search(att.filename) is not None
+        if packed or (macros and office_macros.wanted(data)):
+            out.setdefault(F.key_of(att.filename, data), (att.filename, data, packed))
     return out
 
 
@@ -85,42 +91,89 @@ def _open(job: dict, data: list[bytes], run: Callable) -> list[dict]:
         if len(out) < len(data):
             why = why or "failed"
             rest = len(data) - len(out) if why == "time" or time.monotonic() >= end else 1
-            out += [{"archive": True, "document": False, "files": [], "encrypted": False, "partial": why,
-                     "virus": None} for _ in range(rest)]
+            out += [{**blank(), "archive": True, "partial": why} for _ in range(rest)]
     return out
 
 
 def inspect(raw: bytes, limits: Limits, antivirus: Result | None,
             clamd: tuple[str, int] | None = None, run: Callable = _worker) -> tuple[Result, Result | None]:
-    """(verdict ``archive``, the antivirus verdict with what was found inside).
+    """``examine`` without the macros."""
+    return examine(raw, limits, antivirus, clamd, run)[:2]
+
+
+def examine(raw: bytes, limits: Limits, antivirus: Result | None, clamd: tuple[str, int] | None = None,
+            run: Callable = _worker, archives: bool = True,
+            macros: bool = False) -> tuple[Result, Result | None, Result]:
+    """(verdict ``archive``, the antivirus verdict with what was found inside, verdict ``macros``).
 
     ``antivirus`` clean or partial: the contents are scanned; None, a virus or a check that is off: listed
-    only."""
-    scan = antivirus is not None and antivirus.result in ("clean", "partial")
+    only. ``archives``, ``macros``: which of the two checks are on. What the rules need about every attachment
+    is in ``data`` of the verdict ``archive``, also when that check is off."""
+    scan = archives and antivirus is not None and antivirus.result in ("clean", "partial")
+    off = Result("archive", "not_checked", detail="switched off")
+    no_macros = Result("macros", "no_documents" if macros else "not_checked",
+                       detail=None if macros else "switched off")
     try:
-        found = _attachments(raw)
+        found = _attachments(raw, macros)
     except Exception as exc:  # noqa: BLE001 — a broken structure is the business of the MIME check
         if scan:
             antivirus = _unseen(antivirus)
-        return Result("archive", "partial", detail=f"structure: {type(exc).__name__}"), antivirus
+        said = f"structure: {type(exc).__name__}"
+        return (Result("archive", "partial", detail=said) if archives else off, antivirus,
+                replace(no_macros, result="partial", detail=said) if macros else no_macros)
     if not found:
-        return Result("archive", "no_archive"), antivirus
-    size = sum(len(d) for _n, d in found.values())
-    job = {"items": [{"name": n, "size": len(d)} for n, d in found.values()], "files": limits.files,
+        return Result("archive", "no_archive") if archives else off, antivirus, no_macros
+    size = sum(len(d) for _n, d, _p in found.values())
+    job = {"items": [{"name": n, "size": len(d)} for n, d, _p in found.values()], "files": limits.files,
            "depth": limits.depth, "bytes": limits.unpacked, "seconds": limits.seconds,
            "memory": BASE_MEMORY + 2 * size + 2 * limits.unpacked,
-           "clamd": list(clamd or scanners.CLAMD) if scan else None}
-    items = _open(job, [d for _n, d in found.values()], run)
-    return _verdict(found, items, antivirus, scan)
+           "clamd": list(clamd or scanners.CLAMD) if scan else None, "macros": macros}
+    items = _open(job, [d for _n, d, _p in found.values()], run)
+    for (_n, _d, packed), i in zip(found.values(), items, strict=True):
+        if macros and i["partial"] and not i["macros"] and not packed:  # the process ended on this document
+            i.update(archive=False, partial=None, office=True, macros_unseen=i["partial"])
+    verdict, antivirus = _verdict(found, items, antivirus, scan) if archives else (off, antivirus)
+    if macros:
+        no_macros, about = _macros(found, items)
+        data = dict(verdict.data or {})
+        for key, (there, unseen) in about.items():
+            data[key] = replace(data.get(key, F.Archive()), macros=there, macros_unseen=unseen)
+        verdict = replace(verdict, data=data)
+    return verdict, antivirus, no_macros
 
 
-def _verdict(found: dict[str, tuple[str, bytes]], items: list[dict], antivirus: Result | None,
+def _macros(found: dict[str, tuple[str, bytes, bool]],
+            items: list[dict]) -> tuple[Result, dict[str, tuple[bool, bool]]]:
+    """(the verdict, {key of an attachment: (it has macros, not everything in it was seen)})."""
+    about, notes, documents = {}, [], False
+    for (key, (name, _data, _p)), i in zip(found.items(), items, strict=True):
+        why = i["macros_unseen"]
+        if not why and (i["encrypted"] or i["partial"]) and (
+                i["office"] or not i["files"] or office_macros.NAMES.search(name)
+                or any(office_macros.NAMES.search(n) for n in i["files"])):
+            why = "encrypted" if i["encrypted"] else i["partial"]  # a document may be in what was not seen
+        documents = documents or i["office"]
+        if not i["macros"] and not why:
+            continue
+        about[key] = (bool(i["macros"]), bool(why) and not i["macros"])
+        shown = clean(name) or "(no name)"
+        notes.append(shown if i["macros"] else
+                     f"{shown} [{'password' if why == 'encrypted' else f'not checked in full: {why}'}]")
+    result = ("found" if any(m for m, _u in about.values()) else "partial" if about
+              else "no_macros" if documents else "no_documents")
+    detail = " | ".join(notes)
+    if len(detail) > SHOWN:
+        detail = detail[:SHOWN] + "…"
+    return Result("macros", result, detail=detail or None), about
+
+
+def _verdict(found: dict[str, tuple[str, bytes, bool]], items: list[dict], antivirus: Result | None,
              scanned: bool) -> tuple[Result, Result | None]:
     archives: dict[str, F.Archive] = {}
     notes = []
     virus = next((i["virus"] for i in items if i["virus"]), None)
     unseen = any(i["partial"] or i["encrypted"] for i in items)
-    for (key, (name, _data)), i in zip(found.items(), items, strict=True):
+    for (key, (name, _data, _p)), i in zip(found.items(), items, strict=True):
         if not i["archive"] or (i["document"] and not i["encrypted"] and not i["partial"]):
             continue  # docx and the like are archives only for the library
         archives[key] = F.Archive(tuple(i["files"]), bool(i["encrypted"]), bool(i["partial"]))

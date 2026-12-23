@@ -886,6 +886,42 @@ systemctl is-active --quiet spamassassin && ok "spamassassin running after the c
 $MKMG settings set spam.custom_scores "$ORIG_SCORES" --actor claude-verify >/dev/null && $MKMG checks apply >/dev/null
 ! grep -q CLAUDE_VERIFY_NONE "$SA_FILE" && ok "custom score removed again" || bad "custom score left in $SA_FILE"
 
+echo "== ADR-0033: Office macros: verdict, the rule; marks of the Tracking Center"
+MC="$NONCE-mc"
+macros_of() { sqlv "select v.result || ' ' || coalesce(v.detail, '') from verdicts v join messages m using (gw_id) where m.env_from = :'a' and v.source = 'macros';" "$1"; }
+r=$(send_file 127.0.0.1 "$MC-off@example.org" "$RCPT" "$TESTDATA/macros.eml" "$MC-off")
+if [[ "$r" == "250 250" ]] && f=$(sink_file "$MC-off"); then
+  h=$(sed -n 's/^X-MKMG-Macros: //p' "$f" | tr -d '\r'); v=$(macros_of "$MC-off@example.org"); av=$(sed -n 's/^X-MKMG-Virus: //p' "$f" | tr -d '\r')
+  [[ "$h" == found && "$v" == "found claude-old.doc | claude-pack.zip" && "$av" == clean ]] \
+    && ok "macros found in a doc and in a docm inside a zip, antivirus $av" || bad "macros: header '$h', verdict '$v', antivirus '$av'"
+  grep -q 'removed by the mail gateway' "$f" && bad "the rule Office macros acts while it is off" || ok "the rule is off: delivered as it was"
+else bad "macros: $r, not in the sink"; fi
+v=$(sqlv "select v.result from verdicts v join messages m using (gw_id) where m.env_from = :'a' and v.source = 'macros';" "$FROM" | sort | uniq -c | tr -s ' \n' ' ')
+grep -q 'no_documents' <<<"$v" && ok "messages without documents: $v" || bad "messages without documents: '$v'"
+/opt/mkmg/current/venv/bin/python -I - "$RULES_BAK" "$RULES_BAK.ra" <<'PY'
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+for r in d["rules"]:
+    if r["name"] == "Office macros":
+        r["enabled"] = True
+yaml.safe_dump(d, open(sys.argv[2], "w", encoding="utf-8"), allow_unicode=True, sort_keys=False)
+PY
+$MKMG rules import "$RULES_BAK.ra" --apply --actor claude-verify >/dev/null && ok "rule Office macros switched on" || bad "macros: rules import"
+r=$(send_file 127.0.0.1 "$MC-on@example.org" "$RCPT" "$TESTDATA/macros.eml" "$MC-on")
+[[ "$r" == "250 250" ]] && f=$(sink_file "$MC-on") && [[ $(grep -c 'removed by the mail gateway' "$f") -ge 1 ]] && ! grep -q 'filename="claude-old.doc"\|filename="claude-pack.zip"' "$f" \
+  && ok "rule Office macros: both attachments removed, the message delivered" || bad "rule Office macros: $r"
+$MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null && ok "rules restored after macros" || bad "rules restore after macros"
+CJM="$RULES_BAK.cjm"; c_login "$CJM" claude-verify-admin "$CPW" >/dev/null
+id=$(sqlv "select gw_id from messages where env_from = :'a';" "$MC-off@example.org"); TM=$(csrf_of "$CJM" "/tracking/$id")
+label_of() { runuser -u mkmg -- psql -qtA -d mkmg -c "select coalesce(max(label || ' ' || source), 'none') from labels where gw_id = '$id'"; }
+marks=""
+for m in ham spam clear; do
+  curl -sk -b "$CJM" -o /dev/null -d "csrf=$TM" -d "mark=$m" -d view=card "$CB/tracking/$id/mark"
+  runuser -u mkmg -- $MKMG labels collect >/dev/null; marks+="$m: $(label_of); "
+done
+[[ "$marks" == "ham: ham console; spam: spam console; clear: none; " ]] && ok "marks become labels ($marks)" || bad "marks: $marks"
+rm -f "$CJM"
+
 echo "== ADR-0022: KAM rules in a second SpamAssassin: shadow, own score, influence, failure, updates"
 KM="$NONCE-km"
 kam_get() { sqlv "select v.$2 from verdicts v join messages m using (gw_id) where m.env_from = :'a' and v.source = '${3:-kam}';" "$1"; }
