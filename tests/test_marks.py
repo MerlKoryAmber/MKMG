@@ -147,6 +147,27 @@ def test_a_removed_mark_outlives_the_term_of_the_actions(session):
     assert taught(session) == {}
 
 
+@pytest.mark.parametrize("last", ["mark", "release"])
+def test_the_term_of_the_actions_takes_no_later_mark_away(session, last):
+    from gw.mail import retention
+
+    s = SettingsService(session)
+    message(session)
+    labels.mark(session, "gw-1", "label.spam", "web:a")
+    labels.mark(session, "gw-1", "label.clear", "web:a")
+    if last == "mark":
+        labels.mark(session, "gw-1", "label.ham", "web:a")
+    else:
+        session.add(ActionLog(actor="web:a", action="release", gw_id="gw-1", detail="spam; item 1"))
+        session.commit()
+    later = NOW + timedelta(days=retention.effective_days(session, retention.ACTIONS) + 1)
+    s.set("tracking.message_days", 3650, "test")
+    retention.purge(session, later)
+    assert session.scalars(select(ActionLog)).all() == []
+    labels.collect(session)
+    assert taught(session) == {"gw-1": ("ham", "console")}
+
+
 def test_forgetting_a_removal_does_not_bring_back_what_was_before(session):
     message(session)
     session.add(ActionLog(actor="link:u@example.local", action="release", gw_id="gw-1", detail="spam; item 1"))

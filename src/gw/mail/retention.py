@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from sqlalchemy import ColumnElement, and_, delete, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from gw.db.models import Message, Recipient, utcnow
 from gw.db.models_rules import ActionLog, QuarantineItem
@@ -30,8 +30,15 @@ def _where(session: Session, key: str, now: datetime, days: int | None = None,
            lifetime: int | None = None) -> ColumnElement[bool]:
     before = now - timedelta(days=effective_days(session, key, days, lifetime))
     if key == ACTIONS:  # a removed mark is remembered as long as the message, or the label would return
+        from gw.model.labels import LABEL_OF, MARKS
+
+        later = aliased(ActionLog)
         known = select(Message.gw_id).where(Message.gw_id == ActionLog.gw_id).exists()
-        return and_(ActionLog.at < before, ~and_(ActionLog.action == "label.clear", known))
+        replaced = select(later.id).where(  # what was done after it is the last word, not the removal
+            later.gw_id == ActionLog.gw_id, later.id > ActionLog.id, later.actor != "system",
+            or_(later.action.in_(tuple(MARKS)),
+                and_(later.action.in_(tuple(LABEL_OF)), later.detail.like("spam;%")))).exists()
+        return and_(ActionLog.at < before, ~and_(ActionLog.action == "label.clear", known, ~replaced))
     # past its time, and the mail itself is neither in the quarantine nor on hold nor released just now
     lifetime = lifetime or SettingsService(session).get("queue.lifetime_days")
     back = now - timedelta(days=lifetime + MARGIN)

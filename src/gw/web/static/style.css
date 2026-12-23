@@ -205,6 +205,7 @@ pre.log { background: var(--ir-primary-dark); color: var(--fg); border: 1px soli
 .expand-btn::before { content: "+"; }
 .expand-btn[aria-expanded="true"]::before { content: "\2212"; }
 table.grid tr.row-log:hover > td, tr.row-log > td { background: var(--bg); }
+tr.row-log .actions, tr.row-log p { padding-left: 12px; }
 tr.row-log > td > div { contain: inline-size; }  /* long lines scroll in the box, the table keeps its width */
 pre.logs { margin: 4px; padding: 6px 8px; white-space: pre; overflow: auto; max-height: 50vh; font-size: 11px;
   border: 1px solid var(--border); border-radius: 4px; }

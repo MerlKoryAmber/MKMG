@@ -5,7 +5,8 @@ only. ``scan`` looks at one piece of data that is not a zip:
 
 * a compound file (doc, xls, ppt, vbaProject.bin, msg): the VBA storage, Excel 4.0 macro sheets, the VBA of a
   PowerPoint file (packed inside its stream);
-* XML: Word 2003 and "flat" documents, ``[Content_Types].xml`` and macro sheets of docm, xlsm, pptm, xlsb;
+* XML: Word 2003 and "flat" documents (LibreOffice too), ``[Content_Types].xml`` and macro sheets of docm,
+  xlsm, pptm, xlsb;
 * MHTML and the "ActiveMime" files in it.
 
 What is embedded in it is handed back for the worker to open. Not looked for: objects in RTF, scripts in PDF.
@@ -33,10 +34,12 @@ TYPES = "[content_types].xml"
 ODF_MACRO = re.compile(r"^(Basic/[^/]+/(?!script-l[bc]\.xml$)[^/]+\.xml|Scripts/.*[^/])$", re.I)
 
 _MACRO_TYPE = re.compile(r"\s*application/vnd\.ms-(office\.vbaProject|excel\.(intl)?macrosheet)\b", re.I)
-_ROOT = re.compile(rb"<([\w.-]+:)?(package|wordDocument|macrosheet)[\s/>]")
+_ROOT = re.compile(rb"<([^\s<>/:]{1,200}:)?(package|wordDocument|macrosheet|document)[\s/>]")
+_FIRST = re.compile(rb"<(?![?!])")  # the first element: not a declaration, not a comment
+_EBCDIC = "<?xml".encode("cp037")
 _XML = re.compile(rb"\s*<")
 _MIME = re.compile(rb"^(mime-version|content-(type|transfer-encoding|location))[ \t]*:", re.I | re.M)
-_HEADER = re.compile(rb"\s*[A-Za-z-]+[ \t]*:")
+_CODED = b"QWN0aXZlTWlt"  # base64 of ACTIVE
 _VBA_ENTRY = re.compile("_VBA_PROJECT\0".encode("utf-16le"), re.I)
 
 
@@ -77,11 +80,14 @@ def _plain(data: bytes) -> bytes:
         return data.decode("utf-16", "replace").encode("utf-8", "replace")
     if data[:2] in (b"<\0", b"\0<"):
         return data.decode("utf-16le" if data[0] else "utf-16be", "replace").encode("utf-8", "replace")
+    if data.startswith(_EBCDIC):
+        return data.decode("cp037", "replace").encode("utf-8", "replace")
     return data.removeprefix(b"\xef\xbb\xbf")
 
 
 def _is_mime(text: bytes) -> bool:
-    return _HEADER.match(text) is not None and _MIME.search(text, 0, 65536) is not None
+    """However it begins: programs forgive lines before the headers."""
+    return not text.startswith(ZIP) and (_MIME.search(text, 0, 1 << 20) is not None or _CODED in text)
 
 
 def wanted(data: bytes) -> bool:
@@ -242,19 +248,25 @@ def _xml(name: str, data: bytes, budget: Budget) -> tuple[bool, str | None, list
     """A real parser: a word in the text of an article is not a macro, one written with &#...; is."""
     root: list[str] = []
     coded: list[str] | None = None
+    odd: list[str] = []
     inner: list[bytes] = []
     types = name.rpartition("/")[2].lower() == TYPES
 
     def start(tag: str, attrs: dict[str, str]) -> None:
         nonlocal coded
         budget.tick()
-        tag = tag.rpartition(" ")[2]
+        space, _, tag = tag.rpartition(" ")
         if not root:
             if tag == "macrosheet":
                 raise Found
-            if tag not in ("package", "wordDocument") and not (types and tag == "Types"):
+            if not (tag == "wordDocument" or (tag == "package" and "xmlpackage" in space.lower())
+                    or (tag == "document" and "opendocument" in space) or (types and tag == "Types")):
                 raise _Other
             root.append(tag)
+        if tag == "module" and root[0] == "document" and "openoffice" in space:  # LibreOffice Basic
+            raise Found
+        if coded is not None:
+            odd.append("format")  # something inside of what should be base64 only
         for key, value in attrs.items():
             key = key.rpartition(" ")[2].lower()
             if (key == "contenttype" and _MACRO_TYPE.match(value)) or (
@@ -285,10 +297,13 @@ def _xml(name: str, data: bytes, budget: Budget) -> tuple[bool, str | None, list
     except _Other:
         return False, None, []
     except expat.ExpatError:
-        return (True, "format", inner) if root or types else (False, None, [])
+        first = _FIRST.search(plain := _plain(data))
+        m = first and _ROOT.match(plain, first.start())
+        ours = root or types or (m and (m[2] != b"document" or b"opendocument" in plain))
+        return (True, "format", inner) if ours else (False, None, [])
     except Unseen as exc:
         return True, str(exc), inner
-    return True, None, inner
+    return True, odd[0] if odd else None, inner
 
 
 def _mime(text: bytes, budget: Budget) -> tuple[bool, str | None, list[bytes]]:
@@ -299,7 +314,8 @@ def _mime(text: bytes, budget: Budget) -> tuple[bool, str | None, list[bytes]]:
             body = part.get_payload(decode=True) or b""
             if body.startswith((ACTIVE, OLE, ZIP)):
                 inner.append(body)
-    return bool(inner), None, inner
+    lost = _CODED in text and not any(b.startswith(ACTIVE) for b in inner)
+    return lost or any(not b.startswith(ZIP) for b in inner), "format" if lost else None, inner
 
 
 def _active(data: bytes, budget: Budget) -> tuple[bool, str | None, list[bytes]]:

@@ -198,6 +198,7 @@ class Reader:
         self.end = time.monotonic() + job["seconds"]
         self.clamd = job.get("clamd")
         self.macros, self.office = job.get("macros", False), False
+        self.odf: dict[str, set[str]] = {}  # path of a zip → what was seen in it: "odf", "macro"
         self.buf = C.create_string_buffer(CHUNK)
 
     def item(self, name: str, data: bytes) -> dict:
@@ -214,7 +215,7 @@ class Reader:
     def macros_in(self, name: str, data: bytes) -> dict:
         """A search of its own, after the archives: whatever a document does to it, what is said about
         archives and viruses stays."""
-        self.office, answer, out = False, no_macros(), blank()
+        self.office, self.odf, answer, out = False, {}, no_macros(), blank()
         try:
             self.open(name, data, 1, out, "")
         except office.Found:
@@ -237,7 +238,7 @@ class Reader:
         """List and scan one archive; the archives in it too, up to the depth limit."""
         self._tick()
         if self.macros:
-            self._office(name, data, depth, out)
+            self._office(name, data, depth, out, path)
         if not is_archive(data[:HEAD], data[-TAIL:]):
             if NAMES.search(name):
                 out["archive"] = True
@@ -268,10 +269,12 @@ class Reader:
         if disk[1:6] == b"CD001" and (family != ISO or b"NSR0" in disk):  # not read, or a UDF tree too
             out["archive"], out["partial"] = True, out["partial"] or "format"
 
-    def _office(self, name: str, data: bytes, depth: int, out: dict) -> None:
+    def _office(self, name: str, data: bytes, depth: int, out: dict, path: str) -> None:
         """Macros in a document that is not a zip, and in what is embedded in it."""
         document, why, inner = office.scan(name, data, self._tick)
         self.office = self.office or document
+        if name == "mimetype" and data.startswith(b"application/vnd.oasis.opendocument"):
+            self._part(path.removesuffix("mimetype/"), "odf")
         if name.rpartition("/")[2].lower() == "manifest.xml" and b"encryption-data" in data:
             why = "encrypted"  # ODF: the parts are encrypted one by one, the zip knows nothing of it
         for blob in inner:
@@ -282,12 +285,11 @@ class Reader:
             self.open("", blob, depth + 1, out, "")
         out["partial"] = out["partial"] or why
 
-    def _part(self, name: str, seen: set[str]) -> None:
-        """The name of one file of a zip: is this a document, are there LibreOffice macros."""
-        kind = {"[content_types].xml": "office", "mimetype": "odf"}.get(name.lower())
-        if kind or office.ODF_MACRO.match(name):
-            seen.add(kind or "macro")
-        self.office = self.office or bool(kind)
+    def _part(self, path: str, what: str) -> None:
+        """Something seen in the zip at ``path``: that it is an ODF document, that it has Basic or scripts."""
+        seen = self.odf.setdefault(path, set())
+        seen.add(what)
+        self.office = self.office or what == "odf"
         if {"odf", "macro"} <= seen:
             raise office.Found
 
@@ -351,7 +353,6 @@ class Reader:
     def _entries(self, a, name: str, data: bytes, depth: int, out: dict, path: str, again: bool) -> None:
         lib = self.lib
         found: list[str] = []
-        parts: set[str] = set()
         entry = C.c_void_p()
         why, opened, single = None, False, False
         if lib.archive_read_open_memory(a, data, len(data)) < WARN:
@@ -389,7 +390,11 @@ class Reader:
             else:
                 found.append(inner)
             if self.macros:
-                self._part(inner, parts)
+                self.office = self.office or inner.lower() == office.TYPES
+                if office.ODF_MACRO.match(inner):
+                    self._part(path, "macro")
+                if inner == "encrypted-package":  # ODF as a whole behind a password
+                    out["partial"] = out["partial"] or "encrypted"
             if lib.archive_entry_is_encrypted(entry):
                 out["encrypted"] = True
                 continue

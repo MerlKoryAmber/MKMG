@@ -31,6 +31,8 @@ CLEAN = Result("antivirus", "clean")
 ARTICLE = b'ContentType="application/vnd.ms-office.vbaProject" macrosPresent="yes"'
 MHT = (b"MIME-Version: 1.0\nContent-Type: multipart/related; boundary=q\n\n--q\nContent-Type: text/html\n\n<p>\n--q\n"
        b"Content-Type: application/x-mso\nContent-Transfer-Encoding: base64\n\n%s\n--q--\n")
+FODT = (b'<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+        b'xmlns:o="http://openoffice.org/2004/office">%s</office:document>')
 PLAIN = compound(("WordDocument", b"x"))
 XLM_TYPE = b'<Override PartName="/xl/a.xml" ContentType="application/vnd.ms-excel.macrosheet+xml"/>'
 WORD_XML = b'<?xml version="1.0"?><w:wordDocument xmlns:w="w"%s><w:binData w:name="editdata.mso">%s</w:binData></w:wordDocument>'
@@ -64,8 +66,12 @@ FOUND = {
     "word2.xml": WORD_XML % (b"", active(VBA)),
     "word3.xml": WORD_XML % (b' w:macrosPresent="y&#101;s"', b""),
     "spaced.xml": WORD_XML % (b"", b" \n ".join(active(VBA)[i:i + 5] for i in range(0, len(active(VBA)), 5))),
-    "flat.xml": b'<p:package xmlns:p="p"><p:part p:contentType="application/vnd.ms-office.vbaProject"/></p:package>',
+    "flat.xml": b'<p:package xmlns:p="http://schemas.microsoft.com/office/2006/xmlPackage"><p:part p:contentType="application/vnd.ms-office.vbaProject"/></p:package>',
     "page.mht": MHT % active(VBA),
+    "digits.mht": b"X-Foo1: a\n" + MHT % active(VBA),
+    "long.mht": b"X-Foo: " + b"a" * 70000 + b"\n" + MHT % active(VBA),
+    "prefix.xml": '<ж:wordDocument xmlns:ж="w" ж:macrosPresent="yes"/>'.encode(),
+    "a.fodt": FODT % b'<o:module o:name="M">Sub Main</o:module>',
     "sheet.mso": base64.b64decode(active(VBA)),
     "escaped.xlsm": docx({"xl/a.xml": b"<x/>"}, XLM_TYPE.replace(b"macrosheet", b"macro&#115;heet")),
     "sheet.xlsm": docx({"xl/a.xml": b'<xm:macrosheet xmlns:xm="m"/>'}),
@@ -88,6 +94,7 @@ NONE = {
     "a.docx": docx({"word/media/image1.png": b"x"}),
     "article.docx": docx({"word/document2.xml": b"<w:t xmlns:w='w'>" + ARTICLE + b"</w:t>"}),
     "article.xml": WORD_XML % (b"", ARTICLE),
+    "a.fodt": FODT % b"<o:libraries/>",
     "a.xls": compound(("Workbook", workbook(0, 2))),
     "a.ppt": compound(("PowerPoint Document", slides(PLAIN))),
     "in-zip.zip": zipped({"a.docx": docx()}),
@@ -106,6 +113,10 @@ def test_no_macros(name):
 @pytest.mark.parametrize(("name", "data"), [
     ("a.txt", b"the stream is called _VBA_PROJECT, type application/vnd.ms-office.vbaProject"),
     ("b.txt", b"Note: the type is application/vnd.ms-office.vbaProject"),
+    ("a.epub", zipped({"mimetype": b"application/epub+zip", "Scripts/a.js": b"1"})),
+    ("a.nuspec", b'<package xmlns="http://schemas.example.org/nuspec.xsd"><metadata/></package>'),
+    ("zip.eml", MHT.replace(b"x-mso", b"zip") % base64.b64encode(zipped({"a.txt": b"1"}))),
+    ("stored.zip", zipped({"a.txt": b"\nContent-Type: text/plain\n\nx"})),
     ("a.html", b"<html><package><br>" + ARTICLE), ("b.html", b"<p a='1' " + ARTICLE + b"></p>"),
     ("a.eml", b"Subject: x\nContent-Type: text/plain\n\nhello"),
     ("a.zip", zipped({"a.txt": b"1"})), ("a.pdf", b"%PDF-1.4"), ("a.xml", b"<?xml version='1.0'?><a/>")])
@@ -127,6 +138,14 @@ PARTIAL = {
     "files.zip": (zipped({**{f"{i}.txt": b"1" for i in range(1000)}, "z.docm": docm()}),
                   "not checked in full: files"),
     "cut.xml": ((WORD_XML % (b"", b""))[:-9], "not checked in full: format"),
+    "odd.xml": (WORD_XML % (b"", active(VBA)[:80] + b"<x/>" + active(VBA)[80:]), "not checked in full: format"),
+    "late.xml": (b"\n" + WORD_XML % (b' w:macrosPresent="yes"', b""), "not checked in full: format"),
+    "ebcdic.xml": ("<?xml version='1.0'?><w:wordDocument xmlns:w='w' w:macrosPresent='yes'/>".encode("cp037"),
+                   "not checked in full: format"),
+    "whole.odt": (zipped({"mimetype": b"application/vnd.oasis.opendocument.text", "encrypted-package": b"x"}),
+                  "password"),
+    "junk.mht": (b"junk\n" + MHT % active(VBA), "not checked in full: format"),
+    "bounds.mht": ((MHT % active(VBA)).replace(b"; boundary=q", b""), "not checked in full: format"),
     "bad.mso": (b"ActiveMime" + bytes(90), "not checked in full: format"),
 }
 

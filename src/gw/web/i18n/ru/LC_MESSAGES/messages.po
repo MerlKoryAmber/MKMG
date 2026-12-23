@@ -2685,8 +2685,8 @@ msgstr "ложные срабатывания {fp} % хуже рабочей м�
 msgid "allowed: false positives {fp} %"
 msgstr "разрешено: ложные срабатывания {fp} %"
 
-msgid "Console (quarantine)"
-msgstr "Консоль (карантин)"
+msgid "Console (quarantine, tracking)"
+msgstr "Консоль (карантин, трекинг)"
 
 msgid "Link in the report"
 msgstr "Ссылка в отчёте"
