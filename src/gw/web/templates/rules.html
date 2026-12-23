@@ -97,11 +97,11 @@
   {% if editable %}
   <div class="rule-props">
     <div class="field rp-name"><label for="rp-name">{{ _("Name") }}</label><input id="rp-name" type="text" name="name" value="{{ f.name }}" required maxlength="128"></div>
-    <div class="field"><label for="rp-dir">{{ _("Direction") }}</label><select id="rp-dir" name="direction" title="{{ _('Inbound: messages received on port 25 (from the internet). Outbound: port 26 (from our mail server). An inbound rule never sees outbound mail and vice versa.') }}">
+    <div class="field"><label for="rp-dir">{{ _("Direction") }}</label><select id="rp-dir" name="direction" title="{{ _('Inbound: messages received on the inbound port (from the internet). Outbound: the outbound port (from our mail server). An inbound rule never sees outbound mail and vice versa.') }}">
       {% for d in ("in", "out", "both") %}<option value="{{ d }}"{% if f.direction == d %} selected{% endif %}>{{ direction(d) }}</option>{% endfor %}</select></div>
     <label class="check-row"><input type="checkbox" name="enabled" value="1"{% if f.enabled %} checked{% endif %}> {{ _("Rule is on") }}</label>
   </div>
-  <p class="field-hint">{{ _("Inbound: messages received on port 25 (from the internet). Outbound: port 26 (from our mail server). An inbound rule never sees outbound mail and vice versa.") }}</p>
+  <p class="field-hint">{{ _("Inbound: messages received on the inbound port (from the internet). Outbound: the outbound port (from our mail server). An inbound rule never sees outbound mail and vice versa.") }}</p>
   {% else %}
   <p>{{ direction(r.direction) }} · {% if r.enabled %}{{ _("On") }}{% else %}{{ _("Off") }}{% endif %}</p>
   {% endif %}

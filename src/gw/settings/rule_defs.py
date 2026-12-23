@@ -41,7 +41,8 @@ RULE_DEFS = [
     SettingDef(
         key="quarantine.public_url",
         label="Quarantine link address",
-        hint="Address users open from the daily report (https://host). Empty: the report lists messages "
+        hint="Address users open from the daily report (https://host:port, without the port it is 443). "
+             "Empty: the report lists messages "
              "without release links.",
         type=str, default="", validate=v.https_url_or_empty,
     ),

@@ -26,7 +26,9 @@ from gw.model import labels, logistic
 from gw.settings import SettingsService
 
 SOURCE_NAMES = {"console": N_("Console (quarantine)"), "portal": N_("Quarantine portal"),
-                "link": N_("Link in the report"), "cli": N_("Command line"), "port": N_("Learning port")}
+                "link": N_("Link in the report"), "cli": N_("Command line"),
+                "port": N_("Learning port: spam"), "hamport": N_("Learning port: normal mail"),
+                "senders": N_("Senders of normal mail")}
 
 
 @dataclass(frozen=True)
@@ -70,6 +72,7 @@ def train_candidate(session: Session) -> dict[str, Any]:
         "labels": len(rows),
         "spam": sum(1 for _f, y in rows if y == 1),
         "need": need,
+        "path_left_out": labels.has_port_samples(session),
         "written": model is not None,
         "report": (model or {}).get("report"),
         "note": "" if model is not None else (

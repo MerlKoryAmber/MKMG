@@ -269,7 +269,7 @@ def test_render_without_next_hops_parks_mail_in_queue():
     assert p["defer_transports"] == "relay smtp"
     assert p["relay_transport"] == "relay" and p["default_transport"] == "smtp"
     assert p["message_size_limit"] == str(10 * 1024 * 1024)
-    assert "check_policy_service inet:127.0.0.1:10040" in p["mkmg_in_recipient_restrictions"]
+    assert "check_policy_service { inet:127.0.0.1:10040," in p["mkmg_in_recipient_restrictions"]
     assert "permit_mynetworks" not in p["mkmg_in_recipient_restrictions"]  # port 25 is never an open relay
 
 

@@ -42,6 +42,9 @@ ORIG_ADMIN=$(setting notify.admin_address); ORIG_HOUR=$(setting notify.report_ho
 ORIG_DAILY=$(setting notify.daily_report); STATE_BAK=$(mktemp -d /root/claude-verify-state.XXXXXX)
 cp -p /var/lib/mkmg/report-day /var/lib/mkmg/last-backup.json "$STATE_BAK/" 2>/dev/null  # with owner and mode
 ORIG_TERM=$(setting terminal.enabled); ORIG_LEARN=$(setting learn.enabled); ORIG_LEARN_NETS=$(setting learn.networks); LEARN_PORT=$(setting learn.port)
+ORIG_HAM=$(setting learn.ham_enabled); HAM_PORT=$(setting learn.ham_port); ORIG_SENDERS=$(setting learn.senders)
+export PORT_IN PORT_OUT; PORT_IN=$(setting mail.port_in); PORT_OUT=$(setting mail.port_out)
+ORIG_IN=$PORT_IN; ORIG_OUT=$PORT_OUT
 LEARN_MAXID=$(runuser -u mkmg -- psql -qtA -d mkmg -c "select coalesce(max(id), 0) from labels" 2>/dev/null)
 LEARN_MAXID=${LEARN_MAXID:-0}
 LAST_TRAIN_EXISTED=0; [[ -e /var/lib/mkmg/model/last_train.json ]] && LAST_TRAIN_EXISTED=1
@@ -58,11 +61,16 @@ restore_thresholds() {  # mid first: the three thresholds must stay in order low
   $MKMG settings set spam.threshold_mid "$ORIG_MID" --actor claude-verify >/dev/null 2>&1
   $MKMG settings set spam.threshold_low "$ORIG_LOW" --actor claude-verify >/dev/null 2>&1
 }
+ORIG_CONSOLE_PORT=$CONSOLE_PORT
+pending_port() { python3 -I -c 'import json
+try: s = json.load(open("/etc/mkmg/net/console.json"))
+except OSError: s = {}
+print(s.get("id", "") if s.get("phase") == "pending" else "")'; }
 CLEANED=0
 cleanup() {
   ((CLEANED)) && return 0
   CLEANED=1
-  local db_up=0 problems=()
+  local db_up=0 problems=() id
   systemctl is-active --quiet postgresql || systemctl start postgresql
   for u in mkmg-clamd spamassassin; do systemctl is-active --quiet "$u" || systemctl start "$u"; done
   for _ in $(seq 1 90); do runuser -u postgres -- psql -qtAc 'select 1' >/dev/null 2>&1 && { db_up=1; break; }; sleep 1; done
@@ -129,13 +137,23 @@ cleanup() {
       $MKMG postfix apply >/dev/null 2>&1
     fi
     [[ "$(setting learn.enabled)" == "$ORIG_LEARN" ]] || problems+=("learn.enabled is not $ORIG_LEARN")
-    runuser -u mkmg -- psql -qtA -d mkmg -c "delete from labels where source = 'port' and id > $LEARN_MAXID" >/dev/null 2>&1
+    if [[ "$(setting mail.port_in)/$(setting mail.port_out)" != "$ORIG_IN/$ORIG_OUT" || "$(setting learn.ham_enabled)" != "$ORIG_HAM" ]]; then
+      $MKMG settings set learn.ham_enabled "$ORIG_HAM" --actor claude-verify >/dev/null 2>&1
+      $MKMG settings set mail.port_in "$ORIG_IN" --actor claude-verify >/dev/null 2>&1
+      $MKMG settings set mail.port_out "$ORIG_OUT" --actor claude-verify >/dev/null 2>&1
+      $MKMG postfix apply >/dev/null 2>&1
+    fi
+    [[ "$(setting mail.port_in)/$(setting mail.port_out)/$(setting learn.ham_enabled)" == "$ORIG_IN/$ORIG_OUT/$ORIG_HAM" ]] \
+      || problems+=("mail ports / learn.ham_enabled are not $ORIG_IN/$ORIG_OUT/$ORIG_HAM")
+    $MKMG settings set learn.senders "$ORIG_SENDERS" --actor claude-verify >/dev/null 2>&1
+    [[ "$(setting learn.senders)" == "$ORIG_SENDERS" ]] || problems+=("learn.senders is not '$ORIG_SENDERS'")
+    runuser -u mkmg -- psql -qtA -d mkmg -c "delete from labels where source in ('port', 'hamport') and id > $LEARN_MAXID" >/dev/null 2>&1
     ((LAST_TRAIN_EXISTED)) || rm -f /var/lib/mkmg/model/last_train.json
     ((CANDIDATE_EXISTED)) || rm -f /var/lib/mkmg/model/candidate.json
     for m in candidate last_train; do
       [[ -e "$RULES_BAK.$m" ]] && cp -p "$RULES_BAK.$m" /var/lib/mkmg/model/$m.json && rm -f "$RULES_BAK.$m"
     done
-    [[ "$(firewall-cmd --list-ports 2>/dev/null)" == "$FW_BEFORE" ]] || problems+=("firewalld ports differ from before the run")
+    [[ "$(firewall-cmd --list-ports 2>/dev/null | tr ' ' '\n' | sort)" == "$(tr ' ' '\n' <<<"$FW_BEFORE" | sort)" ]] || problems+=("firewalld ports differ from before the run")
     if [[ -s "$RULES_BAK" ]] && ! diff -q <($MKMG rules export 2>/dev/null) "$RULES_BAK" >/dev/null; then
       $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null 2>&1 \
         || problems+=("rules not restored: mkmg rules import $RULES_BAK --apply")
@@ -154,6 +172,9 @@ cleanup() {
     $MKMG net settle --id "$(python3 -I -c 'import json; print(json.load(open("/etc/mkmg/net/pending.json"))["id"])')" >/dev/null 2>&1 \
       || problems+=("the network change of this run is still in force (mkmg net show)")
   fi
+  id=$(pending_port); [[ -z "$id" ]] || $MKMG console-port settle --id "$id" >/dev/null 2>&1
+  [[ "$($MKMG console-port show | sed -n 's/^ "port": \([0-9]*\).*/\1/p')" == "$ORIG_CONSOLE_PORT" ]] \
+    || $MKMG console-port set "$ORIG_CONSOLE_PORT" >/dev/null 2>&1 || problems+=("the console port is not $ORIG_CONSOLE_PORT")
   rm -f /var/lib/mkmg/net-draft.json
   $MKMG settings set terminal.enabled "$ORIG_TERM" --actor claude-verify >/dev/null 2>&1
   [[ "$(setting terminal.enabled)" == "$ORIG_TERM" ]] || problems+=("terminal.enabled is not $ORIG_TERM")
@@ -260,7 +281,7 @@ elif path.startswith("ARC-"):  # ADR-0023: archives built here
 else:
     data = open(path, "rb").read()
 data = data.replace(b"Subject: ", b"Subject: " + tag.encode() + b" ", 1)
-s = smtplib.SMTP(host, 25, timeout=90)
+s = smtplib.SMTP(host, int(__import__("os").environ["PORT_IN"]), timeout=90)
 s.ehlo("verify.example.org")
 s.mail(sender)
 code, _ = s.rcpt(rcpt)
@@ -282,13 +303,13 @@ hits() { sqlv "select count(*) from rule_hits h join messages m using (gw_id) wh
 actions() { sqlv "select count(*) from actions_log l join messages m using (gw_id) where m.env_from like :'nonce' and l.action = :'a';" "$1"; }
 
 echo "== listeners"
-for p in 25 26 10040 8600 8006 2526 5353 3310 783; do ss -Hltn "sport = :$p" | grep -q . && ok "port $p listening" || bad "port $p not listening"; done
+for p in "$PORT_IN" "$PORT_OUT" 10040 "$PORT" "$CONSOLE_PORT" 2526 5353 3310 783; do ss -Hltn "sport = :$p" | grep -q . && ok "port $p listening" || bad "port $p not listening"; done
 
 sb=$(postconf -P 2>/dev/null | awk '$1 ~ /^mkmg-(in|out|learn)\/unix\/soft_bounce$/ && $3 == "yes"' | wc -l)
 [[ "$sb" -eq 3 ]] && ok "all 3 pipes to mkmg keep the message when the command fails (soft_bounce)" || bad "soft_bounce on $sb of 3 pipes"
 
 echo "== inbound to an existing mailbox → sink, X-MKMG-ID, DB direction=in"
-r=$(smtp 25 "$FROM" "$RCPT" "$NONCE-in"); [[ "$r" == "250 250" ]] && ok "accepted ($r)" || bad "inbound: $r"
+r=$(smtp "$PORT_IN" "$FROM" "$RCPT" "$NONCE-in"); [[ "$r" == "250 250" ]] && ok "accepted ($r)" || bad "inbound: $r"
 if f=$(sink_file "$NONCE-in"); then
   g=$(gw_of "$f"); [[ -n "$g" ]] && ok "delivered to sink with $g" || bad "no X-MKMG-ID in $f"
   sleep 2  # the "status=sent" log line follows the sink's 250
@@ -301,14 +322,14 @@ echo "== AD list: downloaded, contains the test mailbox"
 $MKMG ad sync >/dev/null && ok "ad sync: $($MKMG ad status | tr -d '\n ' )" || bad "ad sync failed"
 
 echo "== unknown mailbox → 450 first, 550 after the next download"
-r=$(smtp 25 "$FROM" "$NONCE-nobody@$DOMAIN" "$NONCE-x"); [[ "$r" == 450* ]] && ok "unknown, first time: $r" || bad "unknown first: $r"
+r=$(smtp "$PORT_IN" "$FROM" "$NONCE-nobody@$DOMAIN" "$NONCE-x"); [[ "$r" == 450* ]] && ok "unknown, first time: $r" || bad "unknown first: $r"
 sleep 1; $MKMG ad sync >/dev/null
-r=$(smtp 25 "$FROM" "$NONCE-nobody@$DOMAIN" "$NONCE-x"); [[ "$r" == 550* ]] && ok "unknown after download: $r" || bad "unknown after download: $r"
+r=$(smtp "$PORT_IN" "$FROM" "$NONCE-nobody@$DOMAIN" "$NONCE-x"); [[ "$r" == 550* ]] && ok "unknown after download: $r" || bad "unknown after download: $r"
 echo "== foreign domain on port 25 → refused (no open relay)"
-r=$(smtp 25 "$FROM" "$NONCE@example.net" "$NONCE-x"); [[ "$r" == 5* ]] && ok "relay denied: $r" || bad "relay: $r"
+r=$(smtp "$PORT_IN" "$FROM" "$NONCE@example.net" "$NONCE-x"); [[ "$r" == 5* ]] && ok "relay denied: $r" || bad "relay: $r"
 
 echo "== outbound via 26 from a trusted network → sink, direction=out"
-r=$(smtp 26 "$RCPT" "$NONCE-out@example.net" "$NONCE-out"); [[ "$r" == "250 250" ]] && ok "accepted ($r)" || bad "outbound: $r"
+r=$(smtp "$PORT_OUT" "$RCPT" "$NONCE-out@example.net" "$NONCE-out"); [[ "$r" == "250 250" ]] && ok "accepted ($r)" || bad "outbound: $r"
 if f=$(sink_file "$NONCE-out"); then
   g=$(gw_of "$f"); $MKMG trace "$g" --db-only | grep -q '"direction": "out"' && ok "outbound $g direction=out" || bad "outbound trace"
 else bad "outbound not in the sink after 60 s"; fi
@@ -316,21 +337,21 @@ else bad "outbound not in the sink after 60 s"; fi
 echo "== AD unavailable → download refused, previous list keeps serving (existing mailbox accepted)"
 $MKMG settings set ad.servers claude-unreachable.invalid --actor claude-verify >/dev/null
 $MKMG ad sync >/dev/null 2>&1 && bad "sync against an unreachable DC reported ok" || ok "sync against an unreachable DC refused"
-r=$(smtp 25 "$FROM" "$RCPT" "$NONCE-adown"); [[ "$r" == "250 250" ]] && ok "AD down, known mailbox accepted" || bad "AD down: $r"
+r=$(smtp "$PORT_IN" "$FROM" "$RCPT" "$NONCE-adown"); [[ "$r" == "250 250" ]] && ok "AD down, known mailbox accepted" || bad "AD down: $r"
 sink_file "$NONCE-adown" >/dev/null && ok "AD-down message delivered" || bad "AD-down message missing"
 $MKMG settings set ad.servers "$ORIG_AD_SERVERS" --actor claude-verify >/dev/null
 [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] && ok "ad.servers restored" || bad "ad.servers NOT restored"
 $MKMG ad sync >/dev/null && ok "sync after restore ok" || bad "sync after restore failed"
 echo "== database down → 450 at RCPT, filter defers (75)"
 systemctl stop postgresql; sleep 7
-r=$(smtp 25 "$FROM" "$RCPT" "$NONCE-x"); [[ "$r" == 450* ]] && ok "DB down: $r" || bad "DB down: $r"
+r=$(smtp "$PORT_IN" "$FROM" "$RCPT" "$NONCE-x"); [[ "$r" == 450* ]] && ok "DB down: $r" || bad "DB down: $r"
 printf 'Subject: %s\n\nx\n' "$NONCE-direct" | runuser -u mkmg -- $MKMG filter --direction in --queue-id CLAUDEVERIFY \
   -f "$FROM" -- "$RCPT"; rc=$?
 [[ $rc -eq 75 ]] && ok "filter with DB down exits 75 (message stays queued)" || bad "filter rc=$rc"
 systemctl start postgresql
 for _ in $(seq 1 30); do runuser -u postgres -- psql -qtAc 'select 1' >/dev/null 2>&1 && break; sleep 1; done
 sleep 6
-r=$(smtp 25 "$FROM" "$RCPT" "$NONCE-after"); [[ "$r" == "250 250" ]] && ok "after DB start accepted again" || bad "after DB: $r"
+r=$(smtp "$PORT_IN" "$FROM" "$RCPT" "$NONCE-after"); [[ "$r" == "250 250" ]] && ok "after DB start accepted again" || bad "after DB: $r"
 sink_file "$NONCE-after" >/dev/null && ok "post-recovery message delivered" || bad "post-recovery message missing"
 
 echo "== stage 3: rules loaded (starter set)"
@@ -556,7 +577,7 @@ TA=$(csrf_of "$CJA" /rules)
 code=$(curl -sk -b "$CJA" -o /dev/null -w '%{http_code}' -d "csrf=$TA" -d action=create --data-urlencode "name=$NONCE-audit" -d direction=in "$CB/rules")
 [[ "$code" == 403 && $(sqlv "select count(*) from rules where name = :'a';" "$NONCE-audit") == 0 ]] && ok "auditor cannot save a rule (403)" || bad "auditor save: $code"
 [[ $(curl -sk -b "$CJ" -o /dev/null -w '%{http_code}' -d action=delete -d id=1 "$CB/rules") == 403 ]] && ok "change without CSRF token refused" || bad "no CSRF check"
-r=$(smtp 25 "$NONCE-web@example.org" "$RCPT" "$NONCE-webrule"); [[ "$r" == "250 250" ]] && ok "message from the web rule's sender accepted" || bad "webrule send: $r"
+r=$(smtp "$PORT_IN" "$NONCE-web@example.org" "$RCPT" "$NONCE-webrule"); [[ "$r" == "250 250" ]] && ok "message from the web rule's sender accepted" || bad "webrule send: $r"
 st=""; for _ in $(seq 1 60); do st=$(sqlv "select r.status from recipients r join messages m using (gw_id) where m.env_from = :'a';" "$NONCE-web@example.org"); [[ "$st" == blocked ]] && break; sleep 1; done
 [[ "$st" == blocked ]] && ok "the web rule blocked it" || bad "web rule result: '$st'"
 [[ $(hits "$NONCE-rule") -eq 1 ]] && ok "rule hit recorded" || bad "rule hits: $(hits "$NONCE-rule")"
@@ -686,7 +707,7 @@ $MKMG dkim keygen --selector claude-verify >/dev/null && [[ -s /etc/mkmg/dkim/cl
   && ok "DKIM key generated (root:mkmg 640: $(stat -c '%U:%G %a' /etc/mkmg/dkim/claude-verify.key))" || bad "dkim keygen"
 $MKMG settings set dkim.selector claude-verify --actor claude-verify >/dev/null
 $MKMG settings set dkim.sign on --actor claude-verify >/dev/null
-r=$(smtp 26 "$S6-dkim@$OURDOM" "claude-ext@example.org" "$S6-dkim"); [[ "$r" == "250 250" ]] && ok "outbound accepted ($r)" || bad "outbound: $r"
+r=$(smtp "$PORT_OUT" "$S6-dkim@$OURDOM" "claude-ext@example.org" "$S6-dkim"); [[ "$r" == "250 250" ]] && ok "outbound accepted ($r)" || bad "outbound: $r"
 if f=$(sink_file "$S6-dkim"); then
   REC=$($MKMG dkim show --selector claude-verify | sed 's/^[^ ]* TXT //')
   v=$(/opt/mkmg/current/venv/bin/python -I - "$f" "$REC" <<'PY'
@@ -697,7 +718,7 @@ PY
 )
   [[ "$v" == "True" ]] && ok "DKIM signature verifies (d=$OURDOM s=claude-verify)" || bad "DKIM verify: $v"
 else bad "signed message not in the sink"; fi
-r=$(smtp 25 "$S6-in@example.org" "$RCPT" "$S6-in-nosig"); f=$(sink_file "$S6-in-nosig") && ! grep -q 's=claude-verify' "$f" \
+r=$(smtp "$PORT_IN" "$S6-in@example.org" "$RCPT" "$S6-in-nosig"); f=$(sink_file "$S6-in-nosig") && ! grep -q 's=claude-verify' "$f" \
   && ok "inbound not signed while signing is on" || bad "inbound signed or lost ($r)"
 $MKMG settings set dkim.sign off --actor claude-verify >/dev/null
 
@@ -728,16 +749,16 @@ $MKMG rules import "$RULES_BAK.s6" --apply --actor claude-verify >/dev/null && o
 python3 -I - "$S6-disc@$OURDOM" "claude-ext@example.org" "$RCPT" "$S6-disc" <<'PY'
 import smtplib, sys
 sender, ext, internal, subj = sys.argv[1:5]
-s = smtplib.SMTP("127.0.0.1", 26, timeout=60); s.ehlo("verify.example.org")
+s = smtplib.SMTP("127.0.0.1", int(__import__("os").environ["PORT_OUT"]), timeout=60); s.ehlo("verify.example.org")
 s.sendmail(sender, [ext, internal], f"From: <{sender}>\r\nTo: <{ext}>\r\nSubject: {subj}\r\n\r\nbody\r\n".encode()); s.quit()
 PY
 sleep 3
 for _ in $(seq 1 60); do [[ $(grep -rl -- "Subject: $S6-disc" "$SINK" 2>/dev/null | wc -l) -ge 2 ]] && break; sleep 1; done
 n_disc=$(grep -rl -- "$S6 disclaimer text" "$SINK" 2>/dev/null | wc -l); n_all=$(grep -rl -- "Subject: $S6-disc" "$SINK" 2>/dev/null | wc -l)
 [[ "$n_all" -eq 2 && "$n_disc" -eq 1 ]] && ok "disclaimer: 1 of 2 copies (external only)" || bad "disclaimer copies: $n_disc of $n_all"
-r=$(smtp 25 "$S6-disc@example.org" "$RCPT" "$S6-in-disc"); f=$(sink_file "$S6-in-disc") && ! grep -q "disclaimer text" "$f" \
+r=$(smtp "$PORT_IN" "$S6-disc@example.org" "$RCPT" "$S6-in-disc"); f=$(sink_file "$S6-in-disc") && ! grep -q "disclaimer text" "$f" \
   && ok "inbound: no disclaimer" || bad "inbound disclaimer ($r)"
-r=$(smtp 26 "$S6-notify@$OURDOM" "claude-ext@example.org" "$S6-ntf"); sleep 3
+r=$(smtp "$PORT_OUT" "$S6-notify@$OURDOM" "claude-ext@example.org" "$S6-ntf"); sleep 3
 n=$(grep -rl -- "$S6-ntf" "$SINK" 2>/dev/null | wc -l); notice=$(grep -rl -- "$S6-ntf" "$SINK" 2>/dev/null | xargs -r grep -l "Auto-Submitted: auto-generated" | wc -l)
 [[ "$n" -eq 2 && "$notice" -eq 1 ]] && ok "notify: message + 1 notice to the sender" || bad "notify: $n files, $notice notices"
 $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null && ok "rules restored" || bad "rules restore"
@@ -745,10 +766,10 @@ $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null && ok "
 # route for our domain (to the sink as well) and the outbound rate limit per sender domain
 $MKMG settings set mail.transports "$OURDOM=[127.0.0.1]:2526" --actor claude-verify >/dev/null && $MKMG postfix apply >/dev/null
 [[ "$(postmap -q "$OURDOM" texthash:/etc/postfix/mkmg_transport)" == "relay:[127.0.0.1]:2526" ]] && ok "route rendered (transport_maps)" || bad "route not rendered"
-r=$(smtp 25 "$S6-route@example.org" "$RCPT" "$S6-route"); sink_file "$S6-route" >/dev/null && ok "delivered by the route" || bad "route delivery ($r)"
+r=$(smtp "$PORT_IN" "$S6-route@example.org" "$RCPT" "$S6-route"); sink_file "$S6-route" >/dev/null && ok "delivered by the route" || bad "route delivery ($r)"
 $MKMG settings set mail.transports "" --actor claude-verify >/dev/null && $MKMG postfix apply >/dev/null
 $MKMG settings set out.rate_limit_per_domain 2 --actor claude-verify >/dev/null; sleep 6
-codes=""; for i in 1 2 3; do codes+="$(smtp 26 "$S6-rate@$OURDOM" "claude-ext@example.org" "$S6-rate-$i" | cut -d' ' -f1) "; done
+codes=""; for i in 1 2 3; do codes+="$(smtp "$PORT_OUT" "$S6-rate@$OURDOM" "claude-ext@example.org" "$S6-rate-$i" | cut -d' ' -f1) "; done
 [[ "$codes" == "250 250 450 " ]] && ok "rate limit: 250 250 450 (third refused, retried later)" || bad "rate limit codes: $codes"
 $MKMG settings set out.rate_limit_per_domain 0 --actor claude-verify >/dev/null
 
@@ -777,7 +798,7 @@ print(yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
 PY
 $MKMG rules import "$RULES_BAK.ra" --apply --actor claude-verify >/dev/null && ok "rule actions: test rules applied" || bad "rule actions: rules import"
 since=$(date '+%Y-%m-%d %H:%M:%S')
-r=$(smtp 25 "$RA-route@example.org" "$RCPT" "$RA-route")
+r=$(smtp "$PORT_IN" "$RA-route@example.org" "$RCPT" "$RA-route")
 if f=$(sink_file "$RA-route"); then
   grep -q '^Subject: \[claude-tag\] ' "$f" && grep -q '^X-MKMG-Route: claude-verify' "$f" \
     && ok "deliver via + subject tag: in the sink with [claude-tag]" || bad "deliver via: subject or route header missing"
@@ -796,7 +817,7 @@ if f=$(sink_file "$RA-route"); then
   n=$(runuser -u mkmg -- psql -qtA -d mkmg <<<"select lower('СЧЁТ') = 'счёт';")
   [[ "$n" == t ]] && ok "the search by subject ignores case in Russian" || bad "lower() of the database leaves Cyrillic as it is"
 else bad "deliver via: message not in the sink ($r)"; fi
-r=$(smtp 25 "$RA-drop@example.org" "$RCPT" "$RA-drop"); sleep 8
+r=$(smtp "$PORT_IN" "$RA-drop@example.org" "$RCPT" "$RA-drop"); sleep 8
 st=$(runuser -u mkmg -- psql -qtA -d mkmg -v s="$RA-drop@example.org" <<<"select string_agg(r.status, ',') from recipients r join messages m using (gw_id) where m.env_from = :'s';")
 # the subject is in a non-delivery report too: nothing in the sink = neither the message nor a report
 ! grep -rqF -- "$RA-drop" "$SINK" 2>/dev/null && [[ "$st" == "blocked" ]] \
@@ -874,32 +895,32 @@ kam_set kam.scores ""; kam_set kam.mode shadow
 out=$($MKMG checks apply 2>&1); systemctl is-active --quiet mkmg-spamd-kam && ok "KAM shadow: $(tail -1 <<<"$out" | tail -c 60)" || bad "KAM shadow: $out"
 out=$($MKMG spamrules status 2>&1); n=$(sed -n 's/^ "rules_listed": \([0-9]*\).*/\1/p' <<<"$out")
 ((${n:-0} > 500)) && ok "rule list for the console: $n rules" || bad "rule list: $out"
-r=$(smtp 25 "$KM-shadow@example.org" "$RCPT" "$KM-shadow 12345"); f=$(sink_file "$KM-shadow")
+r=$(smtp "$PORT_IN" "$KM-shadow@example.org" "$RCPT" "$KM-shadow 12345"); f=$(sink_file "$KM-shadow")
 main=$(kam_get "$KM-shadow@example.org" score spam); extra=$(kam_get "$KM-shadow@example.org" score); names=$(kam_get "$KM-shadow@example.org" detail)
 [[ "$r" == "250 250" && -n "$f" && -n "$extra" ]] && grep -q '^X-MKMG-KAM: ' "$f" \
   && ok "shadow: delivered, main score $main, KAM adds $extra ($names)" || bad "shadow: $r, kam '$extra' ($names)"
 rule=$(tr ',' '\n' <<<"$names" | awk '/^[A-Z]/ && !/\*$/{print; exit}')
 if [[ -n "$rule" ]]; then  # 50 points for a rule this message hits: only the mode decides what happens to it
   kam_set kam.scores "$rule=50"; $MKMG checks apply >/dev/null 2>&1
-  r=$(smtp 25 "$KM-own@example.org" "$RCPT" "$KM-own 12345"); f=$(sink_file "$KM-own")
+  r=$(smtp "$PORT_IN" "$KM-own@example.org" "$RCPT" "$KM-own 12345"); f=$(sink_file "$KM-own")
   got=$(kam_get "$KM-own@example.org" score); after=$(kam_get "$KM-own@example.org" score spam)
   [[ -n "$f" ]] && awk -v g="${got:-0}" 'BEGIN{exit !(g > 45)}' && [[ "$after" == "$main" ]] \
     && ok "own score $rule=50: KAM adds $got, the main score is still $after, in shadow it is delivered" || bad "own score in shadow: $r, kam '$got', main '$after'"
   kam_set kam.mode on; $MKMG checks apply >/dev/null 2>&1
-  r=$(smtp 25 "$KM-on@example.org" "$RCPT" "$KM-on 12345")
+  r=$(smtp "$PORT_IN" "$KM-on@example.org" "$RCPT" "$KM-on 12345")
   for _ in $(seq 1 30); do n=$(hit_of "$KM-on@example.org" "Spam high"); ((${n:-0} > 0)) && break; sleep 1; done
   [[ "$r" == "250 250" ]] && ((${n:-0} > 0)) && ! grep -rlq -- "$KM-on" "$SINK" \
     && ok "KAM on: the same message is stopped by the rule Spam high" || bad "KAM on: $r, hits of Spam high: ${n:-0}"
 else bad "no KAM rule hit the probe message: own score and influence not checked"; fi
 kam_set kam.timeout_seconds 3
 systemctl kill -s STOP mkmg-spamd-kam; t0=$(date +%s)  # it hangs: the port accepts, nobody answers
-r=$(smtp 25 "$KM-hang@example.org" "$RCPT" "$KM-hang 12345"); f=$(sink_file "$KM-hang"); t1=$(date +%s)
+r=$(smtp "$PORT_IN" "$KM-hang@example.org" "$RCPT" "$KM-hang 12345"); f=$(sink_file "$KM-hang"); t1=$(date +%s)
 systemctl kill -s CONT mkmg-spamd-kam
 [[ "$r" == "250 250" && -n "$f" && "$(kam_get "$KM-hang@example.org" result)" == error ]] && ((t1 - t0 < 30)) \
   && ok "KAM hangs: delivered without it in $((t1 - t0)) s, verdict error" || bad "KAM hangs: $r, $((t1 - t0)) s"
 kam_set kam.timeout_seconds "$ORIG_KAM_T"
 systemctl stop mkmg-spamd-kam
-r=$(smtp 25 "$KM-down@example.org" "$RCPT" "$KM-down 12345"); f=$(sink_file "$KM-down")
+r=$(smtp "$PORT_IN" "$KM-down@example.org" "$RCPT" "$KM-down 12345"); f=$(sink_file "$KM-down")
 [[ "$r" == "250 250" && -n "$f" && "$(kam_get "$KM-down@example.org" result)" == error ]] \
   && ok "KAM service stopped: delivered without it, verdict error" || bad "KAM stopped: $r, $(kam_get "$KM-down@example.org" result)"
 v0=$($MKMG spamrules status | python3 -I -c 'import json,sys; s=json.load(sys.stdin).get("stock",{}); print(s.get("version"), s.get("previous"))')
@@ -913,7 +934,7 @@ out=$($MKMG spamrules update 2>&1) && ok "rules updated by hand: $(tr '\n' ';' <
 kam_set kam.scores "$ORIG_KAM_SCORES"; kam_set kam.mode off; $MKMG checks apply >/dev/null 2>&1
 if systemctl is-active --quiet mkmg-spamd-kam || ss -Hltn 'sport = :10027' | grep -q .; then bad "KAM off: still running"
 else ok "KAM off: stopped, port 10027 free"; fi
-r=$(smtp 25 "$KM-off@example.org" "$RCPT" "$KM-off 12345"); f=$(sink_file "$KM-off")
+r=$(smtp "$PORT_IN" "$KM-off@example.org" "$RCPT" "$KM-off 12345"); f=$(sink_file "$KM-off")
 [[ -n "$f" && -z "$(kam_get "$KM-off@example.org" result)" ]] && ! grep -q '^X-MKMG-KAM' "$f" \
   && ok "KAM off: no verdict and no header" || bad "KAM off: $r"
 kam_set kam.mode "$ORIG_KAM"; $MKMG checks apply >/dev/null 2>&1
@@ -939,7 +960,7 @@ out=$(D="$OURDOM" IP="$IP" OK="$RCPT" FROM="$NONCE-local@example.org" python3 -I
 import os, smtplib
 e, ip = os.environ, os.environ["IP"]
 def ask(sender, *rcpts):
-    s = smtplib.SMTP(ip, 25, timeout=30, local_hostname="claude.invalid", source_address=(ip, 0))
+    s = smtplib.SMTP(ip, int(__import__("os").environ["PORT_IN"]), timeout=30, local_hostname="claude.invalid", source_address=(ip, 0))
     s.ehlo()
     codes = [s.docmd("MAIL", f"FROM:<{sender}>")[0]] + [s.docmd("RCPT", f"TO:<{r}>")[0] for r in rcpts]
     s.quit()
@@ -987,13 +1008,13 @@ PY
 chmod 644 "$MODEL"
 $MKMG settings set model.path "$MODEL" --actor claude-verify >/dev/null
 $MKMG settings set model.shadow on --actor claude-verify >/dev/null
-r=$(smtp 25 "$S7@example.org" "$RCPT" "$S7-clean"); f=$(sink_file "$S7-clean") \
+r=$(smtp "$PORT_IN" "$S7@example.org" "$RCPT" "$S7-clean"); f=$(sink_file "$S7-clean") \
   && grep -q '^X-MKMG-Model: \(ham\|spam\) [0-9.]* shadow' "$f" && ok "shadow verdict in the header, delivered ($r)" \
   || bad "shadow header missing ($r)"
 n=$(runuser -u mkmg -- psql -qtA -d mkmg -c "select count(*) from verdicts v join messages m using (gw_id) where v.source = 'model' and m.env_from = '$S7@example.org'")
 [[ "$n" == "1" ]] && ok "shadow verdict stored (1)" || bad "shadow verdict rows: $n"
 echo '{"kind": "broken"' > "$MODEL"
-r=$(smtp 25 "$S7-b@example.org" "$RCPT" "$S7-broken"); f=$(sink_file "$S7-broken") \
+r=$(smtp "$PORT_IN" "$S7-b@example.org" "$RCPT" "$S7-broken"); f=$(sink_file "$S7-broken") \
   && grep -q '^X-MKMG-Model: error' "$f" && ok "broken model file: delivered anyway, verdict error ($r)" \
   || bad "broken model: $r"
 $MKMG settings set model.shadow "$ORIG_MODEL_SHADOW" --actor claude-verify >/dev/null
@@ -1055,12 +1076,114 @@ if [[ -f /etc/mkmg/firewall-ports ]]; then
     || bad "firewall: $LEARN_PORT/tcp still open"
 fi
 
+echo "== ADR-0031: normal mail teaches the model: the second learning port, the list of senders"
+$MKMG settings set learn.networks "127.0.0.1" --actor claude-verify >/dev/null
+$MKMG settings set learn.ham_enabled on --actor claude-verify >/dev/null
+out=$($MKMG postfix apply 2>&1)
+for _ in $(seq 1 10); do ss -ltnH "sport = :$HAM_PORT" | grep -q . && break; sleep 1; done
+ss -ltnH "sport = :$HAM_PORT" | grep -q . && ! ss -ltnH "sport = :$LEARN_PORT" | grep -q . \
+  && ok "port $HAM_PORT for normal mail listens, the spam one stays closed" || bad "ham port: $out"
+[[ ! -f /etc/mkmg/firewall-ports ]] || { firewall-cmd --list-ports | grep -qw "$HAM_PORT/tcp" && ok "firewall: $HAM_PORT/tcp opened" || bad "firewall: $HAM_PORT/tcp not open"; }
+LH="$NONCE-ham"; since=$(date '+%Y-%m-%d %H:%M:%S')
+r=$(smtp "$HAM_PORT" "$LH@example.org" "$RCPT" "$LH")
+ham_labels() { runuser -u mkmg -- psql -qtA -d mkmg -c "select count(*) from labels where source = 'hamport' and label = 'ham' and id > $LEARN_MAXID"; }
+for _ in $(seq 1 60); do [[ "$(ham_labels)" == 1 ]] && break; sleep 1; done
+[[ "$(ham_labels)" == 1 ]] && ok "sample became 1 not-spam label, source hamport ($r)" || bad "ham labels: $(ham_labels) ($r)"
+python3 -I - "$HAM_PORT" "$LH-v@example.org" "$RCPT" <<'PY'
+import smtplib, sys
+port, sender, rcpt = sys.argv[1:4]
+s = smtplib.SMTP("127.0.0.1", int(port), timeout=60); s.ehlo("verify.example.org")
+s.sendmail(sender, [rcpt], b"Subject: claude-verify\r\n\r\nX5O!P%@AP[4\\PZX54(P^)7CC)7}$" + b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*\r\n"); s.quit()
+PY
+for _ in $(seq 1 60); do journalctl --since "$since" -q 2>/dev/null | grep -c 'mkmg-learn .*result=skipped (virus)' >/dev/null && break; sleep 1; done
+journalctl --since "$since" -q 2>/dev/null | grep -c 'mkmg-learn .*result=skipped (virus)' >/dev/null && [[ "$(ham_labels)" == 1 ]] \
+  && ok "a virus is not learnt as normal mail" || bad "virus on the ham port: labels $(ham_labels)"
+! grep -rqF -- "$LH" "$SINK" 2>/dev/null && ok "samples not delivered (sink)" || bad "ham sample reached the sink"
+$MKMG settings set learn.ham_enabled "$ORIG_HAM" --actor claude-verify >/dev/null
+$MKMG settings set learn.networks "$ORIG_LEARN_NETS" --actor claude-verify >/dev/null
+$MKMG postfix apply >/dev/null; sleep 2
+[[ "$ORIG_HAM" == on ]] || { ! ss -ltnH "sport = :$HAM_PORT" | grep -q . && ok "port $HAM_PORT closed again" || bad "port $HAM_PORT still listening"; }
+# the list of senders: three records, only the confirmed one of a listed sender counts
+runuser -u mkmg -- psql -qtA -d mkmg -v ON_ERROR_STOP=1 -v n="$NONCE" <<'SQL' >/dev/null || bad "synthetic records for the list"
+insert into messages (gw_id, received_at, port, direction, env_from, size)
+  select :'n' || x, now(), 25, 'in', :'n' || x || '@' || d, 2000
+  from (values ('-l1', 'list.example.org'), ('-l2', 'list.example.org'), ('-l3', 'other.example.org')) v(x, d);
+insert into verdicts (gw_id, source, result, at)
+  select :'n' || x, 'spf', r, now() from (values ('-l1', 'pass'), ('-l2', 'fail'), ('-l3', 'pass')) v(x, r);
+SQL
+list_labels() { echo "select coalesce(string_agg(right(gw_id, 2), ' ' order by gw_id), '') from labels where source = 'senders' and gw_id like :'n';" \
+  | runuser -u mkmg -- psql -qtA -d mkmg -v n="$NONCE%"; }
+$MKMG settings set learn.senders "list.example.org" --actor claude-verify >/dev/null
+runuser -u mkmg -- $MKMG labels collect >/dev/null; got=$(list_labels)
+[[ "$got" == l1 ]] && ok "list of senders: only the confirmed message of a listed sender became a label" || bad "list labels: '$got'"
+$MKMG settings set learn.senders "$ORIG_SENDERS" --actor claude-verify >/dev/null
+runuser -u mkmg -- $MKMG labels collect >/dev/null; got=$(list_labels)
+[[ -z "$got" ]] && ok "a sender taken off the list takes its labels along" || bad "labels left: '$got'"
+
+echo "== ADR-0032: mail ports and the console port are settings"
+free_port() { local p; for p in $(seq "$1" $(($1 + 50))); do ss -HltnO "sport = :$p" | grep -q . || { echo "$p"; return; }; done; }
+NEW_IN=$(free_port 20250); NEW_OUT=$(free_port 20350); NEW_CON=$(free_port 20450)
+out=$(runuser -u mkmg -- $MKMG settings set mail.port_out "$ORIG_IN" --actor claude-verify 2>&1) \
+  && bad "two purposes on one port were accepted" || ok "one port for two purposes is refused"
+$MKMG settings set mail.port_out 2526 --actor claude-verify >/dev/null
+out=$($MKMG postfix apply 2>&1); rc=$?
+[[ $rc -ne 0 ]] && ss -Hltn "sport = :$ORIG_OUT" | grep -q . && ok "a port of another service is refused, mail goes on: $(tail -1 <<<"$out")" || bad "busy port: rc $rc $out"
+$MKMG settings set mail.port_in "$NEW_IN" --actor claude-verify >/dev/null
+$MKMG settings set mail.port_out "$NEW_OUT" --actor claude-verify >/dev/null
+out=$($MKMG postfix apply 2>&1); rc=$?; PORT_IN=$NEW_IN; PORT_OUT=$NEW_OUT
+for _ in $(seq 1 15); do ss -Hltn "sport = :$NEW_IN" | grep -q . && ss -Hltn "sport = :$NEW_OUT" | grep -q . && break; sleep 1; done
+sleep 2; ! ss -Hltn "( sport = :$ORIG_IN or sport = :$ORIG_OUT )" | grep -q . && [[ $rc -eq 0 ]] \
+  && ok "Postfix listens on $NEW_IN and $NEW_OUT, the previous ports are closed" || bad "ports: rc $rc $out"
+if [[ -f /etc/mkmg/firewall-ports ]]; then
+  fw=" $(firewall-cmd --list-ports) "
+  [[ "$fw" == *" $NEW_IN/tcp "* && "$fw" == *" $NEW_OUT/tcp "* && "$fw" != *" $ORIG_IN/tcp "* && "$fw" != *" $ORIG_OUT/tcp "* ]] \
+    && ok "firewall follows the ports (no reload)" || bad "firewall:$fw"
+fi
+if selinuxenabled 2>/dev/null; then
+  semanage port -l | grep '^smtp_port_t' | grep -qw "$NEW_OUT" && ok "SELinux: $NEW_OUT is a mail port" || bad "SELinux: $NEW_OUT not labelled"
+fi
+PM="$NONCE-ports"
+r=$(smtp "$PORT_IN" "$PM-in@example.org" "$RCPT" "$PM-in"); f=$(sink_file "$PM-in") && [[ "$r" == "250 250" ]] && ok "inbound on the new port delivered" || bad "inbound on $PORT_IN: $r"
+r=$(smtp "$PORT_IN" "$PM-in@example.org" "$NONCE@example.net" "$PM-x"); [[ "$r" == 5* ]] && ok "the new inbound port is no open relay: $r" || bad "relay: $r"
+r=$(smtp "$PORT_OUT" "$PM-out@example.org" "claude-ext@example.net" "$PM-out"); f=$(sink_file "$PM-out") && [[ "$r" == "250 250" ]] \
+  && ok "outbound on the new port: an outside recipient is accepted and delivered" || bad "outbound on $PORT_OUT: $r"
+got=$(echo "select string_agg(direction || ':' || port, ' ' order by direction) from messages where env_from like :'n';" | runuser -u mkmg -- psql -qtA -d mkmg -v n="$PM%")
+[[ "$got" == "in:$NEW_IN out:$NEW_OUT" ]] && ok "records keep the direction and the port ($got)" || bad "records: $got"
+$MKMG settings set mail.port_in "$ORIG_IN" --actor claude-verify >/dev/null
+$MKMG settings set mail.port_out "$ORIG_OUT" --actor claude-verify >/dev/null
+out=$($MKMG postfix apply 2>&1); PORT_IN=$ORIG_IN; PORT_OUT=$ORIG_OUT
+for _ in $(seq 1 15); do ss -Hltn "sport = :$PORT_IN" | grep -q . && ss -Hltn "sport = :$PORT_OUT" | grep -q . && break; sleep 1; done
+r=$(smtp "$PORT_IN" "$PM-back@example.org" "$RCPT" "$PM-back"); sink_file "$PM-back" >/dev/null && [[ "$r" == "250 250" ]] \
+  && ok "previous ports are back, mail goes" || bad "ports back: $r $out"
+
+ask_port() { runuser -u mkmg -- /opt/mkmg/current/venv/bin/python3 -I -c 'import sys
+from gw import rootreq
+rootreq.submit("/var/lib/mkmg", "port-apply", {"port": int(sys.argv[1])}, "claude-verify")' "$1"; }
+con_up() { for _ in $(seq 1 60); do curl -sk "https://127.0.0.1:$1/health" | grep -q '"console"' && return 0; sleep 1; done; return 1; }
+wait_phase() { for _ in $(seq 1 60); do grep -q "\"phase\": \"$1\"" /etc/mkmg/net/console.json 2>/dev/null && return 0; sleep 1; done; return 1; }
+(cd /tmp && ask_port "$NEW_CON")
+con_up "$NEW_CON" && wait_phase pending && ! ss -Hltn "sport = :$ORIG_CONSOLE_PORT" | grep -q . \
+  && ok "console moved to $NEW_CON, waits for a sign-in there" || bad "console on $NEW_CON: $(cat /etc/mkmg/net/console.json 2>&1)"
+systemctl is-active --quiet mkmg-console-port.timer && ok "the return is scheduled" || bad "no return timer"
+[[ $(curl -sk -o /dev/null -w '%{http_code}' "https://127.0.0.1:$NEW_CON/login") == 200 && -n "$(pending_port)" ]] && ok "the sign-in page alone confirms nothing" || bad "confirmed without a sign-in"
+$MKMG console-port settle --id "$(pending_port)" >/dev/null 2>&1
+con_up "$ORIG_CONSOLE_PORT" && ! ss -Hltn "sport = :$NEW_CON" | grep -q . && ! systemctl is-active --quiet mkmg-console-port.timer \
+  && ok "nobody signed in: the console is back on $ORIG_CONSOLE_PORT" || bad "console did not return"
+(cd /tmp && ask_port "$NEW_CON"); con_up "$NEW_CON"; wait_phase pending
+CB_WAS=$CB; CB="https://127.0.0.1:$NEW_CON"; CJP=$(mktemp)
+c_login "$CJP" claude-verify-admin "$CPW" >/dev/null; curl -sk -b "$CJP" -o /dev/null "$CB/dashboard"
+wait_phase kept && con_up "$NEW_CON" && ! systemctl is-active --quiet mkmg-console-port.timer \
+  && ok "an administrator opened it there: the port is confirmed" || bad "not confirmed: $(cat /etc/mkmg/net/console.json)"
+CB=$CB_WAS; rm -f "$CJP"
+out=$($MKMG console-port set "$ORIG_CONSOLE_PORT" 2>&1) && con_up "$ORIG_CONSOLE_PORT" && ok "console back on $ORIG_CONSOLE_PORT from the server itself" || bad "console-port set: $out"
+[[ "$(firewall-cmd --list-ports 2>/dev/null | tr ' ' '\n' | sort)" == "$(tr ' ' '\n' <<<"$FW_BEFORE" | sort)" ]] && ok "firewall ports as before the run" || bad "firewall: $(firewall-cmd --list-ports)"
+
 echo "== 150 recipients: exactly one copy each"
 MANY="$NONCE-many"; PARTS="$NONCE-parts"
 python3 -I - "$MANY@$DOMAIN" <<'PY'
 import smtplib, sys
 sender = sys.argv[1]
-s = smtplib.SMTP("127.0.0.1", 26, timeout=60); s.ehlo("verify.example.org")
+s = smtplib.SMTP("127.0.0.1", int(__import__("os").environ["PORT_OUT"]), timeout=60); s.ehlo("verify.example.org")
 s.sendmail(sender, [f"claude-r{i}@example.org" for i in range(150)],
            f"From: <{sender}>\r\nTo: <list@example.org>\r\nSubject: {sender}\r\n\r\nbody\r\n".encode()); s.quit()
 PY
@@ -1096,7 +1219,7 @@ sender, rcpt, subj = sys.argv[1:4]
 parts = "".join("--B\r\nContent-Type: text/plain\r\n\r\npart\r\n" for _ in range(600))
 msg = (f"From: <{sender}>\r\nSubject: {subj}\r\nMIME-Version: 1.0\r\n"
        f"Content-Type: multipart/mixed; boundary=B\r\n\r\n{parts}--B--\r\n")
-s = smtplib.SMTP("127.0.0.1", 25, timeout=60); s.ehlo("verify.example.org"); s.sendmail(sender, [rcpt], msg.encode()); s.quit()
+s = smtplib.SMTP("127.0.0.1", int(__import__("os").environ["PORT_IN"]), timeout=60); s.ehlo("verify.example.org"); s.sendmail(sender, [rcpt], msg.encode()); s.quit()
 PY
 for _ in $(seq 1 60); do [[ $(q_items attachment held) -gt $before ]] && break; sleep 1; done
 [[ $(( $(q_items attachment held) - before )) -eq 1 ]] && ! grep -rlq -- "$S8-bomb" "$SINK" \

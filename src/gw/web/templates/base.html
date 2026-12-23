@@ -81,6 +81,8 @@
         {% endif %}
       </div>
       {% endif %}
+      {% if port_pending and port_pending.reached %}<div class="toast ok" role="status" data-toast>{{ _("The console works on the new port. The port is confirmed.") }}</div>
+      {% elif port_pending %}<div class="flash warn" role="alert">{{ _("The console has moved to port %(num)d. Open it on this port, otherwise the previous one returns by itself.", num=port_pending.new) }}</div>{% endif %}
       {% if error %}<div class="flash err">{{ error }}</div>{% endif %}
       {% block content %}{% endblock %}
     </main>

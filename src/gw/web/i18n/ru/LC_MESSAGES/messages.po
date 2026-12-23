@@ -254,14 +254,14 @@ msgstr "Принимать почту с адресами не в ASCII."
 msgid "Inbound SMTP processes"
 msgstr "Процессов SMTP для входящих"
 
-msgid "Most simultaneous inbound SMTP sessions on port 25."
-msgstr "Наибольшее число одновременных входящих SMTP-сессий на порту 25."
+msgid "Most simultaneous inbound SMTP sessions on the inbound port."
+msgstr "Наибольшее число одновременных входящих SMTP-сессий на входящем порту."
 
 msgid "Outbound SMTP processes"
 msgstr "Процессов SMTP для исходящих"
 
-msgid "Most simultaneous outbound SMTP sessions on port 26."
-msgstr "Наибольшее число одновременных SMTP-сессий на порту 26."
+msgid "Most simultaneous outbound SMTP sessions on the outbound port."
+msgstr "Наибольшее число одновременных SMTP-сессий на исходящем порту."
 
 msgid "TLS details in Received header"
 msgstr "Сведения TLS в заголовке Received"
@@ -368,10 +368,10 @@ msgid "Quarantine link address"
 msgstr "Адрес ссылок карантина"
 
 msgid ""
-"Address users open from the daily report (https://host). Empty: the report lists messages without release "
+"Address users open from the daily report (https://host:port, without the port it is 443). Empty: the report lists messages without release "
 "links."
 msgstr ""
-"Адрес, который пользователи открывают из ежедневной сводки (https://хост). Пусто — в сводке список писем "
+"Адрес, который пользователи открывают из ежедневной сводки (https://хост:порт, без порта — 443). Пусто — в сводке список писем "
 "без ссылок на выпуск."
 
 msgid "Report sender"
@@ -832,17 +832,14 @@ msgstr "В обработке"
 msgid "Inbound"
 msgstr "Входящие"
 
-msgid "Inbound (from the internet)"
-msgstr "Входящие (из интернета)"
-
 msgid "Inbound: domains of senders. Outbound: domains of recipients."
 msgstr "Входящие: домены отправителей. Исходящие: домены получателей."
 
 msgid ""
-"Inbound: messages received on port 25 (from the internet). Outbound: port 26 (from our mail server). An "
+"Inbound: messages received on the inbound port (from the internet). Outbound: the outbound port (from our mail server). An "
 "inbound rule never sees outbound mail and vice versa."
 msgstr ""
-"Входящие: письма, принятые на порт 25 (из интернета). Исходящие: порт 26 (от нашего почтового сервера). "
+"Входящие: письма, принятые на входящий порт (из интернета). Исходящие: исходящий порт (от нашего почтового сервера). "
 "Правило для входящих никогда не видит исходящие письма, и наоборот."
 
 msgid "Issuer"
@@ -1036,9 +1033,6 @@ msgstr "Параметры"
 
 msgid "Outbound"
 msgstr "Исходящие"
-
-msgid "Outbound (from our mail server)"
-msgstr "Исходящие (от нашего почтового сервера)"
 
 msgid "Output"
 msgstr "Вывод"
@@ -1319,11 +1313,6 @@ msgstr "Задача"
 
 msgid "Text"
 msgstr "Текст"
-
-msgid ""
-"The direction of a message is decided by the port it arrives on, never by its addresses. The ports are "
-"fixed."
-msgstr "Направление письма определяется портом приёма, а не адресами. Порты фиксированы."
 
 msgid "The file matches the current rules."
 msgstr "Файл совпадает с текущими правилами."
@@ -1796,11 +1785,11 @@ msgid "A root task creates the private key on the server; it never leaves it."
 msgstr "Закрытый ключ создаёт задача root на сервере; с сервера он не уходит."
 
 msgid ""
-"Add a DKIM signature to messages leaving through port 26. Turn on only after the key is"
+"Add a DKIM signature to messages leaving through the outbound port. Turn on only after the key is"
 " generated and its public part is published in DNS. While on and the key is missing, outgoing mail waits in"
 " the queue."
 msgstr ""
-"Добавлять подпись DKIM к письмам, уходящим через порт 26. Включайте только после того, "
+"Добавлять подпись DKIM к письмам, уходящим через исходящий порт. Включайте только после того, "
 "как ключ создан и его открытая часть опубликована в DNS. Пока подпись включена, а ключа нет, исходящие "
 "письма ждут в очереди."
 
@@ -1808,10 +1797,10 @@ msgid "Administrator address for notices"
 msgstr "Адрес администратора для уведомлений"
 
 msgid ""
-"At most this many messages a minute from one sender domain through port 26; more are refused with a "
+"At most this many messages a minute from one sender domain through the outbound port; more are refused with a "
 "temporary error (the sender's server retries). 0: no limit."
 msgstr ""
-"Не больше стольких писем в минуту от одного домена отправителя через порт 26; сверх этого — временный отказ"
+"Не больше стольких писем в минуту от одного домена отправителя через исходящий порт; сверх этого — временный отказ"
 " (сервер отправителя повторит). 0 — без ограничения."
 
 msgid "DKIM"
@@ -2022,17 +2011,17 @@ msgstr "Войти с паролем"
 msgid "Greeting and HELO"
 msgstr "Приветствие и HELO"
 
-msgid "Greeting host name, port 25"
-msgstr "Имя хоста в приветствии, порт 25"
+msgid "Greeting host name, inbound port"
+msgstr "Имя хоста в приветствии, входящий порт"
 
-msgid "Greeting host name, port 26"
-msgstr "Имя хоста в приветствии, порт 26"
+msgid "Greeting host name, outbound port"
+msgstr "Имя хоста в приветствии, исходящий порт"
 
-msgid "Greeting text, port 25"
-msgstr "Текст приветствия, порт 25"
+msgid "Greeting text, inbound port"
+msgstr "Текст приветствия, входящий порт"
 
-msgid "Greeting text, port 26"
-msgstr "Текст приветствия, порт 26"
+msgid "Greeting text, outbound port"
+msgstr "Текст приветствия, исходящий порт"
 
 msgid "HELO/EHLO name, delivery inward"
 msgstr "Имя HELO/EHLO при доставке внутрь"
@@ -2046,9 +2035,9 @@ msgid ""
 msgstr "Имя хоста в начале приветствия SMTP (220), которое видят почтовые серверы из интернета. Пусто — имя шлюза."
 
 msgid ""
-"Host name at the start of the SMTP greeting that your own mail servers see on port 26. Empty: the gateway "
+"Host name at the start of the SMTP greeting that your own mail servers see on the outbound port. Empty: the gateway "
 "host name."
-msgstr "Имя хоста в начале приветствия SMTP, которое видят ваши почтовые серверы на порту 26. Пусто — имя шлюза."
+msgstr "Имя хоста в начале приветствия SMTP, которое видят ваши почтовые серверы на исходящем порту. Пусто — имя шлюза."
 
 msgid ""
 "Name the gateway gives in HELO/EHLO when it passes inbound mail to your next mail server. Empty: the "
@@ -2064,11 +2053,11 @@ msgstr ""
 "Имя, которым шлюз представляется в HELO/EHLO при отправке исходящей почты. Получатели сверяют его с "
 "обратной зоной DNS (PTR) внешнего адреса шлюза. Пусто — имя шлюза."
 
-msgid "Text after the host name in the SMTP greeting on port 25."
-msgstr "Текст после имени хоста в приветствии SMTP на порту 25."
+msgid "Text after the host name in the SMTP greeting on the inbound port."
+msgstr "Текст после имени хоста в приветствии SMTP на входящем порту."
 
-msgid "Text after the host name in the SMTP greeting on port 26."
-msgstr "Текст после имени хоста в приветствии SMTP на порту 26."
+msgid "Text after the host name in the SMTP greeting on the outbound port."
+msgstr "Текст после имени хоста в приветствии SMTP на исходящем порту."
 
 msgid "Log"
 msgstr "Журнал"
@@ -2083,14 +2072,14 @@ msgid "Passed without checks"
 msgstr "Пропущено без проверок"
 
 msgid ""
-"Domains the gateway accepts inbound mail for on port 25, one per row. Mail for any other domain is refused, a "
+"Domains the gateway accepts inbound mail for on the inbound port, one per row. Mail for any other domain is refused, a "
 "subdomain too: list it in its own row."
 msgstr ""
-"Домены, для которых шлюз принимает входящую почту на порту 25, по одному в строке. Почта для других доменов"
+"Домены, для которых шлюз принимает входящую почту на входящем порту, по одному в строке. Почта для других доменов"
 " отклоняется, для поддоменов тоже: поддомен указывайте отдельной строкой."
 
-msgid "Networks allowed to send outbound mail through port 26, one per row (e.g. 10.0.0.0/8)."
-msgstr "Сети, которым разрешено отправлять исходящую почту через порт 26, по одной в строке (например, 10.0.0.0/8)."
+msgid "Networks allowed to send outbound mail through the outbound port, one per row (e.g. 10.0.0.0/8)."
+msgstr "Сети, которым разрешено отправлять исходящую почту через исходящий порт, по одной в строке (например, 10.0.0.0/8)."
 
 msgid ""
 "Where checked inbound mail goes: host name or IP address and port (25 if empty). Empty host: mail waits in "
@@ -2502,22 +2491,11 @@ msgstr "Метки"
 msgid "Labels by source"
 msgstr "Метки по источникам"
 
-msgid ""
-"Labels come from people: a message released from the spam quarantine is not spam, a message deleted there "
-"is spam, a message sent to the learning port is spam. The model sees only the check results, never the "
-"text."
-msgstr ""
-"Метки ставят люди: письмо, выпущенное из спам-карантина, — не спам; удалённое там — спам; присланное на "
-"порт обучения — спам. Модель видит только результаты проверок, текст писем — никогда."
-
 msgid "Labels needed for training"
 msgstr "Меток для обучения"
 
 msgid "Last training"
 msgstr "Последнее обучение"
-
-msgid "Learning Port"
-msgstr "Порт обучения"
 
 msgid "Learning port"
 msgstr "Порт обучения"
@@ -2548,9 +2526,6 @@ msgstr "Вероятность спама по модели не ниже"
 
 msgid "Model state"
 msgstr "Состояние модели"
-
-msgid "Networks or addresses allowed to send to the learning port, one per row. Empty: nobody."
-msgstr "Сети или адреса, которым можно слать на порт обучения, по одной в строке. Пусто — никому."
 
 msgid "No candidate. Train one: the model in use keeps working until you use the new one."
 msgstr "Кандидата нет. Обучите его: рабочая модель работает, пока вы не примените новую."
@@ -2635,9 +2610,6 @@ msgstr ""
 "SpamAssassin считается сказавшим «спам» от нижнего порога спама. Письма без оценки модели (модель была "
 "выключена) не считаются."
 
-msgid "TCP port of the learning port. It is opened in the firewall when the learning port is on."
-msgstr "TCP-порт обучения. Открывается в firewall, когда порт обучения включён."
-
 msgid "The model file cannot be read: the gateway works without the model. Train and apply a new one."
 msgstr "Файл модели не читается: шлюз работает без модели. Обучите и примените новую."
 
@@ -2667,9 +2639,6 @@ msgstr "Применить модель-кандидат"
 
 msgid "Where the model in use is kept; the candidate and the previous model lie next to it."
 msgstr "Где лежит рабочая модель; кандидат и прежняя модель — рядом."
-
-msgid "Who may send spam samples"
-msgstr "Кто может слать образцы спама"
 
 msgid "check on the latest"
 msgstr "проверка на последних"
@@ -4292,3 +4261,155 @@ msgstr "Вернуть прежнюю сеть не удалось, попытк
 
 msgid "The network of the server is being changed."
 msgstr "Сеть сервера меняется."
+
+msgid "A port from 1024 to 65535."
+msgstr "Порт от 1024 до 65535."
+
+msgid "Address or domain"
+msgstr "Адрес или домен"
+
+msgid "Another change is waiting for confirmation."
+msgstr "Другое изменение ещё ждёт подтверждения."
+
+msgid "At most this many messages a day from one address are learnt, so that one mailing does not outweigh all the rest."
+msgstr "Не больше стольких писем в день с одного адреса идёт в обучение, чтобы одна рассылка не перевесила всё остальное."
+
+msgid "Change the address"
+msgstr "Изменить адрес"
+
+msgid "Change the port"
+msgstr "Сменить порт"
+
+msgid "Change the port of the console"
+msgstr "Сменить порт консоли"
+
+msgid "Comments of senders of normal mail"
+msgstr "Комментарии к отправителям обычных писем"
+
+msgid "Confirm the port of the console"
+msgstr "Подтвердить порт консоли"
+
+msgid "Console and quarantine portal (HTTPS)"
+msgstr "Консоль и портал карантина (HTTPS)"
+
+msgid "Inbound messages from these senders become not-spam labels for the model: an address, a domain (example.org) or a domain with its subdomains (*.example.org), one per row. The list only teaches the model, rules and quarantine work as before. A message counts when SPF or DMARC confirmed the sender's domain; one with a virus does not."
+msgstr "Входящие письма от этих отправителей становятся для модели метками «не спам»: адрес, домен (example.org) или домен с поддоменами (*.example.org), по одному в строке. Список только учит модель, правила и карантин работают как прежде. Письмо идёт в счёт, если SPF или DMARC подтвердил домен отправителя; письмо с вирусом — нет."
+
+msgid "Inbound port"
+msgstr "Входящий порт"
+
+msgid "Labels come from people: a message released from the spam quarantine is not spam, a message deleted there is spam, a message sent to a learning port is what the port is for, a message from a sender in the list is not spam. The model sees only the check results, never the text."
+msgstr "Метки дают люди: письмо, выпущенное из карантина спама, — не спам, удалённое там — спам; письмо на порт обучения — то, для чего этот порт; письмо от отправителя из списка — не спам. Модель видит только результаты проверок, текст писем — никогда."
+
+msgid "Learning Ports"
+msgstr "Порты обучения"
+
+msgid "Learning Senders"
+msgstr "Отправители для обучения"
+
+msgid "Learning port: normal mail"
+msgstr "Порт обучения: обычные письма"
+
+msgid "Learning port: spam"
+msgstr "Порт обучения: спам"
+
+msgid "Links in the quarantine reports lead to another port:"
+msgstr "Ссылки в отчётах карантина ведут на другой порт:"
+
+msgid "Messages a day from one sender"
+msgstr "Писем в день от одного отправителя"
+
+msgid "Networks or addresses allowed to send to the learning ports, one per row. Empty: nobody."
+msgstr "Сети или адреса, которым можно слать на порты обучения, по одной в строке. Пусто — никому."
+
+msgid "On: messages sent to this port from the allowed networks become not-spam labels for the model. They are never delivered; only their check results are kept, not the text. A message with a virus is not learnt."
+msgstr "Включено: письма, присланные на этот порт из разрешённых сетей, становятся для модели метками «не спам». Они никому не доставляются; хранятся только результаты проверок, без текста. Письмо с вирусом в обучение не идёт."
+
+msgid "Open the new address"
+msgstr "Открыть новый адрес"
+
+msgid "Outbound port"
+msgstr "Исходящий порт"
+
+msgid "Port for normal mail samples"
+msgstr "Порт для обычных писем"
+
+msgid "Port for normal mail: on"
+msgstr "Порт для обычных писем: включён"
+
+msgid "Port for spam: on"
+msgstr "Порт для спама: включён"
+
+msgid "Port of the console"
+msgstr "Порт консоли"
+
+msgid "Port of the console changed, waiting for a sign-in there"
+msgstr "Порт консоли сменён, ждём входа на новом"
+
+msgid "Port of the console confirmed"
+msgstr "Порт консоли подтверждён"
+
+msgid "Previous port of the console returned: nobody opened the new one"
+msgstr "Возвращён прежний порт консоли: на новом никто не вошёл"
+
+msgid "Previous port of the console returned: the new one did not work"
+msgstr "Возвращён прежний порт консоли: новый не заработал"
+
+msgid "Previous port of the console returned: not confirmed before a reboot"
+msgstr "Возвращён прежний порт консоли: новый не подтвердили до перезагрузки"
+
+msgid "Send only certain normal mail here, best from known partners: a missed spam message would be learnt as normal. The port is opened in the firewall while it is on."
+msgstr "Сюда — только заведомо обычные письма, лучше от известных партнёров: пропущенный спам выучился бы как обычное письмо. Пока порт включён, он открыт в firewall."
+
+msgid "Send only certain spam here. The port is opened in the firewall while it is on."
+msgstr "Сюда — только заведомый спам. Пока порт включён, он открыт в firewall."
+
+msgid "Senders of normal mail"
+msgstr "Отправители обычных писем"
+
+msgid "TCP port for mail from the internet. Other servers always send to 25: choose another port only when a router or a firewall forwards 25 to it."
+msgstr "TCP-порт для почты из интернета. Чужие серверы всегда шлют на 25: другой порт выбирайте, только если 25 на него перенаправляет роутер или firewall."
+
+msgid "TCP port for mail from your own servers. After a change, set the same port in the send connector of your mail server."
+msgstr "TCP-порт для почты от ваших серверов. После смены укажите тот же порт в соединителе отправки почтового сервера."
+
+msgid "The browser may warn about the certificate again: for it this is another address. Open the console there within 3 minutes, otherwise the previous port returns by itself."
+msgstr "Браузер может снова предупредить о сертификате: для него это другой адрес. Откройте консоль там в течение 3 минут, иначе прежний порт вернётся сам."
+
+msgid "The console already uses this port."
+msgstr "Консоль уже работает на этом порту."
+
+#, python-format
+msgid "The console has moved to port %(num)d. Open it on this port, otherwise the previous one returns by itself."
+msgstr "Консоль переехала на порт %(num)d. Откройте её на этом порту, иначе прежний вернётся сам."
+
+#, python-format
+msgid "The console is moving to port %(num)d."
+msgstr "Консоль переезжает на порт %(num)d."
+
+msgid "The console restarts and moves to the new address. Open it there within 3 minutes and sign in: this confirms the port. Otherwise the previous port returns by itself."
+msgstr "Консоль перезапустится и переедет на новый адрес. Откройте её там в течение 3 минут и войдите: этим порт подтверждается. Иначе прежний порт вернётся сам."
+
+msgid "The console works on the new port. The port is confirmed."
+msgstr "Консоль работает на новом порту. Порт подтверждён."
+
+msgid "The direction of a message is decided by the port it arrives on, never by its addresses. The firewall of the server opens the new port and closes the old one by itself."
+msgstr "Направление письма определяет порт, на который оно пришло, а не адреса в нём. Firewall сервера сам откроет новый порт и закроет прежний."
+
+msgid "The new address does not open? Wait 3 minutes and go back to the previous one:"
+msgstr "Новый адрес не открывается? Подождите 3 минуты и вернитесь на прежний:"
+
+msgid "There are samples from the learning ports: SPF, DKIM, DMARC and blocklist results are left out of the training, because such samples do not have them."
+msgstr "Есть образцы с портов обучения: результаты SPF, DKIM, DMARC и блоклистов в обучении не участвуют, у таких образцов их нет."
+
+msgid "This page opens the new address in a few seconds."
+msgstr "Через несколько секунд страница сама откроет новый адрес."
+
+msgid "This port is already chosen for another purpose"
+msgstr "Этот порт уже выбран для другой цели"
+
+msgid "This port is already used by another service on the server."
+msgstr "Этот порт на сервере уже занят другой службой."
+
+msgid "Who may send samples"
+msgstr "Кто может присылать образцы"

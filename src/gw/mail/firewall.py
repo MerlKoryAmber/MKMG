@@ -1,13 +1,15 @@
-"""firewalld for the learning port (ADR-0018 п. 5): only ``--add-port`` / ``--remove-port``, never a reload.
+"""firewalld for the ports of the gateway: only ``--add-port`` / ``--remove-port``, never a reload.
 
-Managed only where install.sh opened the firewall (``/etc/mkmg/firewall-ports``); the opened port is kept in
-``/etc/mkmg/firewall-learn-port`` so a change of port or "off" closes exactly it, and uninstall too.
+Managed only where install.sh opened the firewall (``/etc/mkmg/firewall-ports``: the mail ports and the
+console). The learning ports (ADR-0018) are kept in ``/etc/mkmg/firewall-learn-port``. Each file lists exactly
+what we opened, so a change of a port or "off" closes exactly it, and uninstall too.
 """
 
 from __future__ import annotations
 
 import socket
 import subprocess
+from collections.abc import Iterable
 from pathlib import Path
 
 MANAGED = Path("/etc/mkmg/firewall-ports")
@@ -21,6 +23,8 @@ def port_busy(port: int) -> bool:
             with socket.socket(family, socket.SOCK_STREAM) as s:
                 # only a listener counts: TIME_WAIT leftovers of the last samples must not block an apply
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                if family == socket.AF_INET6 and hasattr(socket, "IPV6_V6ONLY"):
+                    s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
                 s.bind((addr, port))
         except OSError as exc:
             if exc.errno in (98, 48, 10048):  # EADDRINUSE on Linux / BSD / Windows
@@ -34,32 +38,53 @@ def _both(run, verb: str, port: str) -> bool:
     return ok and perm
 
 
-def sync_learn_port(port: int, run=subprocess.run, managed: Path = MANAGED, state: Path = STATE) -> str:
-    """Open the learning port (or close the one opened before).
+def _listed(path: Path) -> list[str]:
+    return path.read_text(encoding="utf-8").split() if path.exists() else []
 
-    Returns a note for the log, empty when nothing changed."""
-    want = f"{port}/tcp" if port else ""
-    prev = state.read_text(encoding="utf-8").strip() if state.exists() else ""
-    if want == prev:
+
+def _sync(ports: Iterable[int], run, managed: Path, state: Path, other: Path) -> str:
+    want = [f"{p}/tcp" for p in dict.fromkeys(ports) if p]
+    prev = _listed(state)
+    if set(want) == set(prev):
         return ""
     if not managed.exists():
-        return f"firewall: not managed by MK MG (install without --open-firewall); open {want} yourself" \
-            if want else ""
+        return ("firewall: not managed by MK MG (install without --open-firewall); "
+                f"open {' '.join(want)} yourself") if want else ""
     if run(["systemctl", "is-active", "--quiet", "firewalld"], check=False).returncode != 0:
         return "firewall: firewalld is not running, nothing changed"
-    notes, failed = [], []
-    if prev:
-        if _both(run, "remove", prev):
-            state.unlink(missing_ok=True)
-            notes.append(f"closed {prev}")
-        else:  # keep the state: the next apply (or uninstall) tries again
-            failed.append(f"could not close {prev} (still recorded in {state})")
-    if want:
-        if _both(run, "add", want):
-            if not failed:  # one recorded port: a failed close keeps the old one for the next try
-                state.write_text(want + "\n", encoding="utf-8")
-            notes.append(f"opened {want}")
+    notes, failed, now = [], [], []
+    for p in want:  # open first: a port that only changes its purpose is never closed in between
+        if p in prev or _both(run, "add", p):
+            now.append(p)
+            if p not in prev:
+                notes.append(f"opened {p}")
         else:
-            failed.append(f"could not open {want}")
+            failed.append(f"could not open {p}")
+    for p in prev:
+        if p in want:
+            continue
+        if p in _listed(other) or _both(run, "remove", p):
+            notes.append(f"closed {p}")
+        else:  # stays in the file: the next apply (or uninstall) tries again
+            now.append(p)
+            failed.append(f"could not close {p} (still recorded in {state})")
+    if now or state == managed:  # an empty "managed" file still says that the firewall is ours
+        state.write_text(" ".join(now) + "\n", encoding="utf-8")
+    else:
+        state.unlink(missing_ok=True)
     text = "firewall: " + ", ".join(notes + failed) + " (no reload)"
     return ("ERROR " + text) if failed else text
+
+
+def sync_learn_ports(ports: Iterable[int], run=subprocess.run, managed: Path = MANAGED,
+                     state: Path = STATE) -> str:
+    """Open the learning ports and close the ones opened before.
+
+    Returns a note for the log, empty when nothing changed."""
+    return _sync(ports, run, managed, state, managed)
+
+
+def sync_main_ports(ports: Iterable[int], run=subprocess.run, managed: Path = MANAGED,
+                    state: Path = STATE) -> str:
+    """The same for the mail ports and the console. Nothing at all where the firewall is not ours."""
+    return _sync(ports, run, managed, managed, state) if managed.exists() else ""

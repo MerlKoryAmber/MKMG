@@ -47,15 +47,21 @@ if [[ -f /etc/mkmg/firewall-ports ]]; then  # only ports that install.sh --open-
       firewall-cmd -q --remove-port="$p" 2>/dev/null || true
       firewall-cmd -q --permanent --remove-port="$p" 2>/dev/null || true
     done
-    if [[ -f /etc/mkmg/firewall-learn-port ]]; then  # the learning port mkmg postfix apply opened
-      firewall-cmd -q --remove-port="$(cat /etc/mkmg/firewall-learn-port)" 2>/dev/null || true
-      firewall-cmd -q --permanent --remove-port="$(cat /etc/mkmg/firewall-learn-port)" 2>/dev/null || true
+    if [[ -f /etc/mkmg/firewall-learn-port ]]; then  # the learning ports mkmg postfix apply opened
+      for p in $(cat /etc/mkmg/firewall-learn-port); do
+        firewall-cmd -q --remove-port="$p" 2>/dev/null || true
+        firewall-cmd -q --permanent --remove-port="$p" 2>/dev/null || true
+      done
       rm -f /etc/mkmg/firewall-learn-port
     fi
     rm -f /etc/mkmg/firewall-ports; log "firewalld: removed the ports install.sh opened"
   else
     echo "WARNING: firewalld is not running; permanent ports $(cat /etc/mkmg/firewall-ports) stay open." >&2
   fi
+fi
+if [[ -f /etc/mkmg/selinux-ports ]] && command -v semanage >/dev/null; then  # port labels postfix apply added
+  for p in $(cat /etc/mkmg/selinux-ports); do semanage port -d -t smtp_port_t -p tcp "$p" 2>/dev/null || true; done
+  rm -f /etc/mkmg/selinux-ports
 fi
 rm -rf /opt/mkmg
 log "services and /opt/mkmg removed; postfix package, its config and queue are kept"

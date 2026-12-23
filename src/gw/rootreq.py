@@ -56,8 +56,10 @@ KINDS = (
     "net-revert",
     "net-audit",
     "timezone",
+    "port-apply",
+    "port-keep",
 )
-NET_KINDS = ("net-apply", "net-keep", "net-revert", "net-audit", "timezone")
+NET_KINDS = ("net-apply", "net-keep", "net-revert", "net-audit", "timezone", "port-apply", "port-keep")
 MAX_SIZE = 256 * 1024
 SELECTOR = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 REQ_ID = re.compile(r"^[0-9]{14}-[0-9a-f]{8}$")
@@ -118,10 +120,15 @@ def check(kind: str, args: dict[str, Any]) -> dict[str, Any]:
             return netconf.clean(args)
         except netconf.NetError as exc:
             raise RequestError(str(exc)) from exc
-    if kind == "net-keep":
+    if kind in ("net-keep", "port-keep"):
         if not isinstance(args.get("id"), str) or not re.fullmatch(r"[0-9a-f]{16}", args["id"]):
-            raise RequestError("net-keep: the id of the change")
+            raise RequestError(f"{kind}: the id of the change")
         return {"id": args["id"]}
+    if kind == "port-apply":
+        port = args.get("port")
+        if not isinstance(port, int) or isinstance(port, bool) or not 1024 <= port <= 65535:
+            raise RequestError("port-apply: a port from 1024 to 65535")
+        return {"port": port}
     if kind == "timezone":
         zone = args.get("zone")
         if not isinstance(zone, str) or len(zone) > 64 or not netconf.ZONE.fullmatch(zone):

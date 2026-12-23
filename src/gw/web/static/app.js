@@ -485,6 +485,11 @@
     }, 1000);
   });
 
+  // the console moves to another port (ADR-0032): root needs a few seconds to restart it there
+  document.querySelectorAll("[data-goto]").forEach(function (el) {
+    setTimeout(function () { location.replace(el.dataset.goto); }, 12000);
+  });
+
   // item editors: show only the value fields of the chosen object type
   function syncType(sel) {
     var box = sel.closest("[data-type-scope]") || sel.closest("form");

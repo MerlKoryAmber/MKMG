@@ -6,17 +6,19 @@ SpamAssassin / ClamAV / Unbound also asks the root service to apply the files (`
 
 from __future__ import annotations
 
+import socket
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 
-from gw import admin_mail, rootreq
+from gw import admin_mail, config, consoleport, rootreq
 from gw.i18n import N_, tr
 from gw.mail import dkim_sign, dnsbl_catalog, retention
 from gw.rules.store import _audit
 from gw.settings import REGISTRY, SettingError, SettingsService
-from gw.settings.validators import items
+from gw.settings.validators import INTERNAL_PORTS, items
 from gw.web import labels, pages_kam, pages_model, pages_network, setting_forms
 from gw.web.core import actor, back, form, need, render, web
 
@@ -69,7 +71,7 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                                                "smtp.greeting_name_out", "smtp.banner_out",
                                                "smtp.helo_name_in", "smtp.helo_name_out"]),
             ("domains", "Relay Domains", ["mail.relay_domains"]),
-            ("ports", "Ports", []),
+            ("ports", "Ports", ["mail.port_in", "mail.port_out", "learn.port", "learn.ham_port"]),
             (
                 "options",
                 "Options",
@@ -130,7 +132,9 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
             ("kamscores", "KAM Scores", []),
             ("model", "Model", ["model.shadow", "model.influence", "model.train_schedule", "model.min_labels",
                                 "model.auto_apply", "model.auto_apply_max_fp_percent"]),
-            ("learn", "Learning Port", ["learn.enabled", "learn.port", "learn.networks"]),
+            ("learn", "Learning Ports", ["learn.enabled", "learn.port", "learn.ham_enabled", "learn.ham_port",
+                                         "learn.networks"]),
+            ("senders", "Learning Senders", ["learn.senders_per_day", "learn.senders"]),
             (
                 "quarantine",
                 "Quarantine",
@@ -196,6 +200,75 @@ PATHS = {
     "spam": "/config/spam",
     "virus": "/config/virus",
 }
+
+
+PORT_KEYS = ("mail.port_in", "mail.port_out", "learn.port", "learn.ham_port")
+PORT_TAKEN = "This port is already used by another service on the server."
+
+
+def _listens(port: int) -> bool:
+    """Somebody answers on this port of the server (asked without rights, so by a connection)."""
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+def _taken_ports(w, svc: SettingsService, posted: dict[str, Any]) -> dict[str, SettingError]:
+    """A changed port that something else on the server has: said here, not after the task has failed."""
+    ours = {svc.get(k) for k in PORT_KEYS}
+    probe = w.extra.get("port_probe") or _listens
+    out = {}
+    for k in PORT_KEYS:
+        try:
+            port = REGISTRY[k].coerce(posted[k]) if k in posted else None
+        except SettingError:
+            continue  # the registry refuses it when saving
+        if port is not None and port not in ours and (port == _console_port(w) or probe(port)):
+            out[k] = SettingError(f"{k}: port {port} is in use", PORT_TAKEN)
+    return out
+
+
+def _console_port(w) -> int:
+    return int(w.extra.get("console_port") or config.DEFAULT_CONSOLE_PORT)
+
+
+def _other_links(w) -> str:
+    """The address in the quarantine reports when it names another port than the console has."""
+    with w.factory() as session:
+        url = SettingsService(session).get("quarantine.public_url")
+    try:
+        port = urlsplit(url).port
+    except ValueError:
+        return ""
+    return url if port not in (None, _console_port(w)) else ""
+
+
+@router.post("/config/console-port")
+async def console_port(request: Request):
+    """Ask root to move the console; the answer is a page that leads to the new address (ADR-0032)."""
+    p = need(request, "edit_config")
+    data = await form(request, p)
+    w = web(request)
+    raw = str(data.get("port", "")).strip()
+    port = int(raw) if raw.isdigit() and len(raw) < 6 else 0
+    with w.factory() as session:
+        svc = SettingsService(session)
+        ours = {svc.get(k) for k in PORT_KEYS}
+    problem = ""
+    if not consoleport.MIN_PORT <= port <= 65535:
+        problem = tr("A port from 1024 to 65535.", p.language)
+    elif port == _console_port(w):
+        problem = tr("The console already uses this port.", p.language)
+    elif port in ours or port in INTERNAL_PORTS or (w.extra.get("port_probe") or _listens)(port):
+        problem = tr(PORT_TAKEN, p.language)
+    if problem:
+        return _page(request, p, "mailproxy", "ports", status=400, problem=problem)
+    rootreq.submit(w.data_dir, "port-apply", {"port": port}, actor(p))
+    here = request.url.replace(path="/config/mailproxy", query="tab=ports")
+    return render(request, "port_wait.html", p, tr("Port of the console", p.language), port=port,
+                  target=str(here.replace(port=port)), old=str(here), seconds=consoleport.CONFIRM_SECONDS)
 
 
 def field_view(
@@ -288,6 +361,8 @@ def _page(
         note=note,
         ask=ask,
         domains=domains,
+        console_port=_console_port(w) if (page, tab) == ("mailproxy", "ports") else None,
+        other_links=_other_links(w) if (page, tab) == ("mailproxy", "ports") else "",
         dkim=dkim,
         grids=grids,
         error=(tr("Nothing was saved: correct the marked fields.", p.language) if errors or grid_error
@@ -403,7 +478,7 @@ def _route(page: str):
             ask = _shorter_term(session, posted, data, p.language)
             if ask:
                 return _page(request, p, page, tab, ask=ask)
-            errors = svc.set_many(posted, actor(p))
+            errors = _taken_ports(w, svc, posted) or svc.set_many(posted, actor(p))
         if errors:
             if "__op" in data:  # a grid entry: the reason above its grid, its window open again
                 return _page(request, p, page, tab, None, None, status=400,

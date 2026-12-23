@@ -14,15 +14,7 @@
   </form>
 </div>
 {% endif %}
-{% if page == "mailproxy" and tab == "ports" %}
-<div class="card">
-  <table class="grid kv">
-    <tr><td>{{ _("Inbound (from the internet)") }}</td><td>25</td></tr>
-    <tr><td>{{ _("Outbound (from our mail server)") }}</td><td>26</td></tr>
-  </table>
-  <p class="field-hint">{{ _("The direction of a message is decided by the port it arrives on, never by its addresses. The ports are fixed.") }}</p>
-</div>
-{% elif scores is not none %}{% include "kam_scores.html" %}
+{% if scores is not none %}{% include "kam_scores.html" %}
 {% elif grids %}
 {% if plain %}{{ props(plain, editable, action) }}{% endif %}
 {% for g in grids %}{{ list_grid(g, editable, action) }}{% endfor %}
@@ -32,6 +24,21 @@
 {{ props(fields, editable, action) }}
 {% if not editable %}<p class="muted">{{ _("Your role can view the configuration but not change it.") }}</p>
 {% elif page != "system" %}<p class="muted">{{ _("Every change also applies the mail service configuration (a root task).") }}</p>{% endif %}
+{% if console_port %}
+<p class="field-hint">{{ _("The direction of a message is decided by the port it arrives on, never by its addresses. The firewall of the server opens the new port and closes the old one by itself.") }}</p>
+<h2 class="spaced">{{ _("Port of the console") }}</h2>
+<div class="card">
+  {% if editable %}
+  <form method="post" action="/config/console-port">{{ csrf_field() }}
+    <div class="field"><label for="console-port">{{ _("Console and quarantine portal (HTTPS)") }}</label>
+      <input id="console-port" type="number" name="port" value="{{ console_port }}" min="1024" max="65535" required>
+      <div class="field-hint">{{ _("The console restarts and moves to the new address. Open it there within 3 minutes and sign in: this confirms the port. Otherwise the previous port returns by itself.") }}</div></div>
+    <button type="submit">{{ _("Change the port") }}</button>
+  </form>
+  {% else %}<p>{{ _("Console and quarantine portal (HTTPS)") }}: {{ console_port }}</p>{% endif %}
+  {% if other_links %}<p class="flash warn">{{ _("Links in the quarantine reports lead to another port:") }} {{ other_links }}. <a href="/config/spam?tab=quarantine">{{ _("Change the address") }}</a></p>{% endif %}
+</div>
+{% endif %}
 {% if page == "system" and editable %}
 <div class="card">
   <form method="post" action="/config/report/send" class="actions">{{ csrf_field() }}

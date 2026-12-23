@@ -80,7 +80,7 @@ MODEL_DEFS = [
     ),
     SettingDef(
         key="learn.enabled",
-        label="Learning port",
+        label="Port for spam: on",
         hint="On: messages sent to this port from the allowed networks become spam labels for the model. "
         "They are never delivered; only their check results are kept, not the text. A message forwarded as "
         "an attachment is taken from the attachment.",
@@ -91,16 +91,39 @@ MODEL_DEFS = [
     SettingDef(
         key="learn.port",
         label="Port for spam samples",
-        hint="TCP port of the learning port. It is opened in the firewall when the learning port is on.",
+        hint="Send only certain spam here. The port is opened in the firewall while it is on.",
         type=int,
         default=2525,
         min=1024,
         max=65535,
+        validate=v.service_port,
+    ),
+    SettingDef(
+        key="learn.ham_enabled",
+        label="Port for normal mail: on",
+        hint="On: messages sent to this port from the allowed networks become not-spam labels for the model. "
+        "They are never delivered; only their check results are kept, not the text. A message with a virus "
+        "is "
+        "not learnt.",
+        type=str,
+        default="off",
+        choices=("on", "off"),
+    ),
+    SettingDef(
+        key="learn.ham_port",
+        label="Port for normal mail samples",
+        hint="Send only certain normal mail here, best from known partners: a missed spam message would be "
+        "learnt as normal. The port is opened in the firewall while it is on.",
+        type=int,
+        default=2527,
+        min=1024,
+        max=65535,
+        validate=v.service_port,
     ),
     SettingDef(
         key="learn.networks",
-        label="Who may send spam samples",
-        hint="Networks or addresses allowed to send to the learning port, one per row. Empty: nobody.",
+        label="Who may send samples",
+        hint="Networks or addresses allowed to send to the learning ports, one per row. Empty: nobody.",
         type=str,
         default="",
         validate=v.network_list,
@@ -112,5 +135,38 @@ MODEL_DEFS = [
         type=str,
         default="",
         validate=v.comments,
+    ),
+    SettingDef(
+        key="learn.senders",
+        label="Senders of normal mail",
+        hint="Inbound messages from these senders become not-spam labels for the model: an address, a domain "
+        "(example.org) or a domain with its subdomains (*.example.org), one per row. The list only teaches "
+        "the "
+        "model, rules and quarantine work as before. A message counts when SPF or DMARC confirmed the "
+        "sender's "
+        "domain; one with a virus does not.",
+        type=str,
+        default="",
+        validate=v.sender_list,
+    ),
+    SettingDef(
+        key="learn.senders.comments",
+        label="Comments of senders of normal mail",
+        hint="Comment column of the list in the console; edited together with its entries.",
+        type=str,
+        default="",
+        validate=v.comments,
+    ),
+    SettingDef(
+        key="learn.senders_per_day",
+        label="Messages a day from one sender",
+        hint="At most this many messages a day from one address are learnt, so that one mailing does not "
+        "outweigh "
+        "all the rest.",
+        type=int,
+        default=20,
+        unit="messages",
+        min=1,
+        max=1000,
     ),
 ]

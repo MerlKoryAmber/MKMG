@@ -17,6 +17,16 @@ _TEST = re.compile(r"^[A-Z0-9_]{1,40}$")
 _ZONE = re.compile(r"^[a-z0-9.\-]{1,100}$")
 
 
+PORT_SOURCES = ("port", "hamport")  # labels of the learning ports (gw.model.learn)
+# what is known only about a message the sender's server gave to this gateway itself
+_PATH = re.compile(r"^(?:spf:|dkim:|dmarc:|dnsbl|sa:(?:T_)?(?:SPF_|DKIM|DMARC_|ARC_|RCVD_|RDNS_|HELO_|"
+                   r"ALL_TRUSTED|NO_RELAYS|UNPARSEABLE_RELAY))")
+
+
+def without_path(f: dict[str, float]) -> dict[str, float]:
+    return {k: v for k, v in f.items() if not _PATH.match(k)}
+
+
 Row = tuple[str, str, float | None, str | None]
 
 

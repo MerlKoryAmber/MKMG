@@ -104,25 +104,33 @@ def cmd_postfix_apply(cfg: config.BootstrapConfig, _args: argparse.Namespace) ->
     from gw.mail import postfix
 
     files = _render(cfg)
-    want = postfix.learn_port_of(files["master.cf"])
-    if want and _is_root():
-        from gw.mail import firewall
+    want = postfix.ports_of(files["master.cf"])
+    if _is_root():
+        from gw.mail import firewall, selinux_ports
 
         now = Path("/etc/postfix/master.cf")
-        had = postfix.learn_port_of(now.read_text(encoding="utf-8")) if now.exists() else 0
-        if want != had and firewall.port_busy(want):
-            print(f"learning port {want} is already in use by another service: choose another port "
-                  "(nothing applied)", file=sys.stderr)
+        had = postfix.ports_of(now.read_text(encoding="utf-8")) if now.exists() else {}
+        busy = [p for p in want.values() if p not in had.values() and firewall.port_busy(p)]
+        if busy:
+            print(f"port {', '.join(map(str, busy))} is already in use by another service: choose another "
+                  "port (nothing applied)", file=sys.stderr)
             return 1
+        note = selinux_ports.sync([*want.values(), *had.values()])  # before Postfix asks for the ports
+        if note:
+            print(note)
     ok, text = postfix.apply(files, Path("/etc/postfix"), Path(cfg.data_dir) / "postfix-backup")
     print(text, file=sys.stdout if ok else sys.stderr)
     if ok and _is_root():
-        from gw.mail import firewall
+        from gw import consoleport
 
-        note = firewall.sync_learn_port(postfix.learn_port_of(files["master.cf"]))
-        if note:
-            print(note, file=sys.stderr if note.startswith("ERROR") else sys.stdout)
-        if note.startswith("ERROR"):
+        failed = False
+        for note in (firewall.sync_learn_ports([want.get("spam", 0), want.get("ham", 0)]),
+                     firewall.sync_main_ports([want["in"], want["out"], *consoleport.open_ports()]),
+                     selinux_ports.sync(want.values())):
+            if note:
+                print(note, file=sys.stderr if note.startswith("ERROR") else sys.stdout)
+            failed |= note.startswith("ERROR")
+        if failed:
             return 1
     return 0 if ok else 1
 

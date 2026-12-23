@@ -6,14 +6,14 @@
 #   install.sh --wheel /path/mkmg-<ver>-py3-none-any.whl [--test-sink] [--open-firewall] [--dev-passwordless on|off]
 #
 # Stage 1b scope (PLAN.md §8): PostgreSQL + schema, mkmg-web (/health on 127.0.0.1), mkmg-policy
-# (127.0.0.1:10040), Postfix on 25 (inbound) and 26 (outbound) configured by `mkmg postfix apply`.
+# (127.0.0.1:10040), Postfix on 25 (inbound) and 26 (outbound; both are settings) configured by `mkmg postfix apply`.
 # Stage 2 checks: mkmg-unbound (127.0.0.1:5353), mkmg-clamd (127.0.0.1:3310), spamassassin (127.0.0.1:783),
 # mkmg-freshclam.timer (signatures from av.update_mirror); configured by `mkmg checks apply`.
 # Stages 3–4: rules (starter set imported when the rule table is empty), quarantine in
 # /var/lib/mkmg/quarantine encrypted with /etc/mkmg/mail.key, mkmg-quarantine.timer (expiry, daily report).
 # --test-sink: lab only — smtp-sink on 127.0.0.1:2526 (mkmg-test-sink.service), mail is stored, not sent.
 # Stage 5: console mkmg-console on HTTPS 8006 (self-signed until replaced), root tasks via mkmg-root.path.
-# --open-firewall: add 25/tcp, 26/tcp and 8006/tcp to firewalld (runtime + permanent, --add-port, never --reload).
+# --open-firewall: add the mail ports and the console port to firewalld (runtime + permanent, --add-port, never --reload).
 # Without it firewalld is not touched.
 # --dev-passwordless on|off: LAB ONLY — console sign-in without a password (buttons "Sign in as …", red banner,
 # every such sign-in audited). Kept in /etc/mkmg/mkmg.env across updates; off by default.
@@ -81,7 +81,12 @@ for pu in 5353:mkmg-unbound 3310:mkmg-clamd 783:spamassassin 10027:mkmg-spamd-ka
     echo "port ${pu%%:*} is busy and not by ${pu##*:} — refusing to continue" >&2; exit 1
   fi
 done
-for p in 25 26; do  # an MTA other than our Postfix on the mail ports: stop, do not fight over them
+mail_port() {  # setting of the installed version; the default before the first install and without the database
+  local v; v="$("$PREFIX/current/venv/bin/mkmg" settings get "$1" 2>/dev/null)" || v=""
+  [[ "$v" =~ ^[0-9]+$ ]] && echo "$v" || echo "$2"
+}
+PORT_IN="$(mail_port mail.port_in 25)"; PORT_OUT="$(mail_port mail.port_out 26)"
+for p in "$PORT_IN" "$PORT_OUT"; do  # an MTA other than our Postfix on the mail ports: stop, do not fight over them
   if ss -Hltn "sport = :$p" | grep -q . && ! systemctl is-active --quiet postfix; then
     echo "port $p is busy and not by postfix — refusing to continue" >&2; exit 1
   fi
@@ -314,22 +319,23 @@ if wait_health && wait_port 10040; then
   fi
   if command -v selinuxenabled >/dev/null && selinuxenabled; then restorecon /etc/aliases* || true; fi
   systemctl enable --now postfix >/dev/null 2>&1
-  if wait_port 25 && wait_port 26; then
+  PORT_IN="$(mail_port mail.port_in 25)"; PORT_OUT="$(mail_port mail.port_out 26)"
+  if wait_port "$PORT_IN" && wait_port "$PORT_OUT"; then
     if ((OPEN_FW)) && systemctl is-active --quiet firewalld; then
-      for p in 25 26 "$CONSOLE_PORT"; do
+      for p in "$PORT_IN" "$PORT_OUT" "$CONSOLE_PORT"; do
         firewall-cmd -q --add-port="$p/tcp" && firewall-cmd -q --permanent --add-port="$p/tcp"
       done
-      echo "25/tcp 26/tcp $CONSOLE_PORT/tcp" > /etc/mkmg/firewall-ports  # uninstall removes only these
-      log "firewalld: 25/tcp, 26/tcp and $CONSOLE_PORT/tcp open (no reload)"
+      echo "$PORT_IN/tcp $PORT_OUT/tcp $CONSOLE_PORT/tcp" > /etc/mkmg/firewall-ports  # uninstall removes only these
+      log "firewalld: $PORT_IN/tcp, $PORT_OUT/tcp and $CONSOLE_PORT/tcp open (no reload)"
     fi
     wait_port "$CONSOLE_PORT" && log "console: https://$(hostname):$CONSOLE_PORT/" \
       || echo "WARNING: console not listening on $CONSOLE_PORT (journalctl -u mkmg-console)" >&2
     if [[ -z "$("$PREFIX/current/venv/bin/mkmg" users list 2>/dev/null)" ]]; then
       log "no console account yet: mkmg users add NAME --role admin   (asks for a password)"
     fi
-    log "OK $(basename "$REL"): postfix listening on 25 and 26"; exit 0
+    log "OK $(basename "$REL"): postfix listening on $PORT_IN and $PORT_OUT"; exit 0
   fi
-  echo "postfix did not start listening on 25/26" >&2; journalctl -u postfix -n 30 --no-pager >&2 || true
+  echo "postfix did not start listening on $PORT_IN/$PORT_OUT" >&2; journalctl -u postfix -n 30 --no-pager >&2 || true
   exit 1
 fi
 echo "health check failed for $VERSION" >&2

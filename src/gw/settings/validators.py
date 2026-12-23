@@ -172,11 +172,27 @@ def email_or_empty(value: str) -> str | None:
 def https_url_or_empty(value: str) -> str | None:
     if value == "":
         return None
-    m = re.fullmatch(r"https://([A-Za-z0-9.-]+)(/[A-Za-z0-9._~/-]*)?", value)
-    path = m.group(2) or "" if m else ""
-    if not m or not _DOMAIN.match(m.group(1)) or ".." in path.split("/"):
-        return "expected https://host or https://host/path"
+    m = re.fullmatch(r"https://([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?(/[A-Za-z0-9._~/-]*)?", value)
+    path = m.group(3) or "" if m else ""
+    port = int(m.group(2) or 443) if m else 0
+    if not 1 <= port <= 65535 or not _DOMAIN.match(m.group(1)) or ".." in path.split("/"):
+        return "expected https://host, https://host:port or https://host/path"
     return None
+
+
+# loopback ports of the gateway's own services: web, policy, resolver, antivirus, SpamAssassin, KAM
+INTERNAL_PORTS = frozenset({783, 3310, 5353, 8600, 10027, 10040})
+
+
+def service_port(value: int) -> str | None:
+    return f"port {value} belongs to an internal service of the gateway" if value in INTERNAL_PORTS else None
+
+
+def sender_list(value: str) -> str | None:
+    """Addresses, domains and ``*.domain`` (the domain with its subdomains)."""
+    bad = [s for s in items(value)
+           if not (_EMAIL.match(s) if "@" in s else _DOMAIN.match(s.removeprefix("*.")))]
+    return f"not an address or a domain: {', '.join(bad)}" if bad else None
 
 
 _SELECTOR = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")

@@ -48,6 +48,14 @@ def audit_action(code: str, lang: str) -> str:
         "network.return.manual": tr("Previous network returned by hand", lang),
         "terminal.open": tr("Server console opened", lang),
         "terminal.close": tr("Server console closed", lang),
+        "console.port.set": tr("Port of the console changed, waiting for a sign-in there", lang),
+        "console.port.keep": tr("Port of the console confirmed", lang),
+        "console.port.return.timeout": tr(
+            "Previous port of the console returned: nobody opened the new one", lang),
+        "console.port.return.failed": tr(
+            "Previous port of the console returned: the new one did not work", lang),
+        "console.port.return.reboot": tr(
+            "Previous port of the console returned: not confirmed before a reboot", lang),
         "time.zone": tr("Time zone of the server changed", lang),
         "release": tr("Released", lang),
         "delete": tr("Deleted", lang),
@@ -108,6 +116,8 @@ def task(kind: str, lang: str) -> str:
         "net-keep": tr("Confirm the network change", lang),
         "net-revert": tr("Return the previous network", lang),
         "net-audit": tr("Record the return of the network in the audit log", lang),
+        "port-apply": tr("Change the port of the console", lang),
+        "port-keep": tr("Confirm the port of the console", lang),
         "timezone": tr("Change the time zone of the server", lang),
     }
     return labels.get(kind, kind)

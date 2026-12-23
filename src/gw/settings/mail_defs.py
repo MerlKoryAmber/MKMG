@@ -16,6 +16,30 @@ from gw.settings.registry import SettingDef
 AD_FILTER_DEFAULT = "(|(mail=*)(proxyAddresses=smtp:*)(userPrincipalName=*))"
 
 MAIL_DEFS = [
+    SettingDef(
+        key="mail.port_in",
+        label="Inbound port",
+        hint="TCP port for mail from the internet. Other servers always send to "
+        "25: "
+        "choose another port only when a router or a firewall forwards 25 to it.",
+        type=int,
+        default=25,
+        min=1,
+        max=65535,
+        validate=v.service_port,
+    ),
+    SettingDef(
+        key="mail.port_out",
+        label="Outbound port",
+        hint="TCP port for mail from your own servers. After a change, set the "
+        "same port "
+        "in the send connector of your mail server.",
+        type=int,
+        default=26,
+        min=1,
+        max=65535,
+        validate=v.service_port,
+    ),
     # --- identity and routing -------------------------------------------------------------------
     SettingDef(
         key="mail.hostname",
@@ -27,14 +51,15 @@ MAIL_DEFS = [
     SettingDef(
         key="mail.relay_domains",
         label="Accepted domains",
-        hint="Domains the gateway accepts inbound mail for on port 25, one per row. "
+        hint="Domains the gateway accepts inbound mail for on the inbound port, one per row. "
              "Mail for any other domain is refused, a subdomain too: list it in its own row.",
         type=str, default="", validate=v.domain_list,
     ),
     SettingDef(
         key="mail.trusted_networks",
         label="Internal mail servers",
-        hint="Networks allowed to send outbound mail through port 26, one per row (e.g. 10.0.0.0/8).",
+        hint="Networks allowed to send outbound mail through the outbound port, one per row (e.g. "
+        "10.0.0.0/8).",
         type=str, default="127.0.0.0/8", validate=v.network_list,
     ),
     SettingDef(
@@ -57,7 +82,7 @@ MAIL_DEFS = [
         hint="Larger messages are refused during the SMTP session.",
         type=int, default=50, unit="MB", min=1, max=1024,
     ),
-    # --- connection limits per client IP (port 25) ---------------------------------------------
+    # --- connection limits per client IP (inbound port) ----------------------------------------
     SettingDef(
         key="smtp.conn_count_limit",
         label="Simultaneous connections per IP",
@@ -159,28 +184,29 @@ MAIL_DEFS = [
     # --- SMTP session options Mail Proxy → Options (pmg.conf, section mail) ---------------
     SettingDef(
         key="smtp.greeting_name_in",
-        label="Greeting host name, port 25",
+        label="Greeting host name, inbound port",
         hint="Host name at the start of the SMTP greeting (220) that mail servers from the Internet see. "
              "Empty: the gateway host name.",
         type=str, default="", validate=v.hostname_or_empty,
     ),
     SettingDef(
         key="smtp.banner",
-        label="Greeting text, port 25",
-        hint="Text after the host name in the SMTP greeting on port 25.",
+        label="Greeting text, inbound port",
+        hint="Text after the host name in the SMTP greeting on the inbound port.",
         type=str, default="ESMTP", validate=v.banner,
     ),
     SettingDef(
         key="smtp.greeting_name_out",
-        label="Greeting host name, port 26",
-        hint="Host name at the start of the SMTP greeting that your own mail servers see on port 26. "
+        label="Greeting host name, outbound port",
+        hint="Host name at the start of the SMTP greeting that your own mail servers see on the outbound "
+        "port. "
              "Empty: the gateway host name.",
         type=str, default="", validate=v.hostname_or_empty,
     ),
     SettingDef(
         key="smtp.banner_out",
-        label="Greeting text, port 26",
-        hint="Text after the host name in the SMTP greeting on port 26.",
+        label="Greeting text, outbound port",
+        hint="Text after the host name in the SMTP greeting on the outbound port.",
         type=str, default="ESMTP", validate=v.banner,
     ),
     SettingDef(
@@ -227,13 +253,13 @@ MAIL_DEFS = [
     SettingDef(
         key="smtp.max_processes_in",
         label="Inbound SMTP processes",
-        hint="Most simultaneous inbound SMTP sessions on port 25.",
+        hint="Most simultaneous inbound SMTP sessions on the inbound port.",
         type=int, default=100, min=3, max=100,
     ),
     SettingDef(
         key="smtp.max_processes_out",
         label="Outbound SMTP processes",
-        hint="Most simultaneous outbound SMTP sessions on port 26.",
+        hint="Most simultaneous outbound SMTP sessions on the outbound port.",
         type=int, default=100, min=3, max=100,
     ),
     SettingDef(

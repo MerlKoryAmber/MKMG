@@ -10,7 +10,8 @@ OUTBOUND_DEFS = [
     SettingDef(
         key="dkim.sign",
         label="Sign outgoing mail with DKIM",
-        hint="Add a DKIM signature to messages leaving through port 26. Turn on only "
+        hint="Add a DKIM signature to messages leaving through the outbound port. Turn "
+        "on only "
         "after the key is generated and its public part is published in DNS. While on and the key is "
         "missing, "
         "outgoing mail waits in the queue.",
@@ -128,7 +129,8 @@ OUTBOUND_DEFS = [
     SettingDef(
         key="out.rate_limit_per_domain",
         label="Outgoing messages per sender domain",
-        hint="At most this many messages a minute from one sender domain through port 26; more are refused "
+        hint="At most this many messages a minute from one sender domain through the outbound port; more "
+        "are refused "
         "with a temporary error (the sender's server retries). 0: no limit.",
         type=int,
         default=0,

@@ -27,7 +27,7 @@ class Message(Base):
     gw_id: Mapped[str] = mapped_column(String(32), primary_key=True)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     port: Mapped[int] = mapped_column(Integer)
-    # Direction comes from the receiving port only: 25 → "in", 26 → "out" (PLAN.md §4).
+    # Direction comes from the receiving port only: mail.port_in → "in", mail.port_out → "out" (PLAN.md §4).
     direction: Mapped[str] = mapped_column(String(3))
     client_ip: Mapped[str | None] = mapped_column(String(45))
     env_from: Mapped[str | None] = mapped_column(String(998), index=True)
