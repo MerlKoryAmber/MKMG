@@ -17,7 +17,8 @@
     {% if address %}
     <form method="post" action="{{ action }}"{% if auto %} data-send-now{% endif %}>
       <p>{{ address }}</p>
-      {% if console %}<p class="flash warn">{{ _("You are signed in to the console in this browser. Opening the mailbox ends that sign-in.") }}</p>{% endif %}
+      {% if console %}<input type="hidden" name="replace" value="1">
+      <p class="flash warn">{{ _("You are signed in to the console in this browser. Opening the mailbox ends that sign-in.") }}</p>{% endif %}
       <button type="submit">{{ _("Open the quarantine") }}</button>
     </form>
     {% else %}

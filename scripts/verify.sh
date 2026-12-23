@@ -722,8 +722,8 @@ grep -q '"state": "rejected"' "/var/lib/mkmg/requests-done/$FRID.json" 2>/dev/nu
 rm -f "/var/lib/mkmg/requests/$FRID.json" "/var/lib/mkmg/requests-done/$FRID.json"
 rm -f "$CJ" "$CJA"
 
-echo "== count: sink 15 (1b: 4, .exe, 3 archives, 2 released spam, report, DKIM, DNSBL verdict, 2 after recovery); blocked 1 (+1 web rule); held 5; queue 0"
-n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 15 ]] && ok "sink has 15 of 15" || bad "sink has $n of 15"
+echo "== count: sink 16 (1b: 4, .exe, 3 archives, 2 released spam, report, test letter, DKIM, DNSBL verdict, 2 after recovery); blocked 1 (+1 web rule); held 5; queue 0"
+n=$(grep -rl -- "$NONCE" "$SINK" | wc -l); [[ "$n" -eq 16 ]] && ok "sink has 16 of 16" || bad "sink has $n of 16"
 [[ $(hits "Spam high") -eq 1 ]] && ok "blocked 1" || bad "blocked $(hits "Spam high")"
 held=$(( $(q_items virus held) + $(q_items attachment held) )); [[ "$held" -eq 5 ]] && ok "quarantine held 5" || bad "quarantine held $held"
 q=$(in_queue "$NONCE"); [[ "$q" -eq 0 ]] && ok "queue: 0 test messages" || bad "queue: $q test messages"

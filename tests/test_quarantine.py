@@ -113,6 +113,9 @@ def test_quarantine_needs_the_key(factory, starter, monkeypatch):
 
 # --- release, delete, expiry, links --------------------------------------------------------------------------
 def held(factory, monkeypatch, vault, av="clean", score=6.0):
+    with factory() as s:  # the recipient is a mailbox behind this gateway
+        SettingsService(s).set("mail.relay_domains", "example.local", "test")
+        SettingsService(s).set("ad.recipient_check", "off", "test")
     raw = b"Subject: q\nFrom: a@example.org\n\nbody\n"
     run(factory, monkeypatch, vault, raw, env(), av=av, score=score)
     with factory() as s:

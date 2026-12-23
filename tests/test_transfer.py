@@ -294,6 +294,13 @@ def test_a_parameter_out_of_range_is_told_not_carried():
     assert [x.reason[0] for x in s.settings.skipped] == [config.NOT_ACCEPTED] * 2
 
 
+@pytest.mark.parametrize(("mode", "by_link"), [("ldap", "off"), ("ticket", "on"), ("ldapticket", "on")])
+def test_sign_in_to_the_quarantine(mode, by_link):
+    conf = f"section: spamquar\n\tauthmode {mode}\n\tquarantinelink 1\n"
+    got = {x.key: x.value for x in source(Ruledb(), {"etc/pmg/pmg.conf": conf}).settings.settings}
+    assert got["quarantine.link_login"] == by_link and got["quarantine.link_request"] == "on"
+
+
 def test_every_parameter_leads_to_a_setting_that_exists():
     sections = {s[0] for s in plan.SECTIONS}
     for page, key, _change in config.DIRECT.values():

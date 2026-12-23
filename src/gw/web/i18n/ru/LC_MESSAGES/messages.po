@@ -5036,9 +5036,6 @@ msgstr "Письма уходят на этом языке."
 msgid "Line {line}: only variables, conditions and one simple loop are possible here"
 msgstr "Строка {line}: здесь возможны только переменные, условия и один простой цикл"
 
-msgid "Line {line}: the text cannot be read ({why})"
-msgstr "Строка {line}: текст не разобрать ({why})"
-
 msgid "Link to the whole quarantine"
 msgstr "Ссылка на весь карантин"
 
@@ -5153,9 +5150,6 @@ msgstr "Пробное письмо передано почтовой служб
 msgid "The test letter was not handed over to the mail service."
 msgstr "Пробное письмо не удалось передать почтовой службе."
 
-msgid "The text cannot be filled in ({why})"
-msgstr "Текст не заполнить данными ({why})"
-
 msgid "The text is empty"
 msgstr "Текст пуст"
 
@@ -5171,9 +5165,6 @@ msgstr "Ссылка больше не действует. Возьмите её
 msgid "Time zone of the dates"
 msgstr "Часовой пояс дат"
 
-msgid "Unknown variable ({why})"
-msgstr "Неизвестная переменная ({why})"
-
 msgid "Variables"
 msgstr "Переменные"
 
@@ -5188,3 +5179,12 @@ msgstr "В этом браузере вы вошли в консоль. Если
 
 msgid "link from a letter"
 msgstr "ссылка из письма"
+
+msgid "Line {line}: the text cannot be read, check the brackets and the names in it"
+msgstr "Строка {line}: текст не разобрать, проверьте скобки и имена в нём"
+
+msgid "Unknown variable: {name}"
+msgstr "Неизвестная переменная: {name}"
+
+msgid "The text cannot be filled in with data"
+msgstr "Текст не заполнить данными"

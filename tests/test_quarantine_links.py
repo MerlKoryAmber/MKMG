@@ -23,10 +23,17 @@ BASE = "https://gw.example.local:8006"
 LETTERS_PAGE = "/config/spam/letters"
 
 
+def behind_us(s):
+    s.set("mail.relay_domains", "example.local", "test")
+    s.set("ad.recipient_check", "off", "test")
+
+
 @pytest.fixture()
 def app(engine, starter, vault, tmp_path, monkeypatch):
     add_users(starter)
-    SettingsService(starter).set("quarantine.public_url", BASE, "test")
+    s = SettingsService(starter)
+    s.set("quarantine.public_url", BASE, "test")
+    behind_us(s)
     monkeypatch.setattr(pages_link, "LETTERS", pages_link._Letters())
     return make_client(engine, vault, tmp_path)
 
@@ -171,6 +178,63 @@ def test_console_sign_in_is_not_lost_silently(app, session, vault):
     login(client, "claude-admin")
     page = client.get(mailbox_link(session, vault)).text
     assert "data-send-now" not in page and "ends that sign-in" in page
+    # after a click in web mail the browser keeps the strict cookie back on the GET and sends it with the POST
+    path, cookie = mailbox_link(session, vault), client.cookies.get("mkmg_session")
+    client.cookies.clear()
+    assert "data-send-now" in client.get(path).text
+    client.cookies.set("mkmg_session", cookie)
+    r = client.post(path, follow_redirects=False)
+    assert r.status_code == 200 and "ends that sign-in" in r.text and "data-send-now" not in r.text
+    assert client.get("/dashboard").status_code == 200
+    assert client.post(path, data={"replace": "1"}, follow_redirects=False).headers["location"] == "/portal"
+
+
+def test_a_form_on_another_site_signs_nobody_in(app, session, vault):
+    client, _host = app
+    path = mailbox_link(session, vault)
+    r = client.post(path, headers={"Sec-Fetch-Site": "cross-site"}, follow_redirects=False)
+    assert r.status_code == 200 and "data-send-now" not in r.text and not session.scalars(select(WebSession)).all()
+    r = client.post(path, headers={"Sec-Fetch-Site": "same-origin"}, follow_redirects=False)
+    assert r.headers["location"] == "/portal"
+
+
+def test_a_foreign_recipient_gets_nothing(app, session, vault):
+    client, host = app
+    s = SettingsService(session)
+    partner, own = put(session, vault, "partner@outside.example"), put(session, vault)
+    assert report.send_daily(session, vault.key, run=host.sendmail) == 1
+    assert [argv[-1] for argv, _ in host.sent] == ["u@example.local"]
+    one = links.item_urls(s, vault.key, partner)["release"].removeprefix(BASE)
+    assert client.get(one).status_code == 404 and client.post(one, data={"action": "release"}).status_code == 404
+    assert client.post(mailbox_link(session, vault, "partner@outside.example")).status_code == 404
+    # a mailbox that is gone from AD: its links end
+    one = links.item_urls(s, vault.key, own)["release"].removeprefix(BASE)
+    assert client.get(one).status_code == 200
+    s.set("ad.recipient_check", "on", "test")
+    assert client.get(one).status_code == 404 and client.post(mailbox_link(session, vault)).status_code == 404
+    session.add(AdAddress(address="u@example.local", synced_at=datetime.now(UTC)))
+    session.commit()
+    assert client.get(one).status_code == 200
+
+
+def test_one_bad_letter_does_not_stop_the_others(app, session, vault, monkeypatch):
+    _client, host = app
+    for i, rcpt in enumerate(("a@example.local", "b@example.local", "c@example.local")):
+        put(session, vault, rcpt, n=i)
+    real = report.compose
+    monkeypatch.setattr(report, "compose", lambda rcpt, *a: 1 / 0 if rcpt[0] == "b" else real(rcpt, *a))
+    assert report.send_daily(session, vault.key, run=host.sendmail) == 2
+    monkeypatch.setattr(report, "compose", real)
+    assert report.send_daily(session, vault.key, run=host.sendmail) == 1  # the failed one: next time
+    assert [argv[-1][0] for argv, _ in host.sent] == ["a", "c", "b"]
+
+
+def test_public_pages_are_in_one_language(app, session, vault):
+    client, _host = app
+    SettingsService(session).set("notify.language", "ru", "test")
+    page = client.get(mailbox_link(session, vault)).text
+    assert 'lang="ru"' in page and "Открыть карантин" in page and "Open the quarantine" not in page
+    assert "This link" not in client.get("/quarantine/open/x").text
 
 
 # --- one message ---------------------------------------------------------------------------------------------
@@ -201,9 +265,27 @@ def test_actions_of_one_message(app, session, factory, vault, monkeypatch):
         assert s.get(QuarantineItem, item.id).state == "released"
 
 
-def test_message_without_a_sender_has_no_list_links(app, session, vault):
+@pytest.mark.parametrize("sender", ["bounce+u=example.local@shop.example", "o'brien@x.example", "a/b#c@x.example",
+                                    "SRS0=ab=cd=shop.example=n@fwd.example", "имя@почта.example"], ids=range(5))
+def test_unusual_senders_go_on_the_list(app, session, factory, vault, sender):
+    from gw.rules import userlists
+
     client, _host = app
-    item = put(session, vault, sender="")
+    url = links.item_urls(SettingsService(session), vault.key, put(session, vault, sender=sender))["block"]
+    assert client.post(url.removeprefix(BASE), data={"action": "block"}).status_code == 200
+    with factory() as s:
+        assert userlists.adjust(s, None, "u@example.local", sender) == (100.0, "block")
+
+
+def test_a_long_address_fits_the_audit():
+    row = Audit(actor="link:" + "a" * 300, action="x", object="b" * 300)
+    assert len(row.actor) == 128 and len(row.object) == 256
+
+
+@pytest.mark.parametrize("sender", ["", "*.com", "gmail.com", "a b@x.example", "*@x.example"], ids=range(5))
+def test_message_without_a_sender_has_no_list_links(app, session, vault, sender):
+    client, _host = app
+    item = put(session, vault, sender=sender)
     s = SettingsService(session)
     urls = links.item_urls(s, vault.key, item)
     assert urls["welcome"] == urls["block"] == "" and urls["release"]
@@ -271,11 +353,24 @@ def test_original_texts_are_good(letter, lang):
     "{% for a in messages %}{% for b in messages %}{% endfor %}{% endfor %}", "{% include 'x' %}", "{{ range(9) }}",
     "{% for m in messages recursive %}{{ loop(messages) }}{% endfor %}", "{{ address|safe }}", "{{ 9 ** 9 }}",
     "{% macro f() %}{% endmacro %}", "{{ messages[0] }}", "{% if false %}{{ days.x() }}{% endif %}",
-    "{{ days / 0 }}", "x" * (letters.MAX_HTML + 1), "{{ " + "(" * 3000 + "1" + ")" * 3000 + " }}",
-], ids=range(22))
+    "{{ days / 0 }}", "{{ 1|round(9) }}", "{{ address|replace('', 'x') }}", "x" * (letters.MAX_HTML + 1), "{{ " + "(" * 3000 + "1" + ")" * 3000 + " }}",
+], ids=range(24))
 def test_bad_texts_are_refused(bad):
     with pytest.raises(letters.LetterError):
         letters.check("report", "html", bad)
+
+
+def test_a_filled_letter_has_a_limit():
+    with pytest.raises(ValueError, match="too long"):
+        letters._render("html", "{% for m in messages %}" + "x" * 60000 + "{% endfor %}", {"messages": [1] * 100})
+
+
+def test_errors_have_no_words_of_the_parser():
+    for bad, text in (("{{ days", "Line 1: the text cannot be read"), ("{{ nope }}", "Unknown variable: nope"),
+                      ("{% for m in messages %}{{ m.oops }}{% endfor %}", "Unknown variable: oops")):
+        with pytest.raises(letters.LetterError, match=text) as e:
+            letters.check("report", "html", bad)
+        assert "expected" not in str(e.value) and "undefined" not in str(e.value)
 
 
 def test_link_letter_must_have_the_link():

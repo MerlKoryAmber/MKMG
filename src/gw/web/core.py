@@ -137,7 +137,7 @@ def render(
     request: Request, template: str, p: auth.Principal | None, title: str = "", status: int = 200, **ctx: Any
 ) -> HTMLResponse:
     w = web(request)
-    lang = p.language if p is not None else _lang_of(request, w)
+    lang = p.language if p is not None else ctx.get("lang") or _lang_of(request, w)
     with w.factory() as session:
         svc = SettingsService(session)
         tz = ZoneInfo(svc.get("rules.timezone"))

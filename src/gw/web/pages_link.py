@@ -1,7 +1,8 @@
 """Sign-in to the quarantine portal by a link from a letter, and the letter with a link on request (ADR-0035).
 
 GET of a link signs nobody in: its page sends the form by itself, so a scanner that only opens links makes
-no session, and the strict cookie works after a click in a mail client on another site.
+no session, and the strict cookie works after a click in a mail client on another site. The browser keeps
+that cookie back on such a GET, so whether a console sign-in would be lost is decided in the POST.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import subprocess
 import threading
 import time
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Form, Request
 from fastapi.responses import RedirectResponse
 from starlette.background import BackgroundTask
 
@@ -65,7 +66,10 @@ def _address(request: Request, token: str) -> tuple[str | None, str]:
     with w.factory() as session:
         s = SettingsService(session)
         key = links.signing_key(w.vault().key, s)
-        return (links.check_mailbox_token(key, token) if links.enabled(s) else None), _lang(request, s)
+        address = links.check_mailbox_token(key, token) if links.enabled(s) else None
+        if address is not None and not links.ours(session, s, address):
+            address = None
+        return address, _lang(request, s)
 
 
 def _gone(request: Request, lang: str):
@@ -79,19 +83,31 @@ def open_page(request: Request, token: str):
     address, lang = _address(request, token)
     if address is None:
         return _gone(request, lang)
-    # an administrator would lose the sign-in to the console: only by an own click
+    console = _in_console(request)
+    return _ask(request, token, address, lang, auto=not console, console=console)
+
+
+def _in_console(request: Request) -> bool:
     cur = principal(request)
-    console = cur is not None and cur.kind == "console"
+    return cur is not None and cur.kind == "console"
+
+
+def _ask(request: Request, token: str, address: str, lang: str, auto: bool, console: bool):
     request.state.principal = None
     return render(request, "link_open.html", None, tr("Quarantine of your mailbox", lang), lang=lang,
-                  address=address, auto=not console, console=console, action=f"{OPEN}/{token}")
+                  address=address, auto=auto, console=console, action=f"{OPEN}/{token}")
 
 
 @router.post(OPEN + "/{token}")
-def open_mailbox(request: Request, token: str):
+def open_mailbox(request: Request, token: str, replace: str = Form("")):
     address, lang = _address(request, token)
     if address is None:
         return _gone(request, lang)
+    # an administrator would lose the sign-in to the console, and a form on another site could put a visitor
+    # into a mailbox of its choice: both only by an own click on our page
+    console = _in_console(request)
+    if (console and replace != "1") or request.headers.get("sec-fetch-site") == "cross-site":
+        return _ask(request, token, address, lang, auto=False, console=console)
     with web(request).factory() as session:
         cookie = auth.new_session(session, "portal", address.lower(), "user", lang)
     resp = RedirectResponse("/portal", status_code=303)
@@ -124,9 +140,11 @@ def can_ask(s: SettingsService) -> bool:
 def send_link(w, address: str) -> None:
     try:
         with w.factory() as session:
-            if not ad.known(session, address) or not LETTERS.take(address):
-                return
             s = SettingsService(session)
+            if not (ad.known(session, address) and links.ours(session, s, address)):
+                return
+            if not LETTERS.take(address):
+                return
             body = report.compose_link(address, s, w.vault().key)
             if not report.send(s, address, body, w.sendmail, w.extra.get("sendmail_run") or subprocess.run):
                 LETTERS.forget(address)

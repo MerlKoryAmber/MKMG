@@ -21,7 +21,10 @@ from sqlalchemy.orm import Session
 
 from gw.db.models import utcnow
 from gw.db.models_console import WebSession
+from gw.mail import ad
+from gw.rules import userlists
 from gw.settings import SettingsService
+from gw.settings.validators import items
 
 SERIES = "quarantine.link_series"
 ACTIONS = ("release", "delete", "welcome", "block")
@@ -91,6 +94,14 @@ def check_mailbox_token(key: bytes, token: str, now: datetime | None = None) -> 
 
 
 # --- addresses for the letters -----------------------------------------------------------------------------
+def ours(session: Session, s: SettingsService, address: str) -> bool:
+    """A mailbox behind this gateway: only its owner gets letters and may use their links. Outgoing mail is
+    held for foreign recipients too, and they must not release it."""
+    if address.lower().rpartition("@")[2] not in {d.lower() for d in items(s.get("mail.relay_domains"))}:
+        return False
+    return s.get("ad.recipient_check") != "on" or ad.known(session, address)
+
+
 def enabled(s: SettingsService) -> bool:
     return s.get("quarantine.link_login") == "on"
 
@@ -105,12 +116,14 @@ def portal_url(s: SettingsService, mail_key: bytes, address: str, now: datetime 
 
 
 def item_urls(s: SettingsService, mail_key: bytes, item) -> dict[str, str]:
-    """action → link of one message; all empty when links are off, no list links without a sender."""
+    """action → link of one message; all empty when links are off, no list links for a sender
+    that cannot be on a list."""
     base = s.get("quarantine.public_url").rstrip("/")
     if not base or not enabled(s):
         return dict.fromkeys(ACTIONS, "")
     url = f"{base}/quarantine/{make_token(signing_key(mail_key, s), item.id, item.expires_at)}?do="
-    return {a: url + a if a in ("release", "delete") or item.sender else "" for a in ACTIONS}
+    listable = userlists.is_address(item.sender)
+    return {a: url + a if a in ("release", "delete") or listable else "" for a in ACTIONS}
 
 
 def revoke(session: Session, actor: str) -> int:

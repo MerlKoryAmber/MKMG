@@ -8,6 +8,7 @@ POST, so scanners that open links do nothing. Virus items are never listed and n
 
 from __future__ import annotations
 
+import logging
 import subprocess
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
@@ -21,6 +22,7 @@ from gw.quarantine import letters, links
 from gw.quarantine.links import check_token, make_token  # noqa: F401 - used by callers of the report
 from gw.settings import SettingsService
 
+log = logging.getLogger("mkmg.report")
 MAX_LISTED = 500
 
 
@@ -60,7 +62,8 @@ def send(s: SettingsService, rcpt: str, body: bytes, sendmail: str = "/usr/sbin/
 
 def send_daily(session: Session, mail_key: bytes, sendmail: str = "/usr/sbin/sendmail", run=subprocess.run,
                now: datetime | None = None) -> int:
-    """Send the reports; returns how many recipients got one. A failed send leaves items unreported."""
+    """Send the reports; returns how many recipients got one. A failed send leaves items unreported,
+    and never stops the reports of the others."""
     s = SettingsService(session)
     if s.get("quarantine.daily_report") != "on":
         return 0
@@ -73,10 +76,18 @@ def send_daily(session: Session, mail_key: bytes, sendmail: str = "/usr/sbin/sen
         by_rcpt.setdefault(it.recipient, []).append(it)
     sent = 0
     for rcpt, its in by_rcpt.items():
-        if not send(s, rcpt, compose(rcpt, its, s, mail_key), sendmail, run):
-            continue  # tried again tomorrow
-        for it in its:
-            it.reported_at = now
-        session.commit()
+        try:
+            if not links.ours(session, s, rcpt):
+                continue
+            if not send(s, rcpt, compose(rcpt, its, s, mail_key), sendmail, run):
+                log.error("quarantine report: a letter was not handed over to the mail service")
+                continue  # tried again tomorrow
+            for it in its:
+                it.reported_at = now
+            session.commit()
+        except Exception as exc:  # noqa: BLE001 - one bad letter must not stop the others
+            session.rollback()
+            log.error("quarantine report: a letter was not sent: %s", type(exc).__name__)
+            continue
         sent += 1
     return sent

@@ -29,7 +29,7 @@ REPORT_EN = '''\
 </div>
 {% endfor %}
 {% if not_shown %}
-<p>And {{ not_shown }} more: open the quarantine to see them.</p>
+<p>And {{ not_shown }} more{% if portal_url %}: open the quarantine to see them{% endif %}.</p>
 {% endif %}
 {% if not portal_url %}
 <p>Ask your administrator to release a message you need.</p>
@@ -60,7 +60,7 @@ REPORT_RU = '''\
 </div>
 {% endfor %}
 {% if not_shown %}
-<p>И ещё {{ not_shown }}: откройте карантин, чтобы увидеть их.</p>
+<p>И ещё {{ not_shown }}{% if portal_url %}: откройте карантин, чтобы увидеть их{% endif %}.</p>
 {% endif %}
 {% if not portal_url %}
 <p>Чтобы получить нужное письмо, обратитесь к администратору.</p>

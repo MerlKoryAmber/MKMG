@@ -53,7 +53,9 @@
 | `settings/outbound_defs.py` | `dkim.*`, `notify.admin_address`, `mail.transports`, `out.rate_limit_per_domain` |
 | `quarantine/view.py` | безопасный показ письма: заголовки, текст (HTML → текст), список вложений |
 | `settings/console_defs.py` | `web.session_idle_minutes` 60, `web.login_max_failures` 5, `web.lockout_minutes` 15, `web.password_min_length` 12, `web.portal` |
-| `web/quarantine.py` | `GET/POST /quarantine/{token}`: показ одного письма, выпуск/удаление только POST; вирус — отказ |
+| `web/quarantine.py` | `GET/POST /quarantine/{token}?do=…`: одно письмо, доставить / удалить / белый / чёрный список только POST; вирус — отказ |
+| `web/pages_link.py`, `templates/link_open.html` | вход в портал по ссылке `/quarantine/open/{token}` (один адрес, `Principal.by_link`); «Прислать ссылку» `/portal/link` |
+| `web/pages_letters.py`, `templates/letters.html` | Детектор спама → Письма: правка, просмотр в рамке без скриптов, пробное письмо; отзыв всех ссылок |
 | `cli.py` | `mkmg db upgrade`, `settings list/get/set`, `health`, `web`; под root команды БД перезапускаются от `mkmg` (peer) |
 | `cli_mail.py` | `mkmg filter` (из Postfix pipe), `policy`, `postfix render/apply`, `trace GW_ID` (с вердиктами), `ad sync/status`, `checks render/apply` |
 | `mail/filter.py` | фильтр после очереди: gw_id, запись в БД (`record`: повтор = тот же `queue_id`, отправитель, размер и набор получателей), проверки (этап 2), правила (`dispatch`); ошибка, недоступная проверка или сломанное правило → 75 |
@@ -76,7 +78,9 @@
 | `rules/modify.py` | правки письма: заголовок (поставить / удалить), метка темы, снятие вложений (уведомление вместо части), дисклеймер |
 | `rules/store.py`, `rules/starter.yaml` | загрузка набора, справочник AD (владелец адреса, группы с вложенностью), импорт/экспорт YAML с версиями и аудитом; стартовый набор §5.4 |
 | `quarantine/store.py` | файлы AES-256-GCM (`/etc/mkmg/mail.key`), элементы по получателю, выпуск/удаление/истечение, `actions_log` |
-| `quarantine/report.py` | ежедневная сводка спам-карантина, подписанные ссылки (HMAC, срок = срок элемента) |
+| `quarantine/report.py` | ежедневная сводка спам-карантина, письмо со ссылкой |
+| `quarantine/links.py` | подписи ссылок на письмо и на ящик (HMAC, срок), серия `quarantine.link_series` и отзыв |
+| `quarantine/letters.py`, `settings/letter_defs.py` | шаблоны писем: Jinja в песочнице, проверка на примерах, HTML → текст; исходные тексты |
 | `cli_rules.py` | `mkmg rules import/export/list/test` (`--at` — время приёма для «когда»), `mkmg quarantine list/show/release/delete/daily` |
 | `settings/rule_defs.py` | настройки правил и карантина: `rules.ndr_on_block`, `rules.dangerous_extensions`, `rules.timezone`, `quarantine.*`, `notify.language` |
 | `mail/policy.py` | policy-служба 127.0.0.1:10040: 550/450 по списку из БД, 450 при лежащей БД; цикл выкачки списка AD |

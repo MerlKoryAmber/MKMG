@@ -90,7 +90,7 @@ def router(session_factory, vault: Callable[[], qstore.Vault]) -> APIRouter:
         lang = lang if lang in T else "en"
         item_id = links.check_token(links.signing_key(vault().key, s), token) if links.enabled(s) else None
         item = session.get(QuarantineItem, item_id) if item_id is not None else None
-        if item is None:
+        if item is None or not links.ours(session, s, item.recipient):
             return lang, None, T[lang]["gone"]
         if item.kind == "virus":
             return lang, None, T[lang]["virus"]
@@ -99,7 +99,7 @@ def router(session_factory, vault: Callable[[], qstore.Vault]) -> APIRouter:
     def actions(item: QuarantineItem) -> list[str]:
         """What can still be done: the lists also after the message itself was handled."""
         return (["release", "delete"] if item.state == "held" else []) + (
-            ["welcome", "block"] if item.sender else [])
+            ["welcome", "block"] if userlists.is_address(item.sender) else [])
 
     @r.get("/quarantine/{token}")
     def show(token: str, do: str = "") -> HTMLResponse:
@@ -117,7 +117,7 @@ def router(session_factory, vault: Callable[[], qstore.Vault]) -> APIRouter:
                 return _page(lang, f"<p>{html.escape(problem)}</p>", 404)
             if action not in actions(item):
                 return _page(lang, _summary(lang, item, actions(item), token, ""), 409)
-            actor = f"link:{item.recipient}"
+            actor = f"link:{item.recipient}"[:320]
             try:
                 if action == "release":
                     qstore.release(session, vault(), item.id, actor)

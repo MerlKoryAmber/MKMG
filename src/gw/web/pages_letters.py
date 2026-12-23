@@ -97,7 +97,7 @@ async def letters_save(request: Request):
     draft = _draft(data)
     if data.get("action") == "reset":
         draft = {part: get_def(letters.key(letter, part, lang)).default for part in letters.PARTS}
-    errors = _problems(letter, draft, p.language)
+    errors = await run_in_threadpool(_problems, letter, draft, p.language)
     if errors:
         return _page(request, p, letter, lang, draft, errors)
     with web(request).factory() as session:
@@ -119,7 +119,7 @@ async def letters_test(request: Request):
     data = await form(request, p)
     letter, lang = _which(str(data.get("letter", "")), str(data.get("lang", "")))
     draft, to = _draft(data), str(data.get("to", "")).strip()
-    errors = _problems(letter, draft, p.language)
+    errors = await run_in_threadpool(_problems, letter, draft, p.language)
     if errors:
         return _page(request, p, letter, lang, draft, errors, to=to)
     if not to or email_or_empty(to):
@@ -164,7 +164,7 @@ async def preview_draft(request: Request):
     data = await form(request, p)
     letter, lang = _which(str(data.get("letter", "")), str(data.get("lang", "")))
     draft = _draft(data)
-    errors = _problems(letter, draft, p.language)
+    errors = await run_in_threadpool(_problems, letter, draft, p.language)
     if errors:
         return HTMLResponse(f"<p>{html.escape(' '.join(errors.values()))}</p>", 400, PREVIEW_HEADERS)
     with web(request).factory() as session:

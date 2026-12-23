@@ -66,5 +66,6 @@ mkmg report daily --show         # показать ежедневный отч�
 - Решения: [docs/adr/README.md](docs/adr/README.md)
 - Руководство: [правила KAM и обновление правил антиспама](docs/guide/kam.md), [архивы во вложениях](docs/guide/archives.md),
   [макросы Office и отметки для модели](docs/guide/macros.md),
+  [карантин по ссылке из письма, тексты писем](docs/guide/quarantine-link.md),
   [импорт настроек из прежнего шлюза и условия «все», «ни один»](docs/guide/import.md),
   [отказы при приёме](docs/guide/refusals.md)

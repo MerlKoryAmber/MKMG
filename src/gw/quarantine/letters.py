@@ -28,6 +28,7 @@ LETTERS = {"report": N_("Quarantine report"), "link": N_("Letter with a link")}
 LANGS = ("en", "ru")
 PARTS = ("subject", "html")
 MAX_HTML, MAX_SUBJECT = 64 * 1024, 500
+MAX_FILLED = 4 * 1024 * 1024  # characters of a filled letter
 VARIABLES: dict[str, list[tuple[str, str]]] = {
     "report": [
         ("address", N_("Address of the mailbox")),
@@ -55,7 +56,7 @@ VARIABLES: dict[str, list[tuple[str, str]]] = {
     ],
 }
 FILTERS = ("e", "escape", "upper", "lower", "title", "capitalize", "truncate", "length", "default", "trim",
-           "replace", "round", "int")
+           "int")
 _NODES = (nodes.Template, nodes.Output, nodes.TemplateData, nodes.For, nodes.If, nodes.Name, nodes.Getattr,
           nodes.Const, nodes.Filter, nodes.Not, nodes.And, nodes.Or, nodes.Compare, nodes.Operand,
           nodes.CondExpr, nodes.Keyword, nodes.Add, nodes.Sub, nodes.Concat)
@@ -90,7 +91,13 @@ def key(letter: str, part: str, lang: str) -> str:
 
 # --- check and render --------------------------------------------------------------------------------------
 def _render(part: str, source: str, ctx: dict[str, Any]) -> str:
-    return _ENVS[part].from_string(source).render(**ctx)
+    out, size = [], 0
+    for piece in _ENVS[part].from_string(source).generate(**ctx):
+        size += len(piece)
+        if size > MAX_FILLED:
+            raise ValueError("the filled text is too long")
+        out.append(piece)
+    return "".join(out)
 
 
 def _walk(node: nodes.Node, in_loop: bool) -> None:
@@ -113,14 +120,16 @@ def check(letter: str, part: str, source: str) -> None:
         for ctx in samples(letter):
             _render(part, source, ctx)
     except TemplateSyntaxError as exc:
-        raise LetterError(N_("Line {line}: the text cannot be read ({why})"), line=exc.lineno,
-                          why=exc.message) from exc
+        raise LetterError(N_("Line {line}: the text cannot be read, check the brackets and the names in it"),
+                          line=exc.lineno) from exc
     except UndefinedError as exc:
-        raise LetterError(N_("Unknown variable ({why})"), why=exc.message) from exc
-    except (TemplateError, SecurityError, TypeError, ValueError, ArithmeticError, RecursionError) as exc:
+        name = (re.findall(r"'([^']*)'", exc.message or "") or ["?"])[-1]
+        raise LetterError(N_("Unknown variable: {name}"), name=name) from exc
+    except (TemplateError, SecurityError, TypeError, ValueError, ArithmeticError, RecursionError,
+            MemoryError) as exc:
         if isinstance(exc, LetterError):
             raise
-        raise LetterError(N_("The text cannot be filled in ({why})"), why=str(exc)[:200]) from exc
+        raise LetterError(N_("The text cannot be filled in with data")) from exc
     if letter == "link" and part == "html" and SAMPLE_URL not in _render(part, source, samples(letter)[0]):
         raise LetterError(N_("There is no link to the quarantine in the text: add {name}"),
                           name="{{ portal_url }}")
