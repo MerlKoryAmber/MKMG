@@ -63,6 +63,7 @@ def check(session: Session, data: dict[str, Any], rule_id: int | None) -> dict[s
 
 def save_rule(session: Session, data: dict[str, Any], actor: str, rule_id: int | None = None) -> Rule:
     """Create (``rule_id`` None) or change a rule; renaming is allowed, names stay unique."""
+    lock(session)
     r = check(session, data, rule_id)
     if rule_id is None:
         row, old = Rule(name=r["name"], version=0), None
@@ -110,6 +111,7 @@ def reorder(session: Session, ids: list[int], actor: str, audit: bool = True, co
 
 
 def delete_rule(session: Session, rule_id: int, actor: str) -> None:
+    lock(session)
     row = session.get(Rule, rule_id)
     if row is None:
         raise RuleError("no such rule")
@@ -177,6 +179,7 @@ def save_group(
 
 
 def delete_group(session: Session, group_id: int, actor: str) -> None:
+    lock(session)
     row = session.get(ObjectGroup, group_id)
     if row is None:
         raise RuleError("no such group")

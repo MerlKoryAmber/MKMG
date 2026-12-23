@@ -177,6 +177,8 @@ def _actions_to_objects(groups: list[dict], rules: list[dict]) -> None:
 def import_rules(session: Session, text: str, actor: str, apply: bool = False,
                  commit: bool = True) -> ImportReport:
     """Make the database hold exactly the groups and rules of the file (``--replace`` semantics)."""
+    if apply:
+        lock(session)
     s = SettingsService(session)
     groups, rules = validate(parse_yaml(text), s)
     rep = ImportReport()
