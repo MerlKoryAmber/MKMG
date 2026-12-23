@@ -964,7 +964,7 @@ PGN=$(sqlv "select count(*) from user_lists where owner like :'nonce';")
 r = [r for r in yaml.safe_load(sys.stdin)["rules"] if r["name"] == sys.argv[1]]
 sys.exit(not (len(r) == 1 and r[0]["enabled"] is False))' "$PG-rule" \
   && ok "imported after our own backup: the rule is off, 1 list entry; sections without a tick are untouched" || bad "the other gateway import: state $st, list $PGN"
-PGD=$(grep -l '"kind": "backup"' /var/lib/mkmg/requests/done/*.json 2>/dev/null | tail -1); PGD=$(sed -n 's/.*backup OK: \([^ ]*\).*/\1/p' "${PGD:-/dev/null}")
+PGD=$(grep -l '"kind": "backup"' /var/lib/mkmg/requests-done/*.json 2>/dev/null | tail -1); PGD=$(sed -n 's/.*backup OK: \([^ ]*\).*/\1/p' "${PGD:-/dev/null}")
 [[ -n "$PGD" && -s "$PGD/db.dump" ]] && $MKMG backup check "$PGD" >/dev/null && ok "the backup before the import is good: $PGD" || bad "backup before the import: '$PGD'"
 $MKMG rules export | /opt/mkmg/current/venv/bin/python -I -c 'import sys, yaml
 d = yaml.safe_load(sys.stdin)

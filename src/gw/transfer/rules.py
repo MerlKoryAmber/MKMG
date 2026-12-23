@@ -18,11 +18,13 @@ from gw.rules import engine
 from gw.settings.validators import items as split_items
 
 FIELDS = {0: "from", 1: "to", 2: "when", 3: "what", 4: "actions"}  # RuleGroup.Grouptype
-KINDS = {"who": "who", "what": "what", "when": "when", "action": "action"}
+KINDS = ("who", "what", "when", "action")
+BLOCK_KIND = {"from": "who", "to": "who", "when": "when", "what": "what", "actions": "action"}
 DIRECTIONS = {0: "in", 1: "out", 2: "both"}
 
 LOST_OBJECT = N_("Object left out: {what}")
 LOST_ACTION = N_("Action left out: {what}")
+MISSING = N_("a group of objects that is not in the backup or does not belong in this block")
 REGEX = N_("a regular expression that only Perl understands ({value})")
 LDAP_ANY = N_("\"any\" or \"no\" account of LDAP")
 UNKNOWN = N_("an unknown object (type {value})")
@@ -40,6 +42,10 @@ REMOVED_TEXT = N_("The notice in place of an attachment is that of the gateway."
 HTML = N_("The disclaimer is carried over as plain text, without HTML.")
 ON_TOP = N_("The disclaimer goes to the end of the message, it was at the top before.")
 MACRO = N_("a header with a variable the gateway does not have ({value})")
+QUARANTINE = N_("This rule puts everything into the spam quarantine; the other gateway puts infected mail into the virus "
+                "quarantine by itself. Keep a rule about viruses above it.")
+QUARANTINE_VIRUS = N_("This rule puts everything into the virus quarantine; the other gateway does so only with infected "
+                      "mail.")
 ONE_FINAL = N_("Only the first final action is kept, the other gateway would stop there too.")
 
 Note = tuple[str, dict[str, Any]]  # msgid and its parameters; a parameter may be a Note itself
@@ -97,6 +103,7 @@ _PERL_ONLY = re.compile(r"\\[QEKhHRXGCNpPlLuUg]|\\k[{<']|\(\?(?:[|{?&R+]|-?\d|\(
 
 def regex(pattern: str) -> str | None:
     """The same expression for Python, None when it means something only to Perl."""
+    pattern = re.sub(r"^\(\?i\)", "", pattern)  # case never matters here
     out = re.sub(r"\[:(\w+):\]", lambda m: _CLASSES.get(m[1], m[0]), pattern)
     out = re.sub(r"(?<!\\)((?:\\\\)*)\\z", r"\1\\Z", out)
     if _PERL_ONLY.search(re.sub(r"\\\\", "", out)) or "[:" in out:
@@ -106,6 +113,36 @@ def regex(pattern: str) -> str | None:
     except (re.error, OverflowError, RecursionError):
         return None
     return out
+
+
+def _alternatives(rx: str) -> list[str]:
+    """The choices of ``a|b|c`` outside brackets and classes."""
+    out, start, depth, in_class, i = [], 0, 0, False, 0
+    while i < len(rx):
+        c = rx[i]
+        if c == "\\":
+            i += 1
+        elif in_class:
+            in_class = c != "]"
+        elif c == "[":
+            in_class = True
+            i += rx[i + 1:i + 2] == "^"
+            i += rx[i + 1:i + 2] == "]"  # a "]" that comes first is a member of the class
+        elif c in "()":
+            depth += 1 if c == "(" else -1
+        elif c == "|" and depth == 0:
+            out.append(rx[start:i])
+            start = i + 1
+        i += 1
+    return [*out, rx[start:]]
+
+
+def _in_archive(rx: str) -> str:
+    """``^rx$`` for the last part of a path. As in the other gateway the anchors belong to the first and the last choice."""
+    parts = [f"(?:{p})" for p in _alternatives(rx)]
+    parts[1:] = [f"[^/]*?{p}" for p in parts[1:]]
+    parts[-1] += "$"
+    return f"(?:^|/)(?=[^/]*$)(?:{'|'.join(parts)})"
 
 
 # --- objects -----------------------------------------------------------------------------------------------
@@ -148,7 +185,8 @@ def _who(otype: int, value: str) -> dict[str, Any]:
     raise _Skip(UNKNOWN, str(otype))
 
 
-def _what(otype: int, value: str, alone: bool, notes: list[Note]) -> list[dict[str, Any]]:
+def _what(otype: int, value: str, attrs: dict[str, str], alone: bool,
+          notes: list[Note]) -> list[dict[str, Any]]:
     if otype == 3000:
         try:
             return [{"type": "spam_score", "value": {"min": float(value or 5)}}]
@@ -160,7 +198,7 @@ def _what(otype: int, value: str, alone: bool, notes: list[Note]) -> list[dict[s
         name, _colon, rx = value.partition(":")
         rx = _need_regex(rx)
         if otype == 3002:
-            if name.strip().lower().startswith("content-"):
+            if attrs.get("top_part_only", "0") in ("", "0"):
                 notes.append((PART_HEADERS, {}))
             return [{"type": "header", "value": {"field": name.strip(), "regex": rx}}]
         notes.append((CONTENT if otype == 3003 else IN_ARCHIVES, {}))
@@ -172,7 +210,7 @@ def _what(otype: int, value: str, alone: bool, notes: list[Note]) -> list[dict[s
         named = {"type": "filename", "value": {"regex": f"^{rx}$"}}
         if otype == 3004:
             return [named]
-        inside = {"type": "archive_filename", "value": {"regex": f"(?:^|/)(?:{rx})$"}}
+        inside = {"type": "archive_filename", "value": {"regex": _in_archive(rx)}}
         if alone:  # the other gateway looks at the attachment and at the files in it; two objects say the same
             return [named, inside]
         notes.append((OWN_NAME, {}))
@@ -192,6 +230,7 @@ def _when(otype: int, value: str) -> dict[str, Any]:
         raise _Skip(BAD_VALUE, value)
     if start >= 1440 or end > 1440:
         raise _Skip(BAD_VALUE, value)
+    end = min(1440, end + 1)  # the other gateway takes the last minute in, the gateway stops before it
     return {"type": "timeframe", "value": {"days": [1, 2, 3, 4, 5, 6, 7], "start": f"{start // 60:02}:"
                                            f"{start % 60:02}", "end": f"{end // 60:02}:{end % 60:02}"}}
 
@@ -216,7 +255,7 @@ def _plain(value: str) -> str:
     import html
 
     out = re.sub(r"(?i)<br\s*/?>|</(?:p|div|li|tr|h\d)>", "\n", value)
-    return re.sub(r"\n{3,}", "\n\n", html.unescape(re.sub(r"<[^>]*>", "", out))).strip()
+    return re.sub(r"\n{3,}", "\n\n", html.unescape(re.sub(r"<[^<>]*>", "", out))).strip()
 
 
 def _action(otype: int, value: str, attrs: dict[str, str], notes: list[Note]) -> list[dict[str, Any]]:
@@ -254,7 +293,7 @@ def _action(otype: int, value: str, attrs: dict[str, str], notes: list[Note]) ->
     if otype == 4009:
         if attrs.get("top", "0") not in ("", "0"):
             notes.append((ON_TOP, {}))
-        if re.search(r"<\w+[^>]*>", value):
+        if re.search(r"<\w+[^<>]*>", value):
             notes.append((HTML, {}))
             value = _plain(value)
         return [{"type": "disclaimer", "text": value.strip(),
@@ -284,18 +323,21 @@ def _note(notes: list[Note], note: Note) -> None:
         notes.append(note)
 
 
-def _group(g: Group, objs: list[tuple[int, str]]) -> None:
-    """Fill a who / what / when group. With one object "all" is the same as "any"."""
+def _group(g: Group, objs: list[tuple[int, int, str]], attrs: dict[int, dict[str, str]]) -> None:
+    """Fill a who / what / when group. With one object "all" is the same as "any". An empty who or when group
+    with "all" matches in the other gateway, here nothing empty does: the same is said by the opposite mode."""
+    if not objs and g.kind != "what":
+        g.mode = {"all": "none", "not_all": "any"}.get(g.mode, g.mode)
     if len(objs) == 1:
         g.mode = {"all": "any", "not_all": "none"}.get(g.mode, g.mode)
-    for otype, value in objs:
+    for oid, otype, value in objs:
         try:
             if g.kind == "who":
                 new = [_who(otype, value)]
             elif g.kind == "when":
                 new = [_when(otype, value)]
             else:
-                new = _what(otype, value, g.mode in ("any", "none"), found := [])
+                new = _what(otype, value, attrs.get(oid, {}), g.mode in ("any", "none"), found := [])
                 for n in found:
                     _note(g.notes, n)
             for item in new:
@@ -336,7 +378,7 @@ def convert(backup: Backup) -> Converted:
             continue
         g = Group(gid, _unique(name, taken, f"Imported {gid}"), kind, text(r.get("info")).strip(" -")[:500],
                   _mode(group_attrs.get(gid, {})))
-        _group(g, [(otype, value) for _id, otype, value in mine])
+        _group(g, mine, attrs)
         groups[gid] = g
         out.groups.append(g)
     used: dict[int, list[tuple[int, int]]] = {}
@@ -402,7 +444,7 @@ def _rule(rule: ImportedRule, used: list[tuple[int, int]], groups: dict[int, Gro
                 elif d not in rule.actions:
                     rule.actions.append(d)
                     rule.action_names.append(name)
-        elif block and block != "actions" and gid in groups:
+        elif gid in groups and groups[gid].kind == BLOCK_KIND.get(block or ""):
             g = groups[gid]
             if block == "to" and any(i["type"] == "network" for i in g.items):
                 g = _without_networks(g, out, by_name, taken)
@@ -411,6 +453,9 @@ def _rule(rule: ImportedRule, used: list[tuple[int, int]], groups: dict[int, Gro
             rule.broken |= g.broken
             for n in g.notes:
                 _note(rule.notes, n)
+        else:  # without it the rule would work on more mail
+            rule.broken = True
+            _note(rule.notes, (LOST_OBJECT if block != "actions" else LOST_ACTION, {"what": (MISSING, {})}))
     for block, names in rule.fields.items():
         mode = _mode(attrs, f"{block}-")
         if len(names) == 1:
@@ -422,8 +467,12 @@ def _rule(rule: ImportedRule, used: list[tuple[int, int]], groups: dict[int, Gro
         if len({d["type"] for d in finals}) > 1:
             _note(rule.notes, (ONE_FINAL, {}))
         if final["type"] == "quarantine":  # the other gateway chooses by what it found; here the rule says it
-            virus = any(i["type"] == "virus" for n in rule.fields.get("what", [])
-                        for i in by_name[n].items)
+            what = [by_name[n] for n in rule.fields.get("what", [])]
+            virus = rule.modes.get("what", "any") in ("any", "all") and any(
+                i["type"] == "virus" for g in what if g.mode in ("any", "all") for i in g.items)
+            only = virus and all(i["type"] == "virus" for g in what for i in g.items)
+            if not only:
+                _note(rule.notes, (QUARANTINE_VIRUS if virus else QUARANTINE, {}))
             final = {"type": "quarantine", "kind": "virus" if virus else "spam"}
         rule.actions.append(final)
         rule.action_names.append("")

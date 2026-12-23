@@ -33,6 +33,11 @@ def my_addresses(session, p) -> list[str]:
     return [a for (a,) in session.execute(select(AdAddress.address).where(AdAddress.owner_dn == p.owner_dn))]
 
 
+def _list_owners(session, p) -> list[str]:
+    """Entries may be kept under an address too (imported from the other gateway): they work, so the owner sees them."""
+    return [p.owner_dn, *my_addresses(session, p)]
+
+
 @router.get("/portal")
 def portal_home(request: Request, kind: str = "spam", state: str = "held", sender: str = ""):
     p = need(request, "portal")
@@ -148,7 +153,7 @@ def portal_lists(request: Request, kind: str):
     if kind not in userlists.KINDS:
         return back("/portal")
     with web(request).factory() as session:
-        rows = userlists.entries(session, kind, [p.owner_dn])
+        rows = userlists.entries(session, kind, _list_owners(session, p))
     title = _list_title(kind, p.language)
     return render(
         request,
@@ -173,11 +178,12 @@ async def portal_lists_action(request: Request, kind: str):
     with web(request).factory() as session:
         try:
             if data.get("action") == "delete":
-                userlists.remove(session, int(data.get("id", 0)), actor(p), owners=[p.owner_dn])
+                userlists.remove(session, int(data.get("id", 0)), actor(p),
+                                 owners=_list_owners(session, p))
                 return back(f"/portal/lists/{kind}", "deleted")
             userlists.add(session, p.owner_dn, kind, str(data.get("pattern", "")), actor(p))
         except (userlists.ListError, ValueError) as exc:
-            rows = userlists.entries(session, kind, [p.owner_dn])
+            rows = userlists.entries(session, kind, _list_owners(session, p))
             return render(
                 request,
                 "userlists.html",

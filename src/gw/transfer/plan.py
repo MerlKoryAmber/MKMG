@@ -50,6 +50,8 @@ SECTIONS: tuple[tuple[str, str, str, bool], ...] = (
         "list of mailboxes is not updated."), False),
     ("admin", N_("Administrator"), N_("Address for notices and the daily report."), True),
 )
+MARK_TOO = N_("The weight for rules is lowered to the same number: it cannot be above this one.")
+CHANGED = N_("The rules were changed by someone else just now. Nothing was imported, try again.")
 TOO_MANY = N_("There would be more than {num} rules: choose fewer or replace the whole set.")
 
 
@@ -215,12 +217,16 @@ def preview(session: Session, src: Source, mode: str = "add") -> list[Section]:
         values, added = _values(svc, s)
         rows[s.section].append(Row(
             f"set:{s.key}", s.key, "same" if values[s.key] == now else "changed", key=s.key, now=now,
-            new=values[s.key], added=added, notes=[s.note] if s.note else []))
+            new=values[s.key], added=added,
+            notes=([s.note] if s.note else []) + ([(MARK_TOO, {})] if MARK in values else [])))
     for kind, entries in src.settings.lists.items():
         new = len(_missing(session, kind, entries))
         rows["lists"].append(Row(f"list:{kind}", kind, "new" if new else "same",
                                  count=(len(set(entries)), new)))
     return [Section(i, title, hint, ticked, rows[i]) for i, title, hint, ticked in SECTIONS if rows[i]]
+
+
+MARK = "dnsbl.mark_threshold"
 
 
 def _ident(key: str, row: list[str]) -> str:
@@ -232,7 +238,10 @@ def _values(svc: SettingsService, s: config.Setting) -> tuple[dict[str, Any], li
     from gw.settings.registry import REGISTRY, get_def
 
     if s.rows is None:
-        return {s.key: get_def(s.key).coerce(s.value)}, None
+        out = {s.key: get_def(s.key).coerce(s.value)}
+        if s.key == "dnsbl.threshold" and svc.get(MARK) > out[s.key]:
+            out[MARK] = out[s.key]  # the lower threshold may not be above the refusal (ADR-0020)
+        return out, None
     notes = setting_forms.comments_key(s.key)
     ours = setting_forms.rows(s.key, svc.get(s.key), svc.get(notes) if notes in REGISTRY else "")
     have = {_ident(s.key, r): r for r in ours}
@@ -266,8 +275,10 @@ def _missing(session: Session, kind: str, entries: list[tuple[str, str]]) -> lis
 
 
 # --- the import --------------------------------------------------------------------------------------------
-def apply(session: Session, src: Source, chosen: set[str], mode: str, actor: str) -> Report:
-    """Write the chosen rows (ids of ``preview``) at once; an exception leaves everything as it was."""
+def apply(session: Session, src: Source, chosen: set[str], mode: str, actor: str,
+          write: bool = True) -> Report:
+    """Write the chosen rows (ids of ``preview``) at once; an exception leaves everything as it was.
+    ``write=False``: do the same and take it back, to know before our own backup that it will succeed."""
     try:
         rep = Report()
         _apply_rules(session, src, chosen, mode, actor, rep)
@@ -289,7 +300,11 @@ def apply(session: Session, src: Source, chosen: set[str], mode: str, actor: str
             raise next(iter(errors.values()))
         session.add(Audit(actor=actor, action="import.run", object=src.version or "backup", old_value=None,
                           new_value=json.dumps(rep.counts(), sort_keys=True)))
-        session.commit()
+        if write:
+            session.commit()
+        else:
+            session.flush()
+            session.rollback()
         return rep
     except BaseException:
         session.rollback()
@@ -303,6 +318,7 @@ def _apply_rules(session: Session, src: Source, chosen: set[str], mode: str, act
     loose = [g for g in src.rules.groups if f"group:{g.source_id}" in chosen]
     if not picked and not loose:
         return
+    store.lock(session)  # nobody adds a rule between our reading and writing
     replace = mode == "replace" and bool(picked)
     by_name = {g.name: g for g in src.rules.groups}
     names = _Names(session, replace)
@@ -326,6 +342,8 @@ def _apply_rules(session: Session, src: Source, chosen: set[str], mode: str, act
             r["priority"] = 100 - i * step
     text = yaml.safe_dump(merged, allow_unicode=True, sort_keys=False)
     done = store.import_rules(session, text, actor, apply=True, commit=False)
+    if not replace and (done.rules_removed or done.groups_removed):
+        raise PlanError(CHANGED)
     rep.rules, rep.groups = len(new), len(done.groups_added) + (len(done.groups_changed) if replace else 0)
     if new and not replace:  # below ours, in the order of the other gateway
         ids = {r.name: r.id for r in session.scalars(select(Rule))}

@@ -128,7 +128,7 @@ def test_the_stock_like_rules():
     groups = {g.name: g for g in c.groups}
     assert groups["Partners (To)"].items == [{"type": "domain", "value": "partner.example.net"}]
     assert groups["Office Hours"].items[0]["value"]["start"] == "08:00"
-    assert groups["Office Hours"].items[0]["value"]["end"] == "16:00"
+    assert groups["Office Hours"].items[0]["value"]["end"] == "16:01"  # the other gateway takes 16:00 in
     assert c.skip_networks == ["10.4.0.0/16"] and c.skip_other == ["grey.example.org"]
 
 
@@ -206,6 +206,54 @@ def test_every_action_is_carried_over():
         {"type": "header", "field": "X-Spam", "value": "__SCORE__"}, {"type": "block"}]
 
 
+def test_an_empty_group_with_and_keeps_its_meaning():
+    db = Ruledb()
+    db.group("a", "who", all_=True)
+    db.group("b", "who", all_=True, invert=True)
+    db.group("c", "what", all_=True)
+    assert [g.mode for g in converted(db).groups] == ["none", "any", "all"]
+
+
+def test_a_missing_group_does_not_widen_a_rule(starter):
+    db = Ruledb()
+    who = db.group("w", "who", (1001, "a@example.org"))
+    block = db.group("Block", "action", (4001, ""))
+    db.rule("gone", 9, from_=[77], action=[block])
+    db.rule("wrong kind", 8, what=[who], action=[block])
+    db.rule("no action", 7, from_=[who], action=[78])
+    src = source(db, {})
+    assert all(r.broken and r.notes for r in src.rules.rules)
+    plan.apply(starter, src, all_ids(starter, src, "replace"), "replace", "test")
+    assert not any(r.enabled for r in store_order(starter))
+
+
+@pytest.mark.parametrize("pattern", [r"setup|run\.exe", r".*\.js", r"a|b|c\.txt", r"(a|b)\.exe", r"[|]x|y"])
+def test_names_in_archives_match(pattern):
+    from gw.transfer.rules import _in_archive
+
+    ours = re.compile(_in_archive(pattern), re.IGNORECASE)
+    for base in ("setup.exe", "run.exe", "xrun.exe", "run.exe.txt", "a.js", "b", "c.txt", "a.exe", "xb.exe", "|x1",
+                 "zy", "q"):
+        want = bool(re.search(f"^{pattern}$", base, re.IGNORECASE))
+        for path in (base, f"dir/{base}", f"a/b/{base}"):
+            assert bool(ours.search(path)) == want, (pattern, path)
+        assert not ours.search(f"{base}/other.q"), (pattern, base)
+
+
+def test_the_kind_of_quarantine_is_told():
+    db = Ruledb()
+    virus, spam = db.group("v", "what", (3001, "")), db.group("s", "what", (3000, "5"))
+    clean = db.group("clean", "what", (3001, ""), invert=True)
+    q = db.group("q", "action", (4006, ""))
+    db.rule("virus", 9, what=[virus], action=[q])
+    db.rule("both", 8, what=[virus, spam], action=[q])
+    db.rule("spam", 7, what=[spam], action=[q])
+    db.rule("clean", 6, what=[clean, spam], action=[q])
+    got = {r.name: (r.actions[0]["kind"], notes(r)) for r in converted(db).rules}
+    assert got == {"virus": ("virus", set()), "both": ("virus", {rules.QUARANTINE_VIRUS}),
+                   "spam": ("spam", {rules.QUARANTINE}), "clean": ("spam", {rules.QUARANTINE})}
+
+
 # --- settings ----------------------------------------------------------------------------------------------
 def test_settings_of_the_files():
     s = source().settings
@@ -243,6 +291,53 @@ def test_every_parameter_leads_to_a_setting_that_exists():
     for page, key, _change in config.DIRECT.values():
         assert key in REGISTRY and page in sections, key
     assert not set(config.DIRECT) & set(config.OTHER) and not set(config.OTHER) & config.QUIET
+
+
+def test_no_secret_of_a_parameter_is_kept():
+    s = source(Ruledb(), {"etc/pmg/pmg.conf": "section: admin\n\thttp_proxy http://user:claude-pw@10.0.0.1:3128\n"
+                          "\tnew_secret_token claude-pw\n\tstatlifetime 30\n\tdkim-use-domain header\n\n"
+                          "section: clamav\n\tdbmirror http://user:claude-pw@mirror.example.org\n"})
+    assert "claude-pw" not in repr(s)
+    told = {x.value for x in s.settings.skipped}
+    assert {"admin: new_secret_token", "admin: statlifetime 30", "header", "http://mirror.example.org"} <= told
+
+
+def test_blank_lines_and_brackets_take_no_time():
+    import time
+
+    t = time.monotonic()
+    files = {"etc/pmg/ldap.conf": "\n" * 3_000_000}
+    assert backup.read(io.BytesIO(make(Ruledb(), files))).files
+    rules._plain("<" * 200_000)
+    assert time.monotonic() - t < 10
+
+
+def test_a_dump_with_too_many_columns_or_unknown_tables():
+    names = ", ".join(f"c{i}" for i in range(200))
+    with pytest.raises(backup.BackupError):
+        backup.parse_dump(f"COPY rule ({names}) FROM stdin;\n\\.\n".encode())
+    head = b"COPY rule (id) FROM stdin;\n\\.\nCOPY object (id) FROM stdin;\n\\.\nCOPY objectgroup (id) FROM stdin;\n\\.\n"
+    assert "cgreylist" not in backup.parse_dump(head + b"COPY cgreylist (a, b) FROM stdin;\n1\n\\.\n")
+
+
+def test_the_threshold_goes_with_the_blocklists(session):
+    svc = SettingsService(session)
+    assert not svc.set_many({"dnsbl.threshold": 5, "dnsbl.mark_threshold": 3}, "test")
+    src = source(Ruledb(), {"etc/pmg/pmg.conf": "section: mail\n\tdnsbl_sites bl.example.org\n"})
+    rows = {r.id: r for s in plan.preview(session, src) for r in s.rows}
+    assert plan.MARK_TOO in {n[0] for n in rows["set:dnsbl.threshold"].notes}
+    plan.apply(session, src, all_ids(session, src), "add", "test")
+    assert (svc.get("dnsbl.sites"), svc.get("dnsbl.threshold"), svc.get("dnsbl.mark_threshold")) == \
+        ("bl.example.org", 1, 1)
+
+
+def test_a_trial_changes_nothing(starter):
+    src = source()
+    was = store.export_rules(starter)
+    rep = plan.apply(starter, src, all_ids(starter, src), "add", "test", write=False)
+    starter.expire_all()
+    assert rep.rules == 5 and store.export_rules(starter) == was
+    assert not starter.scalars(select(Audit).where(Audit.action == "import.run")).all()
 
 
 # --- the import --------------------------------------------------------------------------------------------
@@ -442,6 +537,16 @@ def test_without_a_good_fresh_backup_nothing_is_imported(client, starter, tmp_pa
     assert "The backup of the gateway failed, nothing was imported." in page
     assert ticked(page) == form  # the choice is kept
     assert not starter.scalars(select(Audit).where(Audit.action == "import.run")).all()
+
+
+def test_what_cannot_be_written_is_told_before_the_backup(client, monkeypatch, tmp_path):
+    job = job_of(upload(client))
+    form = ticked(client.get(f"{PATH}?job={job}").text)
+    monkeypatch.setattr(plan.edit, "MAX_ORDERED", 3)
+    r = client.post(PATH + "/choose", data={"csrf": csrf(client, PATH), "job": job, "mode": "add", **form})
+    assert r.status_code == 400 and "There would be more than 3 rules" in r.text
+    todo, _done = rootreq.dirs(str(tmp_path / "data"))
+    assert not list(todo.glob("*.json"))
 
 
 def test_switching_the_mode_keeps_the_other_ticks(client):

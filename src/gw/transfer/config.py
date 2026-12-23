@@ -59,7 +59,8 @@ class Settings:
     lists: dict[str, list[tuple[str, str]]] = field(default_factory=dict)  # welcome / block → (owner, entry)
 
     def skip(self, name: str, value: str, reason: str) -> None:
-        self.skipped.append(Skipped(name, " ".join(value.split())[:200], (reason, {})))
+        value = re.sub(r"://[^/\s]*@", "://", " ".join(value.split()))  # an address may hold a password
+        self.skipped.append(Skipped(name, value[:200], (reason, {})))
 
 
 def _megabytes(v: str) -> str:
@@ -97,7 +98,6 @@ DIRECT: dict[tuple[str, str], tuple[str, str, Callable[[str], str]]] = {
     ("mail", "queue-lifetime"): ("smtp", "queue.lifetime_days", _same),
     ("mail", "ndr_on_block"): ("smtp", "rules.ndr_on_block", _switch),
     ("mail", "spf"): ("connect", "spf.check", _switch),
-    ("mail", "dnsbl_threshold"): ("connect", "dnsbl.threshold", _same),
     ("spam", "maxspamsize"): ("spam", "spam.max_size_kb", _kilobytes),
     ("spamquar", "lifetime"): ("quarantine", "quarantine.retention_days", _same),
     ("spamquar", "mailfrom"): ("quarantine", "quarantine.report_from", _same),
@@ -140,6 +140,9 @@ OTHER: dict[tuple[str, str], tuple[str, str]] = {
     ("clamav", "maxscansize"): (N_("Max scan size"), OWN_WAY),
     ("clamav", "maxcccount"): (N_("Max credit card numbers"), OWN_WAY),
     ("clamav", "dbmirror"): (N_("Database Mirror"), OWN_WAY),
+    ("clamav", "clamav"): (N_("ClamAV antivirus"), OWN_WAY),
+    ("admin", "clamav"): (N_("ClamAV antivirus"), OWN_WAY),
+    ("admin", "dkim-use-domain"): (N_("Domain of the DKIM signature"), OWN_WAY),
     ("admin", "avast"): (N_("Avast antivirus"), OWN_WAY),
     ("admin", "custom_check"): (N_("Own check script"), OWN_WAY),
     ("admin", "http_proxy"): (N_("HTTP proxy"), OWN_WAY),
@@ -147,13 +150,13 @@ OTHER: dict[tuple[str, str], tuple[str, str]] = {
 }
 # handled below together with others, or without a meaning here
 QUIET = {("mail", k) for k in ("relay", "relayport", "relayprotocol", "relaynomx", "smarthost",
-                               "smarthostport", "dnsbl_sites", "log-headers")}
-QUIET |= {("admin", k) for k in ("dkim_sign", "dkim_sign_all_mail", "dkim-use-domain", "statlifetime", "demo",
-                                 "advfilter", "clamav", "custom_check_path", "admin-mail-from",
-                                 "consent-text", "log-tracker-base")}
-QUIET |= {("spamquar", k) for k in ("authmode", "viewimages", "allowhrefs", "port", "protocol",
-                                    "quarantinelink")}
-QUIET |= {("virusquar", k) for k in ("viewimages", "allowhrefs")} | {("clamav", "scriptedupdates")}
+                               "smarthostport", "dnsbl_sites", "dnsbl_threshold")}
+QUIET |= {("admin", "dkim_sign"), ("admin", "dkim_sign_all_mail")}
+OTHER_PARAMETER = N_("Another parameter")
+# small things without a counterpart: named as in the file. The value of any other parameter is not shown, it
+# may be a secret we know nothing about.
+HARMLESS = {"statlifetime", "demo", "advfilter", "authmode", "viewimages", "allowhrefs", "port", "protocol",
+            "quarantinelink", "scriptedupdates", "log-headers"}
 
 
 def convert(backup: Backup, rules: Converted) -> Settings:
@@ -201,9 +204,10 @@ def _parameters(conf: dict[str, dict[str, str]], out: Settings) -> None:
                     out.skip(get_def(ours).label, value, NOT_ACCEPTED)
             elif (section, key) in OTHER:
                 name, reason = OTHER[section, key]
-                out.skip(name, value, reason)
+                out.skip(name, "" if key == "http_proxy" else value, reason)
             elif (section, key) not in QUIET:
-                out.skip(f"{section}: {key}", value, OWN_WAY)
+                shown = f"{key} {value}" if key in HARMLESS else key
+                out.skip(OTHER_PARAMETER, f"{section}: {shown}", OWN_WAY)
 
 
 def _hop(host: str, port: str, no_mx: bool) -> str:
@@ -287,6 +291,11 @@ def _dnsbl(mail: dict[str, str], rules: Converted, out: Settings) -> None:
         # the weights and the threshold belong together, so the list takes the place of ours
         sites = [[*r[:3], ""] for r in rows(DNSBL, mail["dnsbl_sites"])]
         _list(out, "connect", DNSBL, sites, replace=True)
+    threshold = mail.get("dnsbl_threshold", "1" if mail.get("dnsbl_sites") else "")  # 1: the default of the other gateway
+    if threshold and _accepted("dnsbl.threshold", threshold):
+        out.settings.append(Setting("connect", "dnsbl.threshold", threshold))
+    elif threshold:
+        out.skip(get_def("dnsbl.threshold").label, threshold, NOT_ACCEPTED)
     if rules.skip_networks:
         _list(out, "connect", "dnsbl.skip_networks", [[n, ""] for n in rules.skip_networks])
     for value in rules.skip_other:
@@ -366,6 +375,8 @@ def _personal(backup: Backup, out: Settings) -> None:
             try:
                 if not re.fullmatch(r"[^@\s]+@[^@\s]+", owner) or len(owner) > 320:
                     raise userlists.ListError("owner")
+                if len(raw) > 320:
+                    raise userlists.ListError("length")
                 out.lists.setdefault(kind, []).append((owner, _entry(raw)))
             except userlists.ListError:
                 out.skip(N_("Personal list"), f"{owner}: {raw}", WHOLE_USER)

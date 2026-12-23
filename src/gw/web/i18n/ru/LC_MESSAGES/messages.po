@@ -4950,3 +4950,30 @@ msgstr "неполное"
 #, python-format
 msgid "switched off: %(num)d"
 msgstr "выключено: %(num)d"
+
+msgid "a group of objects that is not in the backup or does not belong in this block"
+msgstr "группа объектов, которой нет в копии или которой не место в этом блоке"
+
+msgid "This rule puts everything into the spam quarantine; the other gateway puts infected mail into the virus quarantine by itself. Keep a rule about viruses above it."
+msgstr "Это правило кладёт всё в карантин спама; прежний шлюз сам кладёт заражённые письма в карантин вирусов. Держите правило о вирусах выше него."
+
+msgid "This rule puts everything into the virus quarantine; the other gateway does so only with infected mail."
+msgstr "Это правило кладёт всё в карантин вирусов; прежний шлюз делает так только с заражёнными письмами."
+
+msgid "Another parameter"
+msgstr "Другой параметр"
+
+msgid "ClamAV antivirus"
+msgstr "Антивирус ClamAV"
+
+msgid "Domain of the DKIM signature"
+msgstr "Домен подписи DKIM"
+
+msgid "The weight for rules is lowered to the same number: it cannot be above this one."
+msgstr "Вес для правил снижается до того же числа: он не может быть больше."
+
+msgid "The rules were changed by someone else just now. Nothing was imported, try again."
+msgstr "Правила только что изменил кто-то другой. Ничего не импортировано, попробуйте ещё раз."
+
+msgid "With a large quarantine this takes long; other server tasks of the console wait until it ends."
+msgstr "При большом карантине это долго; другие системные задачи консоли ждут её окончания."

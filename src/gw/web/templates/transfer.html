@@ -33,7 +33,7 @@
   </div>
   {% if mode == "replace" %}<p class="flash warn">{{ _("All rules and objects of the gateway will be removed, the chosen ones take their place at once and start to work.") }}</p>{% endif %}
   {% endif %}
-  <div class="table-wrap"><table class="grid props">
+  <div class="table-wrap picks-wrap"><table class="grid picks">
     <thead><tr><th></th>
     {% if s.id == "rules" %}<th>{{ _("Name") }}</th><th>{{ _("Direction") }}</th><th>{{ _("There") }}</th><th>{{ _("After the import") }}</th><th>{{ _("Differences") }}</th>
     {% elif s.id == "groups" %}<th>{{ _("Name") }}</th><th>{{ _("Objects") }}</th><th>{{ _("Differences") }}</th>
@@ -84,6 +84,7 @@
   {{ csrf_field() }}<input type="hidden" name="job" value="{{ job }}">
   <h2>{{ _("The backup is ready.") if ready else _("A backup of the gateway is being made.") }}</h2>
   <p>{{ _("The import goes on by itself when it is ready. Nothing is changed yet.") }}</p>
+  <p class="field-hint">{{ _("With a large quarantine this takes long; other server tasks of the console wait until it ends.") }}</p>
   <div class="actions">
     <button type="submit">{{ _("Continue") }}</button>
     <button type="submit" name="cancel" value="1" class="ghost">{{ _("Cancel") }}</button>

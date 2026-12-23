@@ -26,6 +26,10 @@ MAX_DATABASE = 32 << 20
 MAX_CONFIG = 64 << 20
 MAX_FILE = 4 << 20
 MAX_ROWS = 500_000
+MAX_COLUMNS = 50
+MAX_CELLS = 2_000_000
+TABLES = {"objectgroup", "object", "attribut", "objectgroup_attributes", "rule", "rule_attributes",
+          "rulegroup", "userprefs"}
 SECONDS = 60
 
 RULEDB, CONFIG, VERSION = "Proxmox_ruledb.sql", "config_backup.tar", "version.txt"
@@ -35,7 +39,7 @@ WANTED = {
     "etc/mail/spamassassin/pmg-scores.cf", "etc/mail/spamassassin/custom.cf",
 }
 TEMPLATES = "etc/pmg/templates/"
-SECRET = re.compile(r"(?im)^(\s*bindpw)\b.*$")
+SECRET = re.compile(r"(?im)^([ \t]*bindpw)\b.*$")
 
 NOT_A_BACKUP = N_("This is not a backup of another gateway that can be read here (a .tgz file).")
 TOO_LARGE = N_("The backup is too large. Make one without statistics and upload it.")
@@ -113,13 +117,13 @@ def read(fh: BinaryIO) -> Backup:
         raise
     except (gzip.BadGzipFile, tarfile.ReadError) as exc:
         raise BackupError(DAMAGED if found else NOT_A_BACKUP) from exc
-    except (tarfile.TarError, EOFError, zlib.error, OSError, ValueError) as exc:
+    except (tarfile.TarError, EOFError, zlib.error, OSError, ValueError, RecursionError) as exc:
         raise BackupError(DAMAGED) from exc
     if RULEDB not in found and CONFIG not in found:
         raise BackupError(NOT_A_BACKUP)
     if RULEDB not in found or CONFIG not in found:
         raise BackupError(DAMAGED)
-    out = Backup(tables=parse_dump(found[RULEDB]))
+    out = Backup(tables=parse_dump(found.pop(RULEDB)))
     m = re.search(rb"(?m)^version:\s*([\w.+/:-]{1,64})", found.get(VERSION, b""))
     out.version = m[1].decode("ascii", "replace") if m else ""
     _config(found[CONFIG], out)
@@ -141,7 +145,7 @@ def _config(data: bytes, out: Backup) -> None:
                 out.files[name] = SECRET.sub("", text) if name.endswith("ldap.conf") else text
     except BackupError:
         raise
-    except (tarfile.TarError, EOFError, OSError, ValueError) as exc:
+    except (tarfile.TarError, EOFError, OSError, ValueError, RecursionError) as exc:
         raise BackupError(DAMAGED, CONFIG) from exc
 
 
@@ -158,25 +162,35 @@ def _unescape(m: re.Match[bytes]) -> bytes:
 
 
 def parse_dump(data: bytes) -> dict[str, list[Row]]:
-    """Table → rows (column → bytes, None for NULL). Nothing but the COPY blocks is looked at."""
+    """Table → rows (column → bytes, None for NULL). Only the COPY blocks of ``TABLES`` are kept."""
     tables: dict[str, list[Row]] = {}
     columns: list[str] | None = None
+    wanted = False
     rows: list[Row] = []
-    total = 0
-    for line in data.split(b"\n"):
+    total = cells_read = 0
+    for raw in io.BytesIO(data):  # line by line: a list of all lines would take many times the file
+        line = raw.removesuffix(b"\n")
         if columns is None:
-            m = _COPY.match(line.rstrip(b"\r"))
+            m = _COPY.match(line.rstrip(b"\r")) if line[:4].upper() == b"COPY" else None
             if m:
+                if m[2].count(b",") >= MAX_COLUMNS:
+                    raise BackupError(DAMAGED, RULEDB)
                 columns = [c.strip().strip(b'"').decode("ascii", "replace").lower() for c in m[2].split(b",")]
-                rows = tables.setdefault(m[1].decode("ascii").lower(), [])
+                name = m[1].decode("ascii").lower()
+                wanted = name in TABLES
+                rows = tables.setdefault(name, []) if wanted else []
             continue
         if line.rstrip(b"\r") == b"\\.":
             columns = None
             continue
+        if not wanted:
+            continue
+        total, cells_read = total + 1, cells_read + len(columns)
+        if total > MAX_ROWS or cells_read > MAX_CELLS:
+            raise BackupError(TOO_LARGE, RULEDB)
+        if line.count(b"\t") != len(columns) - 1:
+            raise BackupError(DAMAGED, RULEDB)
         cells = line.split(b"\t")
-        total += 1
-        if len(cells) != len(columns) or total > MAX_ROWS:
-            raise BackupError(DAMAGED if total <= MAX_ROWS else TOO_LARGE, RULEDB)
         rows.append({c: None if v == b"\\N" else _ESCAPE.sub(_unescape, v) if b"\\" in v else v
                      for c, v in zip(columns, cells, strict=True)})
     if columns is not None or "rule" not in tables or "object" not in tables or "objectgroup" not in tables:

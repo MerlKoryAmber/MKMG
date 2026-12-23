@@ -16,7 +16,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -262,15 +262,21 @@ def prepare_group(name: str, kind: str, items: list[tuple[str, Any]],
         raise RuleError(f"group {name}: {exc}") from exc
 
 
-def _combine(results: list[bool], mode: str) -> bool:
-    """An empty list matches nothing, so "none" and "not all" of it match (an empty list of exceptions)."""
+def _combine(results: Iterable[bool], mode: str) -> bool:
+    """An empty list matches nothing, so "none" and "not all" of it match (an empty list of exceptions).
+    Stops at the first result that decides: a group of AD costs a query."""
     if mode in ("any", "none"):
         return any(results) != (mode == "none")
-    return (bool(results) and all(results)) != (mode == "not_all")
+    seen = False
+    for r in results:
+        seen = True
+        if not r:
+            return mode == "not_all"
+    return seen != (mode == "not_all")
 
 
 def _field(groups: tuple[Group, ...], mode: str, test: Callable[[Item], bool]) -> bool:
-    return not groups or _combine([_combine([test(i) for i in g.items], g.mode) for g in groups], mode)
+    return not groups or _combine((_combine((test(i) for i in g.items), g.mode) for g in groups), mode)
 
 
 def _what_group(g: Group, facts: Facts) -> tuple[bool, frozenset[Attachment]]:

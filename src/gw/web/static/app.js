@@ -181,6 +181,7 @@
     var on = rows.filter(function (r) { return r.checked; }).length;
     head.checked = on > 0;
     head.indeterminate = on > 0 && on < rows.length;
+    head.dataset.partial = head.indeterminate ? "1" : "";
     var count = document.querySelector("[data-section-count='" + id + "']");
     if (count) { count.textContent = on + " / " + rows.length; }
   }
@@ -196,6 +197,7 @@
     var t = ev.target;
     if (!t.dataset) { return; }
     if (t.dataset.tickSection) {
+      t.checked = t.checked || t.dataset.partial === "1";  // some of the rows were ticked: tick all
       document.querySelectorAll("[data-in-section='" + t.dataset.tickSection + "']").forEach(function (r) {
         r.checked = t.checked;
       });

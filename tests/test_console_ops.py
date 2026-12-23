@@ -260,3 +260,22 @@ def test_run_all_runs_fixed_commands_and_records(tmp_path):
 
 def test_filter_import_does_not_need_the_console():
     assert mfilter.run and services  # imports used
+
+
+def test_portal_shows_and_removes_entries_kept_under_an_address(app, factory, session):
+    """Imported from the other gateway (ADR-0034): the owner is an address, not an AD entry."""
+    from gw.db.models_console import UserList
+    from gw.rules import userlists
+
+    client, *_ = app
+    _owner(session)
+    mine = userlists.add(session, "alias@example.local", "welcome", "mine.example", "test").id
+    other = userlists.add(session, "other@example.local", "welcome", "other.example", "test").id
+    client.post("/portal/login", data={"name": "claude-user", "password": "claude-ad-pass", "lang": "en"})
+    page = client.get("/portal/lists/welcome").text
+    assert "mine.example" in page and "other.example" not in page
+    token = csrf(client, "/portal/lists/welcome")
+    for i in (mine, other):
+        client.post("/portal/lists/welcome", data={"csrf": token, "action": "delete", "id": str(i)})
+    with factory() as s:
+        assert s.get(UserList, mine) is None and s.get(UserList, other) is not None

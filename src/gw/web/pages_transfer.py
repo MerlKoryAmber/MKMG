@@ -1,7 +1,8 @@
 """Configuration → Import from another gateway (ADR-0034): upload a backup, choose what to take, import.
 
-The file is read from the upload and never kept; what was read of it (no passwords, no keys) stays in the
-memory of the console, for two hours after it was last used. Our own backup is made before anything is written.
+The file is read from the upload and never kept; what was read of it (no passwords, no keys) stays in
+the memory of the console, for two hours after it was last used. Our own backup is made before anything is
+written.
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ MAX_JOBS = 3
 BACKUP_AGE = timedelta(minutes=30)  # an older one is made again
 LISTS = {"welcome": N_("User Welcomelist"), "block": N_("User Blocklist")}
 _LOCK = threading.Lock()  # one import at a time
+_READ = threading.Lock()  # and one file: a large one takes much of the memory of the console
 
 
 def _jobs(w) -> dict[str, plan.Job]:
@@ -160,6 +162,11 @@ def state(request: Request, job: str = ""):
     return JSONResponse({"state": _backup_state(web(request), found)[0]})
 
 
+def _translate(fh) -> plan.Source:
+    with _READ:
+        return plan.translate(source_backup.read(fh))
+
+
 @router.post(PATH)
 async def upload(request: Request):
     p = need(request, "edit_config")
@@ -171,7 +178,7 @@ async def upload(request: Request):
     if not hasattr(up, "file") or not up.filename:
         return _page(request, p, error=tr("Choose the backup file.", p.language), status=400)
     try:
-        source = await run_in_threadpool(lambda: plan.translate(source_backup.read(up.file)))
+        source = await run_in_threadpool(_translate, up.file)
     except source_backup.BackupError as exc:
         return _page(request, p, error=tr(exc.ui, p.language), status=400)
     finally:
@@ -207,8 +214,13 @@ async def choose(request: Request):
         job.ticked.add("rules")
     if switched or data.get("switch"):
         return back(f"{PATH}?job={token}")
-    if not _effective(web(request), job):
+    w = web(request)
+    chosen = _effective(w, job)
+    if not chosen:
         return _page(request, p, token, error=tr("Nothing is chosen.", p.language), status=400)
+    problem = await run_in_threadpool(_write, w, job, chosen, actor(p), p.language, False)
+    if problem:
+        return _page(request, p, token, error=problem, status=400)
     job.backup = rootreq.submit(web(request).data_dir, "backup", {}, actor(p))
     return back(f"{PATH}?job={token}")
 
@@ -218,6 +230,25 @@ def _effective(w, job: plan.Job) -> set[str]:
     with w.factory() as session:
         return {r.id for s in plan.preview(session, job.source, job.mode) if s.id in job.ticked
                 for r in s.changes if r.id in (job.chosen or set())}
+
+
+def _write(w, job: plan.Job, chosen: set[str], who: str, lang: str, write: bool) -> str:
+    """Import, or only try it (``write=False``). Returns the text of the error."""
+    with _LOCK:
+        if job.report is not None:
+            return ""
+        try:
+            with w.factory() as session:
+                report = plan.apply(session, job.source, chosen, job.mode, who, write)
+        except SettingError as exc:
+            return labels.setting_error(exc, lang)
+        except (RuleError, plan.PlanError) as exc:
+            return labels.error(exc, lang)
+        if write:
+            job.report = report
+            if report.settings:
+                rootreq.submit(w.data_dir, "apply", {}, who)
+    return ""
 
 
 @router.post(PATH + "/run")
@@ -237,22 +268,8 @@ async def run(request: Request):
     if _backup_state(w, job)[0] != "ready":
         return back(f"{PATH}?job={token}")
 
-    def work() -> None:
-        with _LOCK:
-            if job.report is not None:
-                return
-            chosen = _effective(w, job)
-            with w.factory() as session:
-                job.report = plan.apply(session, job.source, chosen, job.mode, actor(p))
-
-    try:
-        await run_in_threadpool(work)
-    except SettingError as exc:
+    problem = await run_in_threadpool(lambda: _write(w, job, _effective(w, job), actor(p), p.language, True))
+    if problem:
         job.backup = ""
-        return _page(request, p, token, error=labels.setting_error(exc, p.language), status=400)
-    except (RuleError, plan.PlanError) as exc:
-        job.backup = ""
-        return _page(request, p, token, error=labels.error(exc, p.language), status=400)
-    if job.report.settings:
-        rootreq.submit(w.data_dir, "apply", {}, actor(p))
+        return _page(request, p, token, error=problem, status=400)
     return back(f"{PATH}?job={token}")

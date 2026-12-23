@@ -21,6 +21,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, select
+from sqlalchemy import text as sql
 from sqlalchemy.orm import Session
 
 from gw.db.models import AdAddress, Audit, utcnow
@@ -238,11 +239,19 @@ def import_rules(session: Session, text: str, actor: str, apply: bool = False,
     return rep
 
 
+def lock(session: Session) -> None:
+    """Until the end of the transaction nobody else writes rules and objects (mail goes on reading them)."""
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(sql("LOCK TABLE rules, object_groups, object_items IN SHARE ROW EXCLUSIVE MODE"))
+
+
 def add_missing(session: Session, text: str, actor: str, apply: bool = False) -> ImportReport:
     """Add the groups and rules of ``text`` that the database does not have (by name). Existing ones are not
     changed; added rules are switched off, so an update never changes mail handling on its own (ADR-0014)."""
     import yaml
 
+    if apply:
+        lock(session)
     have = parse_yaml(export_rules(session))
     new = parse_yaml(text)
     g_names = {g["name"] for g in have.get("groups") or []}
