@@ -1103,16 +1103,17 @@ $MKMG settings set learn.ham_enabled "$ORIG_HAM" --actor claude-verify >/dev/nul
 $MKMG settings set learn.networks "$ORIG_LEARN_NETS" --actor claude-verify >/dev/null
 $MKMG postfix apply >/dev/null; sleep 2
 [[ "$ORIG_HAM" == on ]] || { ! ss -ltnH "sport = :$HAM_PORT" | grep -q . && ok "port $HAM_PORT closed again" || bad "port $HAM_PORT still listening"; }
+LK="gw-cv-${NONCE#claude-verify-}"  # gw_id is at most 32 characters
 # the list of senders: three records, only the confirmed one of a listed sender counts
-runuser -u mkmg -- psql -qtA -d mkmg -v ON_ERROR_STOP=1 -v n="$NONCE" <<'SQL' >/dev/null || bad "synthetic records for the list"
+runuser -u mkmg -- psql -qtA -d mkmg -v ON_ERROR_STOP=1 -v n="$NONCE" -v k="$LK" <<'SQL' >/dev/null || bad "synthetic records for the list"
 insert into messages (gw_id, received_at, port, direction, env_from, size)
-  select :'n' || x, now(), 25, 'in', :'n' || x || '@' || d, 2000
+  select :'k' || x, now(), 25, 'in', :'n' || x || '@' || d, 2000
   from (values ('-l1', 'list.example.org'), ('-l2', 'list.example.org'), ('-l3', 'other.example.org')) v(x, d);
 insert into verdicts (gw_id, source, result, at)
-  select :'n' || x, 'spf', r, now() from (values ('-l1', 'pass'), ('-l2', 'fail'), ('-l3', 'pass')) v(x, r);
+  select :'k' || x, 'spf', r, now() from (values ('-l1', 'pass'), ('-l2', 'fail'), ('-l3', 'pass')) v(x, r);
 SQL
 list_labels() { echo "select coalesce(string_agg(right(gw_id, 2), ' ' order by gw_id), '') from labels where source = 'senders' and gw_id like :'n';" \
-  | runuser -u mkmg -- psql -qtA -d mkmg -v n="$NONCE%"; }
+  | runuser -u mkmg -- psql -qtA -d mkmg -v n="$LK%"; }
 $MKMG settings set learn.senders "list.example.org" --actor claude-verify >/dev/null
 runuser -u mkmg -- $MKMG labels collect >/dev/null; got=$(list_labels)
 [[ "$got" == l1 ]] && ok "list of senders: only the confirmed message of a listed sender became a label" || bad "list labels: '$got'"
