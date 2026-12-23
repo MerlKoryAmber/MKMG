@@ -46,7 +46,10 @@ def cmd_backup_run(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int
             return 0
         if args.dir:
             b.root = Path(args.dir)
-        path, removed = b.make(args.keep_days or int(b.service.setting("backup.keep_days")))
+        keep = args.keep_days
+        if keep is None and args.scheduled:  # one made by hand deletes nothing
+            keep = int(b.service.setting("backup.keep_days"))
+        path, removed = b.make(keep)
         if not args.dir:
             b.index()
     except Exception as exc:  # noqa: BLE001 — reported, the timer unit turns failed
@@ -94,8 +97,14 @@ def cmd_backup_restore(cfg: config.BootstrapConfig, args: argparse.Namespace) ->
             print("nothing changed; add --apply to restore", file=sys.stderr)
             return 0
         print(b.restore(args.name, sorted(set(args.part), reverse=True), "cli:root"))
-    except (BackupError, ApplyFailed, OSError, RuntimeError) as exc:
-        print(f"restore FAILED: {exc}", file=sys.stderr)
+    except ApplyFailed as exc:
+        print(f"restored, but the services did not take it: {exc}", file=sys.stderr)
+        return 4
+    except (BackupError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        text = str(exc)
+        if text.startswith("{"):
+            text = json.loads(text)["text"]
+        print(f"restore FAILED: {text}", file=sys.stderr)
         return 1
     return 0
 
@@ -114,7 +123,13 @@ def cmd_backup_db(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
             done = backup_db.restore(s, json.load(sys.stdin), args.part, args.actor, args.name,
                                      write=args.what == "restore")
         except ValueError as exc:  # a rule, a setting or the backup itself; nothing was written
-            print(str(exc), file=sys.stderr)
+            text = str(exc)
+            if getattr(exc, "ui", None):  # a text with parameters: the console fills it in in its language
+                params = {k: v if isinstance(v, (int, float, list, tuple)) else str(v)[:200]
+                          for k, v in getattr(exc, "params", {}).items()}
+                text = json.dumps({"ui": exc.ui, "params": params, "setting": getattr(exc, "setting", ""),
+                                   "text": text[:500]})
+            print(text, file=sys.stderr)
             return 3
     json.dump(done, sys.stdout, ensure_ascii=False)
     return 0
@@ -162,7 +177,7 @@ def add_parsers(sub) -> None:
     bs = bk.add_subparsers(dest="b_cmd", required=True)
     r = bs.add_parser("run", help="write and check a new backup, then delete the expired ones (root)")
     r.add_argument("--dir", help="default: setting backup.dir")
-    r.add_argument("--keep-days", type=int, help="default: setting backup.keep_days")
+    r.add_argument("--keep-days", type=int, help="also delete older ones (--scheduled: as in the settings)")
     r.add_argument("--scheduled", action="store_true", help="(hourly timer) only when it is due")
     r.set_defaults(func=cmd_backup_run)
     ix = bs.add_parser("index", help="(root) refresh the list the console shows")

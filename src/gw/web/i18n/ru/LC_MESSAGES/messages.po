@@ -5308,7 +5308,7 @@ msgid "Where backups are written. Readable by root only, they hold keys. Better 
 msgstr "Куда пишутся копии. Читает только root: в них ключи. Лучше другой диск или подключённая сетевая папка."
 
 msgid "Older backups, also those made by hand, are deleted after the next scheduled one."
-msgstr "Копии старше срока, и сделанные вручную тоже, удаляются после очередной копии."
+msgstr "Копии старше срока, и сделанные вручную тоже, удаляются после ежедневной копии по расписанию."
 
 msgid "Daily backup"
 msgstr "Ежедневная копия"
@@ -5529,3 +5529,9 @@ msgstr "Службы не приняли новую конфигурацию. И
 
 msgid "The state before it is in the list too:"
 msgstr "Прежнее состояние тоже в списке:"
+
+msgid "The backup folder is open to other users and has files of others: choose a folder of its own."
+msgstr "Папка копий открыта другим пользователям и в ней чужие файлы: выберите отдельную папку."
+
+msgid "The task is still running. Look at the list in a minute before you repeat it."
+msgstr "Задача ещё выполняется. Прежде чем повторять, посмотрите список через минуту."

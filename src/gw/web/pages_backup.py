@@ -37,6 +37,7 @@ FILES = {"ad.secret": N_("Password of the AD account"), "smtp.crt": N_("Certific
          "smtp.key": N_("Certificate of the mail service"), "console.crt": N_("Certificate of the console"),
          "console.key": N_("Certificate of the console")}
 BUSY = N_("The server is busy with another task: try again in a minute.")
+RUNNING = N_("The task is still running. Look at the list in a minute before you repeat it.")
 FAILED = N_("The task failed: %(error)s")
 SAFETY = re.compile(r"the state before it: (mkmg-[0-9-]+\.tgz)")
 WAIT = 25  # seconds for a short request
@@ -50,25 +51,42 @@ def _index(w) -> list[dict[str, Any]]:
 
 
 def _ask(w, kind: str, args: dict[str, Any], who: str) -> tuple[int | None, str]:
-    """A root request and its answer; (None, "") when nobody took it in time."""
+    """A root request and its answer; (None, ...) when it is not done in time: not started, or running."""
     rid = rootreq.submit(w.data_dir, kind, args, who)
     end = time.monotonic() + w.extra.get("root_wait", WAIT)
     while (res := rootreq.result(w.data_dir, rid)) is None:
         if time.monotonic() > end:
             rootreq.withdraw(w.data_dir, rid)
-            return None, ""
+            return None, RUNNING if rootreq.running(w.data_dir) == rid else BUSY
         time.sleep(0.1)
     if kind == "backup-show":  # an answer for this page, not for the list of tasks
         (rootreq.dirs(w.data_dir)[1] / f"{rid}.json").unlink(missing_ok=True)
     return res.get("rc"), str(res.get("output", ""))
 
 
+def refusal(text: str, lang: str) -> str:
+    """A refusal of the root side: a msgid, or one with parameters and the setting it is about."""
+    try:
+        got = json.loads(text) if text.startswith("{") else None
+    except ValueError:
+        got = None
+    if not isinstance(got, dict):
+        return labels.error(ValueError(text), lang)
+    exc = ValueError(str(got.get("text", "")))
+    exc.ui, exc.params = got.get("ui"), got.get("params") or {}
+    if not got.get("setting"):
+        return labels.error(exc, lang)
+    return f"{labels.setting(got['setting'], lang)}: {labels.setting_error(exc, lang)}"
+
+
 def _problem(rc: int | None, text: str, lang: str) -> str:
     if rc == 0:
         return ""
     if rc is None:
-        return tr(BUSY, lang)
-    return labels.error(ValueError(text), lang) if rc == 3 else tr(FAILED, lang) % {"error": text[-600:]}
+        return tr(text, lang)
+    if backup.FOREIGN in text:  # of the command, with its own words around
+        return tr(backup.FOREIGN, lang)
+    return refusal(text, lang) if rc == 3 else tr(FAILED, lang) % {"error": text[-600:]}
 
 
 def _note(w, who: str, action: str, name: str) -> None:
@@ -239,11 +257,19 @@ def _records(session, rows: list[list[Any]], lang: str) -> list[str]:
     return out
 
 
-def _part(session, part: str, got: dict[str, Any], files: list[str], lang: str) -> dict[str, Any]:
+def _shown(key: str, value: Any, lang: str) -> str:
     from gw.web.pages_transfer import _value
 
+    if value is None:
+        return tr("long text", lang)
+    if key.endswith(".comments"):
+        return "; ".join(f"{k}: {v}" for k, v in setting_forms.comments_of(value).items()) or "—"
+    return _value(key, value, lang)
+
+
+def _part(session, part: str, got: dict[str, Any], files: list[str], lang: str) -> dict[str, Any]:
     if got.get("error"):
-        return {"error": labels.error(ValueError(got["error"]), lang), "changes": 0}
+        return {"error": refusal(got["error"], lang), "changes": 0}
     n = lambda k: int(got.get(k, 0))  # noqa: E731
     if part == "rules":
         counts = [(tr("Rules", lang), n("rules_added"), n("rules_changed"), n("rules_removed")),
@@ -253,9 +279,7 @@ def _part(session, part: str, got: dict[str, Any], files: list[str], lang: str) 
     else:
         counts = [(tr("Console accounts", lang), n("users_added"), n("users_changed"), n("users_removed"))]
         rows = got.get("settings", [])
-        long = tr("long text", lang)
-        settings = [(labels.setting(k, lang), *(long if v is None else _value(k, v, lang) for v in pair))
-                    for k, *pair in rows]
+        settings = [(labels.setting(k, lang), *(_shown(k, v, lang) for v in pair)) for k, *pair in rows]
         warn = _records(session, rows, lang)
     changes = sum(sum(c[1:]) for c in counts) + len(settings) + len(files)
     return {"error": "", "changes": changes, "counts": counts, "settings": settings, "files": files,

@@ -91,7 +91,7 @@ def join_hop(host: Any, port: Any, mx: Any = False) -> str:
     return head + (f":{port}" if port else "")
 
 
-def _comments(raw: str) -> dict[str, str]:
+def comments_of(raw: str) -> dict[str, str]:
     try:
         data = json.loads(raw) if raw else {}
     except ValueError:
@@ -101,7 +101,7 @@ def _comments(raw: str) -> dict[str, str]:
 
 def rows(key: str, value: str, comments: str = "") -> list[list[str]]:
     """Grid rows: the cells in column order ("1" / "" for a checkbox)."""
-    notes = _comments(comments)
+    notes = comments_of(comments)
     out = []
     for entry in items(value):
         if key in PAIRED:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import io
 import json
 import os
@@ -115,7 +116,7 @@ def test_the_folder(tmp_path):
     rows = backup.listing(tmp_path / "bk")
     assert {r["name"]: r["problem"] for r in rows} == {a.name: "", fresh.name: backup.NOT_OURS}
     assert (tmp_path / "bk" / "notes").exists()
-    for name in ("../x", "mkmg-20260101-000000", "mkmg-20260101-000009.tgz"):
+    for name in ("../x", "mkmg-20260101-000000", "mkmg-20260101-000009.tgz", a.name + "\n"):
         with pytest.raises(BackupError, match="no such backup"):
             backup.load(tmp_path / "bk", name)
 
@@ -256,16 +257,16 @@ class FakeService:
                 raise BackupError(str(exc)) from exc
 
 
-def pem_pair() -> tuple[bytes, bytes]:
+def pem_pair(ed: bool = False) -> tuple[bytes, bytes]:
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ed25519.Ed25519PrivateKey.generate() if ed else ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "gw.example.local")])
     crt = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
            .serial_number(1).not_valid_before(NOW).not_valid_after(NOW + timedelta(days=30))
-           .sign(key, hashes.SHA256()))
+           .sign(key, None if ed else hashes.SHA256()))
     return (crt.public_bytes(serialization.Encoding.PEM),
             key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                               serialization.NoEncryption()))
@@ -386,6 +387,87 @@ def test_out_of_the_server_and_in_again(host):
     assert list((host.data_dir / backup_root.IO_DIR).iterdir()) == []
 
 
+def test_a_folder_of_others_is_not_closed(tmp_path):
+    (tmp_path / "log").mkdir()
+    tmp_path.chmod(0o755)
+    before = tmp_path.stat().st_mode
+    with pytest.raises(BackupError) as exc:
+        backup.store(tmp_path, b"x", NOW)
+    assert str(exc.value) == backup.FOREIGN and tmp_path.stat().st_mode == before
+    assert [p.name for p in tmp_path.iterdir()] == ["log"]
+
+
+def test_a_certificate_with_an_ed25519_key(host):
+    for suffix, blob in zip(("crt", "key"), pem_pair(ed=True), strict=True):
+        (host.etc / "tls" / f"smtp.{suffix}").write_bytes(blob)
+    path, _ = host.make()
+    assert host.restore(path.name, ["config"], "web:claude-admin").startswith("restored")
+
+
+def test_a_service_that_hangs_is_restored_but_not_applied(host):
+    path, _ = host.make()
+
+    def hang(argv, **_kw):
+        raise subprocess.TimeoutExpired(argv, 600)
+
+    host.run = hang
+    rc, text = backup_root.handlers(lambda: host)["backup-restore"](
+        {"name": path.name, "parts": ["config"], "actor": "web:claude-admin"})
+    assert rc == 4 and "the state before it: mkmg-" in text and "TimeoutExpired" in text
+
+
+def test_a_request_that_breaks_does_not_stop_the_queue(tmp_path):
+    def broken(_args):
+        raise AttributeError("claude-broken")
+
+    ids = [rootreq.submit(str(tmp_path), k, {}, "web:claude-admin") for k in ("backup-index", "queue-flush")]
+    n = rootreq.run_all(str(tmp_path), "mkmg", run=lambda a, **_k: subprocess.CompletedProcess(a, 0, "ok", ""),
+                        special={"backup-index": broken})
+    got = [rootreq.result(str(tmp_path), i) for i in ids]
+    assert n == 2 and [r["rc"] for r in got] == [2, 0] and "claude-broken" in got[0]["output"]
+    todo = rootreq.dirs(str(tmp_path))[0]
+    assert list(todo.iterdir()) == [] and rootreq.running(str(tmp_path)) == ""
+    (todo / f"{ids[0]}.json").mkdir()  # cannot be deleted as a file
+    assert [rootreq.run_all(str(tmp_path), "mkmg") for _ in range(2)] == [1, 0]
+
+
+def test_old_files_of_the_exchange_go(host):
+    folder = host.data_dir / backup_root.IO_DIR
+    for name, age in (("old.out", 4000), ("new.out", 10)):
+        (folder / name).write_bytes(b"x")
+        os.utime(folder / name, (time.time() - age,) * 2)
+    host._io().close()
+    assert [p.name for p in folder.iterdir()] == ["new.out"]
+
+
+def test_a_short_write_goes_on(tmp_path, monkeypatch):
+    real = os.write
+    monkeypatch.setattr(rootreq.os, "write", lambda fd, data: real(fd, bytes(data[:3])))
+    with rootreq.SafeDir(tmp_path) as d:
+        d.write("x", b"0123456789", 0o600)
+    assert (tmp_path / "x").read_bytes() == b"0123456789"
+
+
+def test_a_refused_setting_is_told_in_the_language_of_the_console(filled, monkeypatch, capsys):
+    from gw import cli_ops
+    from gw.web import pages_backup
+
+    db = state(filled)
+    db["settings"]["quarantine.retention_days"] = 9999
+    monkeypatch.setattr("gw.db.make_engine", lambda _u: None)
+    monkeypatch.setattr("gw.db.make_session_factory", lambda _e: lambda: filled)
+    monkeypatch.setattr(cli_ops.sys, "stdin", io.StringIO(json.dumps(db)))
+    args = argparse.Namespace(what="restore", part=["config"], actor="cli:root", name="x")
+    assert cli_ops.cmd_backup_db(argparse.Namespace(database_url=""), args) == 3
+    text = pages_backup._problem(3, capsys.readouterr().err.strip(), "ru")
+    assert "Срок хранения в карантине" in text and "365" in text and "quarantine." not in text
+    db["settings"] |= {"quarantine.retention_days": 7, "spam.threshold_low": 9.0, "spam.threshold_mid": 5.0}
+    monkeypatch.setattr(cli_ops.sys, "stdin", io.StringIO(json.dumps(db)))
+    assert cli_ops.cmd_backup_db(argparse.Namespace(database_url=""), args) == 3
+    text = pages_backup.refusal(capsys.readouterr().err.strip(), "ru")
+    assert "≤" in text and "spam." not in text and "{" not in text
+
+
 def test_once_a_day_from_the_hour_on(host, filled):
     svc = SettingsService(filled)
     svc.set("rules.timezone", "Europe/Moscow", "test")
@@ -398,8 +480,10 @@ def test_once_a_day_from_the_hour_on(host, filled):
     assert [due(20, 6), due(20, 7), due(21, 4), due(21, 5), due(21, 6)] == [True, False, False, True, False]
     assert due(24, 2) is True  # the server was off: at once, for the day before
     assert due(24, 5) is True
+    (host.data_dir / backup_root.DAY).write_text("2030-01-01")  # the clock was wrong once
+    assert [due(25, 6), due(25, 7)] == [True, False]
     svc.set("backup.schedule", "off", "test")
-    assert due(25, 6) is False
+    assert due(26, 6) is False
 
 
 @pytest.mark.parametrize(("kind", "args"), [
@@ -502,6 +586,37 @@ def test_a_busy_server_and_a_backup_that_is_gone(client, host):
     client.paused = False
     for name in ("mkmg-20261220-030700.tgz", "../x"):
         assert "Такой копии больше нет" in client.get(f"{PATH}/open", params={"name": name}).text
+
+
+def test_a_task_that_takes_longer_than_the_page_waits(client, host, monkeypatch):
+    real = host._make
+
+    def slow(*a):
+        time.sleep(1)
+        return real(*a)
+
+    monkeypatch.setattr(host, "_make", slow)
+    client.app.state.web.extra["root_wait"] = 0.5
+    assert "Задача ещё выполняется" in post(client, "/create").text
+
+
+def test_a_refusal_in_the_list_of_tasks(client, host):
+    done = rootreq.dirs(str(host.data_dir))[1]
+    done.mkdir(exist_ok=True)
+    rid = "20261220030700-0123abcd"
+    text = json.dumps({"ui": "Invalid value", "params": {}, "setting": "quarantine.retention_days", "text": "x"})
+    (done / f"{rid}.json").write_text(json.dumps({"id": rid, "kind": "backup-restore", "actor": "web:claude-admin",
+                                                  "rc": 3, "output": text, "state": "done"}))
+    page = client.get("/admin?tab=tasks").text
+    assert "Срок хранения в карантине" in page and "retention_days" not in page
+
+
+def test_comments_are_shown_as_text():
+    from gw.web import pages_backup
+
+    key = next(k for k in REGISTRY if k.endswith(".comments"))
+    assert pages_backup._shown(key, '{"example.local": "claude"}', "en") == "example.local: claude"
+    assert pages_backup._shown(key, "", "en") == "—"
 
 
 def test_a_shorter_term_is_told(client, host, filled):

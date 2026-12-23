@@ -110,7 +110,12 @@ def admin_page(request: Request, tab: str = "status", unit: str = "postfix", lin
         ctx["log"] = system.journal(w.run, unit, lines)
         ctx["units"], ctx["unit"], ctx["lines"] = system.LOG_UNITS, unit, lines
     elif tab == "tasks":
+        from gw.web.pages_backup import refusal
+
         ctx["tasks"] = [{**t, "at": _task_time(str(t.get("id", "")))} for t in rootreq.recent(w.data_dir)]
+        for t in ctx["tasks"]:
+            if t.get("rc") == 3 and str(t.get("kind", "")).startswith("backup-"):
+                t["output"] = refusal(str(t.get("output", "")), p.language)
     else:
         tab = "status"
         import platform

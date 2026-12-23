@@ -7,12 +7,14 @@ Root has no database login: the database part is done by ``mkmg backup db`` as t
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import json
 import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -26,6 +28,20 @@ IO_DIR = "backup-io"
 DAY = "backup-day"  # the day of the last scheduled backup
 IO_KEEP = 3600  # seconds a file of the exchange may lie there
 MAX_SECRET = 256 * 1024
+LOCK = "/run/mkmg-backup.lock"
+
+
+@contextlib.contextmanager
+def lock() -> Iterator[None]:
+    """One at a time: the timer, the queue of the console and the command line."""
+    try:
+        import fcntl
+    except ImportError:  # the developer's Windows
+        yield
+        return
+    with open(LOCK, "w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        yield
 
 
 class ApplyFailed(RuntimeError):
@@ -44,10 +60,11 @@ class Service:
                         capture_output=True, text=True, encoding="utf-8", cwd="/", check=False,
                         timeout=timeout)
         if done.returncode != 0:
-            text = (done.stderr or "").strip()[-600:]
+            text = (done.stderr or "").strip()
             if done.returncode == 3:  # refused, with a text for the console
-                raise BackupError(text)
-            raise RuntimeError(f"mkmg {args[0]} {args[1]}: {text}")
+                last = text.rpartition("\n")[2]
+                raise BackupError(last if last.startswith("{") else text[-600:])
+            raise RuntimeError(f"mkmg {args[0]} {args[1]}: {text[-600:]}")
         return done.stdout
 
     def setting(self, key: str) -> Any:
@@ -91,6 +108,10 @@ class Backups:
                 return d.read(file, MAX_SECRET)
         except FileNotFoundError:
             return None
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise RuntimeError(f"{folder / file} is a link: put the file itself there") from exc
+            raise
 
     def _put(self, name: str, data: bytes | None) -> None:
         folder, file, mode = self._target(name)
@@ -110,6 +131,10 @@ class Backups:
     # --- making --------------------------------------------------------------------------------------------
     def make(self, keep_days: int | None = None) -> tuple[Path, list[str]]:
         """A new backup, read back and checked; then, with a term, the old ones go."""
+        with lock():
+            return self._make(keep_days)
+
+    def _make(self, keep_days: int | None = None) -> tuple[Path, list[str]]:
         now = self.now()
         db = json.loads(self.service("backup", "db", "export"))
         data = backup.pack(db, self.files(), now)
@@ -140,7 +165,7 @@ class Backups:
                 last = date.fromisoformat(d.read(DAY, 64).decode("ascii").strip())
         except (OSError, ValueError):
             last = None
-        if last is not None and last >= day:
+        if last is not None and day <= last <= local.date():  # a later one: the clock was wrong then
             return False
         self._write_state(DAY, day.isoformat() + "\n")
         return True
@@ -165,10 +190,14 @@ class Backups:
     def restore(self, name: str, parts: list[str], actor: str) -> str:
         """All or nothing: our own backup first, then the keys, then the database in one transaction. When the
         database refuses, the keys come back."""
+        with lock():
+            return self._restore(name, parts, actor)
+
+    def _restore(self, name: str, parts: list[str], actor: str) -> str:
         b = backup.unpack(backup.load(self.root, name))
         files = b.files if "config" in parts else {}
         _check_pairs(files)
-        safety, _ = self.make()
+        safety, _ = self._make()
         self.index()
         old = {n: self._read(n) for n in files}
         changed = [n for n, data in files.items() if old[n] != data]
@@ -188,21 +217,23 @@ class Backups:
     def _apply(self, text: str, console: bool) -> None:
         for argv in ([self.service.mkmg, "postfix", "apply"], [self.service.mkmg, "checks", "apply"],
                      *([["/usr/bin/systemctl", "restart", "mkmg-console"]] if console else [])):
-            done = self.run(argv, capture_output=True, text=True, cwd="/", check=False, timeout=600)
+            try:
+                done = self.run(argv, capture_output=True, text=True, cwd="/", check=False, timeout=600)
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise ApplyFailed(f"{text}\nnot applied: {' '.join(argv[1:])}: {type(exc).__name__}") from exc
             if done.returncode != 0:
                 raise ApplyFailed(f"{text}\nnot applied: {' '.join(argv[1:])}: "
                                   f"{((done.stdout or '') + (done.stderr or '')).strip()[-1500:]}")
 
     # --- files in and out ----------------------------------------------------------------------------------
     def _io(self) -> rootreq.SafeDir:
-        path = self.data_dir / IO_DIR
-        for p in path.glob("*") if path.is_dir() and not path.is_symlink() else ():
-            try:
-                if time.time() - p.lstat().st_mtime > IO_KEEP:
-                    p.unlink()
-            except OSError:
-                pass
-        return rootreq.SafeDir(path)
+        """The folder belongs to the console: held by a descriptor before anything in it is looked at."""
+        d = rootreq.SafeDir(self.data_dir / IO_DIR)
+        for name in d.names():
+            with contextlib.suppress(OSError):
+                if time.time() - d.mtime(name) > IO_KEEP:
+                    d.unlink(name)
+        return d
 
     def give(self, name: str, token: str, password: str) -> str:
         data = backup.load(self.root, name)
@@ -219,32 +250,38 @@ class Backups:
                 d.unlink(f"{token}.in")
         data = backup.decrypt(blob, password)
         b = backup.unpack(data)
-        path = backup.store(self.root, data, datetime.fromisoformat(b.created_at).astimezone(UTC))
-        self.index()
+        with lock():
+            path = backup.store(self.root, data, datetime.fromisoformat(b.created_at).astimezone(UTC))
+            self.index()
         return path.name
 
     def delete(self, name: str) -> str:
-        if not backup.NAME.match(name) or not (self.root / name).is_file():
+        with lock():
+            found = bool(backup.NAME.match(name)) and (self.root / name).is_file()
+            if found:
+                (self.root / name).unlink()
             self.index()
+        if not found:
             raise BackupError(backup.MISSING)
-        (self.root / name).unlink()
-        self.index()
         return f"deleted: {name}"
 
 
 def _check_pairs(files: dict[str, bytes]) -> None:
     """A key that does not belong to its certificate would stop TLS: refuse before anything is written."""
     from cryptography import x509
-    from cryptography.hazmat.primitives.serialization import load_pem_private_key
+    from cryptography.exceptions import UnsupportedAlgorithm
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat, load_pem_private_key
+
+    form = (Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
 
     for who in ("smtp", "console"):
         crt, key = files.get(f"{who}.crt"), files.get(f"{who}.key")
         if crt is None and key is None:
             continue
         try:
-            same = (x509.load_pem_x509_certificate(crt).public_key().public_numbers()
-                    == load_pem_private_key(key, password=None).public_key().public_numbers())
-        except (ValueError, TypeError) as exc:
+            same = (x509.load_pem_x509_certificate(crt).public_key().public_bytes(*form)
+                    == load_pem_private_key(key, password=None).public_key().public_bytes(*form))
+        except (ValueError, TypeError, UnsupportedAlgorithm) as exc:
             raise BackupError(backup.DAMAGED) from exc
         if not same:
             raise BackupError(backup.DAMAGED)
@@ -266,7 +303,7 @@ def handlers(make: Callable[[], Backups]) -> dict[str, Any]:
                 return 3, str(exc)
             except ApplyFailed as exc:
                 return 4, str(exc)
-            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            except Exception as exc:  # noqa: BLE001 — the console waits for an answer
                 return 1, f"{type(exc).__name__}: {exc}"
         return call
 

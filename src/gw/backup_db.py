@@ -79,7 +79,9 @@ def _settings(session: Session, values: dict[str, Any], actor: str) -> dict[str,
     before = {k: svc.get(k) for k in ours}
     errors = svc.set_many(ours, actor, commit=False)
     if errors:
-        raise next(iter(errors.values()))
+        key, exc = next(iter(errors.items()))
+        exc.setting = key  # the console names it
+        raise exc
     session.flush()
 
     def shown(v: Any) -> Any:

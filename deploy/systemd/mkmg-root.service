@@ -1,7 +1,8 @@
 [Unit]
 Description=MK MG root tasks requested by the console (apply configuration, queue, restarts; ADR-0013)
 After=postgresql.service
-# a page of the console may ask several times in a row: never "start request repeated too quickly"
+# no limit: a page may ask several times in a row, and a unit that hit it would stop mkmg-root.path for good.
+# A request that breaks is answered and removed (rootreq.run_all), so it cannot start this again and again.
 StartLimitIntervalSec=0
 
 [Service]

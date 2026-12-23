@@ -70,6 +70,7 @@ NET_KINDS = ("net-apply", "net-keep", "net-revert", "net-audit", "timezone", "po
 MAX_SIZE = 256 * 1024
 MAX_SHOW = 256 * 1024  # what a restore would change, read by the console only
 SELECTOR = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+RUNNING = "request-running"  # in the data directory: the id of the request in work
 REQ_ID = re.compile(r"^[0-9]{14}-[0-9a-f]{8}$")
 
 
@@ -164,10 +165,18 @@ def submit(data_dir: str, kind: str, args: dict[str, Any], actor: str) -> str:
 
 
 def withdraw(data_dir: str, rid: str) -> None:
-    """Take back a request nobody has started yet."""
+    """Take back a request nobody has started yet (one that is running goes on: ``running``)."""
     if REQ_ID.match(rid):
         for net in (False, True):
             (dirs(data_dir, net)[0] / f"{rid}.json").unlink(missing_ok=True)
+
+
+def running(data_dir: str) -> str:
+    """Id of the request root is working on now, "" when there is none."""
+    try:
+        return (Path(data_dir) / RUNNING).read_text(encoding="ascii").strip()
+    except (OSError, ValueError):
+        return ""
 
 
 def result(data_dir: str, rid: str) -> dict[str, Any] | None:
@@ -253,15 +262,36 @@ class SafeDir:
         self.unlink(tmp)
         fd = self.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
         try:
-            os.write(fd, data)
+            view = memoryview(data)
+            while view:  # one call may write a part only
+                view = view[os.write(fd, view):]
             if owner is not None and hasattr(os, "fchown"):
                 os.fchown(fd, owner.st_uid, owner.st_gid)
+        except OSError:
+            self.unlink(tmp)
+            raise
         finally:
             os.close(fd)
         if self.fd is not None:
             os.replace(tmp, name, src_dir_fd=self.fd, dst_dir_fd=self.fd)
         else:
             os.replace(self.path / tmp, self.path / name)
+
+    def discard(self, name: str) -> None:
+        """Out of the queue in any case: what cannot be deleted (a directory) gets a name nobody looks for."""
+        try:
+            self.unlink(name)
+        except OSError:
+            bad = f"{name}.{secrets.token_hex(4)}.bad"
+            if self.fd is not None:
+                os.rename(name, bad, src_dir_fd=self.fd, dst_dir_fd=self.fd)
+            else:
+                os.rename(self.path / name, self.path / bad)
+
+    def mtime(self, name: str) -> float:
+        if self.fd is not None:
+            return os.stat(name, dir_fd=self.fd, follow_symlinks=False).st_mtime
+        return (self.path / name).lstat().st_mtime
 
     def unlink(self, name: str, sync: bool = False) -> None:
         try:
@@ -315,6 +345,14 @@ def commands(kind: str, args: dict[str, Any], mkmg: str) -> list[list[str]]:
     return []
 
 
+def _mark(data_dir: str, rid: str) -> None:
+    try:
+        with SafeDir(Path(data_dir)) as d:
+            d.write(RUNNING, rid.encode("ascii"), 0o600, owner=d.stat)
+    except (OSError, RequestError) as exc:  # only a hint for the console
+        print(f"{RUNNING}: {exc}", file=sys.stderr)
+
+
 def run_all(
     data_dir: str,
     mkmg: str,
@@ -349,6 +387,8 @@ def run_all(
                     raise RequestError("a request of the other queue")
                 if net:  # at most once: a reboot in the middle must not carry it out again after the return
                     todo.unlink(name, sync=True)
+                if not net:
+                    _mark(data_dir, rid)
                 if special and kind in special:
                     rc, text = special[kind]({**args, "actor": str(req.get("actor") or "")[:128]})
                 else:
@@ -364,12 +404,17 @@ def run_all(
                 limit = MAX_SHOW if kind == "backup-show" else 4000
                 outcome = {"id": rid, "kind": kind, "actor": req.get("actor", ""), "rc": rc,
                            "output": text[-limit:], "done_at": datetime.now(UTC).isoformat(), "state": "done"}
-            except (RequestError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            except Exception as exc:  # noqa: BLE001 — a request that breaks must not stay and stop the queue
                 outcome = {"id": rid, "kind": "?", "actor": "", "rc": 2, "output": str(exc)[:2000],
                            "done_at": datetime.now(UTC).isoformat(), "state": "rejected"}
             if REQ_ID.match(rid):  # the result file name comes from a checked id only
-                done.write(f"{rid}.json", json.dumps(outcome).encode("utf-8"), 0o640, owner=done.stat)
-            todo.unlink(name)
+                try:
+                    done.write(f"{rid}.json", json.dumps(outcome).encode("utf-8"), 0o640, owner=done.stat)
+                except OSError as exc:  # a full disk: carrying the request out again would not help
+                    print(f"{rid}: result not written: {exc}", file=sys.stderr)
+            todo.discard(name)
+            if not net:
+                _mark(data_dir, "")
             if audit is not None:
                 audit(outcome["actor"] or "root", f"root.{outcome['kind']}", rid, f"rc={outcome['rc']}")
             n += 1

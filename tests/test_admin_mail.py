@@ -256,6 +256,8 @@ def test_the_backup_that_did_not_run(s, host, tmp_path):
     assert problems(s, host) == ["The last backup failed (22.12.2026 06:05)"]
     admin_mail.note_backup(data, True, NOW - timedelta(hours=26, minutes=1))
     assert problems(s, host) == ["No successful backup for more than a day, the last one: 21.12.2026 05:04"]
+    admin_mail.note_backup(data, True, NOW + timedelta(days=400))  # the clock was wrong once
+    assert problems(s, host)[0].startswith("No successful backup for more than a day")
     (tmp_path / admin_mail.BACKUP_FILE).write_text("[]")
     assert problems(s, host)[0].endswith("the last one: —")
     s.set("backup.schedule", "off", "test")

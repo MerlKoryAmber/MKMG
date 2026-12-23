@@ -29,10 +29,10 @@ from gw import __version__
 from gw.i18n import N_
 
 FORMAT = 1
-NAME = re.compile(r"^mkmg-\d{8}-\d{6}\.tgz$")
-OLD_NAME = re.compile(r"^mkmg-\d{8}-\d{6}$")  # folders of the releases before ADR-0038: only pruned
+NAME = re.compile(r"^mkmg-\d{8}-\d{6}\.tgz\Z")
+OLD_NAME = re.compile(r"^mkmg-\d{8}-\d{6}\Z")  # folders of the releases before ADR-0038: only pruned
 MEMBER = re.compile(r"^(?:db\.json|files/(?:ad\.secret|(?:smtp|console)\.(?:crt|key)"
-                    r"|dkim/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.key))$")
+                    r"|dkim/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.key))\Z")
 MAX_FILE = 32 << 20  # of the packed file
 MAX_UNPACKED = 128 << 20
 MAX_MEMBERS = 500
@@ -47,6 +47,7 @@ NEWER = N_("The backup was made by a newer version of the gateway: update the ga
 WRONG_PASSWORD = N_("The password does not fit, or the file is damaged.")
 TOO_LARGE = N_("The file is too large for a backup of the gateway.")
 MISSING = N_("There is no such backup any more.")
+FOREIGN = N_("The backup folder is open to other users and has files of others: choose a folder of its own.")
 
 
 class BackupError(ValueError):
@@ -156,8 +157,13 @@ def decrypt(data: bytes, password: str) -> bytes:
 # --- the folder --------------------------------------------------------------------------------------------
 def store(root: Path, data: bytes, now: datetime) -> Path:
     """Write a checked backup into the folder (0700, the file 0600) under a name of its own."""
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.chmod(root, 0o700)
+    if not root.exists():
+        root.mkdir(mode=0o700, parents=True)
+    elif root.stat().st_mode & 0o077:  # /var or /etc typed by mistake must not be closed to the services
+        if any(not (NAME.match(p.name) or OLD_NAME.match(p.name) or p.name == "lost+found")
+               for p in root.iterdir()):
+            raise BackupError(FOREIGN)
+        os.chmod(root, 0o700)
     while True:
         path = root / f"mkmg-{now:%Y%m%d-%H%M%S}.tgz"
         try:
