@@ -13,6 +13,7 @@ import threading
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
@@ -38,9 +39,13 @@ LIMIT = 1000
 _large = threading.Lock()
 
 
-def _one_at_a_time(raw: bytes):
+def _one_at_a_time(item: QuarantineItem):
     """Taking a message apart needs up to ten times its size: large ones wait for each other."""
-    return _large if len(raw) > 2 * 1024 * 1024 else nullcontext()
+    try:
+        large = Path(item.path).stat().st_size > 2 * 1024 * 1024
+    except OSError:
+        large = False  # reading it says what is wrong
+    return _large if large else nullcontext()
 
 
 STATES = ("held", "released", "deleted", "expired")
@@ -155,9 +160,8 @@ def _opened(request: Request, session, s: SettingsService, p, box: Box,
     mv, problem, remote = None, "", False
     if item.state == "held":
         try:
-            raw = qstore.original(session, web(request).vault(), item.id)
-            with _one_at_a_time(raw):
-                msg = parse(raw)
+            with _one_at_a_time(item):
+                msg = parse(qstore.original(session, web(request).vault(), item.id))
                 mv = view(msg)
                 remote = (item.kind != "virus" and s.get("quarantine.view_images") == "on"
                           and show.wants_remote(msg))
@@ -223,14 +227,15 @@ def frame(request: Request, p, box: Box, item_id: int) -> HTMLResponse:
             if item is None:
                 raise ValueError(item_id)
             virus = item.kind == "virus"
-            raw = qstore.original(session, web(request).vault(), item_id)
-            if how == "source":
-                text, cut = show.source(raw, headers_only=virus)
-                inner = f'<pre class="source">{html.escape(text)}</pre>'
-            else:
-                with _one_at_a_time(raw):
+            with _one_at_a_time(item):
+                raw = qstore.original(session, web(request).vault(), item_id)
+                if how == "source":
+                    text, cut = show.source(raw, headers_only=virus)
+                    inner = f'<pre class="source">{html.escape(text)}</pre>'
+                else:
                     inner, cut = show.body(raw, remote=images, formatted=not virus)
-                more = " http: https:" if images and not virus else ""
+                    more = " http: https:" if images and not virus else ""
+                del raw
             note = tr("The text is cut off here.", p.language) if cut else ""
         except Exception:  # noqa: BLE001 — anything can come out of a broken message
             inner, note, status = "", tr("The message cannot be shown now.", p.language), 404
@@ -256,10 +261,8 @@ def _file(request: Request, p, box: Box, item_id: int, n: int) -> HTMLResponse:
         item = _one(session, box, item_id)
         try:
             if item is not None and _may_preview(session, s, box, item):
-                raw = qstore.original(session, web(request).vault(), item_id)
-                with _one_at_a_time(raw):
-                    found = attachment(parse(raw), n)
-                del raw
+                with _one_at_a_time(item):
+                    found = attachment(parse(qstore.original(session, web(request).vault(), item_id)), n)
         except Exception:  # noqa: BLE001 — anything can come out of a broken message
             found = None
         limit = s.get("quarantine.preview_max_mb")

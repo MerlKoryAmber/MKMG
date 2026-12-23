@@ -23,6 +23,7 @@ SOCKET = "/run/mkmg-preview.sock"
 SECONDS = 25  # the service itself stops a file after 20
 WAIT_SECONDS = 10
 MAX_ANSWER = 24 * 1024 * 1024
+MAX_HEAD = 4 * 1024 * 1024  # the part with the text: JSON takes far more memory than its length
 MAX_CELLS, MAX_BLOCKS, MAX_CHARS = 40_000, 6_000, 1_000_000  # of an answer: more than the service gives
 _turn = threading.BoundedSemaphore(2)  # files opened at once: the gateway has mail to do
 _queue = threading.BoundedSemaphore(8)  # with those who wait: the threads of the console are for everybody
@@ -111,6 +112,8 @@ def page(name: str, data: bytes, lang: str, max_mb: int, ask: Callable[[bytes], 
         head, _, body = (ask or ask_service)(job + b"\n" + data).partition(b"\n")
         if not head:  # killed: too much memory or time
             return _note(tr(WHY["broken"], lang))
+        if len(head) > MAX_HEAD:
+            raise ValueError("answer too large")
         return _page(json.loads(head), body, kind, lang).encode("utf-8", "replace").decode()
     except Exception:  # noqa: BLE001 — the answer may be anything
         return _note(tr(WHY["service"], lang))

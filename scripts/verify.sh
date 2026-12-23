@@ -637,7 +637,8 @@ grep -q "/portal/q/$mid?file=2" <<<"$(curl -sk -b "$CJL" "$QM/$mid")" && ! grep 
 $MKMG settings set quarantine.preview_users "$ORIG_PREVIEW" --actor claude-verify >/dev/null
 # a program under the very same limits: what a broken-in reader of files could reach
 props=(); while read -r l; do props+=(-p "$l"); done < <(sed -n '/^\[Service\]/,$p' /etc/systemd/system/mkmg-preview@.service \
-  | grep -E '^[A-Z][A-Za-z]+=' | grep -vE '^(Type|ExecStart|Standard|Syslog|RuntimeMax|TimeoutStop)')
+  | grep -E '^[A-Z][A-Za-z]+=' | grep -vE '^(Type|ExecStart|Standard|Syslog|RuntimeMax|TimeoutStop)' \
+  | sed 's/^RestrictAddressFamilies=none$/RestrictAddressFamilies=/')  # for systemd-run "none" is the empty value
 out=$(systemd-run --quiet --pipe --wait "${props[@]}" /opt/mkmg/current/venv/bin/python -I - 2>&1 <<'PY'
 import os, socket
 def can(what, f):
@@ -653,7 +654,7 @@ can("log", lambda: open("/var/log/messages"))
 can("network", lambda: socket.create_connection(("127.0.0.1", 25), 3))
 can("sockets", lambda: socket.socket(socket.AF_UNIX))
 can("disk", lambda: open("/tmp/x", "wb", 0).write(b"x"))
-can("processes", lambda: os.stat("/proc/%d" % (os.getpid() + 1)) if os.getpid() < 9 else open("/proc/1/environ").read())
+if os.getpid() != 1: print("REACHED other processes: pid", os.getpid())
 print("probe done, uid", "root" if os.getuid() == 0 else "own")
 PY
 )

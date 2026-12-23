@@ -7,7 +7,7 @@ only.
 In: a line of JSON ``{"kind", "size", "ru"}``, then the file. Out: a line of JSON, then a picture if any:
 ``{"kind": "image", "size", "pages"}``, ``{"kind": "text", "text", "cut"}``,
 ``{"kind": "table", "rows", "cut"}``,
-``{"kind": "blocks", "blocks", "cut"}`` or ``{"kind": "none", "why": "broken" | "password"}``.
+``{"kind": "blocks", "blocks", "cut"}`` or ``{"kind": "none", "why": "broken" | "big" | "password"}``.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ MAX_TEXT = 200_000  # characters given back
 MAX_ROWS, MAX_COLS, MAX_SHEETS = 300, 50, 10
 MAX_CELLS, MAX_BLOCKS = 20_000, 5_000  # of the whole document, empty ones too
 MAX_STRINGS = 20_000_000  # characters of the string table of a workbook
-MAX_PIXELS = 60_000_000
+MAX_PIXELS = 60_000_000  # half of it for kinds that take more memory
 SIDE = 1600  # the longer side of a picture given back
 FORMATS = ("PNG", "JPEG", "GIF", "BMP", "WEBP")
 TOOLS = "/usr/bin/"
@@ -47,12 +47,13 @@ def image(data: bytes) -> tuple[dict, bytes]:
     from PIL import Image, ImageOps
 
     with Image.open(io.BytesIO(data), formats=FORMATS) as im:  # reads the header only
-        if im.width * im.height > MAX_PIXELS:
-            raise Unseen("broken")
+        light = im.mode in ("RGB", "L", "1")
+        if im.width * im.height > (MAX_PIXELS if light else MAX_PIXELS // 2):
+            raise Unseen("big")
         im.draft("RGB", (SIDE, SIDE))
         if im.mode.startswith(("I", "F")):  # 16 bits of grey
             im = im.convert("I").point(lambda v: v * (1 / 256)).convert("L")
-        elif im.mode not in ("RGB", "L"):  # black and white, or a palette: cannot be made smaller smoothly
+        elif im.mode not in ("RGB", "L", "RGBA"):  # black and white, or a palette: cannot be made smaller smoothly
             im = im.convert("L" if im.mode == "1" else "RGBA")
         im.thumbnail((SIDE, SIDE))
         im = ImageOps.exif_transpose(im).convert("RGBA")
@@ -272,9 +273,9 @@ def _strings(z: zipfile.ZipFile, part: str) -> list[str]:
 
 
 def _format(code: str) -> str:
-    """What a number is by the format of its cell: "date", "hours", "percent" or just a number."""
-    if re.search(r"\[(h+|m+|s+|ч+|м+|с+)\]", code, re.I):
-        return "hours"
+    """What a number is by the format of its cell: "date", "percent", time passed, or just a number."""
+    if passed := re.search(r"\[([hms])\1*\]", code, re.I):
+        return {"h": "hours", "m": "minutes", "s": "seconds"}[passed[1].lower()]
     code = re.sub(r'"[^"]*"|\[[^\]]*\]|[\\_*].', "", code)
     if "general" in code.lower():
         return ""
@@ -315,9 +316,12 @@ def _value(c: ET.Element, strings: list[str], styles: list[str], base: datetime,
         how = styles[int(style)] if style.isdecimal() and int(style) < len(styles) else ""
         if how == "percent":
             return f"{number * 100:.12g}%"
-        if how == "hours" and 0 <= number < 1_000_000:
-            minutes = round(number * 1440)
-            return f"{minutes // 60}:{minutes % 60:02}"
+        if how in ("hours", "minutes", "seconds") and 0 <= number < 1_000_000:
+            passed = round(number * 86400)
+            rest = f":{passed % 60:02}"
+            if how == "hours":
+                return f"{passed // 3600}:{passed // 60 % 60:02}" + (rest if passed % 60 else "")
+            return f"{passed // 60}{rest}" if how == "minutes" else str(passed)
         if how == "date" and 0 <= number < 2_958_466:
             at = base + timedelta(seconds=round(number * 86400))
             day, clock = at.strftime("%d.%m.%Y" if ru else "%Y-%m-%d"), at.strftime("%H:%M")

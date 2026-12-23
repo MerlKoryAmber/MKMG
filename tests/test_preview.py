@@ -91,11 +91,10 @@ def test_a_picture_is_drawn_anew():
     grey = io.BytesIO()
     Image.new("I;16", (20, 20), 40000).save(grey, "PNG")
     assert Image.open(io.BytesIO(made("image", grey.getvalue())[1])).getpixel((5, 5))[0] == 156
-    lines = Image.new("1", (3200, 20))
-    lines.paste(1, (0, 0, 3200, 10))
     small = io.BytesIO()
-    lines.resize((3200, 3200)).save(small, "PNG")
-    assert Image.open(io.BytesIO(made("image", small.getvalue())[1])).size == (1600, 1600)
+    Image.frombytes("1", (3200, 3200), (b"\xff" * 400 + b"\0" * 400) * 1600).save(small, "PNG")
+    out = Image.open(io.BytesIO(made("image", small.getvalue())[1]))
+    assert out.size == (1600, 1600) and 100 < out.getpixel((800, 800))[0] < 156  # a scan stays readable
     turned = Image.new("RGB", (40, 20))
     exif = turned.getexif()
     exif[0x112] = 6
@@ -108,7 +107,7 @@ def test_a_picture_too_large_to_unpack_is_refused():
     bomb = picture("PNG", (9000, 9000), "1")
     assert len(bomb) < 200_000
     start = time.monotonic()
-    assert made("image", bomb)[0] == {"kind": "none", "why": "broken"} and time.monotonic() - start < 2
+    assert made("image", bomb)[0] == {"kind": "none", "why": "big"} and time.monotonic() - start < 2
     assert made("image", picture()[:40])[0]["why"] == "broken"
     tiff = picture("TIFF")
     assert made("image", tiff)[0]["why"] == "broken"  # not one of the kinds agreed on
@@ -184,13 +183,13 @@ def test_a_workbook():
                                         ["Иван", "23.12.2025", "23.12.2025 12:00", "0.3", "TRUE"]]
     assert got["blocks"][2] == {"sheet": "Тайный", "hidden": True} and got["cut"]  # the column ZZ is left out
     assert made("office", xlsx(rows))[0]["blocks"][1]["rows"][1][1] == "2025-12-23"
-    codes = ["_d#,##0", "#,##0*d", "[h]:mm", "0.0%", '# ##0.00"руб"', "[Red]General"]
+    codes = ["_d#,##0", "#,##0*d", "[h]:mm", "0.0%", '# ##0.00"руб"', "[Red]General", "[mm]:ss", "[h]:mm:ss"]
     styles = (f'<styleSheet {S}><numFmts>' + "".join(f'<numFmt numFmtId="{200 + i}" formatCode="{c.replace(chr(34), "&quot;")}"/>'
-              for i, c in enumerate(codes)) + "</numFmts><cellXfs>" + "".join(f'<xf numFmtId="{200 + i}"/>' for i in range(6))
+              for i, c in enumerate(codes)) + "</numFmts><cellXfs>" + "".join(f'<xf numFmtId="{200 + i}"/>' for i in range(8))
               + "</cellXfs></styleSheet>")
-    cells = "".join(f'<c s="{i}"><v>{v}</v></c>' for i, v in enumerate(["1500", "1500", "1.5", "0.15", "12345678901.25", "7"]))
+    cells = "".join(f'<c s="{i}"><v>{v}</v></c>' for i, v in enumerate(["1500", "1500", "1.5", "0.15", "12345678901.25", "7", "0.01", "1.50001"]))
     got = made("office", xlsx(f"<row>{cells}<c t='s'><v>²</v></c></row>", **{"xl/styles.xml": styles}))[0]
-    assert got["blocks"][1]["rows"] == [["1500", "1500", "36:00", "15%", "12345678901.25", "7"]]
+    assert got["blocks"][1]["rows"] == [["1500", "1500", "36:00", "15%", "12345678901.25", "7", "14:24", "36:00:01"]]
     many = made("office", xlsx('<row><c><v>1</v></c></row>' * 5000))[0]
     assert len(many["blocks"][1]["rows"]) == 300 and many["cut"]
 
@@ -244,7 +243,8 @@ def test_the_answer_is_not_trusted():
                 answer({"kind": "what"}), answer({"kind": "table", "rows": 5}), lambda _r: b"[]\n", lambda _r: b"junk\n",
                 answer({"kind": "table", "rows": [5]}), lambda _r: b"[" * 200_000 + b"\n",
                 answer({"kind": "table", "rows": [[""] * 3000] * 3000}), answer({"kind": "text", "text": "x" * 2_000_000}),
-                answer({"kind": "blocks", "blocks": [{"p": "x"}] * 9000})):
+                answer({"kind": "blocks", "blocks": [{"p": "x"}] * 9000}),
+                lambda _r: b'{"kind": "text", "text": "", "x": "' + b"x" * 5_000_000 + b'"}\n'):
         assert "does not answer" in preview.page("a.txt", b"x", "en", 20, bad)
     pages = answer({"kind": "image", "pages": float("inf")}, picture())
     assert "does not answer" in preview.page("a.pdf", b"%PDF-1", "en", 20, pages)
@@ -353,6 +353,7 @@ def test_never_with_a_virus(app, session, vault):
 def test_the_service_is_shut_in():
     unit = (Path(__file__).parents[1] / "deploy/systemd/mkmg-preview@.service").read_text(encoding="utf-8")
     for line in ("DynamicUser=yes", "PrivateNetwork=yes", "ProtectSystem=strict", "NoNewPrivileges=yes",
-                 "RuntimeMaxSec=20", "MemoryMax=512M", "RestrictAddressFamilies=none", "CapabilityBoundingSet="):
+                 "RuntimeMaxSec=20", "MemoryMax=512M", "RestrictAddressFamilies=none",
+                 "PrivatePIDs=yes", "LimitFSIZE=0", "CapabilityBoundingSet="):
         assert line in unit.splitlines()
     assert "/etc/mkmg" in unit.split("InaccessiblePaths=")[1].split("\n")[0]
