@@ -13,7 +13,7 @@ from gw.db.models import utcnow
 from gw.db.models_rules import ObjectGroup, ObjectItem, Rule, RuleVersion
 from gw.i18n import N_
 from gw.rules.engine import RuleError, prepare_group, prepare_rule
-from gw.rules.store import _audit, _group_dict, _norm_group, _norm_rule, _rule_dict
+from gw.rules.store import _audit, _group_dict, _norm_group, _norm_rule, _rule_dict, lock
 from gw.settings import SettingsService
 
 
@@ -91,6 +91,7 @@ def ordered(session: Session) -> list[Rule]:
 def reorder(session: Session, ids: list[int], actor: str, audit: bool = True, commit: bool = True) -> None:
     """The console's order (drag and drop) becomes the priorities: 100, 90, 80… (closer with many rules).
     The rule bodies and versions do not change; one audit line keeps the order before and after."""
+    lock(session)
     rows = ordered(session)
     if sorted(ids) != sorted(r.id for r in rows) or len(set(ids)) != len(ids):
         raise RuleError("the rule list changed meanwhile: open it again")
@@ -131,6 +132,7 @@ def save_group(
 ) -> ObjectGroup:
     """Create or change a group. A rename is carried into every rule that uses the group (new versions)."""
     g = _norm_group(data)
+    lock(session)  # the same order of locks everywhere: no deadlock with an import
     s = SettingsService(session)
     row = session.get(ObjectGroup, group_id) if group_id is not None else None
     if group_id is not None and row is None:
@@ -240,6 +242,7 @@ def widening(row: Rule, new: dict[str, Any]) -> list[str]:
 def save_draft(session: Session, rule_id: int, version: int, new: dict[str, Any], actor: str) -> Rule:
     """The whole rule in one step: one version, one audit line (owner 22.12.2026). ``version`` is the one the
     page was opened with: what somebody else saved meanwhile is never overwritten."""
+    lock(session)
     row = session.get(Rule, rule_id, with_for_update=True, populate_existing=True)
     if row is None:
         raise RuleError("no such rule")

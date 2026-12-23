@@ -30,6 +30,7 @@ ONLY_NETWORKS = N_("Exceptions of the mail proxy: only addresses and networks ar
 OWN_RULES = N_("Own rules of SpamAssassin are not carried over.")
 OWN_TEMPLATES = N_("Changed configuration templates are not carried over.")
 WHOLE_USER = N_("A personal list entry: only an address, a domain or *.domain is possible here.")
+NO_SITES = N_("It belongs to the blocklists of the other gateway, and none of them is carried over.")
 NO_MX = N_("The other gateway hands mail to this host without an MX lookup, so it is written here.")
 
 SWITCH = {"1": "on", "0": "off"}
@@ -39,7 +40,7 @@ SWITCH = {"1": "on", "0": "off"}
 class Setting:
     section: str
     key: str
-    value: str = ""  # a single value
+    value: str = ""  # a single value; for the blocklists: the threshold that goes with them
     rows: list[list[str]] | None = None  # or rows of a list (cells as in setting_forms.COLUMNS)
     replace: bool = False  # the rows take the place of ours
     note: Note | None = None
@@ -59,7 +60,7 @@ class Settings:
     lists: dict[str, list[tuple[str, str]]] = field(default_factory=dict)  # welcome / block → (owner, entry)
 
     def skip(self, name: str, value: str, reason: str) -> None:
-        value = re.sub(r"://[^/\s]*@", "://", " ".join(value.split()))  # an address may hold a password
+        value = re.sub(r"://\S*@", "://", " ".join(value.split()))  # an address may hold a password
         self.skipped.append(Skipped(name, value[:200], (reason, {})))
 
 
@@ -291,11 +292,15 @@ def _dnsbl(mail: dict[str, str], rules: Converted, out: Settings) -> None:
         # the weights and the threshold belong together, so the list takes the place of ours
         sites = [[*r[:3], ""] for r in rows(DNSBL, mail["dnsbl_sites"])]
         _list(out, "connect", DNSBL, sites, replace=True)
-    threshold = mail.get("dnsbl_threshold", "1" if mail.get("dnsbl_sites") else "")  # 1: the default of the other gateway
-    if threshold and _accepted("dnsbl.threshold", threshold):
-        out.settings.append(Setting("connect", "dnsbl.threshold", threshold))
+    threshold = mail.get("dnsbl_threshold", "")
+    if out.settings and out.settings[-1].key == DNSBL:  # one row for both; 1 is the default of the other gateway
+        if _accepted("dnsbl.threshold", threshold or "1"):
+            out.settings[-1].value = threshold or "1"
+        else:
+            del out.settings[-1]
+            out.skip(get_def(DNSBL).label, mail["dnsbl_sites"], NOT_ACCEPTED)
     elif threshold:
-        out.skip(get_def("dnsbl.threshold").label, threshold, NOT_ACCEPTED)
+        out.skip(get_def("dnsbl.threshold").label, threshold, NO_SITES)
     if rules.skip_networks:
         _list(out, "connect", "dnsbl.skip_networks", [[n, ""] for n in rules.skip_networks])
     for value in rules.skip_other:
@@ -315,7 +320,7 @@ def _scores(backup: Backup, out: Settings) -> None:
     _list(out, "spam", SCORES, rows)
     own = [line for line, _c in _entries(backup.files.get("etc/mail/spamassassin/custom.cf", ""))]
     if own:
-        out.skip(N_("Own SpamAssassin rules (custom.cf)"), own[0] + (" …" if len(own) > 1 else ""), OWN_RULES)
+        out.skip(N_("Lines of own SpamAssassin rules (custom.cf)"), str(len(own)), OWN_RULES)
 
 
 def _dkim(admin: dict[str, str], content: str, out: Settings) -> None:

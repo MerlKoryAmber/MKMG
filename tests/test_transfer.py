@@ -143,6 +143,13 @@ def test_and_and_invert_become_modes(all_, invert, mode):
     assert c.groups[0].mode == mode and c.rules[0].modes.get("from", "any") == mode
 
 
+def test_round_the_clock():
+    db = Ruledb()
+    db.group("w", "when", (2000, "08:00-07:59"), (2000, "00:00-23:59"))
+    (g,) = converted(db).groups
+    assert [(i["value"]["start"], i["value"]["end"]) for i in g.items] == [("00:00", "24:00")]
+
+
 def test_one_object_with_all_is_any():
     db = Ruledb()
     db.group("a", "who", (1001, "a@example.org"), all_=True)
@@ -227,7 +234,8 @@ def test_a_missing_group_does_not_widen_a_rule(starter):
     assert not any(r.enabled for r in store_order(starter))
 
 
-@pytest.mark.parametrize("pattern", [r"setup|run\.exe", r".*\.js", r"a|b|c\.txt", r"(a|b)\.exe", r"[|]x|y"])
+@pytest.mark.parametrize("pattern", [r"setup|run\.exe", r".*\.js", r"a|b|c\.txt", r"(a|b)\.exe", r"[|]x|y", r"^.*\.js$",
+                                     r"^a\.exe$|^b\.exe$", r"^(a|b)\.exe", r"a|^b", r"\Aa\.js", r"[^a]\.js"])
 def test_names_in_archives_match(pattern):
     from gw.transfer.rules import _in_archive
 
@@ -296,7 +304,7 @@ def test_every_parameter_leads_to_a_setting_that_exists():
 def test_no_secret_of_a_parameter_is_kept():
     s = source(Ruledb(), {"etc/pmg/pmg.conf": "section: admin\n\thttp_proxy http://user:claude-pw@10.0.0.1:3128\n"
                           "\tnew_secret_token claude-pw\n\tstatlifetime 30\n\tdkim-use-domain header\n\n"
-                          "section: clamav\n\tdbmirror http://user:claude-pw@mirror.example.org\n"})
+                          "section: clamav\n\tdbmirror http://user:x/claude-pw@mirror.example.org\n"})
     assert "claude-pw" not in repr(s)
     told = {x.value for x in s.settings.skipped}
     assert {"admin: new_secret_token", "admin: statlifetime 30", "header", "http://mirror.example.org"} <= told
@@ -325,10 +333,27 @@ def test_the_threshold_goes_with_the_blocklists(session):
     assert not svc.set_many({"dnsbl.threshold": 5, "dnsbl.mark_threshold": 3}, "test")
     src = source(Ruledb(), {"etc/pmg/pmg.conf": "section: mail\n\tdnsbl_sites bl.example.org\n"})
     rows = {r.id: r for s in plan.preview(session, src) for r in s.rows}
-    assert plan.MARK_TOO in {n[0] for n in rows["set:dnsbl.threshold"].notes}
+    assert plan.MARK_TOO in {n[0] for n in rows["set:dnsbl.sites"].notes}
     plan.apply(session, src, all_ids(session, src), "add", "test")
     assert (svc.get("dnsbl.sites"), svc.get("dnsbl.threshold"), svc.get("dnsbl.mark_threshold")) == \
         ("bl.example.org", 1, 1)
+
+
+@pytest.mark.parametrize("lines", ["dnsbl_sites bad_zone.example.org", "dnsbl_threshold 1",
+                                   "dnsbl_sites bl.example.org\n\tdnsbl_threshold 100000"])
+def test_no_threshold_without_its_blocklists(session, lines):
+    svc = SettingsService(session)
+    assert not svc.set_many({"dnsbl.sites": "zen.example.org*3", "dnsbl.threshold": 3}, "test")
+    src = source(Ruledb(), {"etc/pmg/pmg.conf": f"section: mail\n\t{lines}\n"})
+    assert src.settings.skipped and not src.settings.settings
+
+
+def test_a_threshold_alone_is_a_change_too(session):
+    svc = SettingsService(session)
+    assert not svc.set_many({"dnsbl.sites": "bl.example.org", "dnsbl.threshold": 3}, "test")
+    src = source(Ruledb(), {"etc/pmg/pmg.conf": "section: mail\n\tdnsbl_sites bl.example.org\n"})
+    rep = plan.apply(session, src, all_ids(session, src), "add", "test")
+    assert rep.settings == 1 and svc.get("dnsbl.threshold") == 1
 
 
 def test_a_trial_changes_nothing(starter):
@@ -545,6 +570,25 @@ def test_what_cannot_be_written_is_told_before_the_backup(client, monkeypatch, t
     monkeypatch.setattr(plan.edit, "MAX_ORDERED", 3)
     r = client.post(PATH + "/choose", data={"csrf": csrf(client, PATH), "job": job, "mode": "add", **form})
     assert r.status_code == 400 and "There would be more than 3 rules" in r.text
+    todo, _done = rootreq.dirs(str(tmp_path / "data"))
+    assert not list(todo.glob("*.json"))
+
+
+def test_pressed_twice_makes_one_backup(client, monkeypatch, tmp_path):
+    from gw.web import pages_transfer
+
+    job = job_of(upload(client))
+    form = ticked(client.get(f"{PATH}?job={job}").text)
+    data = {"csrf": csrf(client, PATH), "job": job, "mode": "add", **form}
+    first = pages_transfer._write
+
+    def slow(w, j, *args):  # the other request gets through while this one tries the import
+        out = first(w, j, *args)
+        j.backup = "20261223000000-00000000"
+        return out
+
+    monkeypatch.setattr(pages_transfer, "_write", slow)
+    assert client.post(PATH + "/choose", data=data, follow_redirects=False).status_code == 303
     todo, _done = rootreq.dirs(str(tmp_path / "data"))
     assert not list(todo.glob("*.json"))
 

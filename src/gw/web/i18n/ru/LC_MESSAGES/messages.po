@@ -4748,9 +4748,6 @@ msgstr "Оставлено только первое завершающее де
 msgid "Only the headers of the message are compared, not those of its parts."
 msgstr "Сравниваются только заголовки письма, а не его частей."
 
-msgid "Own SpamAssassin rules (custom.cf)"
-msgstr "Свои правила SpamAssassin (custom.cf)"
-
 msgid "Own check script"
 msgstr "Свой сценарий проверки"
 
@@ -4977,3 +4974,12 @@ msgstr "Правила только что изменил кто-то друго
 
 msgid "With a large quarantine this takes long; other server tasks of the console wait until it ends."
 msgstr "При большом карантине это долго; другие системные задачи консоли ждут её окончания."
+
+msgid "Lines of own SpamAssassin rules (custom.cf)"
+msgstr "Строк своих правил SpamAssassin (custom.cf)"
+
+msgid "It belongs to the blocklists of the other gateway, and none of them is carried over."
+msgstr "Относится к блоклистам другого шлюза, а из них не переносится ни один."
+
+msgid "Together with the weight for a refusal on connect: {num}."
+msgstr "Вместе с весом для отказа при подключении: {num}."

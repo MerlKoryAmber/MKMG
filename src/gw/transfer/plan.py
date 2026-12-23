@@ -50,6 +50,7 @@ SECTIONS: tuple[tuple[str, str, str, bool], ...] = (
         "list of mailboxes is not updated."), False),
     ("admin", N_("Administrator"), N_("Address for notices and the daily report."), True),
 )
+TOGETHER = N_("Together with the weight for a refusal on connect: {num}.")
 MARK_TOO = N_("The weight for rules is lowered to the same number: it cannot be above this one.")
 CHANGED = N_("The rules were changed by someone else just now. Nothing was imported, try again.")
 TOO_MANY = N_("There would be more than {num} rules: choose fewer or replace the whole set.")
@@ -216,9 +217,11 @@ def preview(session: Session, src: Source, mode: str = "add") -> list[Section]:
         now = svc.get(s.key)
         values, added = _values(svc, s)
         rows[s.section].append(Row(
-            f"set:{s.key}", s.key, "same" if values[s.key] == now else "changed", key=s.key, now=now,
+            f"set:{s.key}", s.key, "changed" if _differs(svc, values) else "same", key=s.key, now=now,
             new=values[s.key], added=added,
-            notes=([s.note] if s.note else []) + ([(MARK_TOO, {})] if MARK in values else [])))
+            notes=([s.note] if s.note else [])
+            + ([(TOGETHER, {"num": values[LIMIT]})] if LIMIT in values else [])
+            + ([(MARK_TOO, {})] if MARK in values else [])))
     for kind, entries in src.settings.lists.items():
         new = len(_missing(session, kind, entries))
         rows["lists"].append(Row(f"list:{kind}", kind, "new" if new else "same",
@@ -226,7 +229,11 @@ def preview(session: Session, src: Source, mode: str = "add") -> list[Section]:
     return [Section(i, title, hint, ticked, rows[i]) for i, title, hint, ticked in SECTIONS if rows[i]]
 
 
-MARK = "dnsbl.mark_threshold"
+LIMIT, MARK = "dnsbl.threshold", "dnsbl.mark_threshold"
+
+
+def _differs(svc: SettingsService, values: dict[str, Any]) -> bool:
+    return any(v != svc.get(k) for k, v in values.items() if not k.endswith(".comments"))
 
 
 def _ident(key: str, row: list[str]) -> str:
@@ -238,10 +245,7 @@ def _values(svc: SettingsService, s: config.Setting) -> tuple[dict[str, Any], li
     from gw.settings.registry import REGISTRY, get_def
 
     if s.rows is None:
-        out = {s.key: get_def(s.key).coerce(s.value)}
-        if s.key == "dnsbl.threshold" and svc.get(MARK) > out[s.key]:
-            out[MARK] = out[s.key]  # the lower threshold may not be above the refusal (ADR-0020)
-        return out, None
+        return {s.key: get_def(s.key).coerce(s.value)}, None
     notes = setting_forms.comments_key(s.key)
     ours = setting_forms.rows(s.key, svc.get(s.key), svc.get(notes) if notes in REGISTRY else "")
     have = {_ident(s.key, r): r for r in ours}
@@ -265,6 +269,10 @@ def _values(svc: SettingsService, s: config.Setting) -> tuple[dict[str, Any], li
     result = {s.key: value}
     if notes in REGISTRY:
         result[notes] = comments
+    if s.key == setting_forms.DNSBL:  # the weights mean nothing without their threshold
+        result[LIMIT] = get_def(LIMIT).coerce(s.value)
+        if svc.get(MARK) > result[LIMIT]:
+            result[MARK] = result[LIMIT]  # the lower threshold may not be above the refusal (ADR-0020)
     return result, added
 
 
@@ -293,7 +301,7 @@ def apply(session: Session, src: Source, chosen: set[str], mode: str, actor: str
         for s in src.settings.settings:
             if f"set:{s.key}" in chosen:
                 new, _added = _values(svc, s)
-                rep.settings += new[s.key] != svc.get(s.key)
+                rep.settings += _differs(svc, new)
                 values |= new
         errors = svc.set_many(values, actor, commit=False)
         if errors:

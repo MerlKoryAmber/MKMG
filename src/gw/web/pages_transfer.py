@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 
 from gw import rootreq
 from gw.i18n import N_, tr
@@ -221,6 +222,8 @@ async def choose(request: Request):
     problem = await run_in_threadpool(_write, w, job, chosen, actor(p), p.language, False)
     if problem:
         return _page(request, p, token, error=problem, status=400)
+    if job.backup or job.report is not None:  # pressed twice: one backup is enough
+        return back(f"{PATH}?job={token}")
     job.backup = rootreq.submit(web(request).data_dir, "backup", {}, actor(p))
     return back(f"{PATH}?job={token}")
 
@@ -244,6 +247,8 @@ def _write(w, job: plan.Job, chosen: set[str], who: str, lang: str, write: bool)
             return labels.setting_error(exc, lang)
         except (RuleError, plan.PlanError) as exc:
             return labels.error(exc, lang)
+        except OperationalError:  # the database stopped one of two writers
+            return tr(plan.CHANGED, lang)
         if write:
             job.report = report
             if report.settings:

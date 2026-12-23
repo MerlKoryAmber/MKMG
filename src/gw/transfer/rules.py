@@ -116,12 +116,21 @@ def regex(pattern: str) -> str | None:
 
 
 def _alternatives(rx: str) -> list[str]:
-    """The choices of ``a|b|c`` outside brackets and classes."""
+    """The choices of ``a|b|c`` outside brackets and classes; ``^`` in them also means "after a folder"."""
+    start_here = "(?:^|(?<=/))"
     out, start, depth, in_class, i = [], 0, 0, False, 0
     while i < len(rx):
         c = rx[i]
         if c == "\\":
+            if not in_class and rx[i + 1:i + 2] == "A":
+                rx = rx[:i] + start_here + rx[i + 2:]
+                i += len(start_here)
+                continue
             i += 1
+        elif c == "^" and not in_class:
+            rx = rx[:i] + start_here + rx[i + 1:]
+            i += len(start_here)
+            continue
         elif in_class:
             in_class = c != "]"
         elif c == "[":
@@ -231,6 +240,8 @@ def _when(otype: int, value: str) -> dict[str, Any]:
     if start >= 1440 or end > 1440:
         raise _Skip(BAD_VALUE, value)
     end = min(1440, end + 1)  # the other gateway takes the last minute in, the gateway stops before it
+    if end == start:  # round the clock
+        start, end = 0, 1440
     return {"type": "timeframe", "value": {"days": [1, 2, 3, 4, 5, 6, 7], "start": f"{start // 60:02}:"
                                            f"{start % 60:02}", "end": f"{end // 60:02}:{end % 60:02}"}}
 
