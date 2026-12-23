@@ -27,6 +27,7 @@ from gw.web.pages_session import _set_cookie, portal_login_view
 log = logging.getLogger("mkmg.links")
 router = APIRouter()
 OPEN = "/quarantine/open"
+OWN_PAGE = ("same-origin", "none")  # Sec-Fetch-Site; a browser without the header is let through
 AGAIN = 3600  # seconds between two letters to one address
 BURST, BURST_SECONDS = 20, 60  # letters of all addresses together
 
@@ -106,7 +107,7 @@ def open_mailbox(request: Request, token: str, replace: str = Form("")):
     # an administrator would lose the sign-in to the console, and a form on another site could put a visitor
     # into a mailbox of its choice: both only by an own click on our page
     console = _in_console(request)
-    if (console and replace != "1") or request.headers.get("sec-fetch-site") == "cross-site":
+    if (console and replace != "1") or request.headers.get("sec-fetch-site", "none") not in OWN_PAGE:
         return _ask(request, token, address, lang, auto=False, console=console)
     with web(request).factory() as session:
         cookie = auth.new_session(session, "portal", address.lower(), "user", lang)

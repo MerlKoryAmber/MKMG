@@ -189,10 +189,11 @@ def test_console_sign_in_is_not_lost_silently(app, session, vault):
     assert client.post(path, data={"replace": "1"}, follow_redirects=False).headers["location"] == "/portal"
 
 
-def test_a_form_on_another_site_signs_nobody_in(app, session, vault):
+@pytest.mark.parametrize("site", ["cross-site", "same-site"])
+def test_a_form_on_another_site_signs_nobody_in(app, session, vault, site):
     client, _host = app
     path = mailbox_link(session, vault)
-    r = client.post(path, headers={"Sec-Fetch-Site": "cross-site"}, follow_redirects=False)
+    r = client.post(path, headers={"Sec-Fetch-Site": site}, follow_redirects=False)
     assert r.status_code == 200 and "data-send-now" not in r.text and not session.scalars(select(WebSession)).all()
     r = client.post(path, headers={"Sec-Fetch-Site": "same-origin"}, follow_redirects=False)
     assert r.headers["location"] == "/portal"
@@ -210,11 +211,29 @@ def test_a_foreign_recipient_gets_nothing(app, session, vault):
     # a mailbox that is gone from AD: its links end
     one = links.item_urls(s, vault.key, own)["release"].removeprefix(BASE)
     assert client.get(one).status_code == 200
+    enter(client, session, vault)
+    assert client.get("/portal", follow_redirects=False).status_code == 200
     s.set("ad.recipient_check", "on", "test")
+    assert client.get("/portal", follow_redirects=False).headers["location"] == "/portal/login"
+    assert not links.ours(session, s, "u@example.local.")
     assert client.get(one).status_code == 404 and client.post(mailbox_link(session, vault)).status_code == 404
     session.add(AdAddress(address="u@example.local", synced_at=datetime.now(UTC)))
     session.commit()
-    assert client.get(one).status_code == 200
+    assert client.get(one).status_code == 200 and links.ours(session, s, "U@example.local.")
+
+
+def test_a_hanging_mail_service_is_not_waited_for_every_time(app, session, vault):
+    import subprocess
+
+    def hang(argv, **_k):
+        calls.append(argv)
+        raise subprocess.TimeoutExpired(argv, 120)
+
+    calls, failed = [], []
+    for i in range(6):
+        put(session, vault, f"u{i}@example.local", n=i)
+    assert report.send_daily(session, vault.key, run=hang, failed=failed) == 0
+    assert len(calls) == 3 and failed == ["TimeoutExpired"] * 3
 
 
 def test_one_bad_letter_does_not_stop_the_others(app, session, vault, monkeypatch):

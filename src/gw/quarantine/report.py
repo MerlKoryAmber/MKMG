@@ -24,6 +24,7 @@ from gw.settings import SettingsService
 
 log = logging.getLogger("mkmg.report")
 MAX_LISTED = 500
+MAX_TIMEOUTS = 3  # in a row: the mail service hangs, the rest waits for the next day
 
 
 def compose(rcpt: str, items: list[QuarantineItem], s: SettingsService, mail_key: bytes) -> bytes:
@@ -61,9 +62,10 @@ def send(s: SettingsService, rcpt: str, body: bytes, sendmail: str = "/usr/sbin/
 
 
 def send_daily(session: Session, mail_key: bytes, sendmail: str = "/usr/sbin/sendmail", run=subprocess.run,
-               now: datetime | None = None) -> int:
+               now: datetime | None = None, failed: list[str] | None = None) -> int:
     """Send the reports; returns how many recipients got one. A failed send leaves items unreported,
-    and never stops the reports of the others."""
+    and never stops the reports of the others; the reasons are added to ``failed``."""
+    failed = [] if failed is None else failed
     s = SettingsService(session)
     if s.get("quarantine.daily_report") != "on":
         return 0
@@ -74,20 +76,27 @@ def send_daily(session: Session, mail_key: bytes, sendmail: str = "/usr/sbin/sen
     by_rcpt: dict[str, list[QuarantineItem]] = {}
     for it in items:
         by_rcpt.setdefault(it.recipient, []).append(it)
-    sent = 0
+    sent = hung = 0
     for rcpt, its in by_rcpt.items():
         try:
             if not links.ours(session, s, rcpt):
                 continue
             if not send(s, rcpt, compose(rcpt, its, s, mail_key), sendmail, run):
-                log.error("quarantine report: a letter was not handed over to the mail service")
+                failed.append("not accepted by the mail service")
+                hung = 0
                 continue  # tried again tomorrow
             for it in its:
                 it.reported_at = now
             session.commit()
         except Exception as exc:  # noqa: BLE001 - one bad letter must not stop the others
             session.rollback()
-            log.error("quarantine report: a letter was not sent: %s", type(exc).__name__)
+            failed.append(type(exc).__name__)
+            hung = hung + 1 if isinstance(exc, subprocess.TimeoutExpired) else 0
+            if hung >= MAX_TIMEOUTS:
+                break
             continue
         sent += 1
+        hung = 0
+    if failed:
+        log.error("quarantine reports not sent: %d (%s)", len(failed), ", ".join(sorted(set(failed))))
     return sent

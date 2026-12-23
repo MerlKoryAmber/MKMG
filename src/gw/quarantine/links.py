@@ -97,7 +97,8 @@ def check_mailbox_token(key: bytes, token: str, now: datetime | None = None) -> 
 def ours(session: Session, s: SettingsService, address: str) -> bool:
     """A mailbox behind this gateway: only its owner gets letters and may use their links. Outgoing mail is
     held for foreign recipients too, and they must not release it."""
-    if address.lower().rpartition("@")[2] not in {d.lower() for d in items(s.get("mail.relay_domains"))}:
+    address = address.lower().removesuffix(".")  # as the policy service does
+    if address.rpartition("@")[2] not in {d.lower() for d in items(s.get("mail.relay_domains"))}:
         return False
     return s.get("ad.recipient_check") != "on" or ad.known(session, address)
 

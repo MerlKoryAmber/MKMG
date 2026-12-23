@@ -241,7 +241,7 @@ def test_the_daily_job_deletes_and_reports_a_failure(monkeypatch, session, facto
     add(session, "gw-old", 100)
     monkeypatch.setattr(cli_rules, "_session", lambda _cfg: factory())
     monkeypatch.setattr(cli_rules, "_vault", lambda _cfg: type("V", (), {"key": b"k" * 32})())
-    monkeypatch.setattr(report, "send_daily", lambda *_a: 0)
+    monkeypatch.setattr(report, "send_daily", lambda *_a, **_k: 0)
     if broken:
         monkeypatch.setattr(retention, "purge", fail)
     assert cli_rules.cmd_q_daily(None, None) == int(broken)

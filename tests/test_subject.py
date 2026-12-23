@@ -255,7 +255,7 @@ def test_the_daily_job_erases_and_reports_a_failure(monkeypatch, session, factor
     message(session, "gw-old", "old", 31)
     monkeypatch.setattr(cli_rules, "_session", lambda _cfg: factory())
     monkeypatch.setattr(cli_rules, "_vault", lambda _cfg: type("V", (), {"key": b"k" * 32})())
-    monkeypatch.setattr(report, "send_daily", fail if broken == "report" else lambda *_a: 0)
+    monkeypatch.setattr(report, "send_daily", fail if broken == "report" else lambda *_a, **_k: 0)
     if broken == "subject":
         monkeypatch.setattr(subject, "purge", fail)
         assert cli_rules.cmd_q_daily(None, None) == 1

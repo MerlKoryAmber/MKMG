@@ -367,6 +367,8 @@ def _ldap(content: str, out: Settings) -> None:
 def _entry(raw: str) -> str:
     """``*@example.org`` is the domain itself; other wildcards have no counterpart."""
     entry = raw.strip().lower()
+    if "?" in entry:  # allowed in an address, but here it could be meant as "any character"
+        raise userlists.ListError("wildcard")
     if entry.startswith("*@"):
         entry = entry[2:]
         if entry.startswith("*"):

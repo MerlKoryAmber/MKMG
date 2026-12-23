@@ -321,6 +321,12 @@ def session_key(token: str | None) -> str:
     return _digest(token or "")
 
 
+def _still_ours(session: Session, address: str) -> bool:
+    from gw.quarantine import links
+
+    return links.ours(session, SettingsService(session), address)
+
+
 def find_session(session: Session, token: str | None, now: datetime | None = None,
                  touch: bool = True) -> Principal | None:
     if not token:
@@ -343,6 +349,10 @@ def find_session(session: Session, token: str | None, now: datetime | None = Non
             return None
     elif SettingsService(session).get("web.portal" if row.owner_dn else "quarantine.link_login") != "on":
         session.delete(row)  # this way of signing in was turned off
+        session.commit()
+        return None
+    elif not row.owner_dn and not _still_ours(session, row.user_name):
+        session.delete(row)  # signed in by a link, and the mailbox is gone since
         session.commit()
         return None
     if touch and now - seen > TOUCH_EVERY:

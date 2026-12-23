@@ -205,8 +205,9 @@ def cmd_q_daily(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
         print(f"records: not deleted: {type(exc).__name__}")
     with _session(cfg) as session:
         expired = q.purge(session)
-        sent = report.send_daily(session, _vault(cfg).key)
-    print(f"expired {expired}; reports sent {sent}")
+        failed: list[str] = []
+        sent = report.send_daily(session, _vault(cfg).key, failed=failed)
+    print(f"expired {expired}; reports sent {sent}, not sent {len(failed)}")
     from gw.model import manage
 
     try:  # the model never stops the quarantine maintenance
@@ -214,7 +215,7 @@ def cmd_q_daily(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
             print(manage.scheduled(session))
     except Exception as exc:  # noqa: BLE001
         print(f"model: training failed: {type(exc).__name__}: {exc}")
-    return 0 if erased else 1
+    return 0 if erased and not failed else 1
 
 
 def add_parsers(sub) -> None:

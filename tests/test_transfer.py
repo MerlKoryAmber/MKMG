@@ -301,6 +301,12 @@ def test_sign_in_to_the_quarantine(mode, by_link):
     assert got["quarantine.link_login"] == by_link and got["quarantine.link_request"] == "on"
 
 
+@pytest.mark.parametrize("entry", ["a?@x.example", "a*@x.example"], ids=["one", "any"])
+def test_masks_of_personal_lists_are_not_carried_over(entry):
+    with pytest.raises(config.userlists.ListError):
+        config._entry(entry)
+
+
 def test_every_parameter_leads_to_a_setting_that_exists():
     sections = {s[0] for s in plan.SECTIONS}
     for page, key, _change in config.DIRECT.values():
