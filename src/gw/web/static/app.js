@@ -108,7 +108,7 @@
 
   // another rule of the list opens in place: the page, the list and an order not saved yet stay as they are
   var ruleList = document.querySelector(".rule-list"), rulePane = document.querySelector(".rule-detail");
-  var ruleAsked = 0, ruleUrl = location.href;
+  var ruleAsked = 0, ruleUrl = location.href, ruleHeld = null;
   function opensInPlace(a) {
     return !!rulePane && (a.matches(".rule-list a.row-open") || a.hasAttribute("data-discard")) &&
       !document.querySelector("main .flash.err");  // an error belongs to the rule that is open
@@ -130,12 +130,37 @@
     field.value = id;
     orderForm.querySelector("[data-discard-order]").href = "/rules" + (id ? "?id=" + id : "");
   }
+  // the new rule did not come: the page stays with the rule and the order it has
+  function keepRule() {
+    markChosen(new URL(ruleUrl).searchParams.get("id") || "");
+    rulePane.inert = false;
+    ruleSaved = ruleHeld;
+    if (location.href !== ruleUrl) { history.replaceState({}, "", ruleUrl); }
+  }
+  function ruleFailed(href, gone) {
+    if (!gone) {
+      keepRule();
+      var note = document.getElementById("rule-failed").content.firstElementChild.cloneNode(true);
+      document.body.appendChild(note);
+      setTimeout(function () { note.remove(); }, 6000);
+      return;
+    }
+    if (!orderForm || orderForm.classList.contains("hidden")) { location.href = href; return; }
+    confirmDialog("", orderForm.dataset.leave, orderForm.dataset.leaveLabel, true).then(function (yes) {
+      if (yes) { location.href = href; } else { keepRule(); }
+    });
+  }
   function openRule(href, keep) {
     var u = new URL(href, location.href), id = u.searchParams.get("id") || "", mine = ++ruleAsked;
     markChosen(id);
     rulePane.inert = true;  // until the new rule is here the buttons would act on the previous one
-    fetch("/rules?part=1" + (id ? "&id=" + encodeURIComponent(id) : ""), {credentials: "same-origin"}).then(function (r) {
-      if (r.redirected || !r.ok) { throw new Error(String(r.status)); }  // signed out, or deleted meanwhile
+    if (ruleSaved !== null) { ruleHeld = ruleSaved; }
+    ruleSaved = null;  // what was changed is given up already: not asked twice
+    var slow = setTimeout(function () { rulePane.classList.add("waiting"); }, 300), gone = false;
+    fetch("/rules?part=1" + (id ? "&id=" + encodeURIComponent(id) : ""),
+      {credentials: "same-origin", signal: AbortSignal.timeout(15000)}).then(function (r) {
+      gone = r.redirected || r.status === 404;  // signed out, or deleted meanwhile
+      if (gone || !r.ok) { throw new Error(String(r.status)); }
       return r.text();
     }).then(function (html) {
       if (mine !== ruleAsked) { return; }
@@ -147,8 +172,13 @@
       if (keep) { history.pushState({}, "", href); }
       ruleUrl = href;
       startRule();
+      var row = ruleList.querySelector("tr.selected .row-open");
+      if (row && document.activeElement === document.body) { row.focus({preventScroll: true}); }
       if (id && window.matchMedia("(max-width: 1100px)").matches) { rulePane.scrollIntoView({block: "start"}); }
-    }).catch(function () { if (mine === ruleAsked) { location.href = href; } });
+    }).catch(function () { if (mine === ruleAsked) { ruleFailed(href, gone); } }).finally(function () {
+      clearTimeout(slow);
+      if (mine === ruleAsked) { rulePane.classList.remove("waiting"); }
+    });
   }
   if (rulePane) {
     window.addEventListener("pageshow", function () { rulePane.inert = false; });  // "back" may bring the page as it was

@@ -5313,3 +5313,6 @@ msgstr "К письму"
 
 msgid "Opening the file…"
 msgstr "Открываю файл…"
+
+msgid "The rule could not be opened. Check the connection and try again."
+msgstr "Не удалось открыть правило. Проверьте связь и попробуйте ещё раз."

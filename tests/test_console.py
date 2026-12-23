@@ -442,6 +442,15 @@ def test_other_lists_open_by_the_row(app, session):
     assert 'aria-label="Open: claude-u@example.local"' in card and '<tr class="row-link"><td>claude-u@example.local' in card
 
 
+def test_every_link_with_a_version_is_in_the_version():
+    from importlib import resources
+
+    from gw.web.core import VERSIONED
+    pages = (resources.files("gw.web") / "templates").iterdir()
+    linked = {m for f in pages for m in re.findall(r"/static/([^\"?]+)\?v=", f.read_text(encoding="utf-8"))}
+    assert linked == set(VERSIONED)
+
+
 def test_another_rule_opens_without_the_page(app, session):
     client, _host = app
     rule = session.scalars(select(Rule)).first()
