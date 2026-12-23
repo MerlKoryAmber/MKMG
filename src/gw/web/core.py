@@ -158,6 +158,7 @@ def render(
         "csrf": p.csrf if p is not None else "",
         # a network change in force that nobody confirmed yet (ADR-0029): asked on every page
         "net_pending": _net_pending(w) if p is not None and p.kind == "console" else None,
+        "port_pending": _port_pending(request, w, p),
         # the address may still carry ok= of the previous step: never "Saved." next to an error
         "flash_ok": tr(FLASH[k], lang) if status < 400 and (k := request.query_params.get("ok")) in FLASH
         else "",
@@ -173,6 +174,26 @@ def _net_pending(w: Web) -> dict[str, Any] | None:
     from gw.web.pages_network import pending
 
     return pending(Path(w.extra.get("net_dir") or netconf.NET_DIR))
+
+
+def _port_pending(request: Request, w: Web, p: auth.Principal | None) -> dict[str, Any] | None:
+    """A new port of the console waits for its first signed-in administrator (ADR-0032): this one, when the
+    page was asked for on that port."""
+    from gw import consoleport, rootreq
+
+    if p is None or p.kind != "console" or not p.can("edit_config"):
+        return None
+    st = consoleport.read_state(Path(w.extra.get("net_dir") or netconf.NET_DIR))
+    if st.get("phase") == "kept" and w.extra.get("port_kept") == st.get("id"):
+        w.extra["port_kept"] = None  # said once
+        return st
+    if st.get("phase") != "pending":
+        return None
+    reached = (request.url.port or 443) == st.get("new")
+    if reached and w.extra.get("port_kept") != st["id"]:
+        w.extra["port_kept"] = st["id"]
+        rootreq.submit(w.data_dir, "port-keep", {"id": st["id"]}, actor(p))
+    return {**st, "reached": reached}
 
 
 def _lang_of(request: Request, w: Web) -> str:

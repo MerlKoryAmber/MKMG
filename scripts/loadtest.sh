@@ -20,6 +20,7 @@ done
 systemctl is-active --quiet mkmg-test-sink || { echo "test sink not running: lab hosts only" >&2; exit 2; }
 SINK=/var/lib/mkmg-sink
 TAG="claude-load-$(date +%s)-$RANDOM"
+export PORT_IN; PORT_IN=$(/opt/mkmg/current/venv/bin/mkmg settings get mail.port_in)
 db() { runuser -u mkmg -- psql -qtA -d mkmg -c "$1"; }
 qcount() { postqueue -j 2>/dev/null | grep -c -- "$TAG" || true; }
 cleanup() {
@@ -59,7 +60,7 @@ def worker():
         msg = f"From: <{sender}>\r\nTo: <{rcpt}>\r\nSubject: {tag}-{i}\r\n\r\n".encode() + body
         try:
             if s is None:
-                s = smtplib.SMTP("127.0.0.1", 25, timeout=120); s.ehlo("load.example.org")
+                s = smtplib.SMTP("127.0.0.1", int(__import__("os").environ["PORT_IN"]), timeout=120); s.ehlo("load.example.org")
             s.sendmail(sender, [rcpt], msg)
             with lock:
                 state["acc"] += 1; now = time.time()

@@ -13,6 +13,16 @@ ORDERED_GROUPS: tuple[tuple[str, ...], ...] = (
     ("spam.threshold_low", "spam.threshold_mid", "spam.threshold_high"),
     ("dnsbl.mark_threshold", "dnsbl.threshold"),  # ADR-0020: the lower threshold is not above the refusal
 )
+# Ports of one server: no two of them may be the same.
+DISTINCT = ("mail.port_in", "mail.port_out", "learn.port", "learn.ham_port")
+
+
+def _same_port(values: dict[str, Any], get) -> dict[str, SettingError]:
+    """Errors for the changed ports that another port setting already has."""
+    merged = {k: values[k] if k in values else get(k) for k in DISTINCT}
+    return {k: SettingError(f"{k}: port {values[k]} is already used by another setting",
+                            "This port is already chosen for another purpose")
+            for k in DISTINCT if k in values and any(o != k and v == values[k] for o, v in merged.items())}
 
 
 class SettingsService:
@@ -54,6 +64,9 @@ class SettingsService:
         definition: SettingDef = get_def(key)
         value = definition.coerce(raw)
         self._check_order(key, value)
+        if key in DISTINCT and value != self.get(key):
+            for error in _same_port({key: value}, self.get).values():
+                raise error
         row = self.session.get(Setting, key)
         old = row.value if row is not None else None
         new = json.dumps(value)
@@ -81,6 +94,8 @@ class SettingsService:
                 errors[key] = exc
         if errors:
             return errors
+        errors.update(_same_port({k: v for k, v in values.items() if k in DISTINCT and v != self.get(k)},
+                                 lambda k: values.get(k, self.get(k))))
         for group in ORDERED_GROUPS:
             merged = [values.get(k, self.get(k)) for k in group]
             if any(a > b for a, b in zip(merged, merged[1:], strict=False)):

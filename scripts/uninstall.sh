@@ -21,6 +21,11 @@ if [[ -e /etc/mkmg/net/pending.json ]]; then
   /opt/mkmg/current/venv/bin/mkmg net revert || { log "the network change is not returned, nothing more is removed"; exit 1; }
 fi
 systemctl disable --now mkmg-net.path >/dev/null 2>&1 || true
+systemctl stop mkmg-console-port.timer >/dev/null 2>&1 || true
+if grep -q '"phase": "pending"' /etc/mkmg/net/console.json 2>/dev/null; then  # the new port of the console stays
+  /opt/mkmg/current/venv/bin/mkmg console-port set "$(sed -n 's/^MKMG_CONSOLE_PORT=//p' /etc/mkmg/mkmg.env | tail -1)" >/dev/null 2>&1 \
+    || rm -f /etc/mkmg/net/console.json
+fi
 rm -f /etc/systemd/system/mkmg-net.path
 systemctl disable --now mkmg-terminal.socket >/dev/null 2>&1 || true
 systemctl stop 'mkmg-terminal@*.service' >/dev/null 2>&1 || true  # open windows of the server console
@@ -47,15 +52,21 @@ if [[ -f /etc/mkmg/firewall-ports ]]; then  # only ports that install.sh --open-
       firewall-cmd -q --remove-port="$p" 2>/dev/null || true
       firewall-cmd -q --permanent --remove-port="$p" 2>/dev/null || true
     done
-    if [[ -f /etc/mkmg/firewall-learn-port ]]; then  # the learning port mkmg postfix apply opened
-      firewall-cmd -q --remove-port="$(cat /etc/mkmg/firewall-learn-port)" 2>/dev/null || true
-      firewall-cmd -q --permanent --remove-port="$(cat /etc/mkmg/firewall-learn-port)" 2>/dev/null || true
+    if [[ -f /etc/mkmg/firewall-learn-port ]]; then  # the learning ports mkmg postfix apply opened
+      for p in $(cat /etc/mkmg/firewall-learn-port); do
+        firewall-cmd -q --remove-port="$p" 2>/dev/null || true
+        firewall-cmd -q --permanent --remove-port="$p" 2>/dev/null || true
+      done
       rm -f /etc/mkmg/firewall-learn-port
     fi
     rm -f /etc/mkmg/firewall-ports; log "firewalld: removed the ports install.sh opened"
   else
     echo "WARNING: firewalld is not running; permanent ports $(cat /etc/mkmg/firewall-ports) stay open." >&2
   fi
+fi
+if [[ -f /etc/mkmg/selinux-ports ]] && command -v semanage >/dev/null; then  # port labels postfix apply added
+  for p in $(cat /etc/mkmg/selinux-ports); do semanage port -d -t smtp_port_t -p tcp "$p" 2>/dev/null || true; done
+  rm -f /etc/mkmg/selinux-ports
 fi
 rm -rf /opt/mkmg
 log "services and /opt/mkmg removed; postfix package, its config and queue are kept"

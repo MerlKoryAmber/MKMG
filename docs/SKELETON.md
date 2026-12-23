@@ -25,6 +25,7 @@
 | `web/stats.py`, `web/system.py` | статистика из БД; systemctl / journalctl / `postqueue -j` (только чтение) |
 | `web/templates/`, `web/static/` | шаблоны Jinja; `style.css` (MK: navy/gold, дерево меню), `app.js` (модальное подтверждение, без `confirm()`), шрифт Inter (OFL) |
 | `rootreq.py` | запросы консоли к root: файл `requests/*.json` → `mkmg-root.path` → `mkmg root run-requests`; строгая проверка, фиксированные argv; `SafeDir` — файлы в каталогах `mkmg` только через дескриптор каталога (openat, O_NOFOLLOW) |
+| `consoleport.py` | порт консоли (ADR-0032): смена через root, подтверждение входом, возврат (таймер, загрузка); состояние — `/etc/mkmg/net/console.json`; `mkmg console-port show/set/settle` |
 | `netconf.py`, `netapply.py`, `cli_net.py` | сеть сервера (ADR-0029): проверка полей и чтение nmcli; применение с контрольной точкой, возврат (таймер, загрузка); `mkmg net show/revert/settle/recover`, `mkmg audit-add`. Состояние — `/etc/mkmg/net/` (`pending.json` — ждёт «Оставить», `state.json` — для консоли) |
 | `web/pages_network.py` | Configuration → Network/Time: черновик `net-draft.json`, полоса «Оставить / Вернуть сейчас» на всех страницах; заявки в `requests-net/` |
 | `terminal.py`, `web/pages_terminal.py`, `web/static/xterm/` | консоль сервера (ADR-0030): root-сторона (`/bin/login` в псевдотерминале на локальном сокете), WebSocket с билетом и проверкой Origin; xterm.js (байт в байт, MIT) |
@@ -82,8 +83,10 @@
 | `mail/spf.py` | SPF на RCPT (pyspf через свой резолвер), один раз на транзакцию |
 | `mail/services_conf.py` | `mkmg checks apply`: SpamAssassin `mkmg.cf` (+ свои баллы `spam.custom_scores`; не прошёл `--lint` — прежний файл), freshclam, Unbound (`dns.mode`) |
 | `model/manage.py` | модель из веба (ADR-0018): кандидат, применить, вернуть, расписание и автоприменение, состояние |
-| `model/learn.py` | порт обучения: образец (или вложенное `message/rfc822` / вложение `*.eml`) → метка `spam` источника `port`, без текста |
-| `mail/firewall.py` | порт обучения в firewalld: только `--add-port/--remove-port`, свой порт в `/etc/mkmg/firewall-learn-port` |
+| `model/learn.py` | порты обучения: образец (или вложенное `message/rfc822` / вложение `*.eml`) → метка `spam` (источник `port`) или `ham` (`hamport`), без текста |
+| `model/senders.py` | список отправителей (ADR-0031): метки `ham` источника `senders` из записей о письмах, вызывается из `labels.collect` |
+| `mail/firewall.py` | порты в firewalld: только `--add-port/--remove-port`; почта и консоль — `/etc/mkmg/firewall-ports`, обучение — `/etc/mkmg/firewall-learn-port` |
+| `mail/selinux_ports.py` | тип `smtp_port_t` нашим нестандартным портам почты, учёт в `/etc/mkmg/selinux-ports` |
 | `web/pages_model.py` | Детектор спама → Модель: кнопки (задачи root `model-*`), сверка модели и SpamAssassin, удаление меток |
 | `settings/check_defs.py` | настройки проверок: антивирус, спам, SPF, `dns.mode`, `av.update_mirror`, свои баллы SpamAssassin `spam.custom_scores` (+ `.comments`) |
 | `mail/postfix.py` | генерация main.cf/master.cf/header_checks из настроек; apply с бэкапом и `postfix check` |
@@ -99,7 +102,7 @@
 
 Укрепление (8): `mime.max_parts` 500, `mime.max_depth` 20, `filter.time_limit_seconds` 300, `filter.processes` 4, `backup.dir` /var/backups/mkmg, `backup.keep_days` 14, `queue.alert_deferred` 100.
 
-Модель (7, ADR-0018): `model.shadow` off, `model.influence` off, `model.train_schedule` off/daily, `model.min_labels` 50, `model.auto_apply` off, `model.auto_apply_max_fp_percent` 1, `model.path` /var/lib/mkmg/model/model.json (рядом candidate/model.prev/last_train). Порт обучения: `learn.enabled` off, `learn.port` 2525, `learn.networks` (+ `.comments`).
+Модель (7, ADR-0018): `model.shadow` off, `model.influence` off, `model.train_schedule` off/daily, `model.min_labels` 50, `model.auto_apply` off, `model.auto_apply_max_fp_percent` 1, `model.path` /var/lib/mkmg/model/model.json (рядом candidate/model.prev/last_train). Обучение: `learn.enabled` off, `learn.port` 2525, `learn.ham_enabled` off, `learn.ham_port` 2527, `learn.networks` (+ `.comments`), `learn.senders` (+ `.comments`), `learn.senders_per_day` 20.
 
 Исходящие (6): `dkim.sign` off, `dkim.selector` mkmg, `dkim.sign_all` on, `dkim.domains`, `dkim.key_bits` 2048, `notify.admin_address`, `mail.transports` (домен=[хост]:порт), `out.rate_limit_per_domain` 0.
 
@@ -112,14 +115,14 @@
 | Где | Что |
 | --- | --- |
 | `127.0.0.1:8600` `GET /health` | `{status, version, component: web, db}`; 503 при недоступной БД |
-| `:25` | вход: postscreen → smtpd → очередь → `mkmg-in` |
-| `:26` | выход (только `mail.trusted_networks`) → очередь → `mkmg-out` |
+| `mail.port_in` (25) | вход: postscreen → smtpd → очередь → `mkmg-in` |
+| `mail.port_out` (26) | выход (только `mail.trusted_networks`) → очередь → `mkmg-out` |
 | `127.0.0.1:10040` | `mkmg-policy` (протокол policy Postfix) |
 | `127.0.0.1:5353` | `mkmg-unbound` — резолвер проверок |
 | `127.0.0.1:3310` / `:783` | `mkmg-clamd` / `spamassassin` |
 | `127.0.0.1:8600` `GET/POST /quarantine/{token}` | страница письма из сводки (публикация наружу — через обратный прокси, этап 5) |
-| `:8006` HTTPS | `mkmg-console`: консоль (`/login`, `/dashboard`, …; в режиме лабы `GET /login` сразу открывает консоль под admin, `?out=1` — кнопки «Войти как …», `POST /login/dev` — вход без пароля, выкл. → 404; `/tracking/<id>/log` — журнал письма, раскрывается под его строкой) и портал владельца ящика (`/portal`) |
-| `learn.port` (2525, выкл.) | порт обучения (ADR-0018): только `learn.networks`, образцы → метки `spam`, не доставляет |
+| `MKMG_CONSOLE_PORT` (8006) HTTPS | `mkmg-console`: консоль (`/login`, `/dashboard`, …; в режиме лабы `GET /login` сразу открывает консоль под admin, `?out=1` — кнопки «Войти как …», `POST /login/dev` — вход без пароля, выкл. → 404; `/tracking/<id>/log` — журнал письма, раскрывается под его строкой) и портал владельца ящика (`/portal`) |
+| `learn.port` (2525, выкл.), `learn.ham_port` (2527, выкл.) | порты обучения (ADR-0018, ADR-0031): только `learn.networks`, образцы → метки `spam` / `ham`, не доставляют |
 | `127.0.0.1:2526` | только стенд: `mkmg-test-sink` (smtp-sink → `/var/lib/mkmg-sink`) |
 
 ## Развёртывание

@@ -23,7 +23,8 @@ from gw.web.core import actor, back, form, need, web
 router = APIRouter()
 PERIODS = (1, 7, 30)
 TASKS = {"train": "model-train", "apply": "model-apply", "revert": "model-revert"}
-SOURCES = ("console", "portal", "link", "cli", "port")
+SOURCES = ("console", "portal", "link", "cli", "port", "hamport", "senders")
+ALWAYS = ("port", "hamport", "senders")  # shown also without labels
 SOURCE_NAMES = manage.SOURCE_NAMES
 
 
@@ -60,7 +61,7 @@ def view(session: Session, days: int) -> dict[str, Any]:
     st["keep_days"] = retention.effective_days(session)
     st["source_names"] = SOURCE_NAMES
     st["sources"] = [(s, st["counts"].get(s, {"spam": 0, "ham": 0})) for s in SOURCES
-                     if s in st["counts"] or s == "port"]
+                     if s in st["counts"] or s in ALWAYS]
     return st
 
 

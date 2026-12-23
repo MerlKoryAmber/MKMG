@@ -133,10 +133,12 @@ def cmd_learn(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
     raw = sys.stdin.buffer.read()
     try:
         with _session(cfg) as s:
-            if SettingsService(s).get("learn.enabled") != "on":
+            # "learn": samples queued before the second port existed
+            kind = "ham" if args.kind == "ham" else "spam"
+            if SettingsService(s).get(learn.ENABLED[kind]) != "on":
                 syslog.syslog(f"mkmg-learn queue_id={args.queue_id} result=ignored (learning port is off)")
                 return 0
-            label = learn.learn(s, raw)
+            label = learn.learn(s, raw, kind=kind)
     except CheckUnavailable as exc:
         syslog.syslog(f"mkmg-learn queue_id={args.queue_id} result=defer reason={exc}")
         return 75
@@ -144,8 +146,8 @@ def cmd_learn(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
         syslog.syslog(f"mkmg-learn queue_id={args.queue_id} result=defer reason={type(exc).__name__}")
         return 75
     with contextlib.suppress(Exception):  # learnt already: a retry would add the label again
-        syslog.syslog(f"mkmg-learn queue_id={args.queue_id} client={args.client} result=learnt "
-                      f"label={label} spam")
+        syslog.syslog(f"mkmg-learn queue_id={args.queue_id} client={args.client} "
+                      + (f"result=learnt label={label} {kind}" if label else "result=skipped (virus)"))
     return 0
 
 
@@ -170,7 +172,8 @@ def add_parsers(sub) -> None:
     ms.add_parser("apply", help="use the candidate (web: Apply)").set_defaults(func=cmd_model_apply)
     ms.add_parser("revert", help="go back to the previous model (web: Go back)").set_defaults(
         func=cmd_model_revert)
-    le = sub.add_parser("learn", help="Postfix pipe of the learning port: the message on stdin is spam")
+    le = sub.add_parser("learn", help="Postfix pipe of the learning ports: the message on stdin is a sample")
+    le.add_argument("--kind", default="spam")
     le.add_argument("--queue-id", default="-")
     le.add_argument("--client", default="-")
     le.set_defaults(func=cmd_learn)

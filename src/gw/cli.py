@@ -100,7 +100,8 @@ def cmd_web(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
 
     app = create_app(make_engine(cfg.database_url),
                      vault=lambda: Vault.from_files(cfg.data_dir, cfg.mail_key_file))
-    uvicorn.run(app, host=cfg.web_host, port=cfg.web_port, log_level="info", access_log=False)
+    uvicorn.run(app, host=cfg.web_host, port=cfg.web_port, log_level="info", access_log=False,
+                timeout_graceful_shutdown=3)
     return 0
 
 

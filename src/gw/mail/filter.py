@@ -39,7 +39,7 @@ EX_TEMPFAIL = 75
 HEADER = b"X-MKMG-ID"
 PREFIX = b"x-mkmg-"
 SENDMAIL = "/usr/sbin/sendmail"
-PORT_BY_DIRECTION = {"in": 25, "out": 26}
+PORT_KEYS = {"in": "mail.port_in", "out": "mail.port_out"}
 # Built-in, not settings: they only bound internal bookkeeping, never what happens to a message.
 # A queue id is unique only while its queue file exists: reuse a gw_id only for an unfinished attempt that may
 # still be in the queue, i.e. not older than queue.lifetime_days and this margin.
@@ -110,7 +110,8 @@ def record(session: Session, env: Envelope, size: int) -> str:
         session.commit()
         return same.gw_id
     msg = Message(
-        gw_id=new_gw_id(), port=PORT_BY_DIRECTION[env.direction], direction=env.direction,
+        gw_id=new_gw_id(), port=SettingsService(session).get(PORT_KEYS[env.direction]),
+        direction=env.direction,
         client_ip=env.client_ip, env_from=env.sender, size=size, queue_id=env.queue_id,
         outcome="filtering",
         recipients=[Recipient(address=r, status=finished.get(r, "pending")) for r in wanted],
@@ -181,7 +182,7 @@ def run(session_factory, env: Envelope, raw: bytes, sendmail: str = SENDMAIL, em
 
 
 def _run(session_factory, env: Envelope, raw: bytes, sendmail, emit, services, vault) -> int:
-    if env.direction not in PORT_BY_DIRECTION or not env.recipients:
+    if env.direction not in PORT_KEYS or not env.recipients:
         _say(emit, f"queue_id={env.queue_id} result=defer reason=bad invocation")
         return EX_TEMPFAIL
     if any(storable(a) != a for a in (env.sender, *env.recipients)):

@@ -96,6 +96,7 @@ a { color: var(--link); }
 td.detail { overflow-wrap: anywhere; min-width: 14em; }
 .grid-toolbar { display: flex; gap: 8px; margin: 0 0 8px; }
 table.grid.props td:first-child { width: 40%; }
+.table-wrap ~ .card[data-list-grid] { margin-top: 16px; }
 table.grid.props tbody tr, table.grid[data-entries] tbody tr:not(.empty) { cursor: pointer; }
 table.grid.props tbody tr:hover td, table.grid[data-entries] tbody tr:not(.empty):hover td { background: var(--surface-2); }
 table.grid tbody tr.selected td { background: var(--ir-accent-light); }

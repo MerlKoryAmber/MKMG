@@ -17,7 +17,7 @@
   <div class="tile"><div class="v">{% if model.current_fp is not none %}{{ "%.2f"|format(model.current_fp) }} %{% else %}—{% endif %}</div>
     <div class="l">{{ _("False positives of the model in use") }}</div></div>
 </div>
-<p class="field-hint">{{ _("Labels come from people: a message released from the spam quarantine is not spam, a message deleted there is spam, a message sent to the learning port is spam. The model sees only the check results, never the text.") }}</p>
+<p class="field-hint">{{ _("Labels come from people: a message released from the spam quarantine is not spam, a message deleted there is spam, a message sent to a learning port is what the port is for, a message from a sender in the list is not spam. The model sees only the check results, never the text.") }}</p>
 {% if model.current_broken %}<p class="flash err">{{ _("The model file cannot be read: the gateway works without the model. Train and apply a new one.") }}</p>{% endif %}
 
 <div class="cols">
@@ -34,6 +34,7 @@
     {% if editable %}<form method="post" action="/config/model/apply">{{ csrf_field() }}<button type="submit">{{ _("Use the candidate") }}</button></form>{% endif %}
     {% else %}<p class="muted">{{ _("No candidate. Train one: the model in use keeps working until you use the new one.") }}</p>{% endif %}
     {% if model.last %}<p class="field-hint">{{ _("Last training") }} {{ when(model.last.at) }}: {{ _("labels") }} {{ model.last.labels }}{% if not model.last.written %} — {{ _(model.last.note) }} ({{ _("needed") }} {{ model.last.need }}){% endif %}</p>{% endif %}
+    {% if model.last and model.last.path_left_out %}<p class="field-hint">{{ _("There are samples from the learning ports: SPF, DKIM, DMARC and blocklist results are left out of the training, because such samples do not have them.") }}</p>{% endif %}
     {% if editable %}<form method="post" action="/config/model/train">{{ csrf_field() }}<button type="submit" class="ghost">{{ _("Train now") }}</button>
       <span class="muted">{{ _("A root task; the result appears here in a minute.") }}</span></form>{% endif %}
   </div>
@@ -53,6 +54,7 @@
   {% endfor %}
   </tbody>
 </table>
+<p class="field-hint"><a href="/config/spam?tab=learn">{{ _("Learning Ports") }}</a> · <a href="/config/spam?tab=senders">{{ _("Learning Senders") }}</a></p>
 </div>
 
 <h2 class="spaced">{{ _("Model and SpamAssassin compared") }}</h2>

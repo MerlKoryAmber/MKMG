@@ -4,12 +4,12 @@ Decides at RCPT time, before the message is accepted, from the database only (AD
 
 * gateway database unreachable                        → ``450 4.3.0`` (both ports);
 * inbound, an address of the gateway host itself (``<postmaster>``, ``root@[ip]``) → ``550 5.7.1``;
-* inbound (port 25), address in the mailbox list      → ``DUNNO`` (accept);
+* inbound, address in the mailbox list      → ``DUNNO`` (accept);
 * list never downloaded or older than ad.max_list_age_hours → ``450 4.4.3``;
 * address not in the list, first asked before the latest successful download → ``550 5.1.1``;
 * address not in the list, first asked after it (maybe a new mailbox)       → ``450 4.2.0``.
 
-Outbound (port 26): at most ``out.rate_limit_per_domain`` messages a minute per sender domain, more
+Outbound: at most ``out.rate_limit_per_domain`` messages a minute per sender domain, more
 → ``450 4.7.1`` (the sender's server retries; nothing is lost). A message counts once (Postfix ``instance``).
 
 So 550 is given only when a list downloaded *after* the first attempt still lacks the address
@@ -35,7 +35,7 @@ from gw.settings.validators import items
 
 log = logging.getLogger("gw.policy")
 REFRESH_SECONDS = 5
-OUTBOUND_PORT = "26"
+OUTBOUND_PORT = "26"  # only for a Postfix whose files are older than policy_context (ADR-0032)
 UNKNOWN_KEEP = timedelta(days=2)
 
 DUNNO = "DUNNO"
@@ -53,6 +53,12 @@ KEYS = ("mail.relay_domains", "ad.recipient_check", "ad.servers", "ad.security",
         "ad.sync_max_drop_percent", "spf.check", "spf.fail_action",
         "check.timeout_seconds", "mail.trusted_networks",
         "dnsbl.skip_networks", "mail.hostname", "out.rate_limit_per_domain")
+
+
+def outbound(attrs: dict[str, str]) -> bool:
+    """Our Postfix files say it (``policy_context``): a changed port never turns outbound into inbound."""
+    context = attrs.get("policy_context")
+    return context == "out" if context in ("in", "out") else attrs.get("server_port") == OUTBOUND_PORT
 
 
 def aware(dt: datetime | None) -> datetime | None:
@@ -121,7 +127,7 @@ class Policy:
         rcpt = attrs.get("recipient", "")
         if not self.state.db_ok:
             return DB_DOWN
-        if attrs.get("server_port") == OUTBOUND_PORT:
+        if outbound(attrs):
             return self._rate(attrs)
         rcpt = rcpt.removesuffix(".")  # user@domain. is the same mailbox
         domain = rcpt.rpartition("@")[2].lower() if "@" in rcpt else ""

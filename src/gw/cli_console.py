@@ -95,6 +95,9 @@ def cmd_users_delete(cfg: config.BootstrapConfig, args: argparse.Namespace) -> i
     return 0
 
 
+STOP_SECONDS = 3
+
+
 def cmd_console(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -110,6 +113,7 @@ def cmd_console(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
         data_dir=cfg.data_dir,
         secure_cookies=True,
         dev_passwordless=cfg.dev_passwordless,
+        console_port=cfg.console_port,
     )
     uvicorn.run(
         app,
@@ -121,6 +125,9 @@ def cmd_console(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
         ssl_keyfile=str(tls / "console.key"),
         proxy_headers=False,
         server_header=False,
+        # an open page of a browser keeps its connection: without a limit a restart waits for it until systemd
+        # kills the process, and a move to another port looks like a dead console
+        timeout_graceful_shutdown=STOP_SECONDS,
     )
     return 0
 

@@ -155,34 +155,32 @@ def test_learning_port_in_postfix(session):
     svc = SettingsService(session)
     ms = postfix.MailSettings.from_service(svc)
     files = postfix.render(ms, "gw.example.local")
-    assert "postfix/learn" not in files["master.cf"] and postfix.learn_port_of(files["master.cf"]) == 0
+    assert "postfix/learn" not in files["master.cf"] and "spam" not in postfix.ports_of(files["master.cf"])
     assert "mkmg-learn unix" in files["master.cf"]  # the pipe stays for samples already queued
     svc.set("learn.enabled", "on", "test")
     svc.set("learn.networks", "10.0.0.0/8 192.0.2.7", "test")
     files = postfix.render(postfix.MailSettings.from_service(svc), "gw.example.local")
-    assert postfix.learn_port_of(files["master.cf"]) == 2525
+    assert postfix.ports_of(files["master.cf"]) == {"in": 25, "out": 26, "spam": 2525}
     assert f"check_client_access,cidr:/etc/postfix/{postfix.LEARN_CLIENTS},reject" in files["master.cf"]
     assert files[postfix.LEARN_CLIENTS].endswith("10.0.0.0/8 OK\n192.0.2.7 OK\n")
     assert postfix.LEARN_CLIENTS in postfix.FILES
 
 
 def test_firewall_opens_and_closes_only_its_port(tmp_path):
-    calls = []
+    from firewall_support import Firewalld
 
-    def run_(cmd, **_):
-        calls.append(cmd)
-        return type("R", (), {"returncode": 0})()
-
+    run_ = Firewalld("25/tcp", "26/tcp", "8006/tcp")
+    calls = run_.calls
     managed, state = tmp_path / "firewall-ports", tmp_path / "learn-port"
-    assert "yourself" in firewall.sync_learn_port(2525, run_, managed, state) and not calls  # not ours
+    assert "yourself" in firewall.sync_learn_ports([2525], run_, managed, state) and not calls  # not ours
     managed.write_text("25/tcp 26/tcp 8006/tcp\n")
-    assert "opened 2525/tcp" in firewall.sync_learn_port(2525, run_, managed, state)
+    assert "opened 2525/tcp" in firewall.sync_learn_ports([2525], run_, managed, state)
     assert ["firewall-cmd", "-q", "--permanent", "--add-port=2525/tcp"] in calls
     assert not any("--reload" in " ".join(c) for c in calls)
-    assert firewall.sync_learn_port(2525, run_, managed, state) == ""  # nothing to do
-    note = firewall.sync_learn_port(2600, run_, managed, state)
+    assert firewall.sync_learn_ports([2525], run_, managed, state) == ""  # nothing to do
+    note = firewall.sync_learn_ports([2600], run_, managed, state)
     assert "closed 2525/tcp" in note and "opened 2600/tcp" in note
-    assert "closed 2600/tcp" in firewall.sync_learn_port(0, run_, managed, state) and not state.exists()
+    assert "closed 2600/tcp" in firewall.sync_learn_ports([0], run_, managed, state) and not state.exists()
 
 
 def test_root_tasks_run_as_the_filter_user():
@@ -257,7 +255,7 @@ def test_learn_pipe_exit_codes(monkeypatch):
         def __exit__(self, *_):
             return False
 
-    args = types.SimpleNamespace(queue_id="Q1", client="127.0.0.1")
+    args = types.SimpleNamespace(queue_id="Q1", client="127.0.0.1", kind="learn")
     monkeypatch.setattr("gw.settings.SettingsService",
                         lambda s: types.SimpleNamespace(get=lambda _k: "on" if s.enabled else "off"))
     monkeypatch.setattr(cli_model, "_session", lambda _cfg: S(False))
@@ -291,13 +289,13 @@ def test_firewall_failed_close_is_kept(tmp_path):
     managed.write_text("25/tcp\n")
     state.write_text("2525/tcp\n")
 
-    def run_(cmd, **_):
-        return type("R", (), {"returncode": 1 if "--remove-port=2525/tcp" in " ".join(cmd) else 0})()
+    from firewall_support import Firewalld
 
-    note = firewall.sync_learn_port(0, run_, managed, state)
+    run_ = Firewalld("25/tcp", "2525/tcp", fail=["--remove-port=2525/tcp"])
+    note = firewall.sync_learn_ports([0], run_, managed, state)
     assert note.startswith("ERROR") and "could not close" in note and state.exists()
-    note = firewall.sync_learn_port(2600, run_, managed, state)  # the new port is still opened
-    assert "opened 2600/tcp" in note and state.read_text().strip() == "2525/tcp"
+    note = firewall.sync_learn_ports([2600], run_, managed, state)  # the new port is still opened
+    assert "opened 2600/tcp" in note and state.read_text().split() == ["2600/tcp", "2525/tcp"]
 
 
 def test_port_busy_ignores_a_free_port_and_sees_a_listener():

@@ -18,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from sqlalchemy import select
@@ -104,27 +105,64 @@ def cmd_postfix_apply(cfg: config.BootstrapConfig, _args: argparse.Namespace) ->
     from gw.mail import postfix
 
     files = _render(cfg)
-    want = postfix.learn_port_of(files["master.cf"])
-    if want and _is_root():
-        from gw.mail import firewall
+    etc, backup = Path("/etc/postfix"), Path(cfg.data_dir) / "postfix-backup"
+    if not _is_root():
+        ok, text = postfix.apply(files, etc, backup)
+        print(text, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+    return apply_ports(files, etc, backup)
 
-        now = Path("/etc/postfix/master.cf")
-        had = postfix.learn_port_of(now.read_text(encoding="utf-8")) if now.exists() else 0
-        if want != had and firewall.port_busy(want):
-            print(f"learning port {want} is already in use by another service: choose another port "
-                  "(nothing applied)", file=sys.stderr)
-            return 1
-    ok, text = postfix.apply(files, Path("/etc/postfix"), Path(cfg.data_dir) / "postfix-backup")
-    print(text, file=sys.stdout if ok else sys.stderr)
-    if ok and _is_root():
-        from gw.mail import firewall
 
-        note = firewall.sync_learn_port(postfix.learn_port_of(files["master.cf"]))
+def apply_ports(files: dict[str, str], etc: Path, backup: Path, wait: float = 15) -> int:
+    """Files, SELinux and firewall follow the ports of ``files`` together (ADR-0032), or nothing changes."""
+    from gw import consoleport
+    from gw.mail import firewall, postfix, selinux_ports
+
+    def say(note: str) -> bool:
         if note:
             print(note, file=sys.stderr if note.startswith("ERROR") else sys.stdout)
-        if note.startswith("ERROR"):
+        return not note.startswith("ERROR")
+
+    want = postfix.ports_of(files["master.cf"])
+    before = {n: (etc / n).read_text(encoding="utf-8") for n in postfix.FILES if (etc / n).exists()}
+    had = postfix.ports_of(before.get("master.cf", ""))
+    new = [p for p in want.values() if p not in had.values()]
+    console = consoleport.open_ports()  # while a change waits, the previous port of the console is not free
+    busy = [p for p in new if p in console or firewall.port_busy(p)]
+    if busy:
+        print(f"port {', '.join(map(str, busy))} is already in use by another service: choose another port "
+              "(nothing applied)", file=sys.stderr)
+        return 1
+    if not say(selinux_ports.sync(want.values(), keep=had.values())):  # before Postfix asks for the ports
+        print("choose another port (nothing applied)", file=sys.stderr)
+        return 1
+    was_active = _postfix_active()
+    ok, text = postfix.apply(files, etc, backup)
+    print(text, file=sys.stdout if ok else sys.stderr)
+    if not ok:
+        return 1
+    if was_active:  # a reload answers before its master has the ports, and without a port the master ends
+        until = time.monotonic() + wait
+        while (deaf := [p for p in want.values() if not firewall.port_busy(p)]) and time.monotonic() < until:
+            time.sleep(0.5)
+        if deaf:  # the previous files, and start it again
+            postfix.apply(before, etc, backup)
+            subprocess.run(["systemctl", "restart", "postfix"], check=False)
+            selinux_ports.sync(had.values())
+            print(f"Postfix does not listen on port {', '.join(map(str, deaf))}: previous files are back",
+                  file=sys.stderr)
             return 1
-    return 0 if ok else 1
+    notes = (firewall.sync_learn_ports([want.get("spam", 0), want.get("ham", 0)]),
+             firewall.sync_main_ports([want["in"], want["out"], *console]),
+             selinux_ports.sync(want.values()))
+    fine = all([say(n) for n in notes])
+    if new and not firewall.MANAGED.exists():
+        print(f"firewall: not managed by MK MG; open {', '.join(map(str, new))} yourself")
+    return 0 if fine else 1
+
+
+def _postfix_active() -> bool:
+    return subprocess.run(["systemctl", "is-active", "--quiet", "postfix"], check=False).returncode == 0
 
 
 def cmd_trace(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:

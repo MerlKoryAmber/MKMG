@@ -24,6 +24,7 @@ PASS=0; FAIL=0
 ok()  { echo "PASS  $*"; PASS=$((PASS+1)); }
 bad() { echo "FAIL  $*"; FAIL=$((FAIL+1)); }
 setting() { $MKMG settings get "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin))'; }
+export PORT_IN; PORT_IN=$(setting mail.port_in)
 db() { runuser -u mkmg -- psql -qtA -d mkmg -c "$1"; }
 
 SCENARIOS="ad db disk clam dns env program"
@@ -87,7 +88,7 @@ for i in range(n):
         else b"synthetic failure test\r\n"
     msg = f"From: <{sender}>\r\nTo: <{rcpt}>\r\nSubject: {tag}-{i}\r\n\r\n".encode() + body
     try:
-        s = smtplib.SMTP("127.0.0.1", 25, timeout=90); s.ehlo("failtest.example.org")
+        s = smtplib.SMTP("127.0.0.1", int(__import__("os").environ["PORT_IN"]), timeout=90); s.ehlo("failtest.example.org")
         s.sendmail(sender, [rcpt], msg); s.quit(); acc += 1
     except smtplib.SMTPRecipientsRefused as e:
         code = list(e.recipients.values())[0][0]; r4 += 400 <= code < 500; r5 += code >= 500

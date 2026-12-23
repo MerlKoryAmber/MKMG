@@ -55,6 +55,8 @@ def test_add_header_replaces_forged_and_keeps_body():
 
 def test_filter_records_and_reinjects(factory, tmp_path):
     sent = {}
+    with factory() as s:
+        SettingsService(s).set("mail.port_in", 2025, "test")
 
     def fake_sendmail(cmd, input, **_):  # noqa: A002 — mirrors subprocess.run
         sent["cmd"], sent["raw"] = cmd, input
@@ -70,7 +72,7 @@ def test_filter_records_and_reinjects(factory, tmp_path):
     assert rc == mfilter.EX_OK
     with factory() as s:
         msg = s.scalars(select(Message)).one()
-        assert is_gw_id(msg.gw_id) and msg.direction == "in" and msg.port == 25
+        assert is_gw_id(msg.gw_id) and msg.direction == "in" and msg.port == 2025
         assert msg.outcome == "delivered" and [r.status for r in msg.recipients] == ["delivered"]
     assert sent["cmd"][:5] == ["/usr/sbin/sendmail", "-G", "-i", "-f", "a@example.org"]
     assert sent["cmd"][-2:] == ["--", "u@example.local"]
@@ -269,7 +271,7 @@ def test_render_without_next_hops_parks_mail_in_queue():
     assert p["defer_transports"] == "relay smtp"
     assert p["relay_transport"] == "relay" and p["default_transport"] == "smtp"
     assert p["message_size_limit"] == str(10 * 1024 * 1024)
-    assert "check_policy_service inet:127.0.0.1:10040" in p["mkmg_in_recipient_restrictions"]
+    assert "check_policy_service { inet:127.0.0.1:10040," in p["mkmg_in_recipient_restrictions"]
     assert "permit_mynetworks" not in p["mkmg_in_recipient_restrictions"]  # port 25 is never an open relay
 
 

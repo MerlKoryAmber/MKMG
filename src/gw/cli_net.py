@@ -4,6 +4,7 @@ mkmg net show                 the network as the console sees it
 mkmg net settle --id ID       (timer) the time of an unconfirmed change is over: the previous network returns
 mkmg net revert               take back a waiting change now, at the server itself
 mkmg net recover              (boot, before NetworkManager) the same after a reboot in the waiting time
+mkmg console-port show|set PORT|settle --id ID     the port of the console (ADR-0032)
 mkmg audit-add                (service user) one audit line, JSON on stdin
 """
 
@@ -16,10 +17,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from gw import config, netconf, rootreq
+from gw import config, consoleport, netconf, rootreq
+from gw.consoleport import ConsolePort
 from gw.netapply import Failed, Net
 
-AUDIT_PREFIXES = ("network.", "time.", "terminal.")
+AUDIT_PREFIXES = ("network.", "time.", "terminal.", "console.")
 
 
 def audit(actor: str, action: str, old: Any, new: Any) -> None:
@@ -38,6 +40,10 @@ def net() -> Net:
     return Net(str(Path(sys.executable).with_name("mkmg")), audit=audit)
 
 
+def port() -> ConsolePort:
+    return ConsolePort(str(Path(sys.executable).with_name("mkmg")), audit=audit)
+
+
 def _keep(n: Net, change_id: str, actor: str, data_dir: str) -> str:
     text, mail = n.keep(actor, change_id)
     if mail:  # the mail services take the new DNS and host name in the queue of the long tasks
@@ -46,10 +52,10 @@ def _keep(n: Net, change_id: str, actor: str, data_dir: str) -> str:
     return text
 
 
-def handlers(data_dir: str, make=net) -> dict[str, Any]:
+def handlers(data_dir: str, make=net, make_port=port) -> dict[str, Any]:
     """Root requests of the console: kind → function(args) → (exit code, text)."""
 
-    def guard(work):
+    def guard(work, make=make):
         def call(args: dict[str, Any]) -> tuple[int, str]:
             actor = args.get("actor") or "root"
             try:
@@ -64,7 +70,9 @@ def handlers(data_dir: str, make=net) -> dict[str, Any]:
         "net-apply": guard(lambda n, a, who: n.apply(a, who)),
         "net-keep": guard(lambda n, a, who: _keep(n, a["id"], who, data_dir)),
         "net-revert": guard(lambda n, _a, who: n.revert(who)),
-        "net-audit": guard(lambda n, _a, _who: n.audit_boot()),
+        "net-audit": guard(lambda n, _a, _who: f"{n.audit_boot()}; {make_port().audit_boot_port()}"),
+        "port-apply": guard(lambda c, a, who: c.apply_port(a["port"], who), make_port),
+        "port-keep": guard(lambda c, a, who: c.keep_port(a["id"], who), make_port),
         "timezone": guard(lambda n, a, who: n.timezone(a["zone"], who)),
     }
 
@@ -112,6 +120,28 @@ def cmd_recover(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
     if net().boot():
         print("a network change was not confirmed before the reboot: the previous settings are back")
         rootreq.submit_root(cfg.data_dir, "net-audit")  # the line is written when the database is up
+    if port().boot_port():
+        print("a new port of the console was not confirmed before the reboot: the previous port is back")
+        rootreq.submit_root(cfg.data_dir, "net-audit")  # and the firewall, when firewalld is up
+    return 0
+
+
+def cmd_port_show(_cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
+    print(json.dumps({"port": consoleport.current(), "last": consoleport.read_state()}, indent=1))
+    return 0
+
+
+def cmd_port(_cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    if not _root():
+        return 2
+    try:
+        if args.p_cmd == "settle":
+            print(port().settle_port(args.id))
+        else:
+            print(port().set_here(args.port))
+    except (netconf.NetError, Failed) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -140,4 +170,13 @@ def add_parsers(sub) -> None:
     v.set_defaults(func=cmd_revert)
     r = n.add_parser("recover", help="(boot) take back a change the reboot found unconfirmed")
     r.set_defaults(func=cmd_recover)
+    c = sub.add_parser("console-port", help="the port of the console (ADR-0032)")
+    c = c.add_subparsers(dest="p_cmd", required=True)
+    c.add_parser("show", help="the port and the last change").set_defaults(func=cmd_port_show)
+    s = c.add_parser("set", help="change the port at the server itself")
+    s.add_argument("port", type=int)
+    s.set_defaults(func=cmd_port)
+    s = c.add_parser("settle", help="(timer) put back a port nobody opened")
+    s.add_argument("--id", required=True)
+    s.set_defaults(func=cmd_port)
     sub.add_parser("audit-add", help="(service) one audit line from stdin").set_defaults(func=cmd_audit_add)

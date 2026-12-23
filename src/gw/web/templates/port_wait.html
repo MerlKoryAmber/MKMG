@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card" role="status" data-goto="{{ target }}">
+  <p><strong>{{ _("The console is moving to port %(num)d.", num=port) }}</strong> {{ _("This page opens the new address in a few seconds.") }}</p>
+  <p><a class="btn" href="{{ target }}">{{ _("Open the new address") }}</a></p>
+  <p class="field-hint">{{ _("The browser may warn about the certificate again: for it this is another address. Open the console there within 3 minutes, otherwise the previous port returns by itself.") }}</p>
+  <p class="field-hint">{{ _("The new address does not open? Wait 3 minutes and go back to the previous one:") }} <a href="{{ old }}">{{ old }}</a></p>
+</div>
+{% endblock %}

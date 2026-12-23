@@ -1,4 +1,5 @@
-"""Labels from what people did with quarantined spam (ADR-0015 п. 1): release → ham, delete → spam."""
+"""Labels from what people did with quarantined spam (ADR-0015 п. 1): release → ham, delete → spam;
+and from the list of senders of normal mail (ADR-0031, ``gw.model.senders``)."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from gw.db.models import Audit, Message, Verdict
 from gw.db.models_model import Label
 from gw.db.models_rules import ActionLog
 from gw.model import features as feat
+from gw.model import senders
 
 LABEL_OF = {"release": "ham", "delete": "spam"}
 SOURCE_KINDS = ("portal", "link", "cli")
@@ -30,6 +32,12 @@ class Collected:
     skipped: int = 0  # no verdicts left (purged) or not a spam quarantine item
 
 
+def forgotten(session: Session) -> dict:
+    """Labels deleted on the Model tab stay deleted: source → when; what was before does not come back."""
+    return dict(session.execute(select(Audit.object, func.max(Audit.at))
+                                .where(Audit.action == "model.forget").group_by(Audit.object)).all())
+
+
 def collect(session: Session) -> Collected:
     """Idempotent: one label per message, the latest human action wins."""
     out = Collected()
@@ -39,13 +47,11 @@ def collect(session: Session) -> Collected:
         .where(ActionLog.action.in_(tuple(LABEL_OF)), ActionLog.actor != "system",
                ActionLog.detail.like("spam;%"), ActionLog.gw_id.is_not(None))
         .order_by(ActionLog.id)).all()
-    # "Delete these labels" on the Model tab is for good: what was done before it does not come back
-    forgotten = dict(session.execute(select(Audit.object, func.max(Audit.at))
-                                     .where(Audit.action == "model.forget").group_by(Audit.object)).all())
+    forgot = forgotten(session)
     latest: dict[str, tuple[str, str, object]] = {}
     for a in acts:
         kind = source_kind(a.actor)
-        if kind in forgotten and a.at <= forgotten[kind]:
+        if kind in forgot and a.at <= forgot[kind]:
             continue
         latest[a.gw_id] = (LABEL_OF[a.action], kind, a.at)
     ids = list(latest)
@@ -69,13 +75,24 @@ def collect(session: Session) -> Collected:
                           features=json.dumps(f, sort_keys=True), features_version=feat.VERSION))
         out.added += 1
     session.commit()
+    out.added += senders.collect(session)
     return out
 
 
+def has_port_samples(session: Session) -> bool:
+    return session.scalar(select(Label.id).where(Label.source.in_(feat.PORT_SOURCES)).limit(1)) is not None
+
+
 def rows_by_time(session: Session) -> list[tuple[dict[str, float], int]]:
-    """Training rows, oldest message first (the holdout is the latest part)."""
+    """Training rows, oldest message first (the holdout is the latest part).
+
+    A sample from a learning port came through another server: nothing about the sending host is known. While
+    there are such samples, those features are left out of every row, or the model would learn the way a
+    message came instead of what it is (ADR-0031)."""
     out = []
+    drop = has_port_samples(session)
     for lb in session.scalars(select(Label).where(Label.features_version == feat.VERSION)
                               .order_by(Label.received_at, Label.id)):
-        out.append((json.loads(lb.features), 1 if lb.label == "spam" else 0))
+        f = json.loads(lb.features)
+        out.append((feat.without_path(f) if drop else f, 1 if lb.label == "spam" else 0))
     return out
