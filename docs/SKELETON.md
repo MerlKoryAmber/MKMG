@@ -53,6 +53,7 @@
 | `settings/outbound_defs.py` | `dkim.*`, `notify.admin_address`, `mail.transports`, `out.rate_limit_per_domain` |
 | `quarantine/show.py` | HTML письма для рамки: разрешённые теги, картинки, исходный текст (ADR-0036) |
 | `web/mailbox.py`, `templates/quarantine*.html`, `templates/mailbox_macros.html`, `static/mailbox.*` | карантин как почта: список, письмо, действия; общий для портала (`/portal/q`) и консоли, различия — `Box` |
+| `templates/rules.html`, `templates/rule_detail.html` | почтовый фильтр: список и правая часть (`?part=1` — только она) |
 | `quarantine/preview.py`, `quarantine/preview_worker.py` | просмотр вложений (ADR-0037): вид файла по содержимому, очередь, проверка ответа службы; разборщик — отдельный процесс без доступа к шлюзу |
 | `quarantine/view.py` | безопасный показ письма: заголовки, текст (HTML → текст), список вложений |
 | `settings/console_defs.py` | `web.session_idle_minutes` 60, `web.login_max_failures` 5, `web.lockout_minutes` 15, `web.password_min_length` 12, `web.portal` |
