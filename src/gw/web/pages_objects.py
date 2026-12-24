@@ -109,6 +109,8 @@ ACTIONS = (
     ("bcc", "Send a copy to", "Sends a copy of the message to an address; the decision does not change."),
     ("tag", "Tag", "Marks the message: its card in the Tracking Center shows the tag, "
                    "a click on it lists the messages with the same tag."),
+    ("add_points", "Add points", "Changes the spam score for the rules below this one, inbound mail only. "
+     "Works without SpamAssassin too: then the score starts from zero."),
 )
 
 

@@ -13,6 +13,7 @@ import argparse
 import getpass
 import re
 import sys
+from dataclasses import replace
 from datetime import datetime
 
 from sqlalchemy import select
@@ -92,7 +93,7 @@ def cmd_rules_test(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int
     """Dry run: run the checks and the rules on a file; nothing is stored, delivered or quarantined."""
     from gw.mail import checks
     from gw.mail.dispatch import _verdicts
-    from gw.rules import engine, store
+    from gw.rules import engine, store, userlists
     from gw.rules import facts as F
 
     raw = _read(args.file)
@@ -125,12 +126,18 @@ def cmd_rules_test(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int
             print("no rules in the database: stage 2 behaviour (virus / broken MIME held)")
         directory = store.DbDirectory(session)
         for rcpt in args.to:
-            d = engine.evaluate(ruleset, facts, rcpt, directory)
+            delta, kind = (userlists.adjust(session, directory, rcpt, args.sender)
+                           if args.direction == "in" else (0.0, None))
+            f = replace(facts, score_adjust=delta)
+            d = engine.evaluate(ruleset, f, rcpt, directory)
+            score = replace(f, points=d.points).spam_score
             final = d.final + (f" ({d.kind})" if d.kind else "")
             changes = ", ".join(f"{c.type} by {c.rule_name}" for c in d.changes) or "none"
             hits = ("; ".join(f"{h.rule_name} v{h.rule_version} → {h.action}" for h in d.hits)
                     or "no rule matched")
-            print(f"{rcpt}: {final} | changes: {changes} | {hits}")
+            print(f"{rcpt}: {final} | changes: {changes} | {hits}"
+                  + (f" | personal {kind}list" if kind else "")
+                  + (f" | spam score {score:.1f}" if score is not None else ""))
     return 0
 
 

@@ -40,6 +40,9 @@
       <div class="field-hint">{{ _("A short notice about the message (sender, recipients, subject, message id); the message itself is never attached.") }}</div></div>
     <div class="field" data-for-type="tag"><label>{{ _("Tag") }}</label><input type="text" name="tag" value="{{ v.tag or '' }}" maxlength="24">
       <div class="field-hint">{{ _("A mark shown in the message card; the Tracking Center can search by it. Letters, digits, spaces and . : - only, at most 24 characters.") }}</div></div>
+    <div class="field" data-for-type="add_points"><label>{{ _("Add points") }}</label><input type="number" name="points" value="{{ v.points if v.points is defined else '' }}" min="-10" max="10" step="0.1">
+      <div class="field-hint">{{ _("From −10 to 10, not 0; a minus takes points away. The points of several rules add up. The rule must stand above the rules that compare the spam score. A sender on a personal list of the recipient: the list decides, points are not counted.") }}</div>
+      <div class="field-hint">{{ _("Thresholds now: low %(low)s, medium %(mid)s, high %(high)s.", low=thresholds[0], mid=thresholds[1], high=thresholds[2]) }}</div></div>
     <div class="modal-actions">
       <button type="button" class="ghost" data-dialog-cancel>{{ _("Cancel") }}</button>
       <button type="submit">{{ _("OK") }}</button>

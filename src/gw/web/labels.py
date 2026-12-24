@@ -240,6 +240,12 @@ def rule_action(code: str, lang: str) -> str:
         return tr("Tag", lang) + ": " + code[4:]
     if code.startswith("route:"):
         return tr("Deliver via", lang) + ": " + code[6:]
+    if code.startswith("add_points:"):
+        points, _sep, unused = code[11:].partition(":")
+        note = tr("not counted, the personal list of the recipient decides", lang)
+        return tr("Add points", lang) + f": {points.replace('-', '−')}" + (f" ({note})" if unused else "")
+    if code.startswith(("score+", "score-")):  # a personal list
+        return tr("Spam score", lang) + f": {code[5:].replace('-', '−')}"
     return labels.get(code, audit_action(code, lang))
 
 

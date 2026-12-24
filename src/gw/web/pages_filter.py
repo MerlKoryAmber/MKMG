@@ -15,7 +15,7 @@ from sqlalchemy import select
 from gw.db.models_rules import ObjectGroup, Rule
 from gw.i18n import N_, tr
 from gw.rules import actions, edit, store
-from gw.rules.engine import FINAL, RuleError
+from gw.rules.engine import FINAL, SCORE, RuleError
 from gw.web import labels
 from gw.web.core import actor, back, form, need, render, web
 
@@ -49,6 +49,8 @@ def describe_actions(descs: list[dict[str, Any]], lang: str) -> list[str]:
             out.append(tr("Deliver via", lang) + f": {a.get('host')}")
         elif t == "tag":
             out.append(tr("Tag", lang) + f": {a.get('tag')}")
+        elif t == "add_points":
+            out.append(tr("Add points", lang) + f": {float(a.get('points') or 0):+g}".replace("-", "−"))
         elif t == "quarantine":
             out.append(tr("Quarantine", lang) + ": " + tr(QKIND_LABELS.get(a.get("kind"), "?"), lang))
         elif t == "remove_attachments":
@@ -127,7 +129,21 @@ def _detail(session, r: Rule, objects: dict[str, dict[str, Any]], lang: str,
                        "any": tr(ANY_LABELS[field], lang) if field in ANY_LABELS else ""})
     form = {"name": r.name, "direction": r.direction, "enabled": r.enabled, "version": r.version,
             **(draft or {})}
-    return {"rule": rule_view(r, objects, lang), "form": form, "blocks": blocks, "dirty": draft is not None}
+    return {"rule": rule_view(r, objects, lang), "form": form, "blocks": blocks, "dirty": draft is not None,
+            "late": _compared_above(session, r, body, objects, groups)}
+
+
+def _compared_above(session, r: Rule, body: dict[str, Any], objects: dict[str, dict[str, Any]],
+                    groups: dict[str, ObjectGroup]) -> list[str]:
+    """Rules that compare the spam score before a rule with points runs: the points come too late for them."""
+    if not any((a if isinstance(a, dict) else objects.get(a, {})).get("type") in SCORE
+               for a in body.get("actions") or []):
+        return []
+    rows = edit.ordered(session)
+    return [x.name for x in rows[:next(i for i, x in enumerate(rows) if x.id == r.id)]
+            if x.enabled and x.direction != "out" and any(
+                i.type == "spam_score" for n in (x.body or {}).get("what") or [] if n in groups
+                for i in groups[n].items)]
 
 
 def _is_final(a: Any, objects: dict[str, dict[str, Any]]) -> bool:

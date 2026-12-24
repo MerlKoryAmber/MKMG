@@ -13,12 +13,12 @@ from sqlalchemy import select
 from gw.db.models_rules import ObjectGroup
 from gw.i18n import tr
 from gw.rules import actions, edit
-from gw.rules.engine import LOG, MODIFY, SIDE, RuleError
+from gw.rules.engine import OWN, RuleError
 from gw.web import labels
 from gw.web.core import actor, back, form, need, render, web
 
 router = APIRouter()
-TYPES = MODIFY + SIDE + LOG
+TYPES = OWN
 TARGETS = ("__SENDER__", "__ADMIN__", "__RCPT__")
 
 
@@ -49,6 +49,12 @@ def params_from_form(type_: str, data: dict[str, Any]) -> dict[str, Any]:
         return {"to": target if target in TARGETS else text("to")}
     if type_ == "tag":
         return {"tag": text("tag")}
+    if type_ == "add_points":
+        raw = text("points").replace(",", ".").replace("−", "-")
+        try:
+            return {"points": float(raw)}
+        except ValueError:
+            return {"points": raw}  # refused by the check of the engine, with its words
     raise RuleError("choose an action type")
 
 
@@ -56,7 +62,7 @@ def _page(request: Request, p, error: str = "", status: int = 200, reopen: dict 
     from gw.mail.dispatch import delivery_hosts
     from gw.settings import SettingsService
     from gw.web.pages_filter import describe_actions
-    from gw.web.pages_objects import ACTIONS
+    from gw.web.pages_objects import ACTIONS, SCORE_SETTINGS
 
     hints = {k: (lbl, h) for k, lbl, h in ACTIONS}
     with web(request).factory() as session:
@@ -74,10 +80,12 @@ def _page(request: Request, p, error: str = "", status: int = 200, reopen: dict 
                         "type_label": tr(hints.get(item.type, (item.type, ""))[0], p.language),
                         "summary": describe_actions([desc], p.language)[0], "values": desc,
                         "used": edit.rules_using(session, g.name)})
-        hosts = sorted(delivery_hosts(SettingsService(session).get("mail.delivery_hosts")))
+        s = SettingsService(session)
+        hosts = sorted(delivery_hosts(s.get("mail.delivery_hosts")))
+        thresholds = [f"{float(s.get(k)):g}" for k in SCORE_SETTINGS]
     types = [(t, tr(hints[t][0], p.language), tr(hints[t][1], p.language)) for t in TYPES if t in hints]
     return render(request, "actions.html", p, tr("Action Objects", p.language), status=status, built=built,
-                  own=own, types=types, hosts=hosts, editable=p.can("edit_rules"),
+                  own=own, types=types, hosts=hosts, thresholds=thresholds, editable=p.can("edit_rules"),
                   error="" if reopen else error, dialog_error=error if reopen else "", reopen=reopen)
 
 

@@ -147,20 +147,23 @@ def dispatch(session: Session, gw_id: str, env, raw: bytes, results: list[Result
     entries += [(a, "attachment") for a, d in decisions.items() if d.final == "accept" and any(
         c.type == "remove_attachments" and dict(c.params).get("quarantine", True) for c in d.changes)]
     if entries:
-        qstore.put(session, vault(), gw_id, raw, entries, env.sender, facts.subject, facts.spam_score)
+        qstore.put(session, vault(), gw_id, raw, entries, env.sender, facts.subject,
+                   {a: replace(facts, points=d.points).spam_score for a, d in decisions.items()})
     by_addr = {r.address: r for r in pending}
     _mark(session, [by_addr[a] for a, d in decisions.items() if d.final == "quarantine"], "quarantined", out)
 
-    # 2. deliveries, one per distinct set of changes
+    # 2. deliveries, one per distinct set of changes and points (the points are in a header)
     groups: dict[tuple, list[str]] = {}
     for a, d in decisions.items():
         if d.final == "accept":
-            groups.setdefault(d.changes, []).append(a)
+            groups.setdefault((d.changes, d.points), []).append(a)
     hosts = delivery_hosts(s.get("mail.delivery_hosts"))
-    for changes, addrs in groups.items():
-        body, removed = modify.apply(shown, changes, facts, gw_id, lang)
+    for (changes, points), addrs in groups.items():
+        body, removed = modify.apply(shown, changes, replace(facts, points=points), gw_id, lang)
         targets, route = destination(changes, addrs, hosts)
-        extra = [("X-MKMG-Route", route)] if route else []
+        extra = [("X-MKMG-Rule-Score", f"{points:+.1f}")] if points is not None else []
+        if route:
+            extra.append(("X-MKMG-Route", route))
         with watchdog.critical():  # never stop between "sendmail accepted" and "recorded"
             reinject(add_headers(body, ours + extra), targets)
             out.removed += removed

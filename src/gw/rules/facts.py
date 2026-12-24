@@ -51,6 +51,7 @@ class Facts:
     received_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     # personal welcome/block list of the recipient being evaluated (ADR-0013 п. 7): −100 / +100
     score_adjust: float = 0.0
+    points: float | None = None  # sum of the "add points" actions so far (ADR-0041); None: no rule added any
     size: int = 0  # bytes, as received
     archives: dict[str, Archive] = field(default_factory=dict, compare=False)  # by ``key_of``
 
@@ -58,8 +59,13 @@ class Facts:
     def spam_score(self) -> float | None:
         v = self.verdicts.get("spam")
         if v is None or v.result != "scored" or v.score is None:
-            return None
-        return v.score + self.score_adjust + ((self.kam_score or 0.0) if self.direction == "in" else 0.0)
+            # ADR-0041: without SpamAssassin the personal lists and the points of the rules count from zero
+            if not self.score_adjust and self.points is None:
+                return None
+            return self.score_adjust + (self.points or 0.0)
+        score = v.score + self.score_adjust + ((self.kam_score or 0.0) if self.direction == "in" else 0.0)
+        # rounded: 2.3 + 0.1 must reach the threshold 2.4
+        return score if self.points is None else round(score + self.points, 3)
 
     @property
     def kam_score(self) -> float | None:

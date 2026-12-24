@@ -5803,3 +5803,30 @@ msgstr "Каждый день"
 
 msgid "True when it is held because of its attachment, not as spam"
 msgstr "Верно, если письмо задержано из-за вложения, а не как спам"
+
+msgid "Points: a number from −10 to 10, not 0, at most one digit after the point"
+msgstr "Баллы: число от −10 до 10, не 0, не больше одного знака после запятой"
+
+msgid "Points can be added only by an inbound rule: choose the direction Inbound"
+msgstr "Баллы добавляет только правило для входящих: выберите направление «Входящие»"
+
+msgid "Add points"
+msgstr "Добавить баллы"
+
+msgid "Changes the spam score for the rules below this one, inbound mail only. Works without SpamAssassin too: then the score starts from zero."
+msgstr "Меняет оценку спама для правил ниже этого, только для входящих. Работает и без SpamAssassin: тогда счёт идёт от нуля."
+
+msgid "From −10 to 10, not 0; a minus takes points away. The points of several rules add up. The rule must stand above the rules that compare the spam score. A sender on a personal list of the recipient: the list decides, points are not counted."
+msgstr "От −10 до 10, кроме 0; минус отнимает баллы. Баллы нескольких правил складываются. Правило должно стоять выше правил, которые сравнивают оценку спама. Если отправитель в личном списке получателя, решает список, баллы не считаются."
+
+msgid "Thresholds now: low %(low)s, medium %(mid)s, high %(high)s."
+msgstr "Пороги сейчас: низкий %(low)s, средний %(mid)s, высокий %(high)s."
+
+msgid "not counted, the personal list of the recipient decides"
+msgstr "не учтено, решает личный список получателя"
+
+msgid "The points come too late for the rules above that compare the spam score: %(rules)s. Drag this rule above them."
+msgstr "Правила выше уже сравнили оценку спама, баллы на них не повлияют: %(rules)s. Перетащите это правило выше них."
+
+msgid "add_points: a number from -10 to 10, not 0, at most one decimal"
+msgstr "add_points: число от -10 до 10, не 0, не больше одного знака после точки"

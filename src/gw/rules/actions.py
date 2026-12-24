@@ -48,10 +48,11 @@ def suggested_name(a: dict[str, Any]) -> str:
     t = a.get("type", "action")
     main = {"header": a.get("field"), "header_remove": a.get("field"), "subject_tag": a.get("tag"),
             "redirect": a.get("to"), "route": a.get("host"), "notify": a.get("to"), "bcc": a.get("to"),
-            "tag": a.get("tag")}.get(t, "")
+            "tag": a.get("tag"), "add_points": str(a.get("points")).replace("-", "minus-")}.get(t, "")
     head = {"header": "add-header", "header_remove": "remove-header", "subject_tag": "subject-tag",
             "remove_attachments": "remove-attachments", "redirect": "redirect-to", "route": "deliver-via",
-            "notify": "notify", "bcc": "copy-to", "tag": "tag", "disclaimer": "add-disclaimer"}.get(t, t)
+            "notify": "notify", "bcc": "copy-to", "tag": "tag", "disclaimer": "add-disclaimer",
+            "add_points": "add-points"}.get(t, t)
     main = str(main or "").split("@")[0].strip("_").lower()
     return (_SLUG.sub("-", f"{head}-{main}").strip("-") or head)[:100]
 

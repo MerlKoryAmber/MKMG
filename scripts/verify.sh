@@ -37,7 +37,7 @@ ORIG_TRANSPORTS=$(setting mail.transports); ORIG_RATE=$(setting out.rate_limit_p
 ORIG_HOSTS=$(setting mail.delivery_hosts); ORIG_SCORES=$(setting spam.custom_scores)
 ORIG_DNSBL=$(setting dnsbl.sites); ORIG_DNSBL_T=$(setting dnsbl.threshold); ORIG_DNSBL_M=$(setting dnsbl.mark_threshold)
 ORIG_KAM=$(setting kam.mode); ORIG_KAM_SCORES=$(setting kam.scores); ORIG_KAM_T=$(setting kam.timeout_seconds)
-ORIG_DMARC=$(setting dmarc.check); ORIG_SPF_ACT=$(setting spf.fail_action)
+ORIG_SPAM_CHECK=$(setting checks.spam); ORIG_DMARC=$(setting dmarc.check); ORIG_SPF_ACT=$(setting spf.fail_action)
 ORIG_MODEL_SHADOW=$(setting model.shadow); ORIG_MODEL_PATH=$(setting model.path)
 ORIG_ADMIN=$(setting notify.admin_address); ORIG_HOUR=$(setting notify.report_hour); ORIG_BK_MAIL=$(setting notify.backup)
 ORIG_RETENTION=$(setting quarantine.retention_days)
@@ -123,6 +123,8 @@ cleanup() {
       $MKMG settings set mail.delivery_hosts "$ORIG_HOSTS" --actor claude-verify >/dev/null 2>&1
       $MKMG postfix apply >/dev/null 2>&1
     fi
+    [[ "$(setting checks.spam)" == "$ORIG_SPAM_CHECK" ]] || $MKMG settings set checks.spam "$ORIG_SPAM_CHECK" --actor claude-verify >/dev/null 2>&1
+    [[ "$(setting checks.spam)" == "$ORIG_SPAM_CHECK" ]] || problems+=("checks.spam is not '$ORIG_SPAM_CHECK'")
     [[ "$(setting mail.delivery_hosts)" == "$ORIG_HOSTS" ]] || problems+=("mail.delivery_hosts is not '$ORIG_HOSTS'")
     if [[ "$(setting spam.custom_scores)" != "$ORIG_SCORES" ]]; then
       $MKMG settings set spam.custom_scores "$ORIG_SCORES" --actor claude-verify >/dev/null 2>&1
@@ -970,6 +972,42 @@ st=$(runuser -u mkmg -- psql -qtA -d mkmg -v s="$RA-drop@example.org" <<<"select
 ! grep -rqF -- "$RA-drop" "$SINK" 2>/dev/null && [[ "$st" == "blocked" ]] \
   && ok "drop: not delivered, recorded as blocked, no report ($r)" || bad "drop: status '$st' ($r)"
 $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null && ok "rules restored after rule actions" || bad "rules restore"
+
+echo "== ADR-0041: points of the rules with SpamAssassin switched off; a personal list is stronger"
+PT="$NONCE-pt"
+pt_status() {  # waits for the outcome of the message of this sender
+  local st=""
+  for _ in $(seq 1 60); do
+    st=$(sqlv "select r.status from recipients r join messages m using (gw_id) where m.env_from = :'a';" "$1")
+    case "$st" in delivered|quarantined|blocked) break ;; esac; sleep 1
+  done
+  echo "$st"
+}
+$MKMG settings set checks.spam off --actor claude-verify >/dev/null
+/opt/mkmg/current/venv/bin/python -I - "$RULES_BAK" "$PT" > "$RULES_BAK.ra" <<'PY'
+import sys, yaml
+data, tag = yaml.safe_load(open(sys.argv[1])), sys.argv[2]
+for name, points, who in (("p6", 6, ("hold", "sum", "welcome")), ("m4", -4, ("sum",)), ("p10", 10, ("block", "welcome"))):
+    data["groups"].append({"name": f"{tag}-{name}-from", "kind": "who", "description": "claude-verify",
+                           "items": [{"type": "email", "value": f"{tag}-{w}@example.org"} for w in who]})
+    data["rules"].append({"name": f"{tag}-{name}", "direction": "in", "priority": 99, "enabled": True,
+                          "from": [f"{tag}-{name}-from"], "actions": [{"type": "add_points", "points": points}]})
+print(yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
+PY
+$MKMG rules import "$RULES_BAK.ra" --apply --actor claude-verify >/dev/null && ok "points: test rules applied" || bad "points: rules import"
+sqlv "insert into user_lists (owner, kind, pattern, created_by, created_at) values (lower(:'b'), 'welcome', :'a', 'claude-verify', now());" "$PT-welcome@example.org" "$RCPT" >/dev/null
+for w in hold sum block welcome; do smtp "$PORT_IN" "$PT-$w@example.org" "$RCPT" "$PT-$w" >/dev/null; done
+for pair in hold:quarantined sum:delivered block:blocked welcome:delivered; do
+  w=${pair%%:*}; st=$(pt_status "$PT-$w@example.org")
+  [[ "$st" == "${pair##*:}" ]] && ok "points, $w: $st" || bad "points, $w: '$st', expected ${pair##*:}"
+done
+n=$(sqlv "select count(*) from verdicts v join messages m using (gw_id) where m.env_from = :'a' and v.source = 'spam' and v.score is not null;" "$PT-hold@example.org")
+[[ "$n" == 0 ]] && ok "points: no SpamAssassin score behind the decision" || bad "points: SpamAssassin scored the message"
+f=$(sink_file "$PT-sum") && grep -q '^X-MKMG-Rule-Score: +2.0' "$f" && ok "points: +6 and -4 in the header as +2.0" || bad "points: no X-MKMG-Rule-Score: +2.0"
+f=$(sink_file "$PT-welcome") && ! grep -q '^X-MKMG-Rule-Score' "$f" && ok "points: not counted for a sender on the personal welcomelist" || bad "points: welcomelisted message"
+sqlv "delete from user_lists where pattern = :'a';" "$PT-welcome@example.org" >/dev/null
+$MKMG settings set checks.spam "$ORIG_SPAM_CHECK" --actor claude-verify >/dev/null
+$MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null && ok "rules restored after points" || bad "rules restore after points"
 
 echo "== ADR-0021: DMARC verdict; rules DMARC and SPF fail (the example domains publish p=reject and SPF -all)"
 DM="$NONCE-dm"

@@ -8,6 +8,8 @@
   message text, which no attachment object matches); see ``_what_group``;
 * actions of a matching rule run in a fixed order: changes to the message first, then the final action
   (accept / block / bounce / drop / quarantine), which stops the evaluation for this recipient;
+* points (ADR-0041) change the spam score that the rules **below** compare, for this recipient; when the
+  sender is on a personal list of the recipient, the list decides and the points are not counted;
 * a tag only marks the message in the Tracking Center (stored with the rule hit);
 * no final action matched → accept;
 * actions are named (ADR-0019): built-in final actions and action objects (gw.rules.actions).
@@ -17,7 +19,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -33,6 +35,8 @@ BLOCKING = ("block", "bounce", "drop")
 MODIFY = ("header", "header_remove", "subject_tag", "remove_attachments", "disclaimer", "redirect", "route")
 SIDE = ("notify", "bcc")  # separate messages; never change the decision
 LOG = ("tag",)  # only a mark in the Tracking Center
+SCORE = ("add_points",)  # inbound only: changes the spam score for the rules below
+MAX_POINTS = 10.0
 NOTIFY_TARGETS = ("__SENDER__", "__ADMIN__", "__RCPT__")
 _EMAIL = re.compile(r"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$")
 _HEADER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,75}$")
@@ -41,7 +45,8 @@ PROTECTED_HEADERS = ("from", "to", "cc", "date", "message-id", "mime-version", "
                      "content-transfer-encoding", "content-disposition")
 ROUTE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,23}$")
 TAG = re.compile(r"^[\w][\w .:-]{0,23}$")
-ALL = FINAL + MODIFY + SIDE + LOG
+OWN = MODIFY + SIDE + LOG + SCORE  # the types of the action objects
+ALL = FINAL + OWN
 QUARANTINE_KINDS = ("spam", "virus", "attachment")
 DIRECTIONS = ("in", "out", "both")
 FIELDS = ("from", "to", "what", "when")
@@ -101,7 +106,13 @@ def hit_label(a: Action) -> str:
         return f"tag:{a.params.get('tag')}"
     if a.type == "route":
         return f"route:{a.params.get('host')}"
+    if a.type == "add_points":
+        return f"add_points:{points_of(a):+.1f}"
     return a.type
+
+
+def points_of(a: Action) -> float:
+    return float(a.params["points"])
 
 
 @dataclass(frozen=True)
@@ -122,6 +133,7 @@ class Decision:
     changes: tuple[Change, ...]
     hits: tuple[Hit, ...]
     side: tuple[Change, ...] = ()  # notify / bcc of the matched rules, in rule order
+    points: float | None = None  # what the rules added to the spam score; None: nothing
 
 
 @dataclass(frozen=True)
@@ -193,6 +205,13 @@ def _check_new(kind: str, params: dict[str, Any]) -> None:
     elif kind == "route" and not ROUTE_NAME.match(str(params.get("host", ""))):
         raise RuleError("route needs a delivery host from the list",
                         N_("Choose a delivery host from the list"))
+    elif kind == "add_points":
+        value = params.get("points")
+        good = isinstance(value, (int, float)) and not isinstance(value, bool)
+        # the comparison is false for nan and inf
+        if not good or not 0.1 <= abs(value) <= MAX_POINTS or round(value, 1) != value:
+            raise RuleError("add_points: a number from -10 to 10, not 0, at most one decimal",
+                            N_("Points: a number from −10 to 10, not 0, at most one digit after the point"))
     elif kind == "tag" and not TAG.match(str(params.get("tag", ""))):
         raise RuleError("tag: letters, digits, spaces and . : - only, at most 24 characters",
                         N_("Tag: letters, digits, spaces and . : - only, at most 24 characters"))
@@ -225,6 +244,9 @@ def prepare_rule(rid: int | None, name: str, version: int, direction: str, prior
         actions = check_actions(action_objects.resolve(body.get("actions"), named, name))
     except RuleError as exc:
         raise RuleError(f"{name}: {exc}", exc.ui or str(exc), **exc.params) from exc
+    if direction != "in" and any(a.type in SCORE for a in actions):
+        raise RuleError(f"{name}: add_points works only in inbound rules (direction: in)",
+                        N_("Points can be added only by an inbound rule: choose the direction Inbound"))
     return PreparedRule(rid, name, version, direction, priority, fields, actions, modes)
 
 
@@ -244,8 +266,8 @@ def prepare_group(name: str, kind: str, items: list[tuple[str, Any]],
     if kind == "action":  # an action object (ADR-0019): one change, notice or tag; final actions are built in
         from gw.rules import actions as action_objects
 
-        if len(items) != 1 or items[0][0] not in MODIFY + SIDE + LOG:
-            raise RuleError(f"action object {name}: one action of: {', '.join(MODIFY + SIDE + LOG)}")
+        if len(items) != 1 or items[0][0] not in OWN:
+            raise RuleError(f"action object {name}: one action of: {', '.join(OWN)}")
         if name in action_objects.BUILTIN:
             raise RuleError(f"action object {name}: the name belongs to a built-in action")
         desc = action_objects.describe(*items[0])
@@ -314,17 +336,17 @@ def evaluate(rs: RuleSet, facts: Facts, recipient: str, directory: Directory | N
     changes: list[Change] = []
     side: list[Change] = []
     hits: list[Hit] = []
-    sender_ip = facts.client_ip
+    sender, sender_ip, received_at = facts.sender, facts.client_ip, facts.received_at
     for r in rs.rules:
         if r.direction not in (facts.direction, "both"):
             continue
         f, m = r.fields, r.modes
         if not (_field(f["from"], m.get("from", "any"),
-                       lambda i: objects.match_address(i, facts.sender, sender_ip, directory))
+                       lambda i: objects.match_address(i, sender, sender_ip, directory))
                 and _field(f["to"], m.get("to", "any"),
                            lambda i: objects.match_address(i, recipient, None, directory))
                 and _field(f["when"], m.get("when", "any"),
-                           lambda i: objects.match_when(i, facts.received_at, rs.tz))):
+                           lambda i: objects.match_when(i, received_at, rs.tz))):
             continue
         matched, chosen = _what(r, facts)
         if not matched:
@@ -332,9 +354,16 @@ def evaluate(rs: RuleSet, facts: Facts, recipient: str, directory: Directory | N
         for a in r.actions:
             if a.type == "remove_attachments" and chosen is not None and not (chosen or a.params.get("all")):
                 continue  # the rule matched by its other parts: nothing to remove, no copy to keep
+            if a.type in SCORE:
+                counted = not facts.score_adjust  # a personal list of the recipient outranks any points
+                hits.append(Hit(r.id, r.name, r.version, hit_label(a) + ("" if counted else ":list")))
+                if counted:
+                    facts = replace(facts, points=round((facts.points or 0.0) + points_of(a), 1))
+                continue
             hits.append(Hit(r.id, r.name, r.version, hit_label(a)))
             if a.type in FINAL:
-                return Decision(a.type, a.params.get("kind"), tuple(changes), tuple(hits), tuple(side))
+                return Decision(a.type, a.params.get("kind"), tuple(changes), tuple(hits), tuple(side),
+                                facts.points)
             if a.type in LOG:
                 continue
             if a.type in SIDE:
@@ -343,4 +372,4 @@ def evaluate(rs: RuleSet, facts: Facts, recipient: str, directory: Directory | N
             changes.append(Change(a.type, tuple(sorted(a.params.items())),
                                   r.attachment_items if a.type == "remove_attachments" else (), r.name,
                                   chosen if a.type == "remove_attachments" else None))
-    return Decision("accept", None, tuple(changes), tuple(hits), tuple(side))
+    return Decision("accept", None, tuple(changes), tuple(hits), tuple(side), facts.points)

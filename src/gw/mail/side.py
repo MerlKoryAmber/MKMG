@@ -8,6 +8,7 @@ message (exit 75) does not send it again.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 
@@ -106,7 +107,8 @@ def run(
             )
             payload, send, targets = msg.as_bytes(), send_notice, to
         else:  # bcc: the original, or the message as the rules changed it for the first such recipient
-            body = raw if original else modify.apply(raw, d.changes, facts, gw_id, lang)[0]
+            f = replace(facts, points=d.points)
+            body = raw if original else modify.apply(raw, d.changes, f, gw_id, lang)[0]
             payload, send, targets = add_ours(body), send_copy, [to]
         with watchdog.critical():  # sent and recorded together: a retry never sends it twice
             send(payload, targets)

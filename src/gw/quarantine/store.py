@@ -89,8 +89,10 @@ def retention_days(s: SettingsService, kind: str) -> int:
 
 
 def put(session: Session, vault: Vault, gw_id: str, raw: bytes, entries: list[tuple[str, str]],
-        sender: str, subject: str, score: float | None, now: datetime | None = None) -> list[QuarantineItem]:
-    """Store the message once and add an item per (recipient, kind); repeated calls add nothing twice."""
+        sender: str, subject: str, score: float | None | dict[str, float | None],
+        now: datetime | None = None) -> list[QuarantineItem]:
+    """Store the message once and add an item per (recipient, kind); repeated calls add nothing twice.
+    ``score``: one for all, or by recipient (the points of the rules differ)."""
     msg = session.get(Message, gw_id)
     received = msg.received_at if msg is not None else None
     if received is not None and received.tzinfo is None:
@@ -109,8 +111,10 @@ def put(session: Session, vault: Vault, gw_id: str, raw: bytes, entries: list[tu
             QuarantineItem.kind == kind)).first()
         if row is None:
             row = QuarantineItem(gw_id=gw_id, recipient=recipient, kind=kind, path=str(path),
-                                 subject=clean(subject), sender=sender, score=score, created_at=now,
-                                 expires_at=now + timedelta(days=retention_days(s, kind)), state="held")
+                                 subject=clean(subject), sender=sender,
+                                 score=score.get(recipient) if isinstance(score, dict) else score,
+                                 created_at=now, state="held",
+                                 expires_at=now + timedelta(days=retention_days(s, kind)))
             session.add(row)
         out.append(row)
     session.commit()
