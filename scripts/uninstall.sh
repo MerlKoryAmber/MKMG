@@ -71,6 +71,10 @@ if [[ -f /etc/mkmg/selinux-ports ]] && command -v semanage >/dev/null; then  # p
   for p in $(cat /etc/mkmg/selinux-ports); do semanage port -d -t smtp_port_t -p tcp "$p" 2>/dev/null || true; done
   rm -f /etc/mkmg/selinux-ports
 fi
+if [[ -f /etc/mkmg/selinux-dns-port ]] && command -v semanage >/dev/null; then  # the resolver's port, labelled by install.sh
+  semanage port -d -t dns_port_t -p tcp 5353 2>/dev/null || true
+  rm -f /etc/mkmg/selinux-dns-port
+fi
 rm -rf /opt/mkmg
 log "services and /opt/mkmg removed; postfix package, its config and queue are kept"
 

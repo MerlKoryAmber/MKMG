@@ -7,14 +7,17 @@
 ## (/var/lib/mkmg-sink, mkmg-test-sink) is not part of the product and keeps the stock label.
 ## Built by install.sh with checkmodule + semodule_package; file context set with semanage fcontext.
 
-module mkmg 1.0;
+module mkmg 1.1;
 
 require {
     type postfix_pipe_t;
     type spamd_var_lib_t;
+    type unconfined_service_t;
+    type unconfined_t;
     attribute file_type;
     attribute non_security_file_type;
     attribute non_auth_file_type;
+    class process transition;
     class dir { getattr search open read write add_name remove_name rename create rmdir setattr lock ioctl };
     class file { getattr open read write create append rename unlink setattr lock ioctl map };
 }
@@ -28,3 +31,7 @@ allow postfix_pipe_t spamd_var_lib_t:file { getattr open read ioctl };
 
 allow postfix_pipe_t mkmg_var_lib_t:dir { getattr search open read write add_name remove_name rename create rmdir setattr lock ioctl };
 allow postfix_pipe_t mkmg_var_lib_t:file { getattr open read write create append rename unlink setattr lock ioctl map };
+
+## The server console (ADR-0030): /bin/login of mkmg-terminal@ opens the usual session of the user, as after SSH.
+## Both sides are unconfined already; without this line an enforcing host refuses the shell after the password.
+allow unconfined_service_t unconfined_t:process transition;

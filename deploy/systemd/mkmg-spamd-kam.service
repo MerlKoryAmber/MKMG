@@ -1,11 +1,12 @@
 [Unit]
 Description=MK MG: SpamAssassin with the KAM rules (127.0.0.1:10027), next to the main one (ADR-0022)
 After=network.target mkmg-unbound.service
-ConditionPathExists=/var/lib/spamassassin/mkmg/kam/rules/kam_sa-channels_mcgrail_com.cf
 # written by `mkmg checks apply` unless "KAM rules" is off: a restart from the console does not start it then
 ConditionPathExists=/etc/mail/spamassassin/mkmg-kam/zz-kam.cf
 
 [Service]
+# not ConditionPathExists: the file is a link, and SELinux (enforcing) does not let systemd itself follow it
+ExecCondition=/usr/bin/test -e /var/lib/spamassassin/mkmg/kam/rules/kam_sa-channels_mcgrail_com.cf
 ExecStart=/usr/bin/spamd -C /var/lib/spamassassin/mkmg/kam/rules --siteconfigpath=/etc/mail/spamassassin/mkmg-kam -i 127.0.0.1 -p 10027 -m 5 --min-children=1 -x -u nobody -H /tmp
 StandardOutput=null
 StandardError=null

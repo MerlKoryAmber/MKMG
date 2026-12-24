@@ -124,6 +124,15 @@ if command -v selinuxenabled >/dev/null && selinuxenabled; then
   semanage fcontext -a -t mkmg_var_lib_t '/var/lib/mkmg(/.*)?' 2>/dev/null \
     || semanage fcontext -m -t mkmg_var_lib_t '/var/lib/mkmg(/.*)?'
   restorecon -R /var/lib/mkmg
+  # our Unbound (named_t) may listen on DNS ports only: 5353/tcp has no type of its own in the policy, and an
+  # enforcing host refuses the port. A label given by somebody else is left alone; uninstall removes only ours.
+  dns_type="$(semanage port -l | awk '$2 == "tcp" { for (i = 3; i <= NF; i++) { p = $i; sub(",", "", p); if (p == "5353") print $1 } }' | head -1)"
+  if [[ -z "$dns_type" ]]; then
+    semanage port -a -t dns_port_t -p tcp 5353 || { echo "SELinux: port 5353/tcp not labelled" >&2; exit 1; }
+    echo 5353 > /etc/mkmg/selinux-dns-port
+  elif [[ "$dns_type" != dns_port_t ]]; then
+    echo "WARNING: SELinux: port 5353/tcp belongs to $dns_type; mkmg-unbound may not start" >&2
+  fi
   log "SELinux: module mkmg, /var/lib/mkmg = $(stat -c %C /var/lib/mkmg | cut -d: -f3) (mode $(getenforce), unchanged)"
 fi
 
@@ -315,7 +324,7 @@ if wait_health && wait_port 10040; then
   ss -Hltn "sport = :3310" | grep -q . && log "clamd listening on 127.0.0.1:3310" \
     || echo "WARNING: clamd not listening yet; the filter defers mail (exit 75) until it is" >&2
   # its cache is opened by the reload in `postfix apply`: the label must be right before it
-  if command -v selinuxenabled >/dev/null && selinuxenabled; then restorecon -R /var/lib/postfix || true; fi
+  if command -v selinuxenabled >/dev/null && selinuxenabled; then [[ ! -d /var/lib/postfix ]] || restorecon -R /var/lib/postfix || true; fi
   # the file says that the firewall is ours: `postfix apply` opens the ports and lists them in it
   if ((OPEN_FW)) && systemctl is-active --quiet firewalld; then touch /etc/mkmg/firewall-ports; fi
   if ! "$PREFIX/current/venv/bin/mkmg" postfix apply; then
@@ -323,7 +332,8 @@ if wait_health && wait_port 10040; then
     echo "then run: mkmg postfix apply && systemctl enable --now postfix" >&2
     exit 1
   fi
-  if command -v selinuxenabled >/dev/null && selinuxenabled; then restorecon /etc/aliases* || true; fi
+  # on a new host the folder appears during `postfix apply`, with the label of its parent: Postfix would not start
+  if command -v selinuxenabled >/dev/null && selinuxenabled; then restorecon -R /etc/aliases* /var/lib/postfix || true; fi
   systemctl enable --now postfix >/dev/null 2>&1
   PORT_IN="$(mail_port mail.port_in 25)"; PORT_OUT="$(mail_port mail.port_out 26)"
   if wait_port "$PORT_IN" && wait_port "$PORT_OUT"; then
