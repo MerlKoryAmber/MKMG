@@ -442,7 +442,7 @@ for _ in $(seq 1 60); do [[ $(q_items virus held) -ge 2 ]] && break; sleep 1; do
 grep -rlq -- "$NONCE-arcvirus" "$SINK" && bad "EICAR in an LZMA zip reached the sink" || ok "EICAR in an LZMA zip not delivered"
 
 r=$(send_file 127.0.0.1 "$FROM" "$RCPT" BADNAME "$NONCE-badname"); [[ "$r" == "250 250" ]] || bad "unreadable attachment name: $r"
-for _ in $(seq 1 60); do [[ $(q_items attachment held) -ge 3 ]] && break; sleep 1; done
+for _ in $(seq 1 60); do [[ $(q_items attachment held) -ge 3 && $(in_queue "$NONCE") -eq 0 ]] && break; sleep 1; done
 [[ $(q_items attachment held) -eq 3 && $(in_queue "$NONCE") -eq 0 ]] && ok "unreadable attachment name: quarantined, not waiting in the queue" \
   || bad "unreadable attachment name: held $(q_items attachment held), in queue $(in_queue "$NONCE")"
 
@@ -1247,7 +1247,8 @@ sy_wait 'grep -q "\"error\": \"certificate" /var/lib/mkmg/syslog-state.json' 60 
   && ok "TLS: a certificate with another name gets nothing" || bad "TLS with a wrong name: $(cat /var/lib/mkmg/syslog-state.json)"
 sy_set tls_name siem.example.local; sy_wait '[[ "$(sy_queue)" == 0 ]]' 90; sleep 1
 grep -a "$SY-t@example.org" "$SYD/tls.log" | grep -aq 'CEF:0|MK|MK MG|' && ok "TLS and CEF: the event came after the name was corrected" || bad "TLS/CEF: $(tail -c 300 "$SYD/tls.log")"
-sy_set format json; sy_set port "$SYP"; sy_set protocol udp; sy_set send_postfix on; sleep 12
+# the protocol first: TLS to the plain port would hang the sender for its whole timeout
+sy_set protocol udp; sy_set format json; sy_set port "$SYP"; sy_set send_postfix on; sleep 12
 smtp "$PORT_IN" "$SY-u@example.org" "$RCPT" "$SY-u" >/dev/null; sink_file "$SY-u" >/dev/null
 sy_wait 'grep -aq "postfix/.*from=<$SY-u@example.org>" "$SYD/udp.log" && grep -aq "\"sender\": \"$SY-u@example.org\"" "$SYD/udp.log"' 40 \
   && ok "UDP with the Postfix log: the event and the raw line" || bad "UDP: $(tail -n 3 "$SYD/udp.log" | cut -c1-200)"
