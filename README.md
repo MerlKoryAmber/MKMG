@@ -44,6 +44,9 @@ mkmg report daily --show         # показать ежедневный отч�
 Копия и восстановление — в консоли: Configuration → Backup/Restore ([руководство](docs/guide/backup.md)). В копии
 правила, настройки, учётки и ключи; карантин и журнал хранит копия виртуальной машины.
 
+События (письма, отказы, карантин, входы, действия администраторов) уходят в syslog или SIEM: Configuration → Syslog/SIEM,
+служба `mkmg-syslog` ([руководство](docs/guide/syslog.md)).
+
 Проверки устойчивости (только лаборатория с `--test-sink`): `failtest.sh --rcpt <ящик>` — отказы AD, базы, диска
 карантина, ClamAV, DNS со сверкой числами; `loadtest.sh --rcpt <ящик> --rate 20 --seconds 60` — нагрузка.
 
@@ -60,4 +63,5 @@ mkmg report daily --show         # показать ежедневный отч�
   [карантин по ссылке из письма, тексты писем](docs/guide/quarantine-link.md),
   [карантин: список, письмо, вложения, телефон](docs/guide/quarantine-view.md),
   [импорт настроек из прежнего шлюза и условия «все», «ни один»](docs/guide/import.md),
+  [события в syslog и SIEM](docs/guide/syslog.md),
   [отказы при приёме](docs/guide/refusals.md)
