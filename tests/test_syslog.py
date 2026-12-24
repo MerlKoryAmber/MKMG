@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import socket
@@ -264,7 +265,10 @@ class Server:
         return b"".join(self.got)
 
     def close(self):
+        with contextlib.suppress(OSError):  # Linux: close() alone leaves the port open while accept() waits
+            self.sock.shutdown(socket.SHUT_RDWR)
         self.sock.close()
+        self.thread.join(5)
 
 
 @pytest.fixture()

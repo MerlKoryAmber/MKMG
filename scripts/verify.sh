@@ -571,7 +571,9 @@ echo "== stage 5: console (HTTPS): sign-in, the other gateway menu, roles, a rul
 CB="https://127.0.0.1:$CONSOLE_PORT"; CJ=$(mktemp); CJA=$(mktemp)
 CPW=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 for role in admin audit; do
-  echo "$CPW" | $MKMG users add "claude-verify-$role" --role "$role" --password-stdin --actor claude-verify >/dev/null
+  # it may be left by an earlier run on a host without an administrator of its own: the last one cannot be deleted
+  echo "$CPW" | $MKMG users add "claude-verify-$role" --role "$role" --password-stdin --actor claude-verify >/dev/null 2>&1 \
+    || echo "$CPW" | $MKMG users passwd "claude-verify-$role" --password-stdin --actor claude-verify >/dev/null
 done
 c_login() { curl -sk -c "$1" -b "$1" -o /dev/null -w '%{http_code}' --data-urlencode "name=$2" --data-urlencode "password=$3" -d lang=en "$CB/login"; }
 csrf_of() { curl -sk -b "$1" "$CB$2" | grep -o 'name="csrf" value="[^"]*"' | tail -1 | sed 's/.*value="//;s/"$//'; }

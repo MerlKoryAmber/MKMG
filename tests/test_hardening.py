@@ -523,6 +523,7 @@ def test_a_broken_bootstrap_file_defers(monkeypatch, capsys, journal):
     from gw import cli
 
     monkeypatch.setenv("MKMG_WEB_PORT", "claude-bad")
+    monkeypatch.setattr(cli.cli_mail, "_is_root", lambda: False)  # root would run it again as the service user
     args = ["filter", "--direction", "in", "--queue-id", "Q", "--sender=-a@example.org", "--", "u@example.local"]
     assert cli.main(args) == 75 and cli.main(["learn"]) == 75
     assert len(journal.lines) == 2 and all("MKMG_WEB_PORT must be an integer" in x for x in journal.lines)

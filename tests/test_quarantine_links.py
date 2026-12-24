@@ -261,8 +261,14 @@ def test_actions_of_one_message(app, session, factory, vault, monkeypatch):
     client, host = app
     item = put(session, vault)
     release = links.item_urls(SettingsService(session), vault.key, item)["release"].removeprefix(BASE)
-    assert client.post(release, data={"action": "release"}).status_code == 503  # no mail service on this machine
     real = qstore.release
+
+    def absent(*_a, **_k):
+        raise FileNotFoundError("sendmail")
+
+    with monkeypatch.context() as m:  # never the sendmail of this machine: a gateway has one
+        m.setattr(qstore, "release", lambda *a: real(*a, run=absent))
+        assert client.post(release, data={"action": "release"}).status_code == 503  # no mail service
     monkeypatch.setattr(qstore, "release", lambda *a: real(*a, run=host.sendmail))
     item = put(session, vault)
     urls = {a: u.removeprefix(BASE) for a, u in links.item_urls(SettingsService(session), vault.key, item).items()}

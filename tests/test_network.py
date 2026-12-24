@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import subprocess
@@ -407,14 +408,16 @@ def test_change_is_known_before_anything_is_touched(net, host):
     assert seen == [(True, "applying")]
 
 
-def test_keep_before_the_change_is_in_force_confirms_nothing(net, host):
+def test_keep_before_the_change_is_in_force_confirms_nothing(net, host, monkeypatch):
     """Root itself refuses: the new address has not been tried by anybody."""
     real, tried = host.__call__, []
 
     def watch(argv, **kw):
         if "modify" in argv:
-            with pytest.raises(NetError):
-                net.keep("a", net.pending()["id"])
+            with monkeypatch.context() as m:  # the lock would wait for ourselves: here only `ready` is checked
+                m.setattr(net, "_lock", contextlib.nullcontext)
+                with pytest.raises(NetError):
+                    net.keep("a", net.pending()["id"])
             tried.append(1)
         return real(argv, **kw)
 
