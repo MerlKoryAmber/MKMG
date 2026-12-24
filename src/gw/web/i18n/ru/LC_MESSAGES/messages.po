@@ -5638,9 +5638,6 @@ msgstr "Перевод строки"
 msgid "Their length in front (octet counting)"
 msgstr "Длина перед событием (octet counting)"
 
-msgid "Log forwarding"
-msgstr "Журналы наружу"
-
 msgid "Enter the server first."
 msgstr "Сначала укажите сервер."
 
@@ -5745,3 +5742,6 @@ msgstr "UDP"
 
 msgid "Refusals on receipt"
 msgstr "Отказы на приёме"
+
+msgid "Syslog/SIEM"
+msgstr "Syslog/SIEM"

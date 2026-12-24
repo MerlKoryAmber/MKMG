@@ -500,7 +500,7 @@ def test_old_sign_ins_go_and_the_rest_of_the_audit_stays(session):
 def test_the_page_saves_checks_and_needs_the_right(client, starter):
     login(client, "claude-admin")
     page = client.get(PATH).text
-    assert "Log forwarding" in page and "syslog.host" in page
+    assert "Syslog/SIEM" in page and "syslog.host" in page
     token = csrf(client, PATH)
     refused = client.post(PATH, data={"csrf": token, "syslog.enabled": "on"})
     assert refused.status_code == 400 and "Enter the server first." in refused.text

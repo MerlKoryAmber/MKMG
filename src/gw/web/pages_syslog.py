@@ -1,4 +1,4 @@
-"""Configuration, tab "Log forwarding": events for a syslog server or SIEM (ADR-0039)."""
+"""Configuration, tab "Syslog/SIEM": events for a syslog server or SIEM (ADR-0039)."""
 
 from __future__ import annotations
 

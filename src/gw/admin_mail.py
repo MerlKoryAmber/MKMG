@@ -132,7 +132,7 @@ class _Builder:
     def build(self) -> Report:
         lang = self.lang
         parts = ((tr("Services", lang), self.services), (tr("Postfix queue", lang), self.queue),
-                 (tr("Log forwarding", lang), self.events),
+                 (tr("Syslog/SIEM", lang), self.events),
                  (tr("Rule updates", lang), self.updates), (tr("Mailbox list", lang), self.mailboxes),
                  (tr("Mail of the day", lang), self.mail), (tr("Quarantine", lang), self.quarantine),
                  (tr("Server", lang), self.server))
