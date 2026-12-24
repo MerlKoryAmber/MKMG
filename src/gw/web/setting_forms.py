@@ -16,7 +16,7 @@ from collections.abc import Callable
 from typing import Any
 
 from gw.i18n import tr
-from gw.settings.validators import items
+from gw.settings.validators import WEEK_DAYS, items
 
 LIST_KEYS = {
     "mail.relay_domains",
@@ -27,7 +27,11 @@ LIST_KEYS = {
     "rules.dangerous_extensions",
     "learn.networks",
     "learn.senders",
+    "quarantine.report_times",
 }
+DAYS_KEY = "quarantine.report_days"  # a box per day of the week
+TIME_KEYS = {"quarantine.report_times"}  # rows of a list that are a time of the day
+DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 ROUTES = "mail.transports"
 HOSTS = "mail.delivery_hosts"  # same columns as ROUTES: name instead of domain
 SCORES = "spam.custom_scores"  # SpamAssassin rule=score
@@ -229,6 +233,13 @@ def decorate(view: dict[str, Any], key: str, value: Any, lang: str) -> dict[str,
     if key in LIST_KEYS:
         view["kind"], view["items"] = "list", [r[0] for r in rows(key, text)]
         view["display"] = view["items"]
+        view["input"] = "time" if key in TIME_KEYS else "text"
+    elif key == DAYS_KEY:
+        chosen = items(text)
+        view["kind"] = "days"
+        view["days"] = [(d, tr(n, lang), d in chosen) for d, n in zip(WEEK_DAYS, DAY_NAMES, strict=True)]
+        names = [n for _d, n, on in view["days"] if on]
+        view["display"] = [tr("Every day", lang) if len(names) == 7 else ", ".join(names)] if names else []
     elif key in HOP_KEYS:
         view["kind"] = "hop"
         view["host"], view["port"], view["mx"] = split_hop(text)

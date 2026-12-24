@@ -20,7 +20,7 @@ from importlib import resources
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy import text as sql
 from sqlalchemy.orm import Session
 
@@ -296,6 +296,13 @@ def _audit(session: Session, actor: str, action: str, obj: str, old: Any, new: A
 
 def has_rules(session: Session) -> bool:
     return session.scalars(select(Rule.id).limit(1)).first() is not None
+
+
+def is_new_host(session: Session) -> bool:
+    """Nobody has had rules or groups here yet; an administrator who removed all rules is no new host."""
+    return not (has_rules(session) or session.scalars(select(ObjectGroup.id).limit(1)).first() is not None
+                or session.scalars(select(Audit.id).where(or_(
+                    Audit.action.like("rule.%"), Audit.action.like("group.%"))).limit(1)).first() is not None)
 
 
 __all__ = ["DbDirectory", "ImportReport", "PreparedRule", "RuleError", "export_rules", "has_rules",

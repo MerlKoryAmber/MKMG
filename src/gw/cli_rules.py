@@ -4,7 +4,7 @@
     mkmg rules export | rules list
     mkmg rules test FILE.eml --to ADDR [--to ADDR] [--from ADDR] [--direction in|out] [--client IP] [--at ISO]
     mkmg quarantine list [--recipient ADDR] [--state held] | show ID
-    mkmg quarantine release ID [--virus-confirmed] | delete ID | daily
+    mkmg quarantine release ID [--virus-confirmed] | delete ID | daily | report
 """
 
 from __future__ import annotations
@@ -49,8 +49,8 @@ def cmd_rules_import(cfg: config.BootstrapConfig, args: argparse.Namespace) -> i
         if args.if_empty and not empty and not add_missing:
             print("rules already exist: nothing imported")
             return 0
-        # a new host gets the set as it is written, switched on; added to existing rules it is switched off
-        if add_missing and not empty:
+        # a new host gets the set as it is written, switched on; an update adds it switched off
+        if add_missing and not (empty and store.is_new_host(session)):
             rep = store.add_missing(session, text, _actor(args), apply=args.apply)
         else:
             rep = store.import_rules(session, text, _actor(args), apply=args.apply)
@@ -185,13 +185,12 @@ def cmd_q_delete(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
 
 
 def cmd_q_daily(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
-    """Timer job: erase and delete what is past its time, expire old items, send the daily reports."""
+    """Timer job: erase and delete what is past its time, expire old items, train the model."""
     from gw.mail import retention, subject
-    from gw.quarantine import report
     from gw.quarantine import store as q
 
     erased = True
-    try:  # first: a report that cannot be sent never keeps subjects past their time
+    try:  # first: nothing below keeps subjects past their time
         with _session(cfg) as session:
             print(f"subjects erased {subject.purge(session)}")
     except Exception as exc:  # noqa: BLE001
@@ -206,9 +205,7 @@ def cmd_q_daily(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
         print(f"records: not deleted: {type(exc).__name__}")
     with _session(cfg) as session:
         expired = q.purge(session)
-        failed: list[str] = []
-        sent = report.send_daily(session, _vault(cfg).key, failed=failed)
-    print(f"expired {expired}; reports sent {sent}, not sent {len(failed)}")
+    print(f"expired {expired}")
     from gw.model import manage
 
     try:  # the model never stops the quarantine maintenance
@@ -216,7 +213,26 @@ def cmd_q_daily(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
             print(manage.scheduled(session))
     except Exception as exc:  # noqa: BLE001
         print(f"model: training failed: {type(exc).__name__}: {exc}")
-    return 0 if erased and not failed else 1
+    return 0 if erased else 1
+
+
+def cmd_q_report(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
+    """Timer job, every five minutes: the letters to mailbox owners when their time has come (ADR-0040)."""
+    from gw.db.models import utcnow
+    from gw.quarantine import report, schedule
+
+    failed: list[str] = []
+    with _session(cfg) as session:
+        now = utcnow()
+        at = schedule.due(session, cfg.data_dir, now)
+        if at is None:
+            return 0  # nothing in the journal every five minutes
+        sent = report.send_reports(session, _vault(cfg).key, now=now, failed=failed, at=at)
+    print(f"quarantine reports of {at:%Y-%m-%d %H:%M} UTC: sent {sent}, not sent {len(failed)}")
+    if failed:
+        return 1  # the next run tries these recipients again
+    schedule.finish(cfg.data_dir, at)
+    return 0
 
 
 def add_parsers(sub) -> None:
@@ -269,4 +285,6 @@ def add_parsers(sub) -> None:
     de.add_argument("id", type=int)
     de.add_argument("--actor")
     de.set_defaults(func=cmd_q_delete)
-    qu.add_parser("daily", help="expire old items and send the daily reports").set_defaults(func=cmd_q_daily)
+    qu.add_parser("daily", help="daily job: expire old items").set_defaults(func=cmd_q_daily)
+    qu.add_parser("report", help="letters to mailbox owners, if it is time (timer)").set_defaults(
+        func=cmd_q_report)

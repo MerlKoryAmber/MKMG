@@ -352,6 +352,24 @@ def test_the_installer_gives_a_new_host_working_rules_and_changes_no_other(sessi
     assert not second["Virus"] and second["Spam high"] is False and second["Broken MIME"]
 
 
+@pytest.mark.parametrize("left", ["group", "audit"])
+def test_an_update_switches_nothing_on_where_the_rules_were_removed(session, factory, monkeypatch, left):
+    from gw import cli_rules
+    from gw.cli import build_parser
+    from gw.db.models import Audit
+    from gw.db.models_rules import ObjectGroup
+
+    monkeypatch.setattr(cli_rules, "_session", lambda _cfg: factory())
+    session.add(ObjectGroup(name="my-vip", kind="who") if left == "group"
+                else Audit(actor="web:admin", action="rule.delete", object="Virus"))
+    session.commit()
+    args = build_parser().parse_args(["rules", "import", "--starter", "--apply", "--if-empty", "--add-missing"])
+    assert cli_rules.cmd_rules_import(None, args) == 0
+    rules = session.scalars(select(Rule)).all()
+    assert rules and not any(r.enabled for r in rules)
+    assert ("my-vip" in session.scalars(select(ObjectGroup.name)).all()) == (left == "group")
+
+
 @pytest.mark.parametrize("address, inside", [
     ("u@example.local", True), ("U@Example.Local", True), ("u@sub.example.local", True),
     ("u@other.example.local", False), ("u@example.org", False)])

@@ -1,5 +1,5 @@
 [Unit]
-Description=MK MG quarantine: expire old items, send the daily reports
+Description=MK MG quarantine: expire old items, train the model
 After=network.target postgresql.service
 Wants=postgresql.service
 
@@ -9,7 +9,7 @@ User=mkmg
 Group=mkmg
 EnvironmentFile=/etc/mkmg/mkmg.env
 ExecStart=/opt/mkmg/current/venv/bin/mkmg quarantine daily
-# no NoNewPrivileges: sendmail(1) hands the message to the setgid postdrop (quarantine release, reports)
+# as before ADR-0040: after a rollback the previous release sends its reports from here (setgid postdrop)
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes

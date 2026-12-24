@@ -1,5 +1,5 @@
 [Unit]
-Description=MK MG quarantine daily job (expiry and reports)
+Description=MK MG quarantine daily job (expiry)
 
 [Timer]
 OnCalendar=*-*-* 07:00:00

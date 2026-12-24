@@ -161,6 +161,27 @@ _EXT = re.compile(r"^[A-Za-z0-9]{1,16}$")
 _EMAIL = re.compile(rf"^[A-Za-z0-9._%+-]+@(?:{_LABEL}\.)+{_LABEL}$")
 
 
+WEEK_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+_TIME = re.compile(r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+MAX_TIMES = 24
+
+
+def week_days(value: str) -> str | None:
+    days = items(value)
+    bad = [d for d in days if d not in WEEK_DAYS]
+    if bad or not days:
+        return f"not a day of the week: {', '.join(bad)}" if bad else "choose at least one day"
+    return None
+
+
+def times_of_day(value: str) -> str | None:
+    times = items(value)
+    bad = [t for t in times if not _TIME.match(t)]
+    if bad or not times:
+        return f"not a time (expected HH:MM): {', '.join(bad)}" if bad else "at least one time is needed"
+    return None if len(times) <= MAX_TIMES else f"at most {MAX_TIMES} times"
+
+
 def extension_list(value: str) -> str | None:
     bad = [e for e in items(value) if not _EXT.match(e.lstrip("."))]
     return f"not a file extension: {', '.join(bad)}" if bad else None

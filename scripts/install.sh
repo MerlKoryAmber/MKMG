@@ -10,7 +10,7 @@
 # Stage 2 checks: mkmg-unbound (127.0.0.1:5353), mkmg-clamd (127.0.0.1:3310), spamassassin (127.0.0.1:783),
 # mkmg-freshclam.timer (signatures from av.update_mirror); configured by `mkmg checks apply`.
 # Stages 3–4: rules (starter set imported when the rule table is empty), quarantine in
-# /var/lib/mkmg/quarantine encrypted with /etc/mkmg/mail.key, mkmg-quarantine.timer (expiry, daily report).
+# /var/lib/mkmg/quarantine encrypted with /etc/mkmg/mail.key, mkmg-quarantine.timer (expiry), mkmg-qreport.timer (letters to mailbox owners, ADR-0040).
 # --test-sink: lab only — smtp-sink on 127.0.0.1:2526 (mkmg-test-sink.service), mail is stored, not sent.
 # Stage 5: console mkmg-console on HTTPS 8006 (self-signed until replaced), root tasks via mkmg-root.path.
 # --open-firewall: add the mail ports and the console port to firewalld (runtime + permanent, --add-port, never --reload).
@@ -54,7 +54,7 @@ UNITS=(mkmg-web mkmg-policy mkmg-console mkmg-syslog)
 UNIT_DIR=""
 for c in "$HERE" "$HERE/../deploy/systemd"; do [[ -f "$c/mkmg-web.service" ]] && { UNIT_DIR="$c"; break; }; done
 [[ -n "$UNIT_DIR" ]] || { echo "unit files not found next to install.sh or in ../deploy/systemd" >&2; exit 2; }
-for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-root mkmg-backup mkmg-metrics mkmg-rejects mkmg-report mkmg-spamd-kam mkmg-spamrules mkmg-spamrules-recover mkmg-net-recover mkmg-net mkmg-terminal@ mkmg-preview@; do
+for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-qreport mkmg-root mkmg-backup mkmg-metrics mkmg-rejects mkmg-report mkmg-spamd-kam mkmg-spamrules mkmg-spamrules-recover mkmg-net-recover mkmg-net mkmg-terminal@ mkmg-preview@; do
   [[ -f "$UNIT_DIR/$u.service" ]] || { echo "$u.service missing in $UNIT_DIR" >&2; exit 2; }
 done
 CONF_DIR=""
@@ -234,6 +234,8 @@ for u in mkmg-unbound mkmg-clamd mkmg-freshclam; do install -m 644 "$UNIT_DIR/$u
 install -m 644 "$UNIT_DIR/mkmg-freshclam.timer" /etc/systemd/system/mkmg-freshclam.timer
 install -m 644 "$UNIT_DIR/mkmg-quarantine.service" /etc/systemd/system/mkmg-quarantine.service
 install -m 644 "$UNIT_DIR/mkmg-quarantine.timer" /etc/systemd/system/mkmg-quarantine.timer
+install -m 644 "$UNIT_DIR/mkmg-qreport.service" /etc/systemd/system/mkmg-qreport.service
+install -m 644 "$UNIT_DIR/mkmg-qreport.timer" /etc/systemd/system/mkmg-qreport.timer
 # stage 8 (ADR-0016): daily backup (root), queue metrics every minute (mkmg)
 # ADR-0020: refusals on receipt from the Postfix journal every minute (mkmg, group systemd-journal)
 # ADR-0022: daily update of the spam rules (root)
@@ -276,7 +278,7 @@ done
 for u in mkmg-unbound mkmg-clamd spamassassin; do systemctl enable --now "$u" >/dev/null 2>&1; done
 for u in "${CHANGED_SVC[@]}"; do systemctl restart "$u"; done
 systemctl enable --now mkmg-freshclam.timer >/dev/null 2>&1
-systemctl enable --now mkmg-quarantine.timer >/dev/null 2>&1
+systemctl enable --now mkmg-quarantine.timer mkmg-qreport.timer >/dev/null 2>&1
 systemctl enable --now mkmg-backup.timer mkmg-metrics.timer mkmg-rejects.timer mkmg-report.timer mkmg-spamrules.timer >/dev/null 2>&1
 systemctl enable mkmg-spamrules-recover.service mkmg-net-recover.service >/dev/null 2>&1
 systemctl enable --now mkmg-root.path mkmg-net.path >/dev/null 2>&1
@@ -370,6 +372,7 @@ if [[ -n "$PREV" && "$PREV" != "$REL" && -x "$PREV/venv/bin/mkmg" ]]; then
   fi
   "$PREV/venv/bin/mkmg" net --help >/dev/null 2>&1 || systemctl disable --now mkmg-net-recover.service mkmg-net.path mkmg-terminal.socket >/dev/null 2>&1 || true
   "$PREV/venv/bin/python" -I -c "import gw.quarantine.preview" 2>/dev/null || systemctl disable --now mkmg-preview.socket >/dev/null 2>&1 || true
+  "$PREV/venv/bin/mkmg" quarantine report --help >/dev/null 2>&1 || systemctl disable --now mkmg-qreport.timer >/dev/null 2>&1 || true
   "$PREV/venv/bin/mkmg" report --help >/dev/null 2>&1 || systemctl disable --now mkmg-report.timer >/dev/null 2>&1 || true
   if "$PREV/venv/bin/mkmg" events --help >/dev/null 2>&1; then systemctl restart mkmg-syslog || true
   else systemctl disable --now mkmg-syslog >/dev/null 2>&1 || true; fi

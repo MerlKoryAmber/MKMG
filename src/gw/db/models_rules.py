@@ -103,6 +103,8 @@ class QuarantineItem(Base):
     state: Mapped[str] = mapped_column(String(16), default="held", index=True)
     reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # opened (ADR-0036)
+    # opened by the owner of the mailbox, not by an administrator: no letter names it any more (ADR-0040)
+    owner_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

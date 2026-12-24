@@ -7,6 +7,7 @@
 # EXISTING@DOMAIN: an address that has a mailbox in AD (DOMAIN must be in mail.relay_domains).
 # Synthetic messages use the claude-verify- prefix and are removed from the sink, queue and DB afterwards.
 set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"  # before cd: started by a relative path it would look for its files in /
 cd /  # runuser to mkmg/postgres must not start in /root
 RCPT=""
 while [[ $# -gt 0 ]]; do
@@ -40,6 +41,15 @@ ORIG_DMARC=$(setting dmarc.check); ORIG_SPF_ACT=$(setting spf.fail_action)
 ORIG_MODEL_SHADOW=$(setting model.shadow); ORIG_MODEL_PATH=$(setting model.path)
 ORIG_ADMIN=$(setting notify.admin_address); ORIG_HOUR=$(setting notify.report_hour); ORIG_BK_MAIL=$(setting notify.backup)
 ORIG_RETENTION=$(setting quarantine.retention_days)
+qr_get() { echo "$(setting quarantine.daily_report)|$(setting quarantine.report_days)|$(setting quarantine.report_times)|$(setting quarantine.report_content)"; }
+qr_set() {  # the schedule of the letters about the quarantine: on|days|times|content
+  local v; IFS='|' read -r -a v <<<"$1"
+  $MKMG settings set quarantine.daily_report "${v[0]}" --actor claude-verify >/dev/null 2>&1
+  $MKMG settings set quarantine.report_days "${v[1]}" --actor claude-verify >/dev/null 2>&1
+  $MKMG settings set quarantine.report_times "${v[2]}" --actor claude-verify >/dev/null 2>&1
+  $MKMG settings set quarantine.report_content "${v[3]}" --actor claude-verify >/dev/null 2>&1
+}
+ORIG_QR=$(qr_get)
 ORIG_DAILY=$(setting notify.daily_report); STATE_BAK=$(mktemp -d /root/claude-verify-state.XXXXXX)
 cp -p /var/lib/mkmg/report-day /var/lib/mkmg/last-backup.json "$STATE_BAK/" 2>/dev/null  # with owner and mode
 ORIG_TERM=$(setting terminal.enabled); ORIG_LEARN=$(setting learn.enabled); ORIG_LEARN_NETS=$(setting learn.networks); LEARN_PORT=$(setting learn.port)
@@ -150,6 +160,8 @@ cleanup() {
       || problems+=("notify.admin_address / report_hour / backup / daily_report are not as before the run")
     $MKMG settings set quarantine.retention_days "$ORIG_RETENTION" --actor claude-verify >/dev/null 2>&1
     [[ "$(setting quarantine.retention_days)" == "$ORIG_RETENTION" ]] || problems+=("quarantine.retention_days is not $ORIG_RETENTION")
+    [[ "$(qr_get)" == "$ORIG_QR" ]] || qr_set "$ORIG_QR"
+    [[ "$(qr_get)" == "$ORIG_QR" ]] || problems+=("the schedule of the quarantine reports is not $ORIG_QR")
     rm -f /etc/mkmg/dkim/claude-verify-bk.key "$RULES_BAK.mkmg"
     if [[ -e "$RULES_BAK.bkn" ]]; then  # the section of the backups was cut short: its copies hold our accounts
       for n in $(bk_ours); do rm -f "$BKDIR/$n"; done
@@ -269,7 +281,6 @@ sink_file() {  # file in the sink that contains $1, waiting up to 60 s
   return 1
 }
 gw_of() { sed -n 's/^X-MKMG-ID: \(gw-[0-9a-z]*\).*/\1/p' "$1" | head -1; }
-HERE="$(cd "$(dirname "$0")" && pwd)"
 TESTDATA="$HERE/testdata"; [[ -d "$TESTDATA" ]] || TESTDATA="$HERE/../testdata/eml"
 # send_file HOST FROM RCPT FILE TAG → "<rcpt code> <data code>"; FILE=EICAR builds the test string on the fly
 send_file() {
@@ -471,9 +482,24 @@ systemctl start mkmg-quarantine.service && ok "mkmg-quarantine.service ran" || b
 n=$(sqlv "select string_agg(m.gw_id, ',') || '/' || (select count(*) from recipients where address = :'a') from messages m where m.env_from = :'b';" "$NONCE-old@example.local" "$NONCE-old@example.org")
 [[ "$n" == "gw-vheld$$/1" ]] && ok "an old record is deleted, one with a message in the quarantine stays" || bad "old records left: '$n'"
 runuser -u mkmg -- psql -qtA -d mkmg -v a="gw-vold$$" -v b="gw-vheld$$" <<<"delete from messages where gw_id in (:'a', :'b');" >/dev/null
+# ADR-0040: the letters go at the time from the settings, not before it and only once
+systemctl is-enabled --quiet mkmg-qreport.timer && systemctl is-active --quiet mkmg-qreport.timer \
+  && ok "mkmg-qreport.timer enabled and active" || bad "mkmg-qreport.timer not active"
+qr_letters() { grep -l '^Subject: Quarantine report' /dev/null $(grep -rl -- "$NONCE-spamlink" "$SINK" 2>/dev/null) 2>/dev/null; }
+qr_at=$(( ($(date +%s) / 60 + 2) * 60 )); qr_zone=$(setting rules.timezone)
+qr_set "on|mon tue wed thu fri sat sun|$(TZ="$qr_zone" date -d "@$qr_at" +%H:%M)|new"
+systemctl start mkmg-qreport.service; sleep 2; n=$(qr_letters | wc -l)
+[[ "$n" == 0 ]] && ok "quarantine report: nothing goes before its time" || bad "quarantine report: $n letters before the time"
+while (($(date +%s) <= qr_at)); do sleep 1; done
+systemctl start mkmg-qreport.service && ok "mkmg-qreport.service ran" || bad "mkmg-qreport.service failed"
 rep=""
-for _ in $(seq 1 60); do rep=$(grep -l '^Subject: Quarantine report' $(grep -rl -- "$NONCE-spamlink" "$SINK" 2>/dev/null) 2>/dev/null | head -1); [[ -n "$rep" ]] && break; sleep 1; done
-[[ -n "$rep" ]] && ok "daily report in the sink" || bad "no daily report"
+for _ in $(seq 1 60); do rep=$(qr_letters | head -1); [[ -n "$rep" ]] && break; sleep 1; done
+[[ -n "$rep" ]] && ok "quarantine report in the sink" || bad "no quarantine report"
+systemctl start mkmg-qreport.service; sleep 3; n=$(qr_letters | wc -l)
+[[ "$n" == 1 ]] && ok "quarantine report: one letter for one time" || bad "quarantine report: $n letters"
+[[ "$(date -d "$(cat /var/lib/mkmg/quarantine-report 2>/dev/null)" +%s 2>/dev/null)" == "$qr_at" ]] \
+  && ok "quarantine report: the time is marked as done" || bad "quarantine report: mark '$(cat /var/lib/mkmg/quarantine-report 2>&1)'"
+qr_set "$ORIG_QR"
 # the report also lists what earlier runs left in the quarantine: only the link of this run's message is used
 token=$(grep -A6 -- "$NONCE-spamlink" "$rep" 2>/dev/null | grep -o 'https://quarantine.example.local/quarantine/[^ ]*' | head -1 | sed 's#.*/quarantine/##')
 OPEN_LINK=$(grep -o 'https://quarantine.example.local/quarantine/open/[^ ]*' "$rep" 2>/dev/null | head -1 | tr -d '\r' | sed 's#https://quarantine.example.local##')
@@ -689,6 +715,8 @@ PY
   && ok "attachments: socket 660 root:mkmg" || bad "attachments: $(stat -c '%a %U:%G' /run/mkmg-preview.sock 2>&1)"
 curl -sk -b "$CJL" -o /dev/null "$QM/$mid"
 [[ $(sqlv "select seen_at is not null from quarantine_items where id = :'a';" "$mid") == t ]] && ok "opened: marked as read" || bad "mailbox: not marked as read"
+[[ $(sqlv "select owner_seen_at is not null from quarantine_items where id = :'a';" "$mid") == t ]] \
+  && ok "opened by the owner: no report names it again" || bad "mailbox: not marked as read by the owner"
 TL=$(csrf_of "$CJL" "/portal/q/$mid"); two=$(mktemp)
 for _ in 1 2; do curl -sk -b "$CJL" -o /dev/null -w '%{http_code}\n' -d "csrf=$TL" -d action=release_welcome "$QM/$mid" >>"$two" & done; wait
 code=$(sort "$two" | xargs); rm -f "$two"  # two clicks at once: one delivers, the other is told so

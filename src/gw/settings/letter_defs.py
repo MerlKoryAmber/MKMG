@@ -7,15 +7,15 @@ from gw.settings.registry import SettingDef
 
 REPORT_EN = '''\
 <div style="font-family: Arial, sans-serif; font-size: 14px; color: #222222; max-width: 760px">
-<h2 style="font-size: 18px">Messages held as spam: {{ count }}</h2>
-<p>These messages addressed to {{ address }} were not delivered. They are deleted automatically after {{ days }} days.</p>
+<h2 style="font-size: 18px">Messages in the quarantine: {{ count }}</h2>
+<p>These messages addressed to {{ address }} are held as spam or because of an attachment. They are deleted automatically after {{ days }} days.</p>
 {% if portal_url %}
 <p><a href="{{ portal_url }}" style="font-weight: bold">Open my quarantine</a></p>
 {% endif %}
 {% for m in messages %}
 <div style="border-top: 1px solid #cccccc; padding: 8px 0">
 <div><b>{{ m.subject }}</b></div>
-<div style="color: #666666">{{ m.received }} | {{ m.sender }} | score {{ m.score }}</div>
+<div style="color: #666666">{{ m.received }} | {{ m.sender }} | {% if m.attachment %}held because of its attachment{% else %}score {{ m.score }}{% endif %}</div>
 {% if m.release_url %}
 <div>
 <a href="{{ m.release_url }}">Deliver</a> &middot;
@@ -38,15 +38,15 @@ REPORT_EN = '''\
 </div>'''
 REPORT_RU = '''\
 <div style="font-family: Arial, sans-serif; font-size: 14px; color: #222222; max-width: 760px">
-<h2 style="font-size: 18px">Задержано как спам, писем: {{ count }}</h2>
-<p>Эти письма на адрес {{ address }} не доставлены. Через {{ days }} дн. они удаляются автоматически.</p>
+<h2 style="font-size: 18px">Писем в карантине: {{ count }}</h2>
+<p>Эти письма на адрес {{ address }} задержаны как спам или из-за вложения. Через {{ days }} дн. они удаляются автоматически.</p>
 {% if portal_url %}
 <p><a href="{{ portal_url }}" style="font-weight: bold">Открыть мой карантин</a></p>
 {% endif %}
 {% for m in messages %}
 <div style="border-top: 1px solid #cccccc; padding: 8px 0">
 <div><b>{{ m.subject }}</b></div>
-<div style="color: #666666">{{ m.received }} | {{ m.sender }} | счёт {{ m.score }}</div>
+<div style="color: #666666">{{ m.received }} | {{ m.sender }} | {% if m.attachment %}задержано из-за вложения{% else %}счёт {{ m.score }}{% endif %}</div>
 {% if m.release_url %}
 <div>
 <a href="{{ m.release_url }}">Доставить</a> &middot;
@@ -96,11 +96,11 @@ def _check(letter: str, part: str):
 _HINT = "Variables in double braces are replaced when the letter is sent."
 LETTER_DEFS = [
     SettingDef(key="letters.report_subject_en", label="Quarantine report, English: subject", hint=_HINT, type=str,
-               default="Quarantine report: {{ count }} new message(s)", validate=_check("report", "subject")),
+               default="Quarantine report: {{ count }} message(s)", validate=_check("report", "subject")),
     SettingDef(key="letters.report_html_en", label="Quarantine report, English: text", hint=_HINT, type=str,
                default=REPORT_EN, multiline=True, validate=_check("report", "html")),
     SettingDef(key="letters.report_subject_ru", label="Quarantine report, Russian: subject", hint=_HINT, type=str,
-               default="Сводка карантина: новых писем — {{ count }}", validate=_check("report", "subject")),
+               default="Сводка карантина: писем — {{ count }}", validate=_check("report", "subject")),
     SettingDef(key="letters.report_html_ru", label="Quarantine report, Russian: text", hint=_HINT, type=str,
                default=REPORT_RU, multiline=True, validate=_check("report", "html")),
     SettingDef(key="letters.link_subject_en", label="Letter with a link, English: subject", hint=_HINT, type=str,

@@ -32,7 +32,7 @@ MAX_FILLED = 4 * 1024 * 1024  # characters of a filled letter
 VARIABLES: dict[str, list[tuple[str, str]]] = {
     "report": [
         ("address", N_("Address of the mailbox")),
-        ("count", N_("Number of new messages")),
+        ("count", N_("Number of messages in the report")),
         ("days", N_("Days until the messages are deleted")),
         ("portal_url", N_("Link to the whole quarantine; empty when there is none")),
         ("time_zone", N_("Time zone of the dates")),
@@ -43,6 +43,7 @@ VARIABLES: dict[str, list[tuple[str, str]]] = {
         ("m.sender", N_("Sender")),
         ("m.subject", N_("Subject")),
         ("m.score", N_("Spam score")),
+        ("m.attachment", N_("True when it is held because of its attachment, not as spam")),
         ("m.release_url", N_("Link: deliver; empty when links are off")),
         ("m.delete_url", N_("Link: delete")),
         ("m.welcome_url", N_("Link: always accept this sender; empty without a sender")),
@@ -147,9 +148,9 @@ def samples(letter: str, lang: str = "en") -> list[dict[str, Any]]:
     if letter == "link":
         return [base]
     first = {"received": "20.12.2026 09:15", "sender": "sales@example.com", "subject": subject,
-             "score": "6.2", **urls}
+             "score": "6.2", "attachment": False, **urls}
     second = {**first, "received": "20.12.2026 11:40", "sender": "news@example.net",
-              "subject": "<b>50 %</b> & more", "score": "8.0"}
+              "subject": "<b>50 %</b> & more", "score": "8.0", "attachment": True}
     bare = {**first, "sender": "<>", "subject": "-", "score": "-", **dict.fromkeys(urls, "")}
     full = {**base, "count": 2, "time_zone": "Europe/Moscow", "not_shown": 0, "messages": [first, second]}
     return [full, {**full, "count": 501, "not_shown": 500}, {**full, "portal_url": "", "messages": [bare]}]

@@ -244,23 +244,22 @@ def test_purge_erases_everything_when_keeping_is_off(session):
     assert state_of(session) == ({"gw-new": None, "gw-held": None}, {"gw-new": "", "gw-held": "held"})
 
 
-@pytest.mark.parametrize("broken", ["subject", "report"])
+@pytest.mark.parametrize("broken", ["subject", "expiry"])
 def test_the_daily_job_erases_and_reports_a_failure(monkeypatch, session, factory, broken, capsys):
     from gw import cli_rules
-    from gw.quarantine import report
+    from gw.quarantine import store
 
     def fail(*_a, **_k):
         raise RuntimeError("claude-test")
 
     message(session, "gw-old", "old", 31)
     monkeypatch.setattr(cli_rules, "_session", lambda _cfg: factory())
-    monkeypatch.setattr(cli_rules, "_vault", lambda _cfg: type("V", (), {"key": b"k" * 32})())
-    monkeypatch.setattr(report, "send_daily", fail if broken == "report" else lambda *_a, **_k: 0)
     if broken == "subject":
         monkeypatch.setattr(subject, "purge", fail)
         assert cli_rules.cmd_q_daily(None, None) == 1
         assert "expired 0" in capsys.readouterr().out  # the rest of the job still ran
     else:
+        monkeypatch.setattr(store, "purge", fail)
         with pytest.raises(RuntimeError):
             cli_rules.cmd_q_daily(None, None)
         assert kept(session) == [None]

@@ -170,8 +170,11 @@ def _opened(request: Request, session, s: SettingsService, p, box: Box,
             problem = (labels.error(exc, p.language)
                        if isinstance(exc, qstore.QuarantineError) and not box.portal
                        else tr("The message cannot be shown now.", p.language))
-        if item.seen_at is None and box.can_act:
-            item.seen_at = utcnow()
+        read = box.portal and mv is not None and item.owner_seen_at is None  # shown to its owner, not failed
+        if (item.seen_at is None or read) and box.can_act:
+            item.seen_at = item.seen_at or utcnow()
+            if read:
+                item.owner_seen_at = utcnow()
             session.commit()
     how, n = request.query_params.get("view"), request.query_params.get("file", "")
     kinds = mv.kinds if mv and _may_preview(session, s, box, item) else ()

@@ -349,8 +349,8 @@ msgstr "Опасные расширения файлов"
 msgid "Time zone for rules"
 msgstr "Часовой пояс правил"
 
-msgid "Time zone in which the \"when\" conditions of rules (days, hours) are evaluated."
-msgstr "Часовой пояс, в котором считаются условия «когда» в правилах (дни, часы)."
+msgid "Time zone of the \"when\" conditions of rules (days, hours) and of the letters about the quarantine."
+msgstr "Часовой пояс условий «когда» в правилах (дни, часы) и писем о карантине."
 
 msgid "Virus quarantine retention"
 msgstr "Срок хранения карантина вирусов"
@@ -358,11 +358,8 @@ msgstr "Срок хранения карантина вирусов"
 msgid "How long a message in the virus quarantine is kept before it is deleted."
 msgstr "Сколько хранится письмо в карантине вирусов, прежде чем будет удалено."
 
-msgid "Daily quarantine report"
-msgstr "Ежедневная сводка карантина"
-
-msgid "Once a day, send each recipient with new messages in the spam quarantine a list of them."
-msgstr "Раз в сутки отправлять каждому получателю, у которого есть новые письма в карантине спама, их список."
+msgid "Send each recipient a list of their messages held as spam or because of an attachment. No letter goes when there is nothing to list. Viruses are never listed."
+msgstr "Отправлять каждому получателю список его писем, задержанных как спам или из-за вложения. Если сообщать не о чем, письма нет. Письма с вирусами в список не попадают."
 
 msgid "Quarantine link address"
 msgstr "Адрес ссылок карантина"
@@ -370,14 +367,14 @@ msgstr "Адрес ссылок карантина"
 msgid "Report sender"
 msgstr "Отправитель сводки"
 
-msgid "Address the daily report and notices come from. Empty: postmaster at the gateway's host name."
+msgid "Address the quarantine report and notices come from. Empty: postmaster at the gateway's host name."
 msgstr "Адрес, от которого приходят сводка и уведомления. Пусто — postmaster на имени хоста шлюза."
 
 msgid "Language of messages to users"
 msgstr "Язык писем пользователям"
 
-msgid "Language of the daily report, removed-attachment notices and non-delivery reports."
-msgstr "Язык ежедневной сводки, уведомлений о снятых вложениях и отчётов о недоставке."
+msgid "Language of the quarantine report, removed-attachment notices and non-delivery reports."
+msgstr "Язык сводки карантина, уведомлений о снятых вложениях и отчётов о недоставке."
 
 msgid "seconds"
 msgstr "сек."
@@ -5032,8 +5029,8 @@ msgstr "Имя шлюза"
 msgid "Number of messages that did not fit in the letter"
 msgstr "Сколько писем не поместилось"
 
-msgid "Number of new messages"
-msgstr "Число новых писем"
+msgid "Number of messages in the report"
+msgstr "Число писем в сводке"
 
 msgid "Open the link from the letter about your quarantine."
 msgstr "Откройте ссылку из письма о вашем карантине."
@@ -5776,3 +5773,33 @@ msgstr "События ждут, служба mkmg-syslog их не забира
 
 msgid "Not sent"
 msgstr "Не отправляется"
+
+msgid "Report: days"
+msgstr "Сводка: дни"
+
+msgid "Days of the week on which the report is sent, at least one."
+msgstr "По каким дням недели уходит сводка, хотя бы один."
+
+msgid "Report: times"
+msgstr "Сводка: время"
+
+msgid "Times of the day, one per row, as 09:00; from 1 to 24 of them. The clock is that of \"Time zone for rules\". The letters go within five minutes. A change works from the next time on."
+msgstr "Время отправки, по одному в строке, например 09:00; от 1 до 24. Часы идут по настройке «Часовой пояс правил». Письма уходят в течение пяти минут. Изменение действует со следующего времени."
+
+msgid "Report: messages"
+msgstr "Сводка: какие письма"
+
+msgid "\"New only\" names a message once. \"All unread\" names it every time until its owner opens it in the quarantine, delivers or deletes it, or its term ends. What the owner has opened is not named again."
+msgstr "«Только новые» — письмо попадает в сводку один раз. «Все непрочитанные» — каждый раз, пока владелец не откроет его в карантине, не доставит или не удалит либо пока не выйдет срок. Открытое владельцем письмо в сводку больше не попадает."
+
+msgid "New only"
+msgstr "Только новые"
+
+msgid "All unread"
+msgstr "Все непрочитанные"
+
+msgid "Every day"
+msgstr "Каждый день"
+
+msgid "True when it is held because of its attachment, not as spam"
+msgstr "Верно, если письмо задержано из-за вложения, а не как спам"

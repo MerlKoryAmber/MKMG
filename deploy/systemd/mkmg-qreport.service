@@ -1,0 +1,16 @@
+[Unit]
+Description=MK MG letters about the quarantine to mailbox owners (ADR-0040)
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=oneshot
+User=mkmg
+Group=mkmg
+EnvironmentFile=/etc/mkmg/mkmg.env
+ExecStart=/opt/mkmg/current/venv/bin/mkmg quarantine report
+# no NoNewPrivileges: sendmail(1) hands the message to the setgid postdrop
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/mkmg /var/spool/postfix/maildrop

@@ -23,7 +23,8 @@ RULE_DEFS = [
     SettingDef(
         key="rules.timezone",
         label="Time zone for rules",
-        hint="Time zone in which the \"when\" conditions of rules (days, hours) are evaluated.",
+        hint="Time zone of the \"when\" conditions of rules (days, hours) and of the letters about the "
+             "quarantine.",
         type=str, default="Europe/Moscow", validate=v.timezone_name,
     ),
     SettingDef(
@@ -34,9 +35,31 @@ RULE_DEFS = [
     ),
     SettingDef(
         key="quarantine.daily_report",
-        label="Daily quarantine report",
-        hint="Once a day, send each recipient with new messages in the spam quarantine a list of them.",
+        label="Quarantine report",
+        hint="Send each recipient a list of their messages held as spam or because of an attachment. No "
+             "letter goes when there is nothing to list. Viruses are never listed.",
         type=str, default="on", choices=("on", "off"),
+    ),
+    SettingDef(
+        key="quarantine.report_days",
+        label="Report: days",
+        hint="Days of the week on which the report is sent, at least one.",
+        type=str, default=" ".join(v.WEEK_DAYS), validate=v.week_days,
+    ),
+    SettingDef(
+        key="quarantine.report_times",
+        label="Report: times",
+        hint="Times of the day, one per row, as 09:00; from 1 to 24 of them. The clock is that of \"Time "
+             "zone for rules\". The letters go within five minutes. A change works from the next time on.",
+        type=str, default="07:00", validate=v.times_of_day,
+    ),
+    SettingDef(
+        key="quarantine.report_content",
+        label="Report: messages",
+        hint="\"New only\" names a message once. \"All unread\" names it every time until its owner opens it "
+             "in the quarantine, delivers or deletes it, or its term ends. What the owner has opened is not "
+             "named again.",
+        type=str, default="new", choices=("new", "unread"),
     ),
     SettingDef(
         key="quarantine.public_url",
@@ -88,13 +111,14 @@ RULE_DEFS = [
     SettingDef(
         key="quarantine.report_from",
         label="Report sender",
-        hint="Address the daily report and notices come from. Empty: postmaster at the gateway's host name.",
+        hint="Address the quarantine report and notices come from. Empty: postmaster at the gateway's host "
+             "name.",
         type=str, default="", validate=v.email_or_empty,
     ),
     SettingDef(
         key="notify.language",
         label="Language of messages to users",
-        hint="Language of the daily report, removed-attachment notices and non-delivery reports.",
+        hint="Language of the quarantine report, removed-attachment notices and non-delivery reports.",
         type=str, default="en", choices=("en", "ru"),
     ),
 ]

@@ -1,0 +1,9 @@
+[Unit]
+Description=MK MG letters about the quarantine: every five minutes, the schedule in the settings decides
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

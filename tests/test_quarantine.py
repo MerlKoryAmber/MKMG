@@ -175,8 +175,8 @@ def test_daily_report_and_link_page(factory, engine, starter, monkeypatch, vault
     item_id, _ = held(factory, monkeypatch, vault)
     sm = Sendmail()
     with factory() as s:
-        assert report.send_daily(s, vault.key, run=sm) == 1
-        assert report.send_daily(s, vault.key, run=sm) == 0  # already reported
+        assert report.send_reports(s, vault.key, run=sm) == 1
+        assert report.send_reports(s, vault.key, run=sm) == 0  # already reported
     body = sm.calls[0][1].decode()
     token = re.search(r"/quarantine/(\d+\.[^?\s]+)\?do=release", body)[1]
     client = TestClient(create_app(engine, vault=lambda: vault))
@@ -201,7 +201,7 @@ def test_virus_never_in_report_or_link(factory, starter, monkeypatch, vault):
     item_id, _ = held(factory, monkeypatch, vault, av="virus")
     with factory() as s:
         item = s.get(QuarantineItem, item_id)
-        assert report.send_daily(s, vault.key, run=Sendmail()) == 0
+        assert report.send_reports(s, vault.key, run=Sendmail()) == 0
         token = report.make_token(vault.key, item.id, item.expires_at)
     from gw.web.app import create_app as mk
 

@@ -34,8 +34,8 @@ from gw.settings import SettingsService
 
 SENDMAIL = "/usr/sbin/sendmail"
 # jobs of the timers: "failed" shows only in the result of the last run
-JOBS = ("mkmg-freshclam", "mkmg-spamrules", "mkmg-spamrules-recover", "mkmg-quarantine", "mkmg-rejects",
-        "mkmg-metrics", "mkmg-root")
+JOBS = ("mkmg-freshclam", "mkmg-spamrules", "mkmg-spamrules-recover", "mkmg-quarantine", "mkmg-qreport",
+        "mkmg-rejects", "mkmg-metrics", "mkmg-root")
 BACKUP_FILE = "last-backup.json"
 SKEW = timedelta(hours=1)  # a success later than now: the clock was wrong then
 BACKUP_AGE = timedelta(hours=26)  # the backup runs every night

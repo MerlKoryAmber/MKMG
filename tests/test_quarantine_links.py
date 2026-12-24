@@ -203,7 +203,7 @@ def test_a_foreign_recipient_gets_nothing(app, session, vault):
     client, host = app
     s = SettingsService(session)
     partner, own = put(session, vault, "partner@outside.example"), put(session, vault)
-    assert report.send_daily(session, vault.key, run=host.sendmail) == 1
+    assert report.send_reports(session, vault.key, run=host.sendmail) == 1
     assert [argv[-1] for argv, _ in host.sent] == ["u@example.local"]
     one = links.item_urls(s, vault.key, partner)["release"].removeprefix(BASE)
     assert client.get(one).status_code == 404 and client.post(one, data={"action": "release"}).status_code == 404
@@ -232,7 +232,7 @@ def test_a_hanging_mail_service_is_not_waited_for_every_time(app, session, vault
     calls, failed = [], []
     for i in range(6):
         put(session, vault, f"u{i}@example.local", n=i)
-    assert report.send_daily(session, vault.key, run=hang, failed=failed) == 0
+    assert report.send_reports(session, vault.key, run=hang, failed=failed) == 0
     assert len(calls) == 3 and failed == ["TimeoutExpired"] * 3
 
 
@@ -242,9 +242,9 @@ def test_one_bad_letter_does_not_stop_the_others(app, session, vault, monkeypatc
         put(session, vault, rcpt, n=i)
     real = report.compose
     monkeypatch.setattr(report, "compose", lambda rcpt, *a: 1 / 0 if rcpt[0] == "b" else real(rcpt, *a))
-    assert report.send_daily(session, vault.key, run=host.sendmail) == 2
+    assert report.send_reports(session, vault.key, run=host.sendmail) == 2
     monkeypatch.setattr(report, "compose", real)
-    assert report.send_daily(session, vault.key, run=host.sendmail) == 1  # the failed one: next time
+    assert report.send_reports(session, vault.key, run=host.sendmail) == 1  # the failed one: next time
     assert [argv[-1][0] for argv, _ in host.sent] == ["a", "c", "b"]
 
 
@@ -420,7 +420,7 @@ def test_a_saved_text_that_fails_does_not_stop_the_report(session, vault, monkey
     item = put(session, vault)
     monkeypatch.setattr(letters, "check", lambda *a: None)
     s.set("letters.report_html_en", "{{ gone }}", "test")
-    assert "were not delivered" in report.compose("u@example.local", [item], s, vault.key).decode()
+    assert "Messages in the quarantine: 1" in report.compose("u@example.local", [item], s, vault.key).decode()
 
 
 def test_a_long_report_is_cut_but_counts_all(session, vault):
@@ -428,7 +428,7 @@ def test_a_long_report_is_cut_but_counts_all(session, vault):
     s = SettingsService(session)
     msg = email.message_from_bytes(report.compose("u@example.local", [item] * 503, s, vault.key), policy=policy.default)
     text = msg.get_body(("plain",)).get_content()
-    assert "503 new" in msg["Subject"] and "And 3 more" in text and text.count("shop.example") == 500
+    assert "503 message(s)" in msg["Subject"] and "And 3 more" in text and text.count("shop.example") == 500
 
 
 def test_non_ascii_recipient(session, vault):

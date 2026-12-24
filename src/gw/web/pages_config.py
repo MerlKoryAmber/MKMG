@@ -138,6 +138,9 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                 [
                     "quarantine.retention_days",
                     "quarantine.daily_report",
+                    "quarantine.report_days",
+                    "quarantine.report_times",
+                    "quarantine.report_content",
                     "quarantine.public_url",
                     "quarantine.report_from",
                     "quarantine.link_login",
@@ -204,6 +207,8 @@ CHOICE_LABELS = {
     "json": "JSON",
     "cef": "CEF",
     "newline": "A line break",
+    "new": "New only",
+    "unread": "All unread",
     "length": "Their length in front (octet counting)",
 }
 PATHS = {

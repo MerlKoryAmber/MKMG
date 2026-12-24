@@ -11,15 +11,25 @@
     <label>{{ f.label }}</label>
     <table class="grid list-edit" data-list-edit><tbody>
       {% for x in f["items"] %}
-      <tr><td><input type="text" name="{{ f.key }}[]" value="{{ x }}" aria-label="{{ f.label }}"></td>
+      <tr><td><input type="{{ f.input }}" name="{{ f.key }}[]" value="{{ x }}" aria-label="{{ f.label }}"></td>
         <td class="row-actions"><button type="button" class="ghost small danger" data-row-remove>{{ _("Remove") }}</button></td></tr>
       {% endfor %}
-      <tr class="hidden" data-row-template><td><input type="text" name="{{ f.key }}[]" aria-label="{{ f.label }}" disabled></td>
+      <tr class="hidden" data-row-template><td><input type="{{ f.input }}" name="{{ f.key }}[]" aria-label="{{ f.label }}" disabled></td>
         <td class="row-actions"><button type="button" class="ghost small danger" data-row-remove>{{ _("Remove") }}</button></td></tr>
     </tbody></table>
     <button type="button" class="ghost small" data-row-add>{{ _("Add") }}</button>
     <div class="field-hint">{{ f.hint }}</div>
     {% if f.error %}<div class="err">{{ f.error }}</div>{% endif %}
+  </div>
+{% elif f.kind == "days" %}
+  <input type="hidden" name="__key" value="{{ f.key }}">
+  <div class="field{% if f.error %} error{% endif %}" role="group" aria-label="{{ f.label }}" aria-describedby="d-{{ f.key }}">
+    <label>{{ f.label }}</label>
+    {% for code, name, on in f.days %}
+    <label class="check-row"><input type="checkbox" name="{{ f.key }}[]" value="{{ code }}"{% if on %} checked{% endif %}> {{ name }}</label>
+    {% endfor %}
+    <div id="d-{{ f.key }}"><div class="field-hint">{{ f.hint }}</div>
+    {% if f.error %}<div class="err">{{ f.error }}</div>{% endif %}</div>
   </div>
 {% elif f.kind == "hop" %}
   <div class="field{% if f.error %} error{% endif %}">
