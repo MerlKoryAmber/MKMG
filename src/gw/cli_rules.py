@@ -44,12 +44,13 @@ def cmd_rules_import(cfg: config.BootstrapConfig, args: argparse.Namespace) -> i
         return 2
     text = store.starter_text() if args.starter else _read(args.file).decode("utf-8")
     with _session(cfg) as session:
-        if args.if_empty and store.has_rules(session):
-            if not getattr(args, "add_missing", False):
-                print("rules already exist: nothing imported")
-                return 0
-            rep = store.add_missing(session, text, _actor(args), apply=args.apply)
-        elif getattr(args, "add_missing", False):
+        empty = args.if_empty and not store.has_rules(session)
+        add_missing = getattr(args, "add_missing", False)
+        if args.if_empty and not empty and not add_missing:
+            print("rules already exist: nothing imported")
+            return 0
+        # a new host gets the set as it is written, switched on; added to existing rules it is switched off
+        if add_missing and not empty:
             rep = store.add_missing(session, text, _actor(args), apply=args.apply)
         else:
             rep = store.import_rules(session, text, _actor(args), apply=args.apply)

@@ -330,6 +330,28 @@ def test_add_missing_adds_switched_off_and_keeps_existing(session):
     assert not again.changed
 
 
+def test_the_installer_gives_a_new_host_working_rules_and_changes_no_other(session, factory, monkeypatch):
+    """The very command of install.sh: on an empty table the set works at once, Virus included."""
+    from gw import cli_rules
+    from gw.cli import build_parser
+
+    monkeypatch.setattr(cli_rules, "_session", lambda _cfg: factory())
+    args = build_parser().parse_args(["rules", "import", "--starter", "--apply", "--if-empty", "--add-missing",
+                                      "--actor", "install"])
+    enabled = lambda: {r.name: r.enabled for r in session.scalars(  # noqa: E731
+        select(Rule).execution_options(populate_existing=True))}
+    assert cli_rules.cmd_rules_import(None, args) == 0
+    first = enabled()
+    assert first["Virus"] and first["Broken MIME"] and first["Spam high"] and first["Outbound virus"]
+    assert not first["DMARC"] and not first["Office macros"]  # off in the set itself
+    session.scalars(select(Rule).where(Rule.name == "Virus")).one().enabled = False
+    session.delete(session.scalars(select(Rule).where(Rule.name == "Spam high")).one())
+    session.commit()
+    assert cli_rules.cmd_rules_import(None, args) == 0  # an update: the choice of the administrator stays
+    second = enabled()
+    assert not second["Virus"] and second["Spam high"] is False and second["Broken MIME"]
+
+
 @pytest.mark.parametrize("address, inside", [
     ("u@example.local", True), ("U@Example.Local", True), ("u@sub.example.local", True),
     ("u@other.example.local", False), ("u@example.org", False)])
