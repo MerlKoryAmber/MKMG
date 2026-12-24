@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field, tabs as tabbar with context %}
+{% from "settings_macros.html" import props with context %}
+{% block content %}
+{{ tabbar(tabs, tab) }}
+<p class="muted">{{ _("Events of the gateway go to a syslog server or SIEM as they happen. Texts of messages and passwords are never in them; addresses of senders and recipients are.") }}</p>
+{% if editable %}
+<div class="grid-toolbar">
+  <form method="post" action="/config/syslog/test">{{ csrf_field() }}<button type="submit"{% if not host %} disabled{% endif %}>{{ _("Send a test event") }}</button></form>
+</div>
+{% endif %}
+<div class="table-wrap"><table class="grid">
+  <tbody>
+  <tr><td>{{ _("State") }}</td><td>{% if not on %}<span class="badge">{{ _("Off") }}</span>{% elif failing %}<span class="badge err">{{ _("The server does not take events") }}</span> {{ reason }}, {{ _("since") }} {{ when(failing) }}{% elif silent %}<span class="badge err">{{ _("Events wait, the service mkmg-syslog does not take them") }}</span>{% elif ok_at %}<span class="badge ok">{{ _("Events are being sent") }}</span>{% else %}<span class="badge">{{ _("No events yet") }}</span>{% endif %}</td></tr>
+  {% if on %}
+  {% if postfix_error %}<tr><td>{{ _("Postfix log") }}</td><td><span class="badge err">{{ _("Not sent") }}</span> {{ postfix_error }}</td></tr>{% endif %}
+  <tr><td>{{ _("Last sent") }}</td><td>{{ when(ok_at, True) if ok_at else "—" }}</td></tr>
+  <tr><td>{{ _("Waiting to be sent") }}</td><td>{{ waiting }}</td></tr>
+  <tr><td>{{ _("Dropped because too many were waiting") }}</td><td>{% if lost %}<span class="badge err">{{ lost }}</span>{% else %}0{% endif %}</td></tr>
+  {% endif %}
+  </tbody>
+</table></div>
+<h2 class="spaced">{{ _("Server") }}</h2>
+{{ props(server, editable, "/config/syslog") }}
+<h2 class="spaced">{{ _("What to send") }}</h2>
+{{ props(kinds, editable, "/config/syslog") }}
+{% endblock %}

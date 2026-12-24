@@ -33,6 +33,7 @@ OUR_SERVICES = (
     "mkmg-unbound",
     "spamassassin",
     "mkmg-spamd-kam",
+    "mkmg-syslog",
 )
 KINDS = (
     "apply",

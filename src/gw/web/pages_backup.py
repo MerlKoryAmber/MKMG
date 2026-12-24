@@ -107,7 +107,7 @@ def _page(request: Request, p, error: str = "", status: int = 200, posted=None, 
     for r in rows:
         r["problem"] = tr(r["problem"], p.language) if r.get("problem") else ""
     return render(request, "backup.html", p, tr("Configuration", p.language), status=status, error=error,
-                  tabs=pages_network.tabs(p.language), tab="backup", backups=rows, fields=fields,
+                  tabs=pages_network.tabs(p), tab="backup", backups=rows, fields=fields,
                   editable=p.can("edit_config"), min_password=backup.MIN_PASSWORD)
 
 
@@ -303,7 +303,7 @@ async def _open(request: Request, p, name: str, error: str = "", ticked: set[str
                   **_part(session, i, got["parts"][i], files, p.language)}
                  for i, title, hint, default in PARTS]
     return render(request, "backup_open.html", p, tr("Configuration", p.language), error=error,
-                  status=400 if error else 200, tabs=pages_network.tabs(p.language), tab="backup",
+                  status=400 if error else 200, tabs=pages_network.tabs(p), tab="backup",
                   backup=got, parts=parts)
 
 
@@ -343,7 +343,7 @@ def task(request: Request, id: str = ""):  # noqa: A002 — the name in the addr
                "safety": safety[1] if safety else "", "detail": text.partition("\n")[2] if rc == 4 else "",
                "error": _problem(rc, text, p.language) if rc not in (0, 4) else ""}
     return render(request, "backup_task.html", p, tr("Configuration", p.language),
-                  tabs=pages_network.tabs(p.language), tab="backup", **ctx)
+                  tabs=pages_network.tabs(p), tab="backup", **ctx)
 
 
 @router.get(PATH + "/state")

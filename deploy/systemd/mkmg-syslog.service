@@ -1,0 +1,23 @@
+[Unit]
+Description=MK MG sender of events to a syslog server or SIEM (ADR-0039)
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=mkmg
+Group=mkmg
+SupplementaryGroups=systemd-journal
+EnvironmentFile=/etc/mkmg/mkmg.env
+ExecStart=/opt/mkmg/current/venv/bin/mkmg events run
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/mkmg
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

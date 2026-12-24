@@ -49,7 +49,7 @@ REL="$PREFIX/releases/$VERSION-${WHEEL_SHA:0:12}"
 ENVFILE=/etc/mkmg/mkmg.env
 # Unit files sit next to install.sh in dist/, or in deploy/systemd/ of a git checkout.
 # Resolve them before changing anything, so a missing file cannot leave a half-done install.
-UNITS=(mkmg-web mkmg-policy mkmg-console)
+UNITS=(mkmg-web mkmg-policy mkmg-console mkmg-syslog)
 ((TEST_SINK)) && UNITS+=(mkmg-test-sink)
 UNIT_DIR=""
 for c in "$HERE" "$HERE/../deploy/systemd"; do [[ -f "$c/mkmg-web.service" ]] && { UNIT_DIR="$c"; break; }; done
@@ -361,6 +361,8 @@ if [[ -n "$PREV" && "$PREV" != "$REL" && -x "$PREV/venv/bin/mkmg" ]]; then
   "$PREV/venv/bin/mkmg" net --help >/dev/null 2>&1 || systemctl disable --now mkmg-net-recover.service mkmg-net.path mkmg-terminal.socket >/dev/null 2>&1 || true
   "$PREV/venv/bin/python" -I -c "import gw.quarantine.preview" 2>/dev/null || systemctl disable --now mkmg-preview.socket >/dev/null 2>&1 || true
   "$PREV/venv/bin/mkmg" report --help >/dev/null 2>&1 || systemctl disable --now mkmg-report.timer >/dev/null 2>&1 || true
+  if "$PREV/venv/bin/mkmg" events --help >/dev/null 2>&1; then systemctl restart mkmg-syslog || true
+  else systemctl disable --now mkmg-syslog >/dev/null 2>&1 || true; fi
   systemctl restart mkmg-console 2>/dev/null || true  # it may already run the new release
   # an older release may not have the policy command: Postfix then answers 451 (retry), mail waits
   systemctl restart mkmg-policy || true
@@ -368,6 +370,6 @@ if [[ -n "$PREV" && "$PREV" != "$REL" && -x "$PREV/venv/bin/mkmg" ]]; then
   else echo "rollback to $PREV did not come up either" >&2; fi
 else
   log "no previous release to roll back to; stopping mkmg-web and mkmg-policy"
-  systemctl stop mkmg-web mkmg-policy mkmg-console || true
+  systemctl stop mkmg-web mkmg-policy mkmg-console mkmg-syslog || true
 fi
 exit 1

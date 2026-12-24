@@ -12,7 +12,7 @@
 | `i18n.py` | английский = msgid, русский — `web/i18n/ru/LC_MESSAGES/messages.po` (Babel, без компиляции); `tr(msgid, lang)`, `Translations` для Jinja; `CODE_MSGIDS` — строки CLI |
 | `db/engine.py` | engine (pool_pre_ping), сессии, `ping()`, `upgrade_to_head()` (Alembic) |
 | `db/models.py` | таблицы: `messages` (+`queue_id`), `recipients`, `settings`, `audit`, `ad_addresses`, `ad_unknown`, `ad_sync_state`, `verdicts`; этапы 3–4 — `db/models_rules.py`: `object_groups`/`object_items`, `rules`, `rule_versions`, `rule_hits`, `quarantine_items`, `actions_log`, `ad_owners`, `ad_group_members`; этап 5 — `db/models_console.py`: `console_users`, `web_sessions`, `user_lists`; `models_model.py` — `labels` (этап 7); `models_rejects.py` — `rejects`, `journal_cursors` (ADR-0020)` |
-| `migrations/` | Alembic: `0001_initial`, `0002_queue_id`, `0003_ad_list`, `0004_verdicts`, `0005_rules_quarantine`, `0006_console`, `0007_labels`, `0008_action_objects` (данные: действия правил → имена, ADR-0019), `0009_rejects` (ADR-0020) |
+| `migrations/` | Alembic: `0001_initial`, `0002_queue_id`, `0003_ad_list`, `0004_verdicts`, `0005_rules_quarantine`, `0006_console`, `0007_labels`, `0008_action_objects` (данные: действия правил → имена, ADR-0019), `0009_rejects` (ADR-0020), …, `0012_quarantine_seen` (ADR-0036), `0013_events_out` (ADR-0039) |
 | `settings/registry.py` | реестр настроек `SettingDef` (подпись/пояснение msgid, тип, единицы, мин/макс, выбор, дефолт) |
 | `settings/service.py` | `SettingsService.get/set/all/is_default/stored_invalid`; set → проверка диапазона и порядка (`ORDERED_GROUPS`: пороги спама low ≤ mid ≤ high) + аудит |
 | `web/app.py` | FastAPI: `GET /health` → 200 / 503 (БД); страницы карантина по подписанной ссылке; `console=True` — консоль (роутеры, CSP и заголовки безопасности) |
@@ -33,6 +33,9 @@
 | `rules/edit.py`, `rules/userlists.py` | правка правил и групп из веба (версии, аудит, переименование переносится в правила), правило со страницы целиком `draft`/`widening`/`save_draft` (ADR-0028), порядок правил `ordered`/`reorder` (порядок консоли → приоритеты, аудит `rule.order`); личные списки welcome −100 / block +100 (только входящие, только этот получатель) |
 | `backup.py`, `backup_db.py`, `backup_root.py` | копии правил, настроек и ключей (ADR-0038): формат, шифрование и папка; база (`restore`, `write=False` — проба); сторона root: создание, восстановление, файлы для консоли |
 | `web/pages_backup.py`, `templates/backup*.html` | Конфигурация → Резервные копии |
+| `events.py`, `db/models_events.py` | события для syslog (ADR-0039): очередь `events_out` пишется той же транзакцией (слушатели на `audit`, `actions_log`, `rejects`; письмо — `message_done` из `filter.set_outcome`), `describe` — что в событии |
+| `syslog_out.py`, `cli_events.py` | отправка: RFC 5424, JSON/CEF, UDP/TCP/TLS, журнал Postfix по своему курсору; `mkmg events run` (служба `mkmg-syslog`); состояние — `syslog-state.json` в каталоге данных |
+| `web/pages_syslog.py`, `templates/syslog.html` | Конфигурация → Syslog/SIEM: настройки, состояние, проверочное событие |
 | `metrics.py` | метрики очереди и исходов в формате Prometheus |
 | `doctor.py` | проверка владельцев и прав секретов |
 | `admin_mail.py`, `cli_report.py` | письма администратору (ADR-0027): `mkmg report daily [--show]`, `mkmg report backup --result ok/error`; отметки `report-day`, `last-backup.json` в каталоге данных |
@@ -79,7 +82,7 @@
 | `mail/dnsbl_catalog.py` | каталог открытых блок-листов DNS (зона, коды, вес, примечание) для вкладки DNSBL |
 | `rules/actions.py` | объекты действий (ADR-0019): встроенные финальные `BUILTIN`, `to_objects` (старые описания → имена, для миграции 0008 и импорта YAML), `resolve` (имена → описания для движка) |
 | `transfer/backup.py`, `transfer/rules.py`, `transfer/config.py`, `transfer/plan.py` | импорт из прежнего шлюза (ADR-0034): чтение файла без SQL и диска, перевод правил и настроек с замечаниями, просмотр `preview` и запись `apply` одной транзакцией (`write=False` — проба) |
-| `web/pages_transfer.py`, `templates/transfer.html` | Конфигурация → Импорт с другого шлюза: загрузка, галки, своя копия (задача `backup`), запись |
+| `web/pages_transfer.py`, `templates/transfer.html` | Конфигурация → вкладка «Импорт с другого шлюза»: загрузка, галки, своя копия (задача `backup`), запись |
 | `rules/modify.py` | правки письма: заголовок (поставить / удалить), метка темы, снятие вложений (уведомление вместо части), дисклеймер |
 | `rules/store.py`, `rules/starter.yaml` | загрузка набора, справочник AD (владелец адреса, группы с вложенностью), импорт/экспорт YAML с версиями и аудитом; стартовый набор §5.4 |
 | `quarantine/store.py` | файлы AES-256-GCM (`/etc/mkmg/mail.key`), элементы по получателю, выпуск/удаление/истечение, `actions_log` |
@@ -113,6 +116,8 @@
 Правила и карантин (3–4): `rules.ndr_on_block` off, `rules.dangerous_extensions`, `rules.timezone` Europe/Moscow, `quarantine.virus_retention_days` 7, `quarantine.daily_report` on, `quarantine.public_url` (пусто), `quarantine.report_from`, `notify.language` en.
 
 Укрепление (8): `mime.max_parts` 500, `mime.max_depth` 20, `filter.time_limit_seconds` 300, `filter.processes` 4, `backup.dir` /var/backups/mkmg, `backup.keep_days` 14, `backup.schedule` on, `backup.hour` 3, `queue.alert_deferred` 100.
+
+Syslog/SIEM (ADR-0039): `syslog.enabled` off, `host`, `port` 514, `protocol` tcp, `format` json, `framing` newline, `facility` local0, `tls_ca`, `tls_name`, `send_messages/rejects/quarantine/logins/admin` on, `send_postfix` off, `subject` off, `max_pending` 200000.
 
 Модель (7, ADR-0018): `model.shadow` off, `model.influence` off, `model.train_schedule` off/daily, `model.min_labels` 50, `model.auto_apply` off, `model.auto_apply_max_fp_percent` 1, `model.path` /var/lib/mkmg/model/model.json (рядом candidate/model.prev/last_train). Обучение: `learn.enabled` off, `learn.port` 2525, `learn.ham_enabled` off, `learn.ham_port` 2527, `learn.networks` (+ `.comments`), `learn.senders` (+ `.comments`), `learn.senders_per_day` 20.
 

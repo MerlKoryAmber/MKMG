@@ -12,10 +12,15 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import re
 import secrets
+import threading
+import time
+from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -235,21 +240,74 @@ def _aware(t: datetime | None) -> datetime | None:
     return t.replace(tzinfo=UTC) if t is not None and t.tzinfo is None else t
 
 
+class _Failed:
+    """Rows about failed sign-ins in a minute: somebody guessing passwords must not fill the disk, nor hide
+    the attempts from other addresses."""
+
+    PER_ADDRESS, ALL = 20, 300
+
+    def __init__(self) -> None:
+        self._lock, self._minute, self._count = threading.Lock(), -1, Counter()
+
+    def take(self, address: str) -> str:
+        """``row``, ``last`` (it says that more are not listed) or ``none``."""
+        minute = int(time.monotonic() // 60)
+        with self._lock:
+            if minute != self._minute:
+                self._minute = minute
+                self._count.clear()
+            if self._count[address] >= self.PER_ADDRESS or self._count.total() >= self.ALL:
+                return "none"  # not counted: only rows written use up the limit for all
+            self._count[address] += 1
+            n = self._count[address]
+        return "row" if n < self.PER_ADDRESS else "last" if n == self.PER_ADDRESS else "none"
+
+
+FAILED = _Failed()
+
+
+@lru_cache(maxsize=1)
+def _nobody() -> str:
+    """A hash to check against when there is no such account: the answer takes the same time."""
+    return hash_password(secrets.token_hex(16))
+
+
+def note_login(session: Session, action: str, name: str | None, client_ip: str = "", reason: str = "",
+               actor: str = "") -> None:
+    """A sign-in for the audit log, without a commit. ``name`` None: no such account. What was typed is not
+    kept then: people type their password into the field of the name."""
+    if action.endswith(".failed"):
+        row = FAILED.take(client_ip)
+        if row == "none":
+            return
+        reason = "more" if row == "last" else reason
+    about = {"client_ip": client_ip, "account": "" if name else "unknown", "reason": reason}
+    who = actor or (f"login:{name}" if name else "login")  # an address may be longer than the columns
+    session.add(Audit(actor=who[:128], action=action, object=(name or "")[:256], old_value=None,
+                      new_value=json.dumps({k: v for k, v in about.items() if v})))
+
+
 def login_console(
-    session: Session, name: str, password: str, now: datetime | None = None
+    session: Session, name: str, password: str, now: datetime | None = None, client_ip: str = ""
 ) -> ConsoleUser | str:
     """The user, or a reason: ``bad`` (unknown name or wrong password — not told apart), ``locked``."""
     now = now or utcnow()
     s = SettingsService(session)
     user = session.scalars(select(ConsoleUser).where(ConsoleUser.name == name.strip().lower())).first()
     if user is None or not user.enabled:
-        verify_password(password, hash_password("x" * 12))  # same work as a real check
+        verify_password(password, _nobody())  # same work as a real check
+        note_login(session, "login.failed", user.name if user else None, client_ip,
+                   "disabled" if user else "")
+        session.commit()
         return "bad"
     locked = _aware(user.locked_until)
     if locked is not None and locked > now:
+        note_login(session, "login.failed", user.name, client_ip, "locked")
+        session.commit()
         return "locked"
     if not verify_password(password, user.pw_hash):
         user.failed_logins = (user.failed_logins or 0) + 1
+        note_login(session, "login.failed", user.name, client_ip)
         if user.failed_logins >= s.get("web.login_max_failures"):
             user.locked_until = now + timedelta(minutes=s.get("web.lockout_minutes"))
             user.failed_logins = 0
@@ -265,6 +323,7 @@ def login_console(
         session.commit()
         return "bad"
     user.failed_logins, user.locked_until, user.last_login_at = 0, None, now
+    note_login(session, "login.ok", user.name, client_ip)
     session.commit()
     return user
 

@@ -41,6 +41,14 @@ def audit_action(code: str, lang: str) -> str:
         "user.set": tr("Console account changed", lang),
         "user.delete": tr("Console account deleted", lang),
         "user.locked": tr("Console account locked after failed sign-ins", lang),
+        "login.ok": tr("Signed in to the console", lang),
+        "login.failed": tr("Failed sign-in to the console", lang),
+        "login.out": tr("Signed out of the console", lang),
+        "login.portal": tr("Signed in to the quarantine", lang),
+        "login.portal.failed": tr("Failed sign-in to the quarantine", lang),
+        "login.portal.out": tr("Signed out of the quarantine", lang),
+        "login.link": tr("Opened the quarantine by a link from a letter", lang),
+        "syslog.test": tr("Test event sent to the syslog server", lang),
         "login.dev": tr("Sign-in without a password (development mode)", lang),
         "userlist.welcome.add": tr("Added to a personal welcomelist", lang),
         "userlist.welcome.delete": tr("Removed from a personal welcomelist", lang),
@@ -281,6 +289,13 @@ def audit_value(action: str, raw: str | None, lang: str) -> tuple[str, str]:
             else:
                 words.append(part)
         return ", ".join(words), ""
+    if action.startswith("login.") and raw:
+        got = json.loads(raw)
+        words = {"unknown": tr("unknown account", lang), "locked": tr("the account is locked", lang),
+                 "disabled": tr("the account is disabled", lang),
+                 "more": tr("further failures from there in this minute are not listed", lang)}
+        return ", ".join(x for x in (got.get("client_ip"), words.get(got.get("account")),
+                                     words.get(got.get("reason"))) if x), ""
     if action == "terminal.close" and raw:
         from gw.web.pages_terminal import REASONS
 
