@@ -182,8 +182,11 @@ class _Builder:
         if since := st.get("failing_since"):
             self.bad(tr("The syslog server has not taken events since %(time)s: %(error)s", self.lang)
                      % {"time": self.when(datetime.fromisoformat(since)),
-                        "error": str(st.get("error"))[:300]})
-        if st.get("lost"):
+                        "error": syslog_out.shown(str(st.get("error") or ""), self.lang)})
+        if st.get("postfix_error"):
+            self.bad(tr("The Postfix log is not sent to the syslog server: %(error)s", self.lang)
+                     % {"error": st["postfix_error"]})
+        if st.get("lost") and self.now - datetime.fromisoformat(st["lost_at"]) < timedelta(days=1):
             self.bad(tr("Events dropped before the syslog server took them: %(num)d", self.lang)
                      % {"num": int(st["lost"])})
 

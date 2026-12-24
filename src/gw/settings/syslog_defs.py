@@ -11,8 +11,12 @@ ON_OFF = ("on", "off")
 def _pem(value: str) -> str | None:
     if not value:
         return None
+    import re
+
     from cryptography import x509
 
+    if set(re.findall(r"-----BEGIN ([^-]*)-----", value)) != {"CERTIFICATE"}:  # a private key among them
+        return "expected certificates in PEM form and nothing else"
     try:
         x509.load_pem_x509_certificates(value.encode("ascii"))
     except ValueError:  # UnicodeEncodeError is one too

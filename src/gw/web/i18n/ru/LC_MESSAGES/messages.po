@@ -5745,3 +5745,34 @@ msgstr "Отказы на приёме"
 
 msgid "Syslog/SIEM"
 msgstr "Syslog/SIEM"
+
+msgid "no server is set"
+msgstr "сервер не задан"
+
+msgid "the server does not take UDP on this port"
+msgstr "сервер не принимает UDP на этом порту"
+
+msgid "no answer in time"
+msgstr "нет ответа за отведённое время"
+
+msgid "the server took the connection but did not confirm the events"
+msgstr "сервер принял соединение, но не подтвердил приём событий"
+
+msgid "certificate"
+msgstr "сертификат"
+
+msgid "internal error, see the journal of mkmg-syslog"
+msgstr "внутренняя ошибка, смотрите журнал службы mkmg-syslog"
+
+msgid "further failures from there in this minute are not listed"
+msgstr "следующие неудачи оттуда за эту минуту не записаны"
+
+#, python-format
+msgid "The Postfix log is not sent to the syslog server: %(error)s"
+msgstr "Журнал Postfix не отправляется на сервер syslog: %(error)s"
+
+msgid "Events wait, the service mkmg-syslog does not take them"
+msgstr "События ждут, служба mkmg-syslog их не забирает"
+
+msgid "Not sent"
+msgstr "Не отправляется"

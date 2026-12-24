@@ -292,7 +292,8 @@ def audit_value(action: str, raw: str | None, lang: str) -> tuple[str, str]:
     if action.startswith("login.") and raw:
         got = json.loads(raw)
         words = {"unknown": tr("unknown account", lang), "locked": tr("the account is locked", lang),
-                 "disabled": tr("the account is disabled", lang)}
+                 "disabled": tr("the account is disabled", lang),
+                 "more": tr("further failures from there in this minute are not listed", lang)}
         return ", ".join(x for x in (got.get("client_ip"), words.get(got.get("account")),
                                      words.get(got.get("reason"))) if x), ""
     if action == "terminal.close" and raw:

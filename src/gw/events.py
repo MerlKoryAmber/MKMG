@@ -1,8 +1,9 @@
 """Events for an external syslog server (ADR-0039): what goes into the queue and what an event says.
 
-A row of ``events_out`` is written in the transaction of the event itself, so neither exists without the
-other. For audit, quarantine actions and refusals it is done here by listeners; the filter calls
-``message_done`` inside a savepoint: a failure there must never change what happens to a message.
+A row of ``events_out`` is written in the transaction of the event itself: an event rolled back leaves none.
+For audit, quarantine actions and refusals it is done here by listeners; the filter calls ``message_done``.
+Always inside a savepoint: a queue that fails must never change what happens to a message, undo a release
+whose copy is already handed over, or keep anybody from signing in.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
@@ -27,7 +29,9 @@ SWITCH = {"message": "syslog.send_messages", "reject": "syslog.send_rejects",
 PER_LINE = 20  # recipients of a message in one event; a longer list makes several, "part" says which
 MAX_TEXT = 500
 INFO, NOTICE, WARNING = 6, 5, 4  # syslog severities
-_SECRET = re.compile(r"password|secret|token|\bkey\b", re.I)
+# paid blocklists have the key of the customer as the first label of the zone
+_KEY = re.compile(r"\b[A-Za-z0-9]{16,}(?=(?:\.[A-Za-z0-9-]+)*\.(?:dq\.spamhaus\.net|abusix\.zone)\b)"
+                  r"|(?:^|(?<=blocked using )|(?<=listed by domain ))[A-Za-z0-9]{16,}(?=\.)")
 
 
 # --- into the queue ----------------------------------------------------------------------------------------
@@ -39,7 +43,15 @@ def _wanted(conn, kind: str) -> bool:
 
 def _put(conn, kind: str, ref: str) -> None:
     if _wanted(conn, kind):
-        conn.execute(insert(EventOut).values(kind=kind, ref=ref, at=utcnow()))
+        _insert(conn, kind, ref)
+
+
+def _insert(conn, kind: str, ref: str) -> None:
+    try:
+        with conn.begin_nested():
+            conn.execute(insert(EventOut).values(kind=kind, ref=ref, at=utcnow()))
+    except Exception as exc:  # noqa: BLE001 — the action itself matters more than its event
+        print(f"syslog: event {kind} {ref} is not queued: {type(exc).__name__}", file=sys.stderr, flush=True)
 
 
 def audit_kind(action: str) -> str:
@@ -48,7 +60,11 @@ def audit_kind(action: str) -> str:
 
 @event.listens_for(Audit, "after_insert")
 def _audit_added(_mapper, conn, row: Audit) -> None:
-    _put(conn, audit_kind(row.action), str(row.id))
+    if row.action == "setting.set" and row.object == "syslog.enabled" and row.old_value != row.new_value:
+        # the receiver learns of both ends
+        _insert(conn, "admin", str(row.id))
+    else:
+        _put(conn, audit_kind(row.action), str(row.id))
 
 
 @event.listens_for(ActionLog, "after_insert")
@@ -71,6 +87,18 @@ def message_done(session: Session, gw_id: str) -> None:
 # --- out of the queue --------------------------------------------------------------------------------------
 def _iso(t: datetime) -> str:
     return (t if t.tzinfo else t.replace(tzinfo=UTC)).astimezone(UTC).isoformat(timespec="milliseconds")
+
+
+def hide_keys(text: str) -> str:
+    return _KEY.sub("***", text)
+
+
+def _plain(key: str) -> bool:
+    """A setting whose value is a number or a choice: free text may hold a key, a password, a certificate."""
+    from gw.settings import REGISTRY
+
+    d = REGISTRY.get(key)
+    return d is not None and (d.type in (int, float) or bool(d.choices))
 
 
 def _short(text: Any) -> str:
@@ -112,7 +140,8 @@ def _reject(s: Session, ref: str) -> Iterator[dict[str, Any]]:
         yield {"id": f"reject-{ref}", "event": "reject", "severity": NOTICE, "time": _iso(r.at),
                "client_ip": r.client_ip or "", "sender": r.sender,
                "recipients": [{"address": r.recipient, "status": "refused"}] if r.recipient else [],
-               "result": "refused", "code": r.code, "reason": _short(r.reason), "blocklist": r.dnsbl or "",
+               "result": "refused", "code": r.code, "reason": hide_keys(_short(r.reason)),
+               "blocklist": hide_keys(r.dnsbl or ""),
                "service": r.service}
 
 
@@ -140,7 +169,7 @@ def _audit(s: Session, ref: str, kind: str) -> Iterator[dict[str, Any]]:
         if isinstance(new, dict):
             out |= {k: new[k] for k in ("client_ip", "account", "reason") if new.get(k)}
         out["result"] = "failure" if bad else "success"
-    elif a.action == "setting.set" and not _SECRET.search(a.object):  # rules and accounts: only what and who
+    elif a.action == "setting.set" and _plain(a.object):  # the rest: only what and who
         out |= {"old": _short(a.old_value), "new": _short(a.new_value)}
     yield out
 

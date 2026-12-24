@@ -27,18 +27,26 @@ from sqlalchemy.orm import Session
 from gw import __version__, events
 from gw.db.models_events import EventOut
 from gw.db.models_rejects import JournalCursor
+from gw.i18n import N_, tr
 from gw.settings import SettingsService
 
 STATE = "syslog-state.json"  # in the data directory: the page and the daily report read it
 CURSOR = "syslog-postfix"
 JOURNALCTL = "/usr/bin/journalctl"
 BATCH = 500
-TIMEOUT = 15  # seconds to connect, and for each write
-CLOSE_WAIT = 5  # seconds for the server to close after us
+TIMEOUT = 15  # seconds to connect, and for each part written
+PART = 65536  # bytes
+CLOSE_WAIT = 15  # seconds for the server to close after us
 MAX_LINE = 8192  # bytes: what every receiver takes; a longer text is cut
 PAUSE, IDLE, MAX_PAUSE = 5, 15, 60  # seconds: between looks at the queue; while off; after failures
 FACILITY = {f"local{i}": 16 + i for i in range(8)}
 MAIL = 2
+NO_SERVER = N_("no server is set")
+NO_UDP = N_("the server does not take UDP on this port")
+NO_ANSWER = N_("no answer in time")
+NOT_CONFIRMED = N_("the server took the connection but did not confirm the events")
+CERTIFICATE = N_("certificate")
+INTERNAL = N_("internal error, see the journal of mkmg-syslog")
 
 
 @dataclass(frozen=True)
@@ -99,12 +107,14 @@ def _cef_value(text: Any) -> str:
 def cef(e: dict[str, Any]) -> str:
     ms = int(datetime.fromisoformat(e["time"]).timestamp() * 1000)
     people = e.get("recipients") or []
+    ip = e.get("client_ip") or ""
+    why = e.get("reason") or e.get("detail") or ("unknown account" if e.get("account") else "")
     ext: list[tuple[str, Any]] = [
-        ("rt", ms), ("externalId", e["id"]), ("src", e.get("client_ip")), ("suser", e.get("sender")),
+        ("rt", ms), ("externalId", e["id"]), ("c6a2" if ":" in ip else "src", ip), ("suser", e.get("sender")),
         ("duser", ",".join(p["address"] for p in people)), ("act", e.get("result")),
         ("deviceDirection", {"in": 0, "out": 1}.get(e.get("direction", ""))),
         ("in", e.get("size")),
-        ("reason", e.get("reason") or e.get("detail")), ("msg", e.get("subject") or e.get("object")),
+        ("reason", why), ("msg", e.get("subject") or e.get("object")),
         ("sourceUserName", e.get("actor")),
     ]
     custom = {"gatewayId": e.get("gw_id"), "queueId": e.get("queue_id"),
@@ -148,7 +158,7 @@ def _context(cfg: Config) -> ssl.SSLContext:
 def send(lines: list[bytes], cfg: Config) -> None:
     """Hand the lines over or raise OSError (ssl errors are one too). Part of them may have arrived then."""
     if not cfg.host:
-        raise OSError("no server is set")
+        raise OSError(NO_SERVER)
     if cfg.protocol == "udp":
         family, kind, proto, _name, addr = socket.getaddrinfo(cfg.host, cfg.port, type=socket.SOCK_DGRAM)[0]
         with socket.socket(family, kind, proto) as sock:
@@ -161,7 +171,7 @@ def send(lines: list[bytes], cfg: Config) -> None:
             time.sleep(0.05)
             err = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)  # "nobody listens" of a host nearby
             if err:
-                raise OSError(err, "the server does not take UDP on this port")
+                raise OSError(err, NO_UDP)
         return
     data = b"".join(b"%d %s" % (len(x), x) if cfg.framing == "length" else x + b"\n" for x in lines)
     with socket.create_connection((cfg.host, cfg.port), timeout=TIMEOUT) as raw:
@@ -169,12 +179,14 @@ def send(lines: list[bytes], cfg: Config) -> None:
         if cfg.protocol == "tls":
             sock = _context(cfg).wrap_socket(raw, server_hostname=cfg.tls_name or cfg.host)
         with sock:
-            sock.sendall(data)
+            for i in range(0, len(data), PART):  # the time limit of sendall is for all it is given
+                sock.sendall(data[i:i + PART])
             _finish(sock)
 
 
 def _finish(sock: socket.socket) -> None:
-    """Close our side and wait for the other: a reset means the server did not read everything."""
+    """Close our side and wait for the other. A reset, or silence, means the server did not read everything:
+    the kernel of a server whose program hangs still takes connections and data."""
     sock.settimeout(CLOSE_WAIT)
     try:
         if isinstance(sock, ssl.SSLSocket):
@@ -183,8 +195,8 @@ def _finish(sock: socket.socket) -> None:
         sock.shutdown(socket.SHUT_WR)
         while sock.recv(4096):
             pass
-    except TimeoutError:  # it keeps the connection open: alive, everything is handed over
-        return
+    except TimeoutError as exc:
+        raise OSError(NOT_CONFIRMED) from exc
     except (ssl.SSLEOFError, ssl.SSLZeroReturnError):  # closed without the TLS goodbye
         return
     except ssl.SSLError as exc:
@@ -208,13 +220,13 @@ def _journal(session: Session, run: Callable[..., Any]) -> tuple[list[dict[str, 
 
     if row is not None:
         rc, lines, err = read("--after-cursor", row.cursor, "--lines", f"+{BATCH}")
-        if rc == 0:
+        if rc == 0 and (lines or "permission" not in err):
             got = [json.loads(x) for x in lines]
             return got, got[-1]["__CURSOR"] if got else None
         if "cursor" not in err.lower():
             raise RuntimeError(f"journalctl exit {rc}: {err.strip()[:200]}")
     rc, lines, err = read("--lines", "1")
-    if rc != 0 and err.strip():
+    if err.strip() and (rc != 0 or not lines):  # "insufficient permissions" comes with exit 0
         raise RuntimeError(f"journalctl exit {rc}: {err.strip()[:200]}")
     return [], json.loads(lines[-1])["__CURSOR"] if lines else None
 
@@ -225,8 +237,25 @@ def _postfix_line(entry: dict[str, Any], cfg: Config) -> bytes:
         text = bytes(text).decode("utf-8", "replace")
     at = datetime.fromtimestamp(int(entry["__REALTIME_TIMESTAMP"]) / 1_000_000, UTC)
     level = str(entry.get("PRIORITY", "6"))
-    return _line(MAIL, int(level) if level in "01234567" else 6, at.isoformat(timespec="milliseconds"),
-                 cfg.hostname, str(entry.get("SYSLOG_IDENTIFIER") or "postfix"), "-", str(text or ""))
+    text = events.hide_keys(str(text or ""))
+    return _line(MAIL, int(level) if level in tuple("01234567") else 6, at.isoformat(timespec="milliseconds"),
+                 cfg.hostname, str(entry.get("SYSLOG_IDENTIFIER") or "postfix"), "-", text)
+
+
+def _postfix(session: Session, cfg: Config, run: Callable[..., Any]) -> tuple[list[bytes], str | None, str]:
+    """Lines of the Postfix log, the cursor after them, and what is wrong with the log: the events of the
+    gateway do not wait for it."""
+    try:
+        entries, cursor = _journal(session, run)
+    except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        return [], None, str(exc)[:300]
+    lines = []
+    for e in entries:
+        try:
+            lines.append(_postfix_line(e, cfg))
+        except Exception as exc:  # noqa: BLE001 — one line of a strange form must not hold up the others
+            print(f"syslog: a line of the Postfix log: {type(exc).__name__}", file=sys.stderr, flush=True)
+    return lines, cursor, ""
 
 
 def _keep_cursor(session: Session, cursor: str) -> None:
@@ -250,15 +279,16 @@ def _lines(session: Session, row: EventOut, cfg: Config) -> list[bytes]:
 
 
 def step(session: Session, cfg: Config, run: Callable[..., Any] = subprocess.run,
-         out: Callable[[list[bytes], Config], None] = send) -> int:
-    """Send one batch and take it out of the queue; returns how many lines went."""
-    rows = session.scalars(select(EventOut).order_by(EventOut.id).limit(BATCH)).all()
+         out: Callable[[list[bytes], Config], None] = send, limit: int = BATCH) -> tuple[int, str]:
+    """Send one batch and take it out of the queue; returns how many lines went and what is wrong with the
+    Postfix log."""
+    rows = session.scalars(select(EventOut).order_by(EventOut.id).limit(limit)).all()
     ids = [r.id for r in rows]
     lines = [line for r in rows for line in _lines(session, r, cfg)]
-    cursor = None
-    if cfg.postfix:
-        entries, cursor = _journal(session, run)
-        lines += [_postfix_line(e, cfg) for e in entries]
+    cursor, trouble = None, ""
+    if cfg.postfix and limit == BATCH:  # after a failure first the events, in small portions
+        more, cursor, trouble = _postfix(session, cfg, run)
+        lines += more
     session.rollback()  # nothing is held in the database while the server is slow
     if lines:
         out(lines, cfg)
@@ -267,7 +297,7 @@ def step(session: Session, cfg: Config, run: Callable[..., Any] = subprocess.run
     if cursor:
         _keep_cursor(session, cursor)
     session.commit()
-    return len(lines)
+    return len(lines), trouble
 
 
 def trim(session: Session, keep: int) -> int:
@@ -307,13 +337,25 @@ def write_state(data_dir: str, **changes: Any) -> None:
     tmp.replace(path)
 
 
+def oldest(session: Session) -> datetime | None:
+    at = session.scalar(select(func.min(EventOut.at)))
+    return at.replace(tzinfo=UTC) if at is not None and at.tzinfo is None else at
+
+
 def reason(exc: BaseException) -> str:
-    """What the page shows: the words of the system without numbers of errors."""
+    """For the state file: the words of the system without numbers of errors (``shown`` translates ours)."""
     if isinstance(exc, ssl.SSLCertVerificationError):
-        return f"certificate: {exc.verify_message}"
+        return f"{CERTIFICATE}: {exc.verify_message}"
     if isinstance(exc, TimeoutError):
-        return "no answer in time"
+        return NO_ANSWER
+    if not isinstance(exc, (OSError, RuntimeError)):
+        return INTERNAL
     return str(getattr(exc, "strerror", None) or exc)[:300]
+
+
+def shown(text: str, lang: str) -> str:
+    head, sep, rest = text.partition(": ")
+    return f"{tr(head, lang)}: {rest}" if sep and head == CERTIFICATE else tr(text, lang) if text else ""
 
 
 class Sender:
@@ -329,29 +371,46 @@ class Sender:
         with self.factory() as s:
             cfg = Config.load(s)
             if not cfg.enabled:
+                self._last_words(s, cfg)
                 clear(s)
                 (Path(self.data_dir) / STATE).unlink(missing_ok=True)
                 self.fails = 0
                 return IDLE
             try:
-                n = step(s, cfg, self.run, self.out)
-            except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                limit = max(BATCH >> min(self.fails, 5), 1)  # a slow line gets smaller portions
+                n, trouble = step(s, cfg, self.run, self.out, limit)
+            except SQLAlchemyError:
+                raise
+            except Exception as exc:  # noqa: BLE001 — whatever it is, the page says so and the limit holds
                 s.rollback()
                 self.fails += 1
                 state = read_state(self.data_dir)
                 since = state.get("failing_since") or now()
                 lost = trim(s, cfg.max_pending)
-                write_state(self.data_dir, error=reason(exc), error_at=now(), failing_since=since,
-                            lost=int(state.get("lost") or 0) + lost)
+                more = {"lost": int(state.get("lost") or 0) + lost, "lost_at": now()} if lost else {}
+                write_state(self.data_dir, error=reason(exc), error_at=now(), failing_since=since, **more)
                 if self.fails == 1:
-                    print(f"syslog: not sent, trying again: {reason(exc)}", file=sys.stderr, flush=True)
+                    print("syslog: not sent, trying again: "
+                          f"{type(exc).__name__}: {str(exc)[:300]}", file=sys.stderr, flush=True)
                 return min(MAX_PAUSE, PAUSE * 2 ** min(self.fails, 6))
-        if n or read_state(self.data_dir).get("failing_since"):
+        state = read_state(self.data_dir)
+        if trouble != state.get("postfix_error", ""):
+            write_state(self.data_dir, postfix_error=trouble)
+        if n or state.get("failing_since"):
             if self.fails:
                 print("syslog: the server takes events again", flush=True)
             self.fails = 0
             write_state(self.data_dir, ok_at=now(), failing_since=None)
-        return 0 if n >= BATCH else PAUSE
+        return 0 if n >= limit else PAUSE
+
+    def _last_words(self, s: Session, cfg: Config) -> None:
+        """Just switched off: what happened before goes out, with the news that it was switched off."""
+        try:
+            for _ in range(20):
+                if not cfg.host or not waiting(s) or not step(s, cfg, self.run, self.out)[0]:
+                    return
+        except Exception:  # noqa: BLE001 — one attempt, the queue is emptied in any case
+            s.rollback()
 
     def forever(self) -> None:
         while True:

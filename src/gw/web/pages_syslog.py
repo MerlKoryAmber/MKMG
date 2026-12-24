@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 
 from gw import syslog_out
-from gw.db.models import Audit
+from gw.db.models import Audit, utcnow
 from gw.i18n import N_, tr
 from gw.settings import SettingsService
 from gw.settings.registry import SettingError
@@ -23,6 +23,7 @@ SERVER = ["syslog.enabled", "syslog.host", "syslog.port", "syslog.protocol", "sy
 KINDS = ["syslog.send_messages", "syslog.send_rejects", "syslog.send_quarantine", "syslog.send_logins",
          "syslog.send_admin", "syslog.send_postfix", "syslog.subject"]
 NO_SERVER = N_("Enter the server first.")
+SILENT = timedelta(minutes=5)  # an event waits that long and no failure is known: nobody looks at the queue
 
 
 def _certificate(pem: str) -> list[str]:
@@ -54,6 +55,7 @@ def _page(request: Request, p, error: str = "", status: int = 200, posted=None, 
                   for k in SERVER + KINDS}
         on, host = svc.get("syslog.enabled") == "on", svc.get("syslog.host")
         waiting = syslog_out.waiting(session) if on else 0
+        oldest = syslog_out.oldest(session) if on else None
         ca = svc.get("syslog.tls_ca")
     if ca:
         fields["syslog.tls_ca"]["display"] = _certificate(ca)
@@ -62,7 +64,10 @@ def _page(request: Request, p, error: str = "", status: int = 200, posted=None, 
                   tabs=pages_network.tabs(p), tab="syslog", server=[fields[k] for k in SERVER],
                   kinds=[fields[k] for k in KINDS], editable=p.can("edit_config"), on=on, host=host,
                   waiting=waiting, ok_at=_moment(st.get("ok_at")), lost=st.get("lost") or 0,
-                  failing=_moment(st.get("failing_since")), reason=st.get("error") or "")
+                  failing=_moment(st.get("failing_since")),
+                  reason=syslog_out.shown(st.get("error") or "", p.language),
+                  postfix_error=st.get("postfix_error") or "",
+                  silent=oldest is not None and utcnow() - oldest > SILENT)
 
 
 @router.get(PATH)
@@ -104,5 +109,5 @@ async def test(request: Request):
         await run_in_threadpool(syslog_out.send, [syslog_out.probe(cfg)], cfg)
     except OSError as exc:
         text = tr("The test event did not get through: %(error)s", p.language)
-        return _page(request, p, text % {"error": syslog_out.reason(exc)}, 400)
+        return _page(request, p, text % {"error": syslog_out.shown(syslog_out.reason(exc), p.language)}, 400)
     return back(PATH, "event_sent_udp" if cfg.protocol == "udp" else "event_sent")

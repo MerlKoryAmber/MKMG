@@ -42,6 +42,9 @@ def on(session, **values):
     session.commit()
 
 
+KEY = "claude0123456789abcdefghij"
+
+
 def queued(session) -> list[tuple[str, str]]:
     return [(e.kind, e.ref) for e in session.scalars(select(EventOut).order_by(EventOut.id))]
 
@@ -112,6 +115,16 @@ def test_a_deferred_message_is_no_event_until_it_has_its_result(session):
     assert queued(session) == [("message", "claude-1")]
 
 
+def test_a_broken_queue_undoes_nothing(session, engine):
+    on(session)
+    EventOut.__table__.drop(engine)
+    session.add(ActionLog(actor="web:a", action="release", gw_id="g", recipient="a@example.local"))
+    session.add(Audit(actor="login:a", action="login.ok", object="a"))
+    session.commit()
+    assert session.scalars(select(ActionLog)).one() and session.scalars(
+        select(Audit).where(Audit.action == "login.ok")).one()
+
+
 def test_a_broken_queue_never_changes_the_result_of_a_message(session, engine):
     on(session)
     message(session)
@@ -150,12 +163,21 @@ def test_many_recipients_make_several_events_and_nobody_is_missing(session):
 
 def test_secrets_and_account_details_stay_here(session):
     on(session)
-    session.add(Audit(actor="web:a", action="setting.set", object="claude.password", old_value="claude-old",
+    session.add(Audit(actor="web:a", action="setting.set", object="dnsbl.sites", old_value="claude-old",
                       new_value="claude-new"))
+    session.add(Reject(at=utcnow(), service="postscreen", code="550 5.7.1", dnsbl=f"{KEY}.zen.dq.spamhaus.net",
+                       reason=f"Service unavailable; client [10.0.0.9] blocked using {KEY}.list.example.org"))
+    session.add(Audit(actor="web:a", action="setting.set", object="spam.threshold_mid", old_value="5.0",
+                      new_value="6.5"))
     session.add(Audit(actor="web:a", action="user.set", object="a", old_value="x", new_value="claude-hash"))
     session.commit()
     text = json.dumps([events.describe(session, r) for r in session.scalars(select(EventOut))])
     assert "claude-old" not in text and "claude-new" not in text and "claude-hash" not in text
+    assert KEY not in text and "***.zen.dq.spamhaus.net" in text and '"new": "6.5"' in text
+    line = f"addr 10.0.0.9 listed by domain {KEY}.combined.mail.abusix.zone as 127.0.0.2"
+    assert events.hide_keys(line) == line.replace(KEY, "***")
+    usual = "claude: message-id=<0123456789abcdef0123.example.org>, relay=mx.example.org"
+    assert events.hide_keys(usual) == usual
 
 
 def test_a_record_deleted_meanwhile_is_no_event(session):
@@ -273,6 +295,13 @@ def test_nobody_listens(session, server):
         syslog_out.send([b"one"], config(session, server.port, protocol="tcp"))
 
 
+def test_a_receiver_that_hangs_confirms_nothing(session, monkeypatch):
+    monkeypatch.setattr(syslog_out, "CLOSE_WAIT", 0.3)
+    with (socket.create_server(("127.0.0.1", 0)) as s,  # the kernel takes the connection, nobody reads
+          pytest.raises(OSError, match=syslog_out.NOT_CONFIRMED)):
+        syslog_out.send([b"one"], config(session, s.getsockname()[1], protocol="tcp"))
+
+
 def certificate(tmp_path, name="siem.example.local"):
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
@@ -377,6 +406,32 @@ def test_above_the_limit_the_oldest_go_and_are_counted(session, factory, tmp_pat
     assert min(left) == max(left) - 999
 
 
+def test_after_failures_the_portions_are_smaller(session, factory, tmp_path):
+    sizes = []
+
+    def out(lines, _cfg):
+        sizes.append(len(lines))
+        if len(sizes) < 4:
+            raise OSError("claude")
+
+    on(session)
+    fill(session, 600)
+    sender = syslog_out.Sender(factory, str(tmp_path), out=out)
+    for _ in range(5):
+        sender.round()
+    assert sizes == [500, 250, 125, 62, 500]
+
+
+def test_the_last_events_go_out_when_it_is_switched_off(session, factory, tmp_path):
+    sent = []
+    on(session)
+    fill(session, 2)
+    switch(session, enabled="off")
+    syslog_out.Sender(factory, str(tmp_path), out=lambda lines, _c: sent.extend(lines)).round()
+    assert [body(x)["object"] for x in sent] == ["r0", "r1", "syslog.enabled"] and body(sent[-1])["new"] == '"off"'
+    assert queued(session) == []
+
+
 def test_switching_off_empties_the_queue(session, factory, tmp_path):
     on(session)
     fill(session, 3)
@@ -384,7 +439,11 @@ def test_switching_off_empties_the_queue(session, factory, tmp_path):
     session.add(JournalCursor(name=syslog_out.CURSOR, cursor="c"))
     session.commit()
     switch(session, enabled="off")
-    assert syslog_out.Sender(factory, str(tmp_path)).round() == syslog_out.IDLE
+
+    def refuse(_lines, _cfg):
+        raise OSError("claude")
+
+    assert syslog_out.Sender(factory, str(tmp_path), out=refuse).round() == syslog_out.IDLE
     session.expire_all()
     assert queued(session) == [] and syslog_out.read_state(str(tmp_path)) == {}
     assert session.get(JournalCursor, syslog_out.CURSOR) is None
@@ -442,10 +501,48 @@ def test_the_postfix_log_goes_on_from_its_own_place(session, factory, tmp_path):
     assert len(sent) == 1 and sent[0].startswith(b"<22>1 ") and sent[0].endswith(b" postfix/smtpd - - - claude one")
 
 
+@pytest.mark.parametrize("answer", [(1, "", "claude failure"), (0, "", "insufficient permissions"),
+                                    (0, "not json", "")], ids=["failed", "no-rights", "garbage"])
+def test_a_postfix_log_that_cannot_be_read_does_not_hold_the_events(session, factory, tmp_path, answer):
+    sent = []
+    on(session, send_postfix="on")
+    fill(session, 1)
+    syslog_out.Sender(factory, str(tmp_path), run=lambda a, **_k: subprocess.CompletedProcess(a, *answer),
+                      out=lambda lines, _c: sent.extend(lines)).round()
+    assert len(sent) == 1 and queued(session) == []
+    st = syslog_out.read_state(str(tmp_path))
+    assert st["postfix_error"] and not st.get("failing_since")
+
+
+def test_a_strange_line_of_the_postfix_log_is_skipped(session, factory, tmp_path):
+    sent, journal = [], Journal()
+    journal.add("claude old")
+    on(session, send_postfix="on")
+    sender = syslog_out.Sender(factory, str(tmp_path), run=journal, out=lambda lines, _c: sent.extend(lines))
+    sender.round()
+    journal.add(["claude", "twice"])
+    journal.add([99, 255])  # bytes that are not UTF-8
+    journal.add(f"blocked using {KEY}.example.org")
+    sender.round()
+    assert [x.split(b" - - - ")[1] for x in sent] == ["c\ufffd".encode(), b"blocked using ***.example.org"]
+
+
+def test_an_error_nobody_expected_is_on_the_page_and_the_limit_holds(session, factory, tmp_path):
+    def out(_lines, _cfg):
+        raise TypeError("claude")
+
+    on(session, max_pending=1000)
+    fill(session, 1005)
+    syslog_out.Sender(factory, str(tmp_path), out=out).round()
+    st = syslog_out.read_state(str(tmp_path))
+    assert st["error"] == syslog_out.INTERNAL and st["lost"] == 5 and len(queued(session)) == 1000
+    assert syslog_out.shown(syslog_out.CERTIFICATE + ": claude", "ru") == "сертификат: claude"
+
+
 # --- sign-ins ----------------------------------------------------------------------------------------------
 @pytest.fixture()
 def client(engine, starter, vault, tmp_path, monkeypatch):
-    monkeypatch.setattr(auth, "_failed", type(auth._failed)(maxlen=auth.FAILED_A_MINUTE))
+    monkeypatch.setattr(auth, "FAILED", auth._Failed())
     add_users(starter)
     c, _host = make_client(engine, vault, tmp_path)
     return c
@@ -473,17 +570,38 @@ def test_sign_ins_are_audited_and_a_typed_password_is_not(client, starter):
     assert "Failed sign-in to the console" in page and "testclient, unknown account" in page
 
 
-def test_guessing_passwords_does_not_fill_the_audit_log(starter):
-    add_users(starter)
-    auth._failed.clear()
-    for _ in range(auth.FAILED_A_MINUTE + 20):
+def test_guessing_passwords_does_not_fill_the_audit_log(starter, monkeypatch):
+    limit = auth._Failed()
+    monkeypatch.setattr(auth, "FAILED", limit)
+    clock = [600.0]
+    monkeypatch.setattr(auth.time, "monotonic", lambda: clock[0])
+    for _ in range(limit.ALL * 2):
         auth.note_login(starter, "login.failed", None, "10.0.0.9")
+    auth.note_login(starter, "login.failed", None, "10.0.0.8")
     starter.commit()
-    assert len(signs(starter)) == auth.FAILED_A_MINUTE
-    auth.note_login(starter, "login.ok", "claude-admin", "10.0.0.9")
+    got = signs(starter)
+    assert len(got) == limit.PER_ADDRESS + 1 and got[-2][2]["reason"] == "more" and "reason" not in got[-1][2]
+    for i in range(1000):
+        auth.note_login(starter, "login.failed", None, f"10.1.{i // 250}.{i % 250}")
     starter.commit()
-    assert signs(starter)[-1][0] == "login.ok"
-    auth._failed.clear()
+    assert len(signs(starter)) == limit.ALL
+    clock[0] += 60
+    auth.note_login(starter, "login.failed", None, "10.0.0.9")
+    auth.note_login(starter, "login.link", "a" * 300 + "@example.local", "10.0.0.9")
+    starter.commit()
+    assert [a for a, _o, _v in signs(starter)[-2:]] == ["login.failed", "login.link"]
+    assert all(len(a.actor) <= 128 and len(a.object) <= 256 for a in starter.scalars(select(Audit)))
+
+
+def test_an_unknown_account_costs_one_check_like_a_known_one(starter, monkeypatch):
+    add_users(starter)
+    auth._nobody()
+    calls, real = [], auth.hashlib.scrypt
+    monkeypatch.setattr(auth.hashlib, "scrypt", lambda *a, **k: calls.append(1) or real(*a, **k))
+    auth.login_console(starter, "claude-nobody", "x")
+    unknown = len(calls)
+    auth.login_console(starter, "claude-admin", "x")
+    assert unknown == 1 and len(calls) == 2
 
 
 def test_old_sign_ins_go_and_the_rest_of_the_audit_stays(session):
@@ -497,6 +615,9 @@ def test_old_sign_ins_go_and_the_rest_of_the_audit_stays(session):
 
 
 # --- the page ---------------------------------------------------------------------------------------------
+PEM_WITH_KEY = "-----BEGIN PRIVATE KEY-----\nclaude\n-----END PRIVATE KEY-----"  # not a real key
+
+
 def test_the_page_saves_checks_and_needs_the_right(client, starter):
     login(client, "claude-admin")
     page = client.get(PATH).text
@@ -504,7 +625,8 @@ def test_the_page_saves_checks_and_needs_the_right(client, starter):
     token = csrf(client, PATH)
     refused = client.post(PATH, data={"csrf": token, "syslog.enabled": "on"})
     assert refused.status_code == 400 and "Enter the server first." in refused.text
-    for key, value in (("host", "bad host!"), ("tls_ca", "claude"), ("port", "0")):
+    for key, value in (("host", "bad host!"), ("tls_ca", "claude"), ("port", "0"),
+                       ("tls_ca", PEM_WITH_KEY)):
         assert client.post(PATH, data={"csrf": token, f"syslog.{key}": value}).status_code == 400, key
     for key, value in (("host", "siem.example.local"), ("enabled", "on"), ("format", "cef")):
         r = client.post(PATH, data={"csrf": token, f"syslog.{key}": value}, follow_redirects=False)
@@ -545,16 +667,23 @@ def test_the_state_on_the_page_and_in_the_daily_report(client, starter, tmp_path
     on(starter)
     data = tmp_path / "data"
     data.mkdir(exist_ok=True)
-    syslog_out.write_state(str(data), error="claude refused", failing_since="2026-12-24T07:00:00+00:00", lost=7)
+    syslog_out.write_state(str(data), error="claude refused", failing_since="2026-12-24T07:00:00+00:00", lost=7,
+                           lost_at=utcnow().isoformat(), postfix_error="claude no journal")
     login(client, "claude-admin")
     page = client.get(PATH).text
-    assert "claude refused" in page and ">7<" in page
+    assert "claude refused" in page and ">7<" in page and "claude no journal" in page
 
     def quiet(argv, **_kw):
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     problems = "\n".join(admin_mail.build(starter, str(data), run=quiet).problems)
-    assert "claude refused" in problems and "7" in problems
+    assert "claude refused" in problems and "took them: 7" in problems and "claude no journal" in problems
+    syslog_out.write_state(str(data), failing_since=None, postfix_error="",
+                           lost_at=(utcnow() - timedelta(days=2)).isoformat())
+    assert not [x for x in admin_mail.build(starter, str(data), run=quiet).problems if "syslog server" in x]
+    starter.add(EventOut(kind="admin", ref="1", at=utcnow() - timedelta(minutes=9)))
+    starter.commit()
+    assert "does not take them" in client.get(PATH).text
 
 
 def test_migration_0013_adds_and_removes_the_table():

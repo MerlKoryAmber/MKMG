@@ -63,6 +63,17 @@ restore_thresholds() {  # mid first: the three thresholds must stay in order low
   $MKMG settings set spam.threshold_low "$ORIG_LOW" --actor claude-verify >/dev/null 2>&1
 }
 ORIG_CONSOLE_PORT=$CONSOLE_PORT
+declare -A ORIG_SY; for k in host port protocol format tls_ca tls_name send_postfix; do ORIG_SY[$k]=$(setting "syslog.$k"); done
+ORIG_SY_ON=$(setting syslog.enabled); SYPID=""; SYD=""; SYJ=""
+sy_back() {  # the settings as they were; off first, so that nothing of ours goes to the owner's server
+  [[ "$ORIG_SY_ON" == on ]] && return 0  # the section did not touch them
+  local k
+  if [[ "$(setting syslog.enabled)" == on ]]; then
+    $MKMG settings set syslog.enabled off --actor claude-verify >/dev/null
+    for k in $(seq 1 40); do [[ "$(sqlv "select count(*) from events_out where :'a' = '';" "")" == 0 ]] && break; sleep 1; done
+  fi
+  for k in "${!ORIG_SY[@]}"; do $MKMG settings set "syslog.$k" "${ORIG_SY[$k]}" --actor claude-verify >/dev/null; done
+}
 pending_port() { python3 -I -c 'import json
 try: s = json.load(open("/etc/mkmg/net/console.json"))
 except OSError: s = {}
@@ -73,6 +84,10 @@ cleanup() {
   CLEANED=1
   local db_up=0 problems=() id
   systemctl is-active --quiet postgresql || systemctl start postgresql
+  if [[ -n "$SYD" && -d "$SYD" ]]; then  # stopped in the middle of the syslog section
+    [[ -z "$SYPID" ]] || kill "$SYPID" 2>/dev/null
+    sy_back || problems+=("syslog settings"); rm -rf "$SYD" "$SYJ"
+  fi
   for u in mkmg-clamd spamassassin; do systemctl is-active --quiet "$u" || systemctl start "$u"; done
   for _ in $(seq 1 90); do runuser -u postgres -- psql -qtAc 'select 1' >/dev/null 2>&1 && { db_up=1; break; }; sleep 1; done
   if ((db_up)); then
@@ -1129,6 +1144,88 @@ rm -f "$BKKEY" "$BKJ" "$BKF" "$RULES_BAK.bk0" "$RULES_BAK.bkn"; systemctl start 
 [[ "$($MKMG rules export)" == "$(cat "$RULES_BAK")" ]] || $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null
 n=$(systemctl list-timers mkmg-backup.timer --no-legend | wc -l); [[ "$n" == 1 && "$(systemctl show -p NextElapseUSecRealtime --value mkmg-backup.timer)" == *":07:"* ]] \
   && ok "the backup timer runs every hour, the setting chooses which one" || bad "backup timer: $(systemctl list-timers mkmg-backup.timer --no-legend)"
+
+echo "== ADR-0039: events to a syslog server or SIEM"
+SY="$NONCE-sy"; SYD=$(mktemp -d /run/claude-verify-syslog.XXXXXX); SYU="$CB/config/syslog"; SYJ=$(mktemp)
+sy_set() { $MKMG settings set "syslog.$1" "$2" --actor claude-verify >/dev/null; }
+sy_wait() { local i; for i in $(seq 1 "${2:-60}"); do eval "$1" && return 0; sleep 1; done; return 1; }
+sy_queue() { sqlv "select count(*) from events_out where :'a' = '';" ""; }
+sy_ids() { cat "$SYD"/{tcp,tls,udp}.log 2>/dev/null | grep -aoE '"id": "[^"]+"' | cut -d'"' -f4; }  # one per event received
+cat > "$SYD/receiver.py" <<'PY'
+import socket, ssl, sys, threading
+d, plain, tls = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+def keep(name, data):
+    with open(f"{d}/{name}.log", "ab") as f: f.write(data)
+def tcp(port, name, ctx=None):
+    s = socket.create_server(("127.0.0.1", port))
+    while True:
+        c, _ = s.accept()
+        try:
+            c.settimeout(20)
+            if ctx: c = ctx.wrap_socket(c, server_side=True)
+            data = b""
+            while part := c.recv(65536): data += part
+            keep(name, data)
+        except OSError as exc: keep("refused", f"{name}: {exc}\n".encode())
+        finally: c.close()
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(f"{d}/crt.pem", f"{d}/key.pem")
+threading.Thread(target=tcp, args=(plain, "tcp"), daemon=True).start()
+threading.Thread(target=tcp, args=(tls, "tls", ctx), daemon=True).start()
+u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind(("127.0.0.1", plain))
+while True: keep("udp", u.recv(65535) + b"\n")
+PY
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=siem.example.local" -addext "subjectAltName=DNS:siem.example.local" \
+  -keyout "$SYD/key.pem" -out "$SYD/crt.pem" 2>/dev/null
+SYP=$(python3 -I -c 'import socket; s = [socket.create_server(("127.0.0.1", 0)) for _ in "ab"]; print(*[x.getsockname()[1] for x in s])'); SYT=${SYP#* }; SYP=${SYP% *}
+sy_start() { python3 -I "$SYD/receiver.py" "$SYD" "$SYP" "$SYT" & SYPID=$!; sy_wait "ss -Hltn 'sport = :$SYP' | grep -q ." 10; }
+sy_stop() { kill "$SYPID" 2>/dev/null; wait "$SYPID" 2>/dev/null; }
+sy_mark() { SYA=$(sqlv "select coalesce(max(id), 0) from audit where :'a' = '';" ""); SYR=$(sqlv "select coalesce(max(id), 0) from rejects where :'a' = '';" ""); SYM=$(sqlv "select now() where :'a' = '';" ""); }
+sy_expected() { sqlv "select 'audit-' || id from audit where id > $SYA union all select 'reject-' || id from rejects where id > $SYR
+  union all select gw_id from messages where received_at > :'a' and outcome not in ('filtering', 'deferred');" "$SYM" | sort; }
+sy_compare() {  # every record since the mark was received; prints "records received copies"
+  sy_ids | sort > "$SYD/got"; sy_expected > "$SYD/want"
+  echo "$(wc -l < "$SYD/want") $(sort -u "$SYD/got" | comm -12 "$SYD/want" - | wc -l) $(grep -cxFf "$SYD/want" "$SYD/got")"
+}
+systemctl is-active --quiet mkmg-syslog && ok "service mkmg-syslog runs" || bad "mkmg-syslog: $(systemctl is-active mkmg-syslog)"
+if [[ "$ORIG_SY_ON" == on ]]; then bad "sending is already on in this lab: the section would take the owner's events, skipped"
+else
+sy_start && c_login "$SYJ" claude-verify-admin "$CPW" >/dev/null; SYC=$(csrf_of "$SYJ" /config/syslog)
+sy_set host 127.0.0.1; sy_set port "$SYP"; sy_set protocol tcp; sy_set format json; sy_set send_postfix off
+loc=$(curl -sk -b "$SYJ" -o /dev/null -w '%{redirect_url}' --data-urlencode "csrf=$SYC" "$SYU/test")
+[[ "$loc" == *ok=event_sent ]] && grep -aq '"event": "test"' "$SYD/tcp.log" && [[ "$(sy_queue)" == 0 ]] \
+  && ok "the button sends a test event; nothing waits while sending is off" || bad "test event: '$loc', waiting $(sy_queue)"
+sy_set enabled on; sy_mark
+r=$(smtp "$PORT_IN" "$SY-1@example.org" "$RCPT" "$SY-1"); r2=$(smtp "$PORT_IN" "$SY-2@example.org" "$NONCE-none@$DOMAIN" "$SY-2")
+c_login "$(mktemp -p "$SYD")" claude-verify-admin "claude-wrong-$NONCE" >/dev/null; c_login "$(mktemp -p "$SYD")" "claude-typed-$NONCE" x >/dev/null
+systemctl start mkmg-rejects.service; sink_file "$SY-1" >/dev/null; sy_wait '[[ "$(sy_queue)" == 0 ]]'; sleep 2; n=$(sy_compare)
+[[ "$r" == "250 250" && "$r2" == *5* && "$n" =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)$ ]] && ((BASH_REMATCH[1] >= 4 && BASH_REMATCH[1] == BASH_REMATCH[2] && BASH_REMATCH[2] == BASH_REMATCH[3])) \
+  && ok "TCP: records, received, copies: $n" || bad "TCP: records, received, copies: $n ($r / $r2); missing: $(sort -u "$SYD/got" | comm -23 "$SYD/want" - | head -5 | tr '\n' ' ')"
+grep -a '"event": "message.delivered"' "$SYD/tcp.log" | grep -aq "$SY-1@example.org" && grep -aq '"event": "reject"' "$SYD/tcp.log" && grep -aq '"event": "login.failed"' "$SYD/tcp.log" \
+  && ok "a delivered message, a refusal and a failed sign-in are among them" || bad "kinds of events: $(grep -aoE '"event": "[^"]+"' "$SYD/tcp.log" | sort | uniq -c | tr '\n' ' ')"
+sy_stop  # three messages while nobody listens: at least three events wait
+for i in 1 2 3; do r=$(smtp "$PORT_IN" "$SY-d$i@example.org" "$RCPT" "$SY-d$i"); sink_file "$SY-d$i" >/dev/null || r="not delivered"; done
+sy_wait 'grep -q "\"failing_since\": \"" /var/lib/mkmg/syslog-state.json' 30; w=$(sy_queue)
+[[ "$r" == "250 250" ]] && ((w >= 3)) && curl -sk -b "$SYJ" "$SYU" | grep -q 'The server does not take events' \
+  && ok "the server is down: mail goes on, $w events wait, the page says so" || bad "server down: $r, waiting $w, $(cat /var/lib/mkmg/syslog-state.json)"
+sy_start; sy_wait '[[ "$(sy_queue)" == 0 ]]' 90; sleep 2; n=$(sy_compare)
+[[ "$n" =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)$ ]] && ((BASH_REMATCH[1] >= 7 && BASH_REMATCH[1] == BASH_REMATCH[2])) \
+  && ok "the server is back: records, received, copies: $n" || bad "after the server came back: $n; missing: $(sort -u "$SYD/got" | comm -23 "$SYD/want" - | head -5 | tr '\n' ' ')"
+! grep -aqF -e "$CPW" -e "claude-wrong-$NONCE" -e "claude-typed-$NONCE" "$SYD"/*.log && ok "no password and no typed unknown name in the events" || bad "a password or a typed name went out"
+sy_set tls_ca "$(cat "$SYD/crt.pem")"; sy_set tls_name other.example.local; sy_set format cef; sy_set port "$SYT"; sy_set protocol tls
+smtp "$PORT_IN" "$SY-t@example.org" "$RCPT" "$SY-t" >/dev/null; sink_file "$SY-t" >/dev/null
+sy_wait 'grep -q "\"error\": \"certificate" /var/lib/mkmg/syslog-state.json' 60 && [[ ! -s "$SYD/tls.log" ]] && (($(sy_queue) > 0)) \
+  && ok "TLS: a certificate with another name gets nothing" || bad "TLS with a wrong name: $(cat /var/lib/mkmg/syslog-state.json)"
+sy_set tls_name siem.example.local; sy_wait '[[ "$(sy_queue)" == 0 ]]' 90; sleep 1
+grep -a "$SY-t@example.org" "$SYD/tls.log" | grep -aq 'CEF:0|MK|MK MG|' && ok "TLS and CEF: the event came after the name was corrected" || bad "TLS/CEF: $(tail -c 300 "$SYD/tls.log")"
+sy_set format json; sy_set port "$SYP"; sy_set protocol udp; sy_set send_postfix on; sleep 12
+smtp "$PORT_IN" "$SY-u@example.org" "$RCPT" "$SY-u" >/dev/null; sink_file "$SY-u" >/dev/null
+sy_wait 'grep -aq "postfix/.*from=<$SY-u@example.org>" "$SYD/udp.log" && grep -aq "\"sender\": \"$SY-u@example.org\"" "$SYD/udp.log"' 40 \
+  && ok "UDP with the Postfix log: the event and the raw line" || bad "UDP: $(tail -n 3 "$SYD/udp.log" | cut -c1-200)"
+sy_set enabled off; sy_wait '[[ "$(sy_queue)" == 0 && ! -e /var/lib/mkmg/syslog-state.json ]]' 40
+sy_set host 127.0.0.1; [[ "$(sy_queue)" == 0 ]] && ok "switched off: nothing waits" || bad "switched off: $(sy_queue) waiting"
+sy_stop; sy_back
+fi
+rm -rf "$SYD" "$SYJ"
 
 echo "== ADR-0022: KAM rules in a second SpamAssassin: shadow, own score, influence, failure, updates"
 KM="$NONCE-km"
