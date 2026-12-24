@@ -12,7 +12,7 @@
 | `i18n.py` | английский = msgid, русский — `web/i18n/ru/LC_MESSAGES/messages.po` (Babel, без компиляции); `tr(msgid, lang)`, `Translations` для Jinja; `CODE_MSGIDS` — строки CLI |
 | `db/engine.py` | engine (pool_pre_ping), сессии, `ping()`, `upgrade_to_head()` (Alembic) |
 | `db/models.py` | таблицы: `messages` (+`queue_id`), `recipients`, `settings`, `audit`, `ad_addresses`, `ad_unknown`, `ad_sync_state`, `verdicts`; этапы 3–4 — `db/models_rules.py`: `object_groups`/`object_items`, `rules`, `rule_versions`, `rule_hits`, `quarantine_items`, `actions_log`, `ad_owners`, `ad_group_members`; этап 5 — `db/models_console.py`: `console_users`, `web_sessions`, `user_lists`; `models_model.py` — `labels` (этап 7); `models_rejects.py` — `rejects`, `journal_cursors` (ADR-0020)` |
-| `migrations/` | Alembic: `0001_initial`, `0002_queue_id`, `0003_ad_list`, `0004_verdicts`, `0005_rules_quarantine`, `0006_console`, `0007_labels`, `0008_action_objects` (данные: действия правил → имена, ADR-0019), `0009_rejects` (ADR-0020), …, `0012_quarantine_seen` (ADR-0036), `0013_events_out` (ADR-0039) |
+| `migrations/` | Alembic: `0001_initial`, `0002_queue_id`, `0003_ad_list`, `0004_verdicts`, `0005_rules_quarantine`, `0006_console`, `0007_labels`, `0008_action_objects` (данные: действия правил → имена, ADR-0019), `0009_rejects` (ADR-0020), …, `0012_quarantine_seen` (ADR-0036), `0013_events_out` (ADR-0039), `0014_quarantine_owner_seen` (ADR-0040) |
 | `settings/registry.py` | реестр настроек `SettingDef` (подпись/пояснение msgid, тип, единицы, мин/макс, выбор, дефолт) |
 | `settings/service.py` | `SettingsService.get/set/all/is_default/stored_invalid`; set → проверка диапазона и порядка (`ORDERED_GROUPS`: пороги спама low ≤ mid ≤ high) + аудит |
 | `web/app.py` | FastAPI: `GET /health` → 200 / 503 (БД); страницы карантина по подписанной ссылке; `console=True` — консоль (роутеры, CSP и заголовки безопасности) |
@@ -86,10 +86,11 @@
 | `rules/modify.py` | правки письма: заголовок (поставить / удалить), метка темы, снятие вложений (уведомление вместо части), дисклеймер |
 | `rules/store.py`, `rules/starter.yaml` | загрузка набора, справочник AD (владелец адреса, группы с вложенностью), импорт/экспорт YAML с версиями и аудитом; стартовый набор §5.4 |
 | `quarantine/store.py` | файлы AES-256-GCM (`/etc/mkmg/mail.key`), элементы по получателю, выпуск/удаление/истечение, `actions_log` |
-| `quarantine/report.py` | ежедневная сводка спам-карантина, письмо со ссылкой |
+| `quarantine/report.py` | сводка карантина (спам и вложения), письмо со ссылкой |
+| `quarantine/schedule.py` | пора ли слать сводки: дни, времена, отметка последнего (ADR-0040) |
 | `quarantine/links.py` | подписи ссылок на письмо и на ящик (HMAC, срок), серия `quarantine.link_series` и отзыв |
 | `quarantine/letters.py`, `settings/letter_defs.py` | шаблоны писем: Jinja в песочнице, проверка на примерах, HTML → текст; исходные тексты |
-| `cli_rules.py` | `mkmg rules import/export/list/test` (`--at` — время приёма для «когда»), `mkmg quarantine list/show/release/delete/daily` |
+| `cli_rules.py` | `mkmg rules import/export/list/test` (`--at` — время приёма для «когда»), `mkmg quarantine list/show/release/delete/daily/report` |
 | `settings/rule_defs.py` | настройки правил и карантина: `rules.ndr_on_block`, `rules.dangerous_extensions`, `rules.timezone`, `quarantine.*`, `notify.language` |
 | `mail/policy.py` | policy-служба 127.0.0.1:10040: 550/450 по списку из БД, 450 при лежащей БД; цикл выкачки списка AD |
 | `mail/ad.py` | выкачка адресов из AD (ldap3, paged) с владельцем и группами (вложенность раскрыта), защита от пустой/урезанной выкачки, `ad_unknown` |
@@ -113,7 +114,7 @@
 
 Проверки (2): `checks.antivirus` on, `checks.spam` on, `spam.max_size_kb` 1024, `spf.check` on, `spf.fail_action` reject/tag, `dmarc.check` on / `dmarc.timeout_seconds` 10 (ADR-0021), `dns.mode` recursive/forward, `av.update_mirror` (зеркало Microsoft), `spam.custom_scores` (`ПРАВИЛО=балл`, −100…100, консоль → Детектор спама → Свои баллы). MIME: структурные дефекты и два `Content-Type`/`Content-Transfer-Encoding` в одной части → `broken` (hold), все прочие дефекты (base64 без `=`, нет закрывающей границы, неизвестная кодировка и т.п.) → `defects` (доставляется). Антивирус: сверх лимитов clamd (`AlertExceedsMax`) → `partial`, доставляется, решают правила.
 
-Правила и карантин (3–4): `rules.ndr_on_block` off, `rules.dangerous_extensions`, `rules.timezone` Europe/Moscow, `quarantine.virus_retention_days` 7, `quarantine.daily_report` on, `quarantine.public_url` (пусто), `quarantine.report_from`, `notify.language` en.
+Правила и карантин (3–4): `rules.ndr_on_block` off, `rules.dangerous_extensions`, `rules.timezone` Europe/Moscow, `quarantine.virus_retention_days` 7, `quarantine.daily_report` on, `quarantine.report_days` (все дни), `quarantine.report_times` 07:00, `quarantine.report_content` new, `quarantine.public_url` (пусто), `quarantine.report_from`, `notify.language` en.
 
 Укрепление (8): `mime.max_parts` 500, `mime.max_depth` 20, `filter.time_limit_seconds` 300, `filter.processes` 4, `backup.dir` /var/backups/mkmg, `backup.keep_days` 14, `backup.schedule` on, `backup.hour` 3, `queue.alert_deferred` 100.
 
@@ -161,7 +162,8 @@ Syslog/SIEM (ADR-0039): `syslog.enabled` off, `host`, `port` 514, `protocol` tcp
 | `/etc/mkmg/ad.secret`, `/etc/mkmg/tls/` | пароль учётки AD (root:mkmg 640); самоподписанный сертификат SMTP |
 | `/etc/mkmg/mail.key`, `/var/lib/mkmg/quarantine/` | ключ карантина (root:mkmg 640, создаётся один раз, бэкапить вместе с данными); зашифрованные письма |
 | `mkmg-report.timer` | каждый час: ежедневный отчёт администратору в час `notify.report_hour`, один раз в день |
-| `mkmg-quarantine.timer` | 07:00 ежедневно: истечение срока и сводки |
+| `mkmg-quarantine.timer` | 07:00 ежедневно: истечение срока, чистка журнала, обучение модели |
+| `mkmg-qreport.timer` | каждые 5 минут: сводки владельцам ящиков, если по расписанию пора (ADR-0040) |
 | `/opt/mkmg/releases/<версия>-<sha12>/venv`, `/opt/mkmg/current` | код (хранятся текущий, предыдущий и 2 новейших) |
 | `/etc/mkmg/mkmg.env`, `/var/lib/mkmg` | конфиг до старта, данные |
 
@@ -171,7 +173,7 @@ Syslog/SIEM (ADR-0039): `syslog.enabled` off, `host`, `port` 514, `protocol` tcp
 
 ## ADR
 
-`docs/adr/README.md` — 0001…0019.
+`docs/adr/README.md` — 0001…0040.
 
 ## Чеклист обновления перед push
 
