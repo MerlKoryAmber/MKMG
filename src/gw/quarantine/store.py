@@ -166,7 +166,7 @@ def release(session: Session, vault: Vault, item_id: int, actor: str, allow_viru
     msg = session.get(Message, item.gw_id)
     sender = msg.env_from if msg is not None and msg.env_from is not None else item.sender
     out = add_headers(raw, [("X-MKMG-ID", item.gw_id),
-                            ("X-MKMG-Released", f"{item.kind} quarantine, by {actor}")])
+                            ("X-MKMG-Released", f"by {actor}")])
     done = run([sendmail, "-G", "-i", "-f", sender, "--", item.recipient], input=out, capture_output=True,
                timeout=120, check=False)
     if done.returncode != 0:

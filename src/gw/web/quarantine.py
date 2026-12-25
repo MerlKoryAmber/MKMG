@@ -36,8 +36,7 @@ T = {
         "block": "Block this sender",
         "welcomed": "The sender is on your welcomelist: their next messages are not held as spam.",
         "blocked": "The sender is on your blocklist: their next messages are treated as spam.",
-        "attachment": "The message is held because of its attachment. Take it only if you know the sender "
-                      "and expect the file.",
+        "care": "Take the message only if you know the sender and expect it.",
         "state": "This message was already handled: {state}.",
         "st_released": "delivered",
         "st_deleted": "deleted",
@@ -59,8 +58,7 @@ T = {
         "block": "Блокировать этого отправителя",
         "welcomed": "Отправитель в вашем белом списке: его следующие письма не задержатся как спам.",
         "blocked": "Отправитель в вашем чёрном списке: его следующие письма считаются спамом.",
-        "attachment": "Письмо задержано из-за вложения. Доставляйте, только если знаете отправителя и ждёте "
-                      "этот файл.",
+        "care": "Доставляйте письмо, только если знаете отправителя и ждёте его.",
         "state": "С этим письмом уже работали: {state}.",
         "st_released": "доставлено",
         "st_deleted": "удалено",
@@ -152,8 +150,8 @@ def _summary(lang: str, item: QuarantineItem, actions: list[str], token: str, fi
     note = ""
     if state and item.state != "held":
         note = f"<p>{e(t['state'].format(state=t.get(f'st_{item.state}', item.state)))}</p>"
-    elif item.kind == "attachment" and "release" in actions:
-        note = f"<p>{e(t['attachment'])}</p>"
+    elif "release" in actions:
+        note = f"<p>{e(t['care'])}</p>"
     first = first if first in actions else (actions or [""])[0]
     buttons = "".join(
         f'<button type="submit" name="action" value="{a}"{"" if a == first else " class=ghost"}>'

@@ -146,6 +146,9 @@ def dispatch(session: Session, gw_id: str, env, raw: bytes, results: list[Result
     entries = [(a, d.kind) for a, d in decisions.items() if d.final == "quarantine"]
     entries += [(a, "attachment") for a, d in decisions.items() if d.final == "accept" and any(
         c.type == "remove_attachments" and dict(c.params).get("quarantine", True) for c in d.changes)]
+    if any(r.source == "antivirus" and r.result == "virus" for r in results):
+        # whatever rule held it: a found virus is only for administrators (owner 25.12.2026)
+        entries = [(a, "virus") for a, _kind in entries]
     if entries:
         qstore.put(session, vault(), gw_id, raw, entries, env.sender, facts.subject,
                    {a: replace(facts, points=d.points).spam_score for a, d in decisions.items()})

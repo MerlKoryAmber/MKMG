@@ -23,7 +23,7 @@ from gw.web.core import actor, back, form, need, web
 router = APIRouter()
 PERIODS = (1, 7, 30)
 TASKS = {"train": "model-train", "apply": "model-apply", "revert": "model-revert"}
-SOURCES = ("console", "portal", "link", "cli", "port", "hamport", "senders")
+SOURCES = ("console", "portal", "link", "cli", "api", "port", "hamport", "senders")
 ALWAYS = ("port", "hamport", "senders")  # shown also without labels
 SOURCE_NAMES = manage.SOURCE_NAMES
 

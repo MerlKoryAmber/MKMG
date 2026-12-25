@@ -6,6 +6,12 @@ from gw.settings.registry import SettingDef
 
 CONSOLE_DEFS = [
     SettingDef(
+        key="api.requests_per_minute",
+        label="Requests a minute for one key",
+        hint="More requests than this are refused with the code 429 until the minute is over.",
+        type=int, default=120, min=1, max=6000,
+    ),
+    SettingDef(
         key="terminal.enabled",
         label="Server console",
         hint="Button \"Console\" in Administration: a terminal of the server in its own window. Only for "

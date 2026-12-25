@@ -209,7 +209,7 @@ cleanup() {
   fi
   systemctl start mkmg-backup.timer; systemctl is-active --quiet mkmg-backup.timer || problems+=("mkmg-backup.timer does not run")
   grep -rl -- "$NONCE" "$SINK" 2>/dev/null | xargs -r rm -f
-  rm -f /etc/mkmg/dkim/claude-verify.key "$RULES_BAK.s6" "$RULES_BAK.ra" "$RULES_BAK.eml" "$RULES_BAK.tgz" "$RULES_BAK.cjg" /var/lib/mkmg/model/claude-verify.json
+  rm -f /etc/mkmg/dkim/claude-verify.key "$RULES_BAK.s6" "$RULES_BAK.ra" "$RULES_BAK.eml" "$RULES_BAK.tgz" "$RULES_BAK.cjg" "$RULES_BAK.aj" "$RULES_BAK.aj2" /var/lib/mkmg/model/claude-verify.json
   [[ ${#problems[@]} -eq 0 ]] && rm -f "$RULES_BAK"
   if [[ -e /etc/mkmg/net/pending.json ]] && grep -q claude-verify /etc/mkmg/net/pending.json; then  # stopped half-way
     $MKMG net settle --id "$(python3 -I -c 'import json; print(json.load(open("/etc/mkmg/net/pending.json"))["id"])')" >/dev/null 2>&1 \
@@ -250,6 +250,7 @@ delete from rule_versions where rule_id in (select id from rules where name like
 delete from rules where name like :'nonce';
 delete from object_groups where name like :'nonce';
 delete from web_sessions where user_name like 'claude-verify-%';
+delete from api_keys where name like 'claude-verify%';
 SQL
   (( $? == 0 )) || problems+=("synthetic rows not deleted from the database")
   if ((${#problems[@]})); then
@@ -987,7 +988,7 @@ $MKMG settings set checks.spam off --actor claude-verify >/dev/null
 /opt/mkmg/current/venv/bin/python -I - "$RULES_BAK" "$PT" > "$RULES_BAK.ra" <<'PY'
 import sys, yaml
 data, tag = yaml.safe_load(open(sys.argv[1])), sys.argv[2]
-for name, points, who in (("p6", 6, ("hold", "sum", "welcome")), ("m4", -4, ("sum",)), ("p10", 10, ("block", "welcome"))):
+for name, points, who in (("p6", 6, ("hold", "hold2", "sum", "welcome")), ("m4", -4, ("sum",)), ("p10", 10, ("block", "welcome"))):
     data["groups"].append({"name": f"{tag}-{name}-from", "kind": "who", "description": "claude-verify",
                            "items": [{"type": "email", "value": f"{tag}-{w}@example.org"} for w in who]})
     data["rules"].append({"name": f"{tag}-{name}", "direction": "in", "priority": 99, "enabled": True,
@@ -996,8 +997,8 @@ print(yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
 PY
 $MKMG rules import "$RULES_BAK.ra" --apply --actor claude-verify >/dev/null && ok "points: test rules applied" || bad "points: rules import"
 sqlv "insert into user_lists (owner, kind, pattern, created_by, created_at) values (lower(:'b'), 'welcome', :'a', 'claude-verify', now());" "$PT-welcome@example.org" "$RCPT" >/dev/null
-for w in hold sum block welcome; do smtp "$PORT_IN" "$PT-$w@example.org" "$RCPT" "$PT-$w" >/dev/null; done
-for pair in hold:quarantined sum:delivered block:blocked welcome:delivered; do
+for w in hold hold2 sum block welcome; do smtp "$PORT_IN" "$PT-$w@example.org" "$RCPT" "$PT-$w" >/dev/null; done
+for pair in hold:quarantined hold2:quarantined sum:delivered block:blocked welcome:delivered; do
   w=${pair%%:*}; st=$(pt_status "$PT-$w@example.org")
   [[ "$st" == "${pair##*:}" ]] && ok "points, $w: $st" || bad "points, $w: '$st', expected ${pair##*:}"
 done
@@ -1008,6 +1009,45 @@ f=$(sink_file "$PT-welcome") && ! grep -q '^X-MKMG-Rule-Score' "$f" && ok "point
 sqlv "delete from user_lists where pattern = :'a';" "$PT-welcome@example.org" >/dev/null
 $MKMG settings set checks.spam "$ORIG_SPAM_CHECK" --actor claude-verify >/dev/null
 $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null && ok "rules restored after points" || bad "rules restore after points"
+
+echo "== ADR-0042: the quarantine for other systems; viruses only for an administrator"
+AJ="$RULES_BAK.aj"; c_login "$AJ" claude-verify-admin "$CPW" >/dev/null; AU="$CB/api/v1/quarantine"
+api_key() {  # name scope rights... → the key, as the page shows it once
+  local name=$1 scope=$2 args=(); shift 2; for x in "$@"; do args+=(--data-urlencode "rights[]=$x"); done
+  curl -sk -b "$AJ" --data-urlencode "csrf=$(csrf_of "$AJ" /config/api)" -d action=add --data-urlencode "name=$name" -d "scope=$scope" \
+    -d days=30 --data-urlencode "networks=127.0.0.0/8" "${args[@]}" "$CB/config/api" | sed -n 's/.*value="\(mkmg_[^"]*\)".*/\1/p' | head -1
+}
+api() {  # METHOD KEY PATH → "<code> <body>"
+  curl -sk -X "$1" -H "Authorization: Bearer $2" -w '\n%{http_code}' "$AU$3" | python3 -c 'import sys; b, _, c = sys.stdin.read().rpartition("\n"); print(c, b)'
+}
+KU=$(api_key claude-verify-user user view release); KA=$(api_key claude-verify-all all view delete)
+[[ ${#KU} -gt 45 && ${#KA} -gt 45 ]] && ok "two keys made in the console" || bad "API keys not made"
+[[ $(sqlv "select count(*) from api_keys where key_hash = encode(sha256(convert_to(:'a', 'UTF8')), 'hex');" "$KU") == 1 ]] && ok "only the hash of the key is in the database" || bad "API key hash"
+aid() { sqlv "select q.id from quarantine_items q join messages m using (gw_id) where m.env_from = :'a';" "$1"; }
+H1=$(aid "$PT-hold@example.org"); H2=$(aid "$PT-hold2@example.org")
+[[ $(api GET mkmg_wrong "") == 401* && $(api GET "$KU" "") == 400*user_required* ]] && ok "no key: 401, no mailbox named: 400" || bad "API: wrong key or no mailbox"
+r=$(api GET "$KU" "?user=$RCPT&limit=200"); [[ "$r" == 200* && "$r" == *"$PT-hold@example.org"* ]] && ok "the list has the held message" || bad "API list: ${r:0:200}"
+r=$(api GET "$KU" "/$H1?user=claude-nobody@$DOMAIN"); [[ "$r" == 404* ]] && ok "a message of another mailbox: 404" || bad "API, another mailbox: ${r:0:200}"
+r=$(api GET "$KU" "/$H1?user=$RCPT"); [[ "$r" == 200* && "$r" == *'"text":"'* ]] && ok "the text of a message" || bad "API message: ${r:0:200}"
+r=$(api POST "$KU" "/$H1/delete?user=$RCPT"); [[ "$r" == 403*not_allowed* ]] && ok "a key without the right to delete: 403" || bad "API delete without the right: ${r:0:200}"
+r=$(api POST "$KU" "/$H1/release?user=$RCPT"); r2=$(api POST "$KU" "/$H1/release?user=$RCPT")
+sink_file "$PT-hold@example.org" >/dev/null; sleep 3; n=$({ grep -rlF -- "$PT-hold@example.org" "$SINK" || true; } | wc -l)
+[[ "$r" == 200*released* && "$r2" == 409* && "$n" == 1 ]] && ok "delivered, the second request: 409, one copy in the sink" || bad "API deliver: ${r:0:200} / ${r2:0:200}, copies $n"
+r=$(api POST "$KA" "/$H2/delete"); [[ "$r" == 200*deleted* && $(sqlv "select state from quarantine_items where id = :'a'::int;" "$H2") == deleted ]] && ok "deleted by the key for all messages" || bad "API delete: ${r:0:200}"
+AV=$(sqlv "select id from quarantine_items where kind = 'virus' and state = 'held' order by id desc limit 1;")
+[[ -n "$AV" && $(api GET "$KA" "/$AV") == 404* && $(api POST "$KA" "/$AV/delete") == 404* ]] && ok "a virus does not exist for the API" || bad "API and a virus: item '$AV'"
+[[ $(sqlv "select count(*) from actions_log a join messages m using (gw_id) where m.env_from = :'a' and a.actor = 'api:claude-verify-user' and a.action = 'release';" "$PT-hold@example.org") == 1 ]] && ok "the name of the key is in the log" || bad "API: no line in the log"
+AK=$(sqlv "select id from api_keys where name = 'claude-verify-user';")
+curl -sk -b "$AJ" -o /dev/null --data-urlencode "csrf=$(csrf_of "$AJ" /config/api)" -d action=revoke -d "id=$AK" "$CB/config/api"
+[[ $(api GET "$KU" "?user=$RCPT") == 401* ]] && ok "a revoked key: 401 at once" || bad "API: the revoked key works"
+AK=$(sqlv "select id from api_keys where name = 'claude-verify-all';")
+curl -sk -b "$AJ" -o /dev/null --data-urlencode "csrf=$(csrf_of "$AJ" /config/api)" -d action=revoke -d "id=$AK" "$CB/config/api"
+[[ $(curl -sk -b "$AJ" -o /dev/null -w '%{http_code}' "$CB/quarantines/virus") == 200 ]] && ok "the administrator opens the virus quarantine" || bad "virus quarantine for the administrator"
+page=$(curl -sk -b "$AJ" -w '%{http_code}' "$CB/audit"); [[ "$page" == *200 && "$page" == *'Request to the API with a wrong key'* ]] && ok "the wrong key is in the audit log, the page opens" || bad "audit log after a wrong key"
+AJ2="$RULES_BAK.aj2"; c_login "$AJ2" claude-verify-audit "$CPW" >/dev/null; r=""
+for x in /quarantines/mail /quarantines/virus "/quarantines/virus/$AV/body" /config/api; do r+="$(curl -sk -b "$AJ2" -o /dev/null -w '%{http_code}' "$CB$x") "; done
+[[ "$r" == "200 403 403 403 " ]] && ok "the auditor: the quarantine yes, viruses and keys no" || bad "auditor: $r"
+rm -f "$AJ" "$AJ2"
 
 echo "== ADR-0021: DMARC verdict; rules DMARC and SPF fail (the example domains publish p=reject and SPF -all)"
 DM="$NONCE-dm"

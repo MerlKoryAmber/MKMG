@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field, tabs as tabbar, confirm_button with context %}
+{% from "settings_macros.html" import props with context %}
+{% block content %}
+{{ tabbar(tabs, tab) }}
+<p class="muted">{{ _("With a key another system sees the quarantine, delivers and deletes messages. Viruses are never given out, attached files neither: only their names.") }}</p>
+{% if made %}
+<div class="card" role="status">
+  <h2>{{ _("The key %(name)s is made", name=made.name) }}</h2>
+  <p>{{ _("Copy it now: it is not kept here and will not be shown again.") }}</p>
+  <div class="field"><label for="k-made">{{ _("Key") }}</label><input id="k-made" type="text" class="mono" value="{{ made.key }}" readonly autocomplete="off" spellcheck="false"></div>
+  <div class="actions"><button type="button" data-copy="k-made" data-copied="{{ _("Copied") }}">{{ _("Copy") }}</button></div>
+</div>
+{% endif %}
+<div class="table-wrap"><table class="grid">
+  <thead><tr><th>{{ _("Name") }}</th><th>{{ _("Whose messages") }}</th><th>{{ _("May do") }}</th><th>{{ _("Works from") }}</th><th>{{ _("Valid until") }}</th><th>{{ _("Last used") }}</th><th></th></tr></thead>
+  <tbody>
+  {% for k in rows %}
+  <tr><td>{{ k.name }}</td><td>{{ k.scope }}</td><td>{{ k.rights }}</td><td>{{ k.networks|join(", ") or _("Any address") }}</td>
+    <td>{% if not k.expires_at %}{{ _("Until it is revoked") }}{% else %}{{ when(k.expires_at) }}{% if k.expired %} <span class="badge err">{{ _("expired") }}</span>{% endif %}{% endif %}</td>
+    <td>{% if k.last_used_at %}{{ when(k.last_used_at) }}<div class="field-hint">{{ k.last_ip }}</div>{% else %}—{% endif %}</td>
+    <td><form method="post" action="/config/api" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="{{ k.id }}">
+      {{ confirm_button(_("Revoke"), _("Revoke the key %(name)s? The system that uses it loses access at once.", name=k.name), cls="small") }}</form></td></tr>
+  {% else %}
+  <tr class="empty"><td colspan="7" class="muted">{{ _("No keys: nobody can use the API.") }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<form method="post" action="/config/api" class="card spaced">
+  {{ csrf_field() }}<input type="hidden" name="action" value="add">
+  <h2>{{ _("New key") }}</h2>
+  <div class="field"><label for="k-name">{{ _("Name") }}</label><input id="k-name" type="text" name="name" value="{{ typed.name }}" maxlength="64" required>
+    <div class="field-hint">{{ _("What system uses it. The name is shown next to everything done with the key.") }}</div></div>
+  <div class="field"><label for="k-scope">{{ _("Whose messages") }}</label><select id="k-scope" name="scope">{% for v, label in scopes %}<option value="{{ v }}"{% if typed.scope == v %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <div class="field-hint">{{ _("On behalf of a mailbox owner: every request names an address and gets only the messages of that person. The other system answers for who the person is.") }}</div></div>
+  <fieldset class="field"><legend>{{ _("May do") }}</legend>
+    {% for v, label in rights %}<label class="check-row"><input type="checkbox" name="rights[]" value="{{ v }}"{% if v in typed.rights or (not typed and v == "view") %} checked{% endif %}> {{ label }}</label>{% endfor %}
+    <div class="field-hint">{{ _("A deleted message cannot be brought back.") }}</div></fieldset>
+  <div class="field"><label for="k-nets">{{ _("Works from") }}</label><textarea id="k-nets" name="networks" rows="2" class="mono" spellcheck="false" placeholder="10.0.0.5 10.0.1.0/24">{{ typed.networks }}</textarea>
+    <div class="field-hint">{{ _("IP addresses or networks of the other system, separated by spaces or lines. Empty: from any address.") }}</div></div>
+  <div class="field"><label for="k-days">{{ _("Works for") }}</label><select id="k-days" name="days">{% for v, label in terms %}<option value="{{ v }}"{% if typed.days == v|string or (not typed and v == 365) %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+  <button type="submit">{{ _("Make a key") }}</button>
+</form>
+<h2 class="spaced">{{ _("Limits") }}</h2>
+{{ props(limits, True, "/config/api") }}
+<h2 class="spaced">{{ _("Address of the API") }}</h2>
+<p class="mono">{{ url }}</p>
+{% endblock %}

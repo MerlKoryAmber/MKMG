@@ -345,7 +345,8 @@ def test_the_portal_shows_only_its_own(app, session, factory, vault):
     client, host = app
     mine, other = put(session, vault), put(session, vault, 2, rcpt="z@example.local", subject="Not yours")
     virus = put(session, vault, 3, kind="virus", subject="Bad")
-    exe = put(session, vault, 4, kind="attachment", subject="Setup")
+    file = b"Subject: Setup\nContent-Type: application/pdf\nContent-Disposition: attachment; filename=a.pdf\n\nx"
+    exe = put(session, vault, 4, raw=file, kind="attachment", subject="Setup")
     enter(client, session, vault)
     page = client.get(f"/portal/q/{mine}").text
     assert "Sale" in page and "Not yours" not in page and "Message ID" not in page and "<aside" not in page

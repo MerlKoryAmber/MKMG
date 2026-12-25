@@ -53,6 +53,8 @@ def tabs(p) -> list[tuple[str, str, str]]:
            ("options", tr("Options", lang), "/config?tab=options"),
            ("backup", tr("Backup/Restore", lang), "/config/backup"),
            ("syslog", tr("Syslog/SIEM", lang), "/config/syslog")]
+    if p.can("users"):
+        out.append(("api", tr("API keys", lang), "/config/api"))
     if p.can("edit_config"):  # needed once, when the gateway takes the place of the other gateway: not in the menu
         out.append(("import", tr("Import from another gateway", lang), "/config/import"))
     return out

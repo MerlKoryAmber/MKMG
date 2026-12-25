@@ -24,7 +24,7 @@
 | Письмо с итогом | `message.delivered`, `message.quarantined`, `message.blocked`, `message.held` | номер письма `gw-…` |
 | Отказ на приёме | `reject` | `reject-N` |
 | Действие в карантине | `quarantine.release`, `quarantine.delete`, … | `quarantine-N` |
-| Вход и выход | `login.ok`, `login.failed`, `login.out`, `login.portal`, `login.portal.failed`, `login.link`, `user.locked` | `audit-N` |
+| Вход и выход | `login.ok`, `login.failed`, `login.out`, `login.portal`, `login.portal.failed`, `login.link`, `login.api.failed`, `user.locked` | `audit-N` |
 | Действие администратора | `setting.set`, `rule.set`, `user.add`, … | `audit-N` |
 | Журнал Postfix (выключен) | исходные строки, категория `mail` | — |
 

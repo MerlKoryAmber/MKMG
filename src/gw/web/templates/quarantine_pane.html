@@ -13,7 +13,7 @@
   <form method="post" action="{{ here }}{{ qs }}" class="mbx-bar" data-item-form>
     {{ csrf_field() }}<input type="hidden" name="go" value="">
     {% if box.can_act %}
-    {% if item.kind != "virus" or box.can_virus %}{{ main_button("release", _("Deliver"), "send", _("The recipient gets the message with the attachments as they were received. Continue?") if item.kind == "attachment" else _("Release a message with a virus to its recipient?") if item.kind == "virus" else "", listable and item.kind != "virus") }}{% endif %}
+    {% if item.kind != "virus" or box.can_virus %}{{ main_button("release", _("Deliver"), "send", _("The recipient gets the message with the attachments as they were received. Continue?") if item.kind != "virus" and mv and mv.attachments else _("Release a message with a virus to its recipient?") if item.kind == "virus" else "", listable and item.kind != "virus") }}{% endif %}
     {{ main_button("delete", _("Delete"), "trash", _("Delete this message? It cannot be released afterwards."), listable) }}
     {% endif %}
     {% if mv %}

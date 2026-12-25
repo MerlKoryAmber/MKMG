@@ -54,7 +54,7 @@
     <section class="mbx-read mbx-many">
       <form method="post" action="{{ box.base }}{{ qs }}" id="mbx-bulk" class="mbx-bar">
         {{ csrf_field() }}
-        {% if box.kind != "virus" or box.can_virus %}{{ main_button("release", _("Deliver"), "send", _("The recipients get the selected messages with the attachments as they were received. Continue?") if files else _("Release messages with a virus to their recipients?") if box.kind == "virus" else "", box.kind != "virus" and box.can_list) }}{% endif %}
+        {% if box.kind != "virus" or box.can_virus %}{{ main_button("release", _("Deliver"), "send", _("Release messages with a virus to their recipients?") if box.kind == "virus" else _("The recipients get the selected messages with the attachments as they were received. Continue?"), box.kind != "virus" and box.can_list) }}{% endif %}
         {{ main_button("delete", _("Delete"), "trash", _("Delete the selected messages? They cannot be released afterwards."), box.can_list) }}
         {% if box.kind == "virus" and box.can_virus %}<label class="check-row"><input type="checkbox" name="virus_confirmed" value="1"> {{ _("I understand these messages contain a virus and release them anyway") }}</label>{% endif %}
       </form>

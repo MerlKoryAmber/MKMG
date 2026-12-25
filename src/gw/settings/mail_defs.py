@@ -132,7 +132,7 @@ MAIL_DEFS = [
         label="Blocklist score for the rules",
         hint="A client below the refusal score but at or above this one is accepted; the filter asks the "
              "same lists and the rules decide (What object \"Blocklist score at least\", starter rule DNSBL: "
-             "spam quarantine; change it to block or a tag). The score is also a feature of the spam model. "
+             "quarantine; change it to block or a tag). The score is also a feature of the spam model. "
              "0: the filter does not ask the lists. Not above the refusal score.",
         type=int, default=0, min=0, max=100,
     ),

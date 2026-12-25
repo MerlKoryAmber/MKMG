@@ -170,7 +170,8 @@ def test_audit_shows_only_what_changed(app, session):
 
 
 def test_details_are_words(app):
-    assert labels.action_detail("attachment; item 448", "ru") == "Вложение, запись карантина 448"
+    assert labels.action_detail("attachment; item 448", "ru") == "Запись карантина 448"
+    assert labels.action_detail("virus; item 449", "ru") == "Вирус, запись карантина 449"
     assert labels.action_detail("claude other", "en") == "claude other"
     client, _ = app
     page = client.get("/objects/what").text

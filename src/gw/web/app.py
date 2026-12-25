@@ -10,10 +10,12 @@ from __future__ import annotations
 from importlib import resources
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
+from starlette.exceptions import HTTPException
 
 import gw
 from gw.db import ping
@@ -54,8 +56,10 @@ def create_app(
 def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, extra: dict) -> None:
     from gw.i18n import tr
     from gw.web import (
+        api,
         pages_actions,
         pages_admin,
+        pages_api,
         pages_backup,
         pages_config,
         pages_filter,
@@ -85,6 +89,14 @@ def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, 
         extra=extra,
         **({"run": run} if run else {}),
     )
+
+    app.add_exception_handler(api.ApiError, api.answer)
+
+    @app.exception_handler(HTTPException)
+    async def _http(request: Request, exc: HTTPException):
+        if request.url.path.startswith(api.ROOT):
+            return api.wrong_path(request, exc)
+        return await http_exception_handler(request, exc)
 
     @app.exception_handler(LoginRequired)
     def _login(request: Request, exc: LoginRequired):
@@ -134,6 +146,8 @@ def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, 
         return resp
 
     for module in (
+        api,
+        pages_api,
         pages_session,
         pages_link,
         pages_portal,

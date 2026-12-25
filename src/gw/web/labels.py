@@ -49,6 +49,9 @@ def audit_action(code: str, lang: str) -> str:
         "login.portal.out": tr("Signed out of the quarantine", lang),
         "login.link": tr("Opened the quarantine by a link from a letter", lang),
         "syslog.test": tr("Test event sent to the syslog server", lang),
+        "login.api.failed": tr("Request to the API with a wrong key", lang),
+        "api.key.add": tr("API key made", lang),
+        "api.key.delete": tr("API key revoked", lang),
         "login.dev": tr("Sign-in without a password (development mode)", lang),
         "userlist.welcome.add": tr("Added to a personal welcomelist", lang),
         "userlist.welcome.delete": tr("Removed from a personal welcomelist", lang),
@@ -296,9 +299,14 @@ def audit_value(action: str, raw: str | None, lang: str) -> tuple[str, str]:
                 words.append(part)
         return ", ".join(words), ""
     if action.startswith("login.") and raw:
-        got = json.loads(raw)
+        try:
+            got = json.loads(raw)
+        except ValueError:
+            return value(raw)  # one odd line never closes the whole page
         words = {"unknown": tr("unknown account", lang), "locked": tr("the account is locked", lang),
                  "disabled": tr("the account is disabled", lang),
+                 "key": tr("the key is wrong, revoked or expired", lang),
+                 "address": tr("the key does not work from this address", lang),
                  "more": tr("further failures from there in this minute are not listed", lang)}
         return ", ".join(x for x in (got.get("client_ip"), words.get(got.get("account")),
                                      words.get(got.get("reason"))) if x), ""
@@ -338,7 +346,8 @@ def action_detail(raw: str | None, lang: str) -> str:
     if m is None:
         return raw or ""
     kind = tr("Virus", lang) + ", " if m[1] == "virus" else ""
-    return f"{kind}{tr('quarantine item', lang)} {m[2]}{m[3]}"
+    text = f"{kind}{tr('quarantine item', lang)} {m[2]}{m[3]}"
+    return text[0].upper() + text[1:]
 
 
 def setting_error(exc, lang: str) -> str:
@@ -377,6 +386,8 @@ def actor(raw: str | None, lang: str) -> str:
         return raw[4:]
     if raw.startswith("portal:"):
         return f"{raw[7:]} ({tr('quarantine portal', lang)})"
+    if raw.startswith("api:"):
+        return f"{raw[4:]} ({tr('API key', lang)})"
     if raw.startswith("link:"):
         return f"{raw[5:]} ({tr('link from a letter', lang)})"
     if raw.startswith("cli:"):

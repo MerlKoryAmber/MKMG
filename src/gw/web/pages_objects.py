@@ -81,7 +81,7 @@ ACTIONS = (
         "remove_attachments",
         "Remove attachments",
         "Change. Removes the attachments the rule's What groups select and "
-        "adds a notice; the original can be kept in the attachment quarantine.",
+        "adds a notice; the original can be kept in the quarantine.",
     ),
     (
         "bounce",

@@ -21,11 +21,11 @@ from gw.model import senders
 LABEL_OF = {"release": "ham", "delete": "spam"}
 MARKS = {"label.ham": "ham", "label.spam": "spam", "label.clear": None}  # None: a person wants no label here
 BUSY = (IntegrityError, StaleDataError)  # somebody else has just added, changed or deleted the same label
-SOURCE_KINDS = ("portal", "link", "cli")
+SOURCE_KINDS = ("portal", "link", "cli", "api")
 
 
 def source_kind(actor: str) -> str:
-    """The kind of person who acted, never the address (ADR-0015 п. 2): portal, link, cli or console."""
+    """The kind of person who acted, never the address (ADR-0015 п. 2): portal, link, cli, api or console."""
     kind = actor.partition(":")[0]
     return kind if ":" in actor and kind in SOURCE_KINDS else "console"
 

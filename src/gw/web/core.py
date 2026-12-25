@@ -41,6 +41,7 @@ FLASH = {
     "not_marked": "Not marked: the message has a virus or its check results are gone.",
     "password": "Password changed.",
     "revoked": "All links from the letters are revoked.",
+    "key_revoked": "The key is revoked.",
     "event_sent": "The server took the test event.",
     "event_sent_udp": "The test event is sent. UDP gives no answer: look for it on the server.",
     "report": "The report is handed over to the mail service.",

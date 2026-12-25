@@ -702,6 +702,14 @@
       el.querySelectorAll("input, select, textarea").forEach(function (c) { c.disabled = off; });
     });
   }
+  document.querySelectorAll("[data-copy]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var field = document.getElementById(b.dataset.copy);
+      function done() { b.textContent = b.dataset.copied; }
+      function old() { field.select(); if (document.execCommand("copy")) { done(); } }  // at least it is selected
+      if (navigator.clipboard) { navigator.clipboard.writeText(field.value).then(done, old); } else { old(); }
+    });
+  });
   document.querySelectorAll("select[data-type-select]").forEach(function (sel) {
     syncType(sel);
     sel.addEventListener("change", function () { syncType(sel); });

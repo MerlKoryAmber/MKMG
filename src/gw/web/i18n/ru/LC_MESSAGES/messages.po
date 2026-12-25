@@ -593,7 +593,7 @@ msgstr "Изменение. Добавляет или заменяет заго�
 
 msgid ""
 "Change. Removes the attachments the rule's What groups select and adds a notice; the original can be kept "
-"in the attachment quarantine."
+"in the quarantine."
 msgstr ""
 "Изменение. Снимает вложения, выбранные группами «Что» правила, и добавляет уведомление; оригинал можно "
 "сохранить в карантине."
@@ -2953,7 +2953,7 @@ msgstr "Правило выключено и не трогает почту. В�
 
 msgid ""
 "A client below the refusal score but at or above this one is accepted; the filter asks the same lists and "
-"the rules decide (What object \"Blocklist score at least\", starter rule DNSBL: spam quarantine; change it "
+"the rules decide (What object \"Blocklist score at least\", starter rule DNSBL: quarantine; change it "
 "to block or a tag). The score is also a feature of the spam model. 0: the filter does not ask the lists. "
 "Not above the refusal score."
 msgstr ""
@@ -5809,3 +5809,144 @@ msgstr "Правила выше уже сравнили оценку спама,
 
 msgid "add_points: a number from -10 to 10, not 0, at most one decimal"
 msgstr "add_points: число от -10 до 10, не 0, не больше одного знака после точки"
+
+msgid "Addresses: IP addresses or networks such as 10.0.0.5 or 10.0.0.0/24"
+msgstr "Адреса: IP-адреса или сети, например 10.0.0.5 или 10.0.0.0/24"
+
+msgid "At most 50 addresses for one key"
+msgstr "Не больше 50 адресов для одного ключа"
+
+msgid "Name of the key: letters, digits, spaces, dot and dash, at most 64 characters"
+msgstr "Имя ключа: буквы, цифры, пробелы, точка и дефис, не длиннее 64 символов"
+
+msgid "Choose whose messages the key sees"
+msgstr "Выберите, чьи письма видит ключ"
+
+msgid "Choose what the key may do"
+msgstr "Выберите, что можно делать по ключу"
+
+msgid "Choose how long the key works"
+msgstr "Выберите срок действия ключа"
+
+msgid "There is a key with this name already"
+msgstr "Ключ с таким именем уже есть"
+
+msgid "On behalf of a mailbox owner"
+msgstr "От имени сотрудника"
+
+msgid "All messages"
+msgstr "Все письма"
+
+msgid "View"
+msgstr "Смотреть"
+
+msgid "30 days"
+msgstr "30 дней"
+
+msgid "90 days"
+msgstr "90 дней"
+
+msgid "1 year"
+msgstr "1 год"
+
+msgid "Until it is revoked"
+msgstr "Пока не отозван"
+
+msgid "API keys"
+msgstr "Ключи API"
+
+msgid "API"
+msgstr "API"
+
+msgid "API key"
+msgstr "ключ API"
+
+msgid "The key is revoked."
+msgstr "Ключ отозван."
+
+msgid "Request to the API with a wrong key"
+msgstr "Запрос к API с неверным ключом"
+
+msgid "API key made"
+msgstr "Ключ API создан"
+
+msgid "API key revoked"
+msgstr "Ключ API отозван"
+
+msgid "Requests a minute for one key"
+msgstr "Запросов в минуту на один ключ"
+
+msgid "More requests than this are refused with the code 429 until the minute is over."
+msgstr "Запросы сверх этого числа до конца минуты получают отказ с кодом 429."
+
+msgid "With a key another system sees the quarantine, delivers and deletes messages. Viruses are never given out, attached files neither: only their names."
+msgstr "По ключу другая система видит карантин, доставляет и удаляет письма. Письма с вирусами и сами вложенные файлы не отдаются никогда, у вложений видны только имена."
+
+msgid "The key %(name)s is made"
+msgstr "Ключ %(name)s создан"
+
+msgid "Copy it now: it is not kept here and will not be shown again."
+msgstr "Скопируйте его сейчас: здесь он не хранится и больше не будет показан."
+
+msgid "Copied"
+msgstr "Скопировано"
+
+msgid "Copy"
+msgstr "Копировать"
+
+msgid "Whose messages"
+msgstr "Чьи письма"
+
+msgid "May do"
+msgstr "Можно"
+
+msgid "Works from"
+msgstr "Работает с адресов"
+
+msgid "Last used"
+msgstr "Последний запрос"
+
+msgid "Any address"
+msgstr "Любой адрес"
+
+msgid "Revoke"
+msgstr "Отозвать"
+
+msgid "Revoke the key %(name)s? The system that uses it loses access at once."
+msgstr "Отозвать ключ %(name)s? Система, которая им пользуется, сразу потеряет доступ."
+
+msgid "No keys: nobody can use the API."
+msgstr "Ключей нет: API никому не доступен."
+
+msgid "New key"
+msgstr "Новый ключ"
+
+msgid "What system uses it. The name is shown next to everything done with the key."
+msgstr "Какая система им пользуется. Имя видно у всего, что сделано по этому ключу."
+
+msgid "On behalf of a mailbox owner: every request names an address and gets only the messages of that person. The other system answers for who the person is."
+msgstr "От имени сотрудника: в каждом запросе указан адрес, и видны только письма этого человека. За то, кто он, отвечает другая система."
+
+msgid "A deleted message cannot be brought back."
+msgstr "Удалённое письмо не вернуть."
+
+msgid "IP addresses or networks of the other system, separated by spaces or lines. Empty: from any address."
+msgstr "IP-адреса или сети другой системы через пробел или с новой строки. Пусто: с любого адреса."
+
+msgid "Works for"
+msgstr "Срок действия"
+
+msgid "Make a key"
+msgstr "Создать ключ"
+
+msgid "Limits"
+msgstr "Ограничения"
+
+msgid "Address of the API"
+msgstr "Адрес API"
+
+msgid "the key is wrong, revoked or expired"
+msgstr "ключ неверен, отозван или истёк"
+
+msgid "the key does not work from this address"
+msgstr "ключ с этого адреса не работает"

@@ -39,7 +39,7 @@ LIMIT = 1000
 _large = threading.Lock()
 
 
-def _one_at_a_time(item: QuarantineItem):
+def one_at_a_time(item: QuarantineItem):
     """Taking a message apart needs up to ten times its size: large ones wait for each other."""
     try:
         large = Path(item.path).stat().st_size > 2 * 1024 * 1024
@@ -102,7 +102,8 @@ def query_string(f: dict[str, str]) -> str:
     return "?" + urlencode(kept) if kept else ""
 
 
-def _query(box: Box, f: dict[str, str]):
+def matching(box: Box, f: dict[str, str]):
+    """The messages of this box that fit the filter, in no order."""
     q = select(QuarantineItem).where(QuarantineItem.kind.in_(box.kinds))
     if f["state"]:
         q = q.where(QuarantineItem.state == f["state"])
@@ -114,10 +115,14 @@ def _query(box: Box, f: dict[str, str]):
         text = clean(f["q"]).lower()
         q = q.where(or_(func.lower(QuarantineItem.sender).contains(text, autoescape=True),
                         func.lower(QuarantineItem.subject).contains(text, autoescape=True)))
-    return q.order_by(QuarantineItem.created_at.desc(), QuarantineItem.id.desc()).limit(LIMIT)
+    return q
 
 
-def _one(session, box: Box, item_id: int) -> QuarantineItem | None:
+def _query(box: Box, f: dict[str, str]):
+    return matching(box, f).order_by(QuarantineItem.created_at.desc(), QuarantineItem.id.desc()).limit(LIMIT)
+
+
+def one(session, box: Box, item_id: int) -> QuarantineItem | None:
     item = session.get(QuarantineItem, item_id) if item_id < 2**31 else None
     if item is None or item.kind not in box.kinds:
         return None
@@ -143,7 +148,7 @@ def page(request: Request, p, box: Box, item_id: int | None = None, error: str =
     with web(request).factory() as session:
         s = SettingsService(session)
         if item_id is not None:
-            item = _one(session, box, item_id)
+            item = one(session, box, item_id)
             if item is None:
                 return back(box.base + query_string(f))
             ctx = _opened(request, session, s, p, box, item)
@@ -151,8 +156,7 @@ def page(request: Request, p, box: Box, item_id: int | None = None, error: str =
         groups = [] if part else _by_day(list(session.scalars(_query(box, f))), tz, p.language)
     return render(request, "quarantine_pane.html" if part else "quarantine.html", p, box.title,
                   status=status, box=box, f=f, qs=query_string(f), groups=groups, error=error,
-                  total=sum(len(rows) for _d, rows in groups), limit=LIMIT, states=STATES, part=part,
-                  files=any(i.kind == "attachment" for _d, rows in groups for i, _at in rows), **ctx)
+                  total=sum(len(rows) for _d, rows in groups), limit=LIMIT, states=STATES, part=part, **ctx)
 
 
 def _opened(request: Request, session, s: SettingsService, p, box: Box,
@@ -160,7 +164,7 @@ def _opened(request: Request, session, s: SettingsService, p, box: Box,
     mv, problem, remote = None, "", False
     if item.state == "held":
         try:
-            with _one_at_a_time(item):
+            with one_at_a_time(item):
                 msg = parse(qstore.original(session, web(request).vault(), item.id))
                 mv = view(msg)
                 remote = (item.kind != "virus" and s.get("quarantine.view_images") == "on"
@@ -197,23 +201,27 @@ def _may_preview(session, s: SettingsService, box: Box, item: QuarantineItem) ->
     return found is None
 
 
+def caught_by(session, item: QuarantineItem) -> list[str]:
+    """Names of the rules that put this message here."""
+    # an original without its attachments is there by another action than a message held as a whole
+    others = session.scalar(select(func.count()).select_from(QuarantineItem).where(
+        QuarantineItem.gw_id == item.gw_id, QuarantineItem.recipient == item.recipient,
+        QuarantineItem.kind != item.kind))
+    causes = (("quarantine",) if item.kind == "spam"
+              else ("remove_attachments",) if others else ("quarantine", "remove_attachments"))
+    return list(dict.fromkeys(session.scalars(select(RuleHit.rule_name).where(
+        RuleHit.gw_id == item.gw_id, RuleHit.recipient == item.recipient,
+        RuleHit.action.in_(causes)).order_by(RuleHit.id))))
+
+
 def _history(session, item: QuarantineItem) -> dict[str, Any]:
     """Why the message is here and who did what to it: for the console only."""
     mine = (ActionLog.gw_id == item.gw_id, ActionLog.recipient == item.recipient)
     acts = [a for a in session.scalars(select(ActionLog).where(*mine).order_by(ActionLog.id))
             if f"{a.detail};".startswith(f"{item.kind}; item {item.id};")]
-    # removed attachments go to the attachment quarantine; the final "quarantine" to the one of the rule
-    others = session.scalar(select(func.count()).select_from(QuarantineItem).where(
-        QuarantineItem.gw_id == item.gw_id, QuarantineItem.recipient == item.recipient,
-        QuarantineItem.kind != item.kind))
-    causes = (("quarantine",) if item.kind != "attachment"
-              else ("remove_attachments",) if others else ("quarantine", "remove_attachments"))
-    caught = list(dict.fromkeys(session.scalars(select(RuleHit.rule_name).where(
-        RuleHit.gw_id == item.gw_id, RuleHit.recipient == item.recipient,
-        RuleHit.action.in_(causes)).order_by(RuleHit.id))))
     virus = session.scalars(select(Verdict.detail).where(
         Verdict.gw_id == item.gw_id, Verdict.source == "antivirus", Verdict.result == "virus")).first()
-    return {"acts": acts, "caught": caught, "virus": virus}
+    return {"acts": acts, "caught": caught_by(session, item), "virus": virus}
 
 
 # --- the message itself ------------------------------------------------------------------------------------
@@ -224,13 +232,13 @@ def frame(request: Request, p, box: Box, item_id: int) -> HTMLResponse:
         return _file_frame(request, p, box, item_id, _number(n))
     note, status = "", 200
     with web(request).factory() as session:
-        item = _one(session, box, item_id)
+        item = one(session, box, item_id)
         images = how == "images" and SettingsService(session).get("quarantine.view_images") == "on"
         try:
             if item is None:
                 raise ValueError(item_id)
             virus = item.kind == "virus"
-            with _one_at_a_time(item):
+            with one_at_a_time(item):
                 raw = qstore.original(session, web(request).vault(), item_id)
                 if how == "source":
                     text, cut = show.source(raw, headers_only=virus)
@@ -261,10 +269,10 @@ def _file_frame(request: Request, p, box: Box, item_id: int, n: int) -> HTMLResp
 def _file(request: Request, p, box: Box, item_id: int, n: int) -> HTMLResponse:
     with web(request).factory() as session:
         s, found = SettingsService(session), None
-        item = _one(session, box, item_id)
+        item = one(session, box, item_id)
         try:
             if item is not None and _may_preview(session, s, box, item):
-                with _one_at_a_time(item):
+                with one_at_a_time(item):
                     found = attachment(parse(qstore.original(session, web(request).vault(), item_id)), n)
         except Exception:  # noqa: BLE001 — anything can come out of a broken message
             found = None
@@ -322,7 +330,7 @@ def _do(request: Request, p, box: Box, ids: list[int], action: str, virus_ok: bo
         return "", 0, 0
     with w.factory() as session:
         for item_id in ids:
-            item = _one(session, box, item_id)
+            item = one(session, box, item_id)
             if item is None:
                 continue
             what, to_list = ACTIONS[action]
