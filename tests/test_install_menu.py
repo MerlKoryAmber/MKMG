@@ -143,7 +143,8 @@ def test_a_new_gateway_is_never_made_without_the_questions(tmp_path):
 def test_nothing_needs_parameters_and_the_package_is_whole():
     install = (ROOT / "scripts/install.sh").read_text(encoding="utf-8")
     assert "--wheel <file> is required" not in install and 'pip" wheel' in install
-    assert "install-menu.sh" in (ROOT / "tools/package.ps1").read_text(encoding="utf-8")
+    package = (ROOT / "tools/package.ps1").read_text(encoding="utf-8")
+    assert "install-menu.sh" in package and "install-libs.sh" in package
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     link = re.search(r"https://raw\.githubusercontent\.com/\S+/main/(\S+?)\)", readme)
     assert link and (ROOT / link[1]).is_file() and "--wheel" not in readme

@@ -219,7 +219,10 @@ farewell() {
     hint "Подробности: $LOG" "Details: $LOG"
   elif ((UPDATE)); then title "Обновлено, шлюз работает" "Updated, the gateway works"
   else title "Готово, шлюз работает" "Done, the gateway works"; fi
-  if ((UPDATE)); then say "  Консоль: $(address)" "  Console: $(address)"; return; fi
+  if ((UPDATE)); then
+    [[ -z "${LIB_RU:-}" ]] || say "  $LIB_RU" "  $LIB_EN"
+    say "  Консоль: $(address)" "  Console: $(address)"; return
+  fi
   say "  Консоль: $(address)" "  Console: $(address)"
   if ((A_LAB)); then say "  Вход без пароля. Письма складываются в /var/lib/mkmg-sink." "  No password is asked. Mail is kept in /var/lib/mkmg-sink."
   elif [[ -n "$A_ADMIN" && -z "${ADMIN_BAD:-}" ]]; then say "  Имя: $A_ADMIN, пароль — который вы ввели." "  Name: $A_ADMIN, with the password you typed."; fi
@@ -295,7 +298,7 @@ installed_menu() {
   local what
   while :; do
     title "MK MG установлен" "MK MG is installed"
-    say "  1. Обновить" "  1. Update"
+    say "  1. Обновить шлюз и библиотеки" "  1. Update the gateway and its libraries"
     say "  2. Почта: имя, домены, почтовый сервер" "  2. Mail: name, domains, mail server"
     say "  3. Администратор консоли: создать или сменить пароль" "  3. Administrator of the console: make one or change the password"
     say "  4. Состояние" "  4. State"

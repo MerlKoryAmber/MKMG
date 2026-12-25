@@ -6,7 +6,8 @@
 #   install.sh          in a terminal: a menu with questions (scripts/install-menu.sh); otherwise: install or update
 #                       with what the host has already
 # The package is found by itself: a wheel next to this file, or it is built from the repository this file is in.
-# For unattended use only: --unattended, --test-sink, --open-firewall, --dev-passwordless on|off, --wheel FILE (another package).
+# An update also takes the newest Python libraries the package allows (scripts/install-libs.sh).
+# For unattended use only: --unattended, --listed-libraries (an update with the checked list, for the lab), --test-sink, --open-firewall, --dev-passwordless on|off, --wheel FILE (another package).
 #
 # Stage 1b scope (PLAN.md §8): PostgreSQL + schema, mkmg-web (/health on 127.0.0.1), mkmg-policy
 # (127.0.0.1:10040), Postfix on 25 (inbound) and 26 (outbound; both are settings) configured by `mkmg postfix apply`.
@@ -26,6 +27,7 @@ set -euo pipefail
 WHEEL=""
 TEST_SINK=0
 OPEN_FW=0
+LISTED=0
 DEV_PWLESS=""
 UNATTENDED=$#
 MENU=0; [[ $# -eq 0 && -t 0 ]] && MENU=1
@@ -35,8 +37,9 @@ while [[ $# -gt 0 ]]; do
     --test-sink) TEST_SINK=1; shift ;;
     --open-firewall) OPEN_FW=1; shift ;;
     --dev-passwordless) DEV_PWLESS="${2:?on|off}"; [[ "$DEV_PWLESS" =~ ^(on|off)$ ]] || { echo "--dev-passwordless on|off" >&2; exit 2; }; shift 2 ;;
+    --listed-libraries) LISTED=1; shift ;;
     --unattended) shift ;;
-    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -52,11 +55,12 @@ if [[ -z "$WHEEL" ]]; then  # the newest package next to this file; none: built 
 fi
 # shellcheck source=scripts/install-menu.sh
 source "$HERE/install-menu.sh"
-UI_OUT=1; LOG=/var/log/mkmg-install.log; BUILD=""
+UI_OUT=1; LOG=/var/log/mkmg-install.log; BUILD="" BACK=0
 if ((MENU)); then menu
 elif ((!UNATTENDED)) && [[ ! -x "$MKMG" ]]; then  # a new gateway is never made without the questions
   echo "Запустите установку в терминале, она задаст вопросы / Run it in a terminal, it asks questions" >&2; exit 2
 fi
+FRESH=0; [[ -x "$MKMG" && ! -e "$UNFINISHED" ]] && ((!LISTED)) && FRESH=1
 systemctl is-enabled --quiet mkmg-test-sink 2>/dev/null && TEST_SINK=1  # a lab stays a lab after an update
 cd /  # runuser to postgres/mkmg must not start in /root
 umask 022
@@ -86,6 +90,7 @@ finish() {
   [[ -z "$BUILD" ]] || rm -rf "$BUILD"
   if ((MENU && rc)); then
     { wrong "Не получилось. Последние строки журнала $LOG:" "It did not work. The last lines of the log $LOG:"; tail -n 15 "$LOG" | sed 's/^/  /'
+      if ((BACK)); then say "Шлюз с обновлением не запустился. Возвращён прежний, он работает." "The gateway did not start with the update. The previous one is back and works."; fi
       hint "Причину можно исправить и запустить установку ещё раз: сделанное не повредится." "Correct the cause and run the installation again: what is done stays."; } >&"$UI_OUT"
   fi
   exit "$rc"
@@ -153,7 +158,8 @@ if [[ -z "$WHEEL" ]]; then
 fi
 VERSION="$(basename "$WHEEL" | sed -E 's/^mkmg-([^-]+)-.*/\1/')"
 WHEEL_SHA="$(sha256sum "$WHEEL" | cut -d" " -f1)"
-REL="$PREFIX/releases/$VERSION-${WHEEL_SHA:0:12}"
+# shellcheck source=scripts/install-libs.sh
+source "$HERE/install-libs.sh"
 
 step "База данных" "Database"
 # --- PostgreSQL ----------------------------------------------------------------------------------
@@ -255,34 +261,9 @@ fi
 
 step "Программа" "The program"
 # --- release: venv + wheel, then switch the symlink ----------------------------------------------
-# A venv cannot be moved (absolute paths in its scripts), so it is built in place. REL is unique per wheel
-# and is never the running release unless it is this very wheel; the .wheel.sha256 marker is written last,
-# so a half-built dir (interrupted install) is detected and rebuilt.
-if [[ "$(cat "$REL/.wheel.sha256" 2>/dev/null)" != "$WHEEL_SHA" || ! -x "$REL/venv/bin/mkmg" ]]; then
-  log "release $(basename "$REL")"
-  rm -rf "$REL"
-  python3 -m venv "$REL/venv"
-  # exact versions with checksums, from the package itself: a file that was replaced on the way is refused.
-  # pyspf and dkimpy are published as source only; the tools that build them are checked the same way.
-  "$REL/venv/bin/python" - "$WHEEL" "$REL/locks" <<'PY'
-import pathlib, sys, zipfile
-out = pathlib.Path(sys.argv[2]); out.mkdir()
-with zipfile.ZipFile(sys.argv[1]) as z:
-    for name in ("build.txt", "run.txt"):
-        try:
-            (out / name).write_bytes(z.read(f"gw/locks/{name}"))
-        except KeyError:
-            sys.exit(f"no list of checked libraries in {sys.argv[1]}: this package is too old for this installer")
-PY
-  # no cache: it may hold a library built earlier with tools nobody checked
-  PIP=("$REL/venv/bin/pip" install -q --no-cache-dir --disable-pip-version-check)
-  "${PIP[@]}" --only-binary :all: --require-hashes -r "$REL/locks/build.txt"
-  "${PIP[@]}" --only-binary :all: --no-binary pyspf,dkimpy --no-build-isolation --use-pep517 --require-hashes -r "$REL/locks/run.txt"
-  "$REL/venv/bin/pip" uninstall -q -y --disable-pip-version-check -r "$REL/locks/build.txt"  # not needed any more
-  "${PIP[@]}" --no-deps --no-index "$WHEEL"
-  "$REL/venv/bin/pip" check >/dev/null || { "$REL/venv/bin/pip" check >&2; exit 1; }
-  echo "$WHEEL_SHA" > "$REL/.wheel.sha256"
-fi
+# A venv cannot be moved (absolute paths in its scripts), so it is built in place, never in the running release:
+# scripts/install-libs.sh. A first installation takes the checked libraries, an update the newest ones.
+if ((FRESH)); then fresh_release; else listed_release; fi
 # Code is root-owned and read-only for the service user, whatever umask the caller had.
 chmod -R u=rwX,go=rX "$REL"
 # Previous release = target of an existing symlink only (readlink -f would invent a path on first install).
@@ -385,6 +366,7 @@ prune_releases() {
 }
 if wait_health && wait_port 10040; then
   log "web OK: $(curl -fsS "http://127.0.0.1:$PORT/health"); policy listening on 127.0.0.1:10040"
+  rm -f "$HELD"
   prune_releases
   if ((MENU && !UPDATE)); then apply_answers; fi
   # --- Postfix: generated config, then (re)start; a config Postfix rejects is restored by apply ----
@@ -462,7 +444,7 @@ if [[ -n "$PREV" && "$PREV" != "$REL" && -x "$PREV/venv/bin/mkmg" ]]; then
   systemctl restart mkmg-console 2>/dev/null || true  # it may already run the new release
   # an older release may not have the policy command: Postfix then answers 451 (retry), mail waits
   systemctl restart mkmg-policy || true
-  if wait_health; then log "rollback OK: $(curl -fsS "http://127.0.0.1:$PORT/health")"
+  if wait_health; then BACK=1; log "rollback OK: $(curl -fsS "http://127.0.0.1:$PORT/health")"
   else echo "rollback to $PREV did not come up either" >&2; fi
 else
   log "no previous release to roll back to; stopping mkmg-web and mkmg-policy"

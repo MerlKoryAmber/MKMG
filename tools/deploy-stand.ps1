@@ -12,7 +12,7 @@ $dist = Join-Path $root "dist\mkmg-$version"
 $remote = "/root/mkmg-deploy/$version"
 ssh -o BatchMode=yes stand "rm -rf $remote && mkdir -p $remote"
 scp -q -r -o BatchMode=yes "$dist\*" "stand:$remote/"
-ssh -o BatchMode=yes stand "sed -i 's/\r$//' $remote/*.sh && bash $remote/install.sh --test-sink --open-firewall $InstallArgs"
+ssh -o BatchMode=yes stand "sed -i 's/\r$//' $remote/*.sh && bash $remote/install.sh --test-sink --open-firewall --listed-libraries $InstallArgs"
 if ($LASTEXITCODE -ne 0) { Write-Output 'DEPLOY: FAIL (install)'; exit 1 }
 $neighbours = @'
 set -u
