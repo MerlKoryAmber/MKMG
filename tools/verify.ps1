@@ -8,6 +8,7 @@ $py = Join-Path $root '.venv\Scripts\python.exe'
 if ($Setup -or -not (Test-Path $py)) {
     uv venv -q --python 3.12 .venv
     uv pip install -q --python $py -e '.[dev]'
+    uv pip install -q --python $py -r src/gw/locks/run.txt  # the versions that are shipped
 }
 & $py -m ruff check src tests
 if ($LASTEXITCODE -ne 0) { Write-Output 'VERIFY: FAIL (ruff)'; exit 1 }
