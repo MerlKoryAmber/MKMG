@@ -3,7 +3,10 @@
 # Every distinct wheel gets its own release dir <version>-<sha12>; the running release is never touched
 # until the new one passes /health, so a bad wheel (even with the same version) can always roll back.
 #
-#   install.sh --wheel /path/mkmg-<ver>-py3-none-any.whl [--test-sink] [--open-firewall] [--dev-passwordless on|off]
+#   install.sh          in a terminal: a menu with questions (scripts/install-menu.sh); otherwise: install or update
+#                       with what the host has already
+# The package is found by itself: a wheel next to this file, or it is built from the repository this file is in.
+# For unattended use only: --unattended, --test-sink, --open-firewall, --dev-passwordless on|off, --wheel FILE (another package).
 #
 # Stage 1b scope (PLAN.md §8): PostgreSQL + schema, mkmg-web (/health on 127.0.0.1), mkmg-policy
 # (127.0.0.1:10040), Postfix on 25 (inbound) and 26 (outbound; both are settings) configured by `mkmg postfix apply`.
@@ -24,28 +27,40 @@ WHEEL=""
 TEST_SINK=0
 OPEN_FW=0
 DEV_PWLESS=""
+UNATTENDED=$#
+MENU=0; [[ $# -eq 0 && -t 0 ]] && MENU=1
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --wheel) WHEEL="${2:?}"; shift 2 ;;
     --test-sink) TEST_SINK=1; shift ;;
     --open-firewall) OPEN_FW=1; shift ;;
     --dev-passwordless) DEV_PWLESS="${2:?on|off}"; [[ "$DEV_PWLESS" =~ ^(on|off)$ ]] || { echo "--dev-passwordless on|off" >&2; exit 2; }; shift 2 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    --unattended) shift ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 [[ $EUID -eq 0 ]] || { echo "run as root" >&2; exit 1; }
-[[ -f "$WHEEL" ]] || { echo "--wheel <file> is required" >&2; exit 2; }
-grep -q 'release 10' /etc/almalinux-release 2>/dev/null || { echo "AlmaLinux 10 expected" >&2; exit 1; }
+[[ -z "$WHEEL" || -f "$WHEEL" ]] || { echo "no such file: $WHEEL" >&2; exit 2; }
+grep -q 'release 10' /etc/almalinux-release 2>/dev/null || { echo "Нужна AlmaLinux 10 / AlmaLinux 10 is needed" >&2; exit 1; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-WHEEL="$(cd "$(dirname "$WHEEL")" && pwd)/$(basename "$WHEEL")"
+[[ -z "$WHEEL" ]] || WHEEL="$(cd "$(dirname "$WHEEL")" && pwd)/$(basename "$WHEEL")"
+if [[ -z "$WHEEL" ]]; then  # the newest package next to this file; none: built below from the repository
+  WHEEL="$(ls -1t "$HERE"/mkmg-*.whl 2>/dev/null | head -1 || true)"
+  [[ -n "$WHEEL" || -f "$HERE/../pyproject.toml" ]] || { echo "no mkmg-*.whl next to install.sh and no repository around it" >&2; exit 2; }
+fi
+# shellcheck source=scripts/install-menu.sh
+source "$HERE/install-menu.sh"
+UI_OUT=1; LOG=/var/log/mkmg-install.log; BUILD=""
+if ((MENU)); then menu
+elif ((!UNATTENDED)) && [[ ! -x "$MKMG" ]]; then  # a new gateway is never made without the questions
+  echo "Запустите установку в терминале, она задаст вопросы / Run it in a terminal, it asks questions" >&2; exit 2
+fi
+systemctl is-enabled --quiet mkmg-test-sink 2>/dev/null && TEST_SINK=1  # a lab stays a lab after an update
 cd /  # runuser to postgres/mkmg must not start in /root
 umask 022
-VERSION="$(basename "$WHEEL" | sed -E 's/^mkmg-([^-]+)-.*/\1/')"
 PREFIX=/opt/mkmg
-WHEEL_SHA="$(sha256sum "$WHEEL" | cut -d" " -f1)"
-REL="$PREFIX/releases/$VERSION-${WHEEL_SHA:0:12}"
 ENVFILE=/etc/mkmg/mkmg.env
 # Unit files sit next to install.sh in dist/, or in deploy/systemd/ of a git checkout.
 # Resolve them before changing anything, so a missing file cannot leave a half-done install.
@@ -61,6 +76,27 @@ CONF_DIR=""
 for c in "$HERE" "$HERE/../deploy/checks"; do [[ -f "$c/clamd.conf" ]] && { CONF_DIR="$c"; break; }; done
 [[ -n "$CONF_DIR" ]] || { echo "clamd.conf not found next to install.sh or in ../deploy/checks" >&2; exit 2; }
 log() { echo "[mkmg-install] $*"; }
+STEP=0
+step() {  # one line a person understands; the details go to the log
+  STEP=$((STEP + 1))
+  if ((MENU)); then printf '[%s/6] %s\n' "$STEP" "$(t "$1" "$2")" >&"$UI_OUT"; fi
+}
+finish() {
+  local rc=$?
+  [[ -z "$BUILD" ]] || rm -rf "$BUILD"
+  if ((MENU && rc)); then
+    { wrong "Не получилось. Последние строки журнала $LOG:" "It did not work. The last lines of the log $LOG:"; tail -n 15 "$LOG" | sed 's/^/  /'
+      hint "Причину можно исправить и запустить установку ещё раз: сделанное не повредится." "Correct the cause and run the installation again: what is done stays."; } >&"$UI_OUT"
+  fi
+  exit "$rc"
+}
+trap finish EXIT
+trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
+if ((MENU)); then
+  ( umask 077; : > "$LOG" )
+  exec {UI_OUT}>&1 >>"$LOG" 2>&1 </dev/null
+  if ((!UPDATE)); then install -d -m 750 /etc/mkmg; : > "$UNFINISHED"; fi
+fi
 
 # --- web port must be free or already ours --------------------------------------------------------
 PORT=8600
@@ -95,12 +131,30 @@ if ((TEST_SINK)) && ss -Hltn "sport = :2526" | grep -q . && ! systemctl is-activ
   echo "port 2526 is busy and not by mkmg-test-sink — refusing to continue" >&2; exit 1
 fi
 
+step "Системные пакеты" "System packages"
 # --- packages: install only what is missing, never upgrade others ---------------------------------
 need=()
 for p in postgresql-server python3 python3-pip postfix postfix-lmdb openssl spamassassin clamd clamav-data clamav-update unbound libarchive poppler-utils \
          google-noto-sans-vf-fonts checkpolicy policycoreutils-python-utils; do rpm -q "$p" >/dev/null 2>&1 || need+=("$p"); done
-if ((${#need[@]})); then log "dnf install ${need[*]}"; dnf -y -q install "${need[@]}"; fi
+if ((${#need[@]})); then
+  # SpamAssassin and ClamAV come from EPEL, which a fresh AlmaLinux does not have
+  rpm -q epel-release >/dev/null 2>&1 || { log "repository EPEL"; dnf -y -q install epel-release; }
+  log "dnf install ${need[*]}"; dnf -y -q install "${need[@]}"
+fi
 
+# --- the package of the gateway itself ----------------------------------------------------------------
+if [[ -z "$WHEEL" ]]; then
+  log "build the package from $(cd "$HERE/.." && pwd)"
+  BUILD="$(mktemp -d /var/tmp/mkmg-build.XXXXXX)"
+  python3 -m venv "$BUILD/venv"
+  "$BUILD/venv/bin/pip" wheel -q --disable-pip-version-check --no-deps -w "$BUILD/out" "$HERE/.."
+  WHEEL="$(ls "$BUILD"/out/mkmg-*.whl)"
+fi
+VERSION="$(basename "$WHEEL" | sed -E 's/^mkmg-([^-]+)-.*/\1/')"
+WHEEL_SHA="$(sha256sum "$WHEEL" | cut -d" " -f1)"
+REL="$PREFIX/releases/$VERSION-${WHEEL_SHA:0:12}"
+
+step "База данных" "Database"
 # --- PostgreSQL ----------------------------------------------------------------------------------
 if [[ ! -f /var/lib/pgsql/data/PG_VERSION ]]; then log "initdb"; postgresql-setup --initdb >/dev/null; fi
 systemctl enable --now postgresql >/dev/null 2>&1
@@ -197,6 +251,7 @@ if [[ ! -s /var/lib/mkmg/tls/console.key ]]; then
   chmod 600 /var/lib/mkmg/tls/console.key /var/lib/mkmg/tls/console.crt
 fi
 
+step "Программа" "The program"
 # --- release: venv + wheel, then switch the symlink ----------------------------------------------
 # A venv cannot be moved (absolute paths in its scripts), so it is built in place. REL is unique per wheel
 # and is never the running release unless it is this very wheel; the .wheel.sha256 marker is written last,
@@ -224,7 +279,9 @@ runuser -u mkmg -- bash -c "set -a; . '$ENVFILE'; set +a; exec '$REL/venv/bin/mk
   exit 1
 }
 ln -sfn "$REL" "$PREFIX/current"
+ln -sfn "$PREFIX/current/venv/bin/mkmg" /usr/local/bin/mkmg
 
+step "Службы" "Services"
 # --- service -------------------------------------------------------------------------------------
 for u in "${UNITS[@]}"; do install -m 644 "$UNIT_DIR/$u.service" "/etc/systemd/system/$u.service"; done
 systemctl daemon-reload
@@ -309,22 +366,25 @@ prune_releases() {
 if wait_health && wait_port 10040; then
   log "web OK: $(curl -fsS "http://127.0.0.1:$PORT/health"); policy listening on 127.0.0.1:10040"
   prune_releases
+  if ((MENU && !UPDATE)); then apply_answers; fi
   # --- Postfix: generated config, then (re)start; a config Postfix rejects is restored by apply ----
   # A failed apply is a settings problem, not a code problem: the code is NOT rolled back, because the
   # previous release may not know the settings that need fixing. Postfix keeps its last good files.
   # --- rules: the starter set (PLAN §5.4) when there are no rules yet; existing rules are never touched
   # (--if-empty checks inside the same database session: a failed query never wipes existing rules)
   "$PREFIX/current/venv/bin/mkmg" rules import --starter --apply --if-empty --add-missing --actor install | tail -1 \
-    || echo "WARNING: starter rules not imported; until rules exist, virus and broken MIME are held (stage 2)" >&2
+    || problem "Стартовые правила не загружены" "starter rules not imported; until rules exist, virus and broken MIME are held (stage 2)"
+  step "Антивирус и антиспам, загрузка баз" "Antivirus and antispam, their data"
   # --- checks: SpamAssassin + freshclam configs from settings; services must answer before mail flows
   if ! "$PREFIX/current/venv/bin/mkmg" checks apply; then
-    echo "check services configuration not applied (see above); mail waits in the queue until fixed" >&2
+    problem "Проверки писем не настроены: почта ждёт в очереди" "check services configuration not applied (see above); mail waits in the queue until fixed"
   fi
-  for p in 5353 783; do wait_port "$p" || echo "WARNING: port $p not listening yet" >&2; done
+  for p in 5353 783; do wait_port "$p" || problem "Служба проверки на порту $p не отвечает: почта ждёт в очереди" "port $p not listening yet"; done
   log "waiting for clamd to load signatures (up to 5 min)"
   for _ in $(seq 1 300); do ss -Hltn "sport = :3310" | grep -q . && break; sleep 1; done
   ss -Hltn "sport = :3310" | grep -q . && log "clamd listening on 127.0.0.1:3310" \
-    || echo "WARNING: clamd not listening yet; the filter defers mail (exit 75) until it is" >&2
+    || problem "Антивирус не запустился: почта ждёт в очереди" "clamd not listening yet; the filter defers mail (exit 75) until it is"
+  step "Почта" "Mail"
   # its cache is opened by the reload in `postfix apply`: the label must be right before it
   if command -v selinuxenabled >/dev/null && selinuxenabled; then [[ ! -d /var/lib/postfix ]] || restorecon -R /var/lib/postfix || true; fi
   # the file says that the firewall is ours: `postfix apply` opens the ports and lists them in it
@@ -349,11 +409,13 @@ if wait_health && wait_port 10040; then
     # it may have moved while this script ran (a port nobody confirmed goes back by itself)
     c="$(sed -n 's/^MKMG_CONSOLE_PORT=//p' "$ENVFILE" | tail -1)"; CONSOLE_PORT="${c:-8006}"
     wait_port "$CONSOLE_PORT" && log "console: https://$(hostname):$CONSOLE_PORT/" \
-      || echo "WARNING: console not listening on $CONSOLE_PORT (journalctl -u mkmg-console)" >&2
+      || problem "Консоль не отвечает на порту $CONSOLE_PORT" "console not listening on $CONSOLE_PORT (journalctl -u mkmg-console)"
     if [[ -z "$("$PREFIX/current/venv/bin/mkmg" users list 2>/dev/null)" ]]; then
       log "no console account yet: mkmg users add NAME --role admin   (asks for a password)"
     fi
-    log "OK $(basename "$REL"): postfix listening on $PORT_IN and $PORT_OUT"; exit 0
+    log "OK $(basename "$REL"): postfix listening on $PORT_IN and $PORT_OUT"
+    if ((MENU)); then rm -f "$UNFINISHED"; farewell >&"$UI_OUT"; fi
+    exit 0
   fi
   echo "postfix did not start listening on $PORT_IN/$PORT_OUT" >&2; journalctl -u postfix -n 30 --no-pager >&2 || true
   exit 1

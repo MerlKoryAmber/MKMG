@@ -109,6 +109,8 @@ def test_migration_0017(engine, starter):
     session = starter
     before = _compiled(session)
     rows = {r.name: r for r in session.scalars(select(Rule))}
+    for r in rows.values():  # as they were before the migration
+        r.body = {**r.body, "actions": ["quarantine-spam" if a == "quarantine" else a for a in r.body["actions"]]}
     for name, old in (("Virus", "quarantine-virus"), ("Spam low", "quarantine-spam"),
                       ("Broken MIME", {"type": "quarantine", "kind": "attachment"})):
         rows[name].body = {**rows[name].body, "actions": [old]}

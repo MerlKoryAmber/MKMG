@@ -149,7 +149,7 @@ Syslog/SIEM (ADR-0039): `syslog.enabled` off, `host`, `port` 514, `protocol` tcp
 
 | Путь | Что |
 | --- | --- |
-| `scripts/install.sh --wheel …` | `--dev-passwordless on|off` — вход в консоль без пароля (только лаба, флаг в env); пакеты (только недостающие), PostgreSQL, пользователь `mkmg`, роль/БД, env, релиз на каждый wheel `releases/<версия>-<sha12>` (venv на месте, маркер sha256 последним), `db upgrade`, юнит (рядом или `../deploy/systemd`), health, откат симлинка на прошлую версию с проверкой health |
+| `install.sh`, `scripts/install.sh`, `scripts/install-menu.sh` | одна команда без параметров: скачивает репозиторий, если запущена по ссылке, собирает пакет, вопросы и меню; `--unattended` и остальные ключи — для скриптов; `--dev-passwordless on|off` — вход в консоль без пароля (только лаба, флаг в env); пакеты (только недостающие), PostgreSQL, пользователь `mkmg`, роль/БД, env, релиз на каждый wheel `releases/<версия>-<sha12>` (venv на месте, маркер sha256 последним), `db upgrade`, юнит (рядом или `../deploy/systemd`), health, откат симлинка на прошлую версию с проверкой health |
 | `scripts/uninstall.sh [--purge]` | снять своё; `--purge` — БД, данные, конфиг, пользователь; `--purge` снимает и модуль SELinux `mkmg` |
 | `deploy/systemd/mkmg-web.service`, `mkmg-policy.service`, `mkmg-test-sink.service` | юниты: веб, policy+выкачка AD, тестовый приёмник (только `--test-sink`) |
 | `mkmg-spamd-kam.service`, `mkmg-spamrules.service/.timer`, `mkmg-spamrules-recover.service` | KAM (ADR-0022): второй SpamAssassin на 127.0.0.1:10027; обновление правил раз в сутки; возврат прерванного обновления при загрузке |

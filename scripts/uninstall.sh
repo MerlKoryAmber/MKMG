@@ -76,6 +76,7 @@ if [[ -f /etc/mkmg/selinux-dns-port ]] && command -v semanage >/dev/null; then  
   rm -f /etc/mkmg/selinux-dns-port
 fi
 rm -rf /opt/mkmg
+[[ -L /usr/local/bin/mkmg && ! -e /usr/local/bin/mkmg ]] && rm -f /usr/local/bin/mkmg
 log "services and /opt/mkmg removed; postfix package, its config and queue are kept"
 
 if ((PURGE)); then
@@ -94,8 +95,9 @@ if ((PURGE)); then
   fi
   rm -rf /var/lib/mkmg /etc/mkmg /var/lib/mkmg-sink
   if command -v semodule >/dev/null; then  # SELinux module and file context (stage 8)
-    semanage fcontext -d '/var/lib/mkmg(/.*)?' 2>/dev/null; semodule -r mkmg >/dev/null 2>&1
+    # not there when SELinux is off: the removal goes on
+    semanage fcontext -d '/var/lib/mkmg(/.*)?' >/dev/null 2>&1 || true; semodule -r mkmg >/dev/null 2>&1 || true
   fi
-  id mkmg >/dev/null 2>&1 && userdel mkmg
+  if id mkmg >/dev/null 2>&1; then userdel mkmg; fi
   log "data, config and user removed"
 fi
