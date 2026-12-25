@@ -304,3 +304,59 @@ def test_imported_lists_become_ours():
     out = config.Settings()
     config._dnsbl({}, Converted(skip_senders=["x@a.example", "b.example"]), out)
     assert sf.join_rows(out.settings[0].key, out.settings[0].rows)[0] == "x@a.example b.example"
+
+
+# --- direct delivery (ADR-0048) -----------------------------------------------------------------------
+
+def test_direct_delivery_by_mx(session, monkeypatch):
+    monkeypatch.setattr(postfix, "is_lab", lambda: False)
+    put(session, mail__outbound_mode="direct", mail__outbound_next_hop="[10.0.0.6]:26",
+        mail__relay_domains="example.local", mail__inbound_next_hop="[10.0.0.5]:25",
+        mail__transports="r.example=[10.0.0.7]:25",
+        tls__domains="a.example=encrypt/none r.example=encrypt/none example.local=verify/none")
+    main = files(session)["main.cf"]
+    assert "\ndefault_transport = smtp\n" in main and "10.0.0.6" not in main
+    assert "\ndefer_transports = \n" in main  # nothing waits
+    assert sorted(table(session)) == ["a.example mkmg-tls:", "example.local mkmg-relay-tlsv:[10.0.0.5]:25",
+                                      "r.example mkmg-relay-tls:[10.0.0.7]:25"]
+    put(session, mail__inbound_next_hop="")  # inbound mail without a next hop never goes by MX
+    main = files(session)["main.cf"]
+    assert "\ndefer_transports = relay mkmg-relay-tls mkmg-relay-tlsv\n" in main
+    assert "example.local" not in "".join(table(session))
+
+
+def test_a_lab_never_delivers_directly(session, monkeypatch):
+    monkeypatch.setattr(postfix, "is_lab", lambda: True)
+    put(session, mail__outbound_mode="direct", tls__domains="a.example=encrypt/none")
+    main = files(session)["main.cf"]
+    assert "smtp mkmg-tls mkmg-tlsv" in main.split("defer_transports = ")[1].split("\n")[0]
+    assert table(session) == []
+    put(session, mail__outbound_next_hop="[127.0.0.1]:2526")
+    assert "\ndefault_transport = smtp:[127.0.0.1]:2526\n" in files(session)["main.cf"]
+
+
+@pytest.mark.parametrize("lab", [False, True])
+def test_direct_delivery_in_the_console(engine, session, vault, tmp_path, monkeypatch, lab):
+    from console_support import add_users, login, make_client
+
+    monkeypatch.setattr(postfix, "is_lab", lambda: lab)
+    add_users(session)
+    c, _host = make_client(engine, vault, tmp_path)
+    login(c, "claude-admin")
+    put(session, mail__outbound_mode="direct", tls__domains="a.example=encrypt/none")
+    page = c.get("/config/mailproxy?tab=relaying").text
+    assert "Directly to the internet" in page and ("lab with the test receiver" in page) is lab
+    assert ("up to that server only" in c.get("/config/mailproxy?tab=tls").text) is lab
+
+
+def test_import_without_a_smarthost_delivers_itself():
+    from gw.transfer import config
+
+    def route(mail):
+        out = config.Settings()
+        config._route(mail, out)
+        return {s.key: s.value for s in out.settings}
+
+    assert route({}) == {}
+    assert route({"relay": "10.0.0.5"})["mail.outbound_mode"] == "direct"
+    assert route({"smarthost": "10.0.0.6"}) == {"mail.outbound_mode": "hop", "mail.outbound_next_hop": "[10.0.0.6]:25"}

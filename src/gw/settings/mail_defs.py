@@ -70,10 +70,18 @@ MAIL_DEFS = [
         type=str, default="", validate=v.next_hop,
     ),
     SettingDef(
+        key="mail.outbound_mode",
+        label="Outbound delivery",
+        hint="Through the next hop: everything goes to the server below. Directly: the gateway "
+             "finds the mail server of each recipient in DNS (MX) and delivers there. Domains with a route under Transports "
+             "go by their route in both cases.",
+        type=str, default="hop", choices=("hop", "direct"),
+    ),
+    SettingDef(
         key="mail.outbound_next_hop",
         label="Outbound next hop",
         hint="Where checked outbound mail goes: host name or IP address and port (25 if empty). Empty host: "
-             "mail waits in the queue (the gateway does not deliver to the internet by itself).",
+             "mail waits in the queue. Not used with direct delivery.",
         type=str, default="", validate=v.next_hop,
     ),
     SettingDef(

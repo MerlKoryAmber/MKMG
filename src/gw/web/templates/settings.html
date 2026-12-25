@@ -23,6 +23,7 @@
 {% if editable and page != "system" %}<p class="muted">{{ _("Every change also applies the mail service configuration (a root task).") }}</p>{% endif %}
 {% else %}
 {{ props(fields, editable, action) }}
+{% for n in tls_notes %}<p class="flash warn">{{ n }}</p>{% endfor %}
 {% if not editable %}<p class="muted">{{ _("Your role can view the configuration but not change it.") }}</p>
 {% elif page != "system" %}<p class="muted">{{ _("Every change also applies the mail service configuration (a root task).") }}</p>{% endif %}
 {% if senders is not none %}{% include "sender_blocks.html" %}{% endif %}

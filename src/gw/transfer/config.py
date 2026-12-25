@@ -26,6 +26,7 @@ OWN_WAY = N_("Works in another way here, see the guide.")
 BY_HAND = N_("Set it by hand: a wrong port stops mail.")
 AFTER_KEY = N_("Turn the signature on after a key is created here and its record is in DNS.")
 ONE_LDAP = N_("Only one LDAP profile can be used, the first one that is on is taken.")
+NO_SMARTHOST = N_("The other gateway has no smarthost: it delivers outgoing mail to the internet itself.")
 AS_VERIFY = N_("secure becomes a check of the certificate against the name of the next server.")
 NO_PATTERN = N_("Exceptions of the mail proxy: patterns are not carried over.")
 OWN_RULES = N_("Own rules of SpamAssassin are not carried over.")
@@ -236,6 +237,10 @@ def _route(mail: dict[str, str], out: Settings) -> None:
             out.skip(get_def(key).label, name, NOT_ACCEPTED)
         else:
             out.settings.append(Setting("path", key, hop, note=(NO_MX, {}) if host == "smarthost" else None))
+            if host == "smarthost":
+                out.settings.append(Setting("path", "mail.outbound_mode", "hop"))
+    if mail.get("relay") and not mail.get("smarthost"):  # a the other gateway at work
+        out.settings.append(Setting("path", "mail.outbound_mode", "direct", note=(NO_SMARTHOST, {})))
 
 
 def _entries(content: str) -> list[tuple[str, str]]:

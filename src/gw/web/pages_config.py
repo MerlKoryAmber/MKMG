@@ -63,7 +63,8 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
     "mailproxy": (
         "Mail Proxy",
         [
-            ("relaying", "Relaying", ["mail.inbound_next_hop", "mail.outbound_next_hop"]),
+            ("relaying", "Relaying", ["mail.inbound_next_hop", "mail.outbound_mode",
+                                       "mail.outbound_next_hop"]),
             ("greeting", "Greeting and HELO", ["smtp.greeting_name_in", "smtp.banner",
                                                "smtp.greeting_name_out", "smtp.banner_out",
                                                "smtp.helo_name_in", "smtp.helo_name_out"]),
@@ -201,6 +202,8 @@ CHOICE_LABELS = {
     "tag": "Only mark (header)",
     "daily": "Daily",
     "delay": "Delay",
+    "hop": "Through the next hop",
+    "direct": "Directly to the internet",
     "block": "Block until an administrator unblocks",
     "always": "Always",
     "error": "Only when it failed",
@@ -366,6 +369,10 @@ def _page(
         catalog = _catalog(svc, p.language) if (page, tab) == ("mailproxy", "dnsbl") else None
         senders = sender_limit.rows(session) if (page, tab) == ("mailproxy", "senders") else None
         tls_notes = _tls_view(svc, p.language) if (page, tab) == ("mailproxy", "tls") else []
+        if ((page, tab) == ("mailproxy", "relaying") and svc.get("mail.outbound_mode") == "direct"
+                and postfix.is_lab()):
+            tls_notes = [tr("This server is a lab with the test receiver: direct delivery does not work "
+                            "here, mail goes through the next hop.", p.language)]
         forwarding = svc.get("dns.mode") == "forward"
         grid_keys = setting_forms.GRIDS.get((page, tab), [])
         grids = [
@@ -468,7 +475,7 @@ def _tls_view(svc: SettingsService, lang: str) -> list[str]:
     for domain, level in ms.tls_out:
         hop, inward = postfix.route_of(ms, domain)
         host, _port, mx = setting_forms.split_hop(hop)
-        if not inward:
+        if not inward and not ms.outbound_direct:
             common.append(domain)
         if level == "verify" and not mx and setting_forms._is_ip(host):
             out.append(tr("%(domain)s: the next server is given by its address %(host)s, a certificate has a "
