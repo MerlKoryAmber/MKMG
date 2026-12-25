@@ -281,7 +281,7 @@ def test_tracking_shows_and_finds_the_subject(client, session):
     session.add(Reject(at=NOW, service="in", client_ip="192.0.2.1", sender="a@example.org",
                        recipient="refused@example.local", code="550 5.1.1", reason="x"))
     session.commit()
-    page = client.get("/tracking").text
+    page = client.get("/tracking").text.replace("<wbr>", "")
     assert "Invoice &lt;b&gt;42&lt;/b&gt; 100% off" in page and "Lunch" in page
     assert page.count("(no subject)") == 1 and "refused@example.local" in page
 

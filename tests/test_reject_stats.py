@@ -229,7 +229,7 @@ def test_tracking_filters(engine, session, vault, tmp_path):
     login(client, "claude-admin")
 
     def seen(query):
-        page = client.get(f"/tracking?{query}").text
+        page = client.get(f"/tracking?{query}").text.replace("<wbr>", "")
         return {n for n in ("spf", "box", "ok") if f"claude-{n}@example.org</td>" in page}
 
     assert seen("") == {"spf", "box", "ok"}

@@ -94,7 +94,7 @@ def test_removed_attachments_are_seen_in_the_list_for_that_recipient_only(app, s
     session.add(RuleHit(gw_id=GW, recipient="claude-u@example.local", rule_name="claude-r", rule_version=1,
                         action="remove_attachments"))
     session.commit()
-    page = client.get("/tracking").text
+    page = client.get("/tracking").text.replace("<wbr>", "")
     assert page.count("attachments removed by a rule") == 1
     row = next(x for x in page.split("<tr") if "attachments removed by a rule" in x)
     assert "claude-u@example.local" in row

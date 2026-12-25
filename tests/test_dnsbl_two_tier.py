@@ -248,17 +248,17 @@ def test_tracking_center_shows_and_opens_refusals(engine, session, vault, tmp_pa
     add_users(session)
     client, _host = make_client(engine, vault, tmp_path)
     login(client, "claude-helpdesk")
-    page = client.get("/tracking").text
+    page = client.get("/tracking").text.replace("<wbr>", "")
     assert "claude-bl@example.org" in page and "claude-rate@example.local" in page and "Refused on receipt" in page
-    only = client.get("/tracking?status=tempfailed").text
+    only = client.get("/tracking?status=tempfailed").text.replace("<wbr>", "")
     assert "claude-rate@example.local" in only and "claude-bl@example.org" not in only
     rid = session.scalars(select(Reject.id).where(Reject.dnsbl.is_not(None))).one()
-    assert f'data-expand="/tracking/r{rid}/log"' in client.get("/tracking").text
+    assert f'data-expand="/tracking/r{rid}/log"' in client.get("/tracking").text.replace("<wbr>", "")
     card = client.get(f"/tracking/r{rid}/log").text
     assert "zen.spamhaus.org" in card and "550 5.7.1" in card
-    assert "claude-bl@example.org" not in client.get("/tracking?gw_id=claude-none").text
+    assert "claude-bl@example.org" not in client.get("/tracking?gw_id=claude-none").text.replace("<wbr>", "")
     login(client, "claude-admin", lang="ru")
-    assert "Отказано при приёме" in client.get("/tracking").text
+    assert "Отказано при приёме" in client.get("/tracking").text.replace("<wbr>", "")
 
 
 def test_filter_records_the_dnsbl_verdict(factory, session, monkeypatch):
