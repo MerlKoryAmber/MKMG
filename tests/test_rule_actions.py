@@ -1,4 +1,4 @@
-"""Rule actions added 20.12.2026 (owner:): subject tag, header removal, another
+"""Rule actions added 20.12.2026 (owner): subject tag, header removal, another
 recipient, another delivery host, bounce / drop, notice to each recipient, tag in the Tracking Center."""
 
 from __future__ import annotations

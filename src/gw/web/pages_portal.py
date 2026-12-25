@@ -1,4 +1,4 @@
-"""Quarantine portal for mailbox owners (as the the other gateway user quarantine; ADR-0013 п. 6).
+"""Quarantine portal for mailbox owners (ADR-0013 п. 6).
 
 A signed-in owner sees only the items of their own addresses and aliases (AD owner), or of the one address
 of the link they came by (ADR-0035), can release spam and
@@ -35,7 +35,8 @@ def my_addresses(session, p) -> list[str]:
 
 
 def _list_owners(session, p) -> list[str]:
-    """Entries may be kept under an address too (imported from the other gateway): they work, so the owner sees them."""
+    """Entries may be kept under an address too (imported from the other gateway): they work, so the "
+    "owner sees them."""
     if p.by_link:  # an entry of the whole mailbox acts on this address too
         mine = session.get(AdAddress, p.name)
         return [p.name, *([mine.owner_dn] if mine is not None and mine.owner_dn else [])]

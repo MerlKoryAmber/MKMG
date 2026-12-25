@@ -19,7 +19,7 @@ from typing import BinaryIO
 
 from gw.i18n import N_
 
-MAX_UNPACKED = 4 << 30  # the statistics of a busy the other gateway are read through, not kept
+MAX_UNPACKED = 4 << 30  # the statistics of a busy gateway are read through, not kept
 MAX_READ = 64 << 20  # one read of the unpacked stream
 MAX_HEADER = 64 << 10  # a long name in the archive
 MAX_DATABASE = 32 << 20

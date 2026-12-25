@@ -1,6 +1,6 @@
 """Backups of the settings and rules (ADR-0038; before it ADR-0016 п. 5): the format, the folder, encryption.
 
-As in the other gateway a backup has the configuration and the rule database, never mail: the quarantine, the journal and
+A backup has the configuration and the rule database, never mail: the quarantine, the journal and
 the statistics are covered by the backup of the virtual machine. One file ``mkmg-<UTC time>.tgz``:
 
     MANIFEST.json   format, version of the gateway, time, sha256 of every other member

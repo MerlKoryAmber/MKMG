@@ -307,7 +307,7 @@
     }
   });
 
-  // import from the other gateway: the box of a section ticks its rows; a list that changes the page is sent with its button
+  // import: the box of a section ticks its rows; a list that changes the page is sent with its button
   function syncSection(id) {
     var head = document.querySelector("[data-tick-section='" + id + "']");
     var rows = Array.prototype.slice.call(document.querySelectorAll("[data-in-section='" + id + "']"));
@@ -500,7 +500,7 @@
         ev.target.closest("tr.row-link") && ev.target.closest("tr.row-link").querySelector("a.row-open")) { ev.preventDefault(); }
   });
 
-  // --- settings in the the other gateway manner ------------------------------------------------------------------------
+  // --- settings ------------------------------------------------------------------------
   function dialog(name) { return document.querySelector("[data-dialog='" + name + "']"); }
   var opener = null;  // the focus goes back to it when the window closes
   function closeDialog(d) {

@@ -1,4 +1,4 @@
-"""Stage 5: console sign-in, roles (imported), CSRF, every page in both languages, rules from the web."""
+"""Stage 5: console sign-in, roles, CSRF, every page in both languages, rules from the web."""
 
 from __future__ import annotations
 

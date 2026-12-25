@@ -9,7 +9,8 @@ RULE_DEFS = [
     SettingDef(
         key="rules.ndr_on_block",
         label="Notify sender on block",
-        hint="When a rule blocks a message, send the sender a non-delivery report. Off by default: spam senders are usually forged, and reports to them land on innocent people.",
+        hint="When a rule blocks a message, send the sender a non-delivery report. Off by default: spam "
+             "senders are usually forged, and reports to them land on innocent people.",
         type=str, default="off", choices=("off", "on"),
     ),
     SettingDef(

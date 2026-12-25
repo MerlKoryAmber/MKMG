@@ -542,7 +542,7 @@ async def report_send(request: Request):
 def _route(page: str):
     async def get(request: Request, tab: str = "", days: int = 7):
         p = need(request, "view_config")
-        if page == "system" and not tab:  # the other gateway opens Configuration at its first tab
+        if page == "system" and not tab:  # Configuration opens at its first tab
             return back(pages_network.PATH)
         if (page, tab) == ("spam", "letters"):  # a page of its own
             return back(pages_letters.PATH)

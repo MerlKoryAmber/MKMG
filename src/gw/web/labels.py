@@ -95,6 +95,8 @@ def audit_action(code: str, lang: str) -> str:
         return labels[code]
     if code.startswith("root."):
         return tr("Server task", lang) + ": " + task(code[5:], lang)
+    if code.endswith(".import"):  # written by an earlier version
+        return labels["import.run"]
     return code
 
 

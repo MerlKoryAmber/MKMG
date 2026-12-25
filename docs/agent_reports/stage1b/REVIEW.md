@@ -268,7 +268,7 @@
 | tlsheader / tlslog | `tls.received_header` / `tls.log` | 0 / off | `smtpd_tls_received_header`, `smtpd_tls_loglevel`; прежний шлюз ещё `smtp_`/`lmtp_tls_loglevel` и только при `tls=1` |
 | dwarning | `queue.delay_warning_hours` | 4 / 4, 0 = нет | `delay_warning_time` |
 | queue-lifetime | `queue.lifetime_days` | в pmg.conf дефолт не задан (тогда Postfix 5d) / **5**, 1–100 | `maximal_queue_lifetime` и `bounce_queue_lifetime` |
-| Welcomelist DNSBL | `dnsbl.skip_networks` | пусто / пусто | cidr `permit` в `postscreen_access_list` (как IP/сети SMTP Welcomelist the other gateway). From/To welcomelist прежний шлюз на 1b нет |
+| Welcomelist DNSBL | `dnsbl.skip_networks` | пусто / пусто | cidr `permit` в `postscreen_access_list` (IP и сети). Исключений по From/To на 1b нет |
 
 en+ru: все 12 ключей есть в `mail_defs.py` и в `RU`; тест `test_every_setting_string_has_russian` зелёный. Числовые — min/max, у dwarning/lifetime единицы hours/days.
 

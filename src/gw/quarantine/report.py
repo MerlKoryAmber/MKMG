@@ -1,5 +1,5 @@
-"""Quarantine report (ADR-0012; ``dailyreport``; schedule: ADR-0040) and the letter with a link
-(ADR-0035; "Request Quarantine Link").
+"""Quarantine report (ADR-0012; schedule: ADR-0040) and the letter with a link
+(ADR-0035).
 
 At the scheduled times each recipient with held spam or attachments gets one letter with a list: the new
 ones, or all that the owner has not opened. The text is a template (``letters``), the links are signed

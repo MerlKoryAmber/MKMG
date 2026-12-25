@@ -1,4 +1,4 @@
-"""The quarantine as a mailbox: showing a message safely, the buttons of the other gateway, both sides (ADR-0036)."""
+"""The quarantine as a mailbox: showing a message safely, the buttons, both sides (ADR-0036)."""
 
 import base64
 import importlib.util

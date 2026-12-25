@@ -1,4 +1,4 @@
-# Списки библиотек с точными версиями и контрольными суммами: src/gw/locks/{run,build}.txt. По ним ставит install.sh.
+# Списки библиотек с точными версиями и контрольными суммами: src/gw/locks/{run,build}.txt. По ним install.sh ставит шлюз первый раз; обновление берёт самые новые (ADR-0049).
 # Запуск: powershell -NoProfile -ExecutionPolicy Bypass -File tools\lock.ps1            после правки pyproject.toml
 #         powershell -NoProfile -ExecutionPolicy Bypass -File tools\lock.ps1 -Upgrade   взять новые версии
 # После -Upgrade: обновить .venv (uv pip install -r src/gw/locks/run.txt), прогнать тесты и гейт.

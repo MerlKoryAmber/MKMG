@@ -1,4 +1,4 @@
-"""SPF during the SMTP session (pmg.conf ``spf``, default on).
+"""SPF during the SMTP session (default on).
 
 Checked once per SMTP transaction (first RCPT) for inbound clients outside the internal networks:
 

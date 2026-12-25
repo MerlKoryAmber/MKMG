@@ -1,5 +1,5 @@
 /* MK MG console — MK panel style (2fa docs/design): palette from mk-themes (static/mk-themes/themes.css,
-   Standard / Forest / Steampunk / ITheme), left menu navigation tree (ADR-0013).
+   Standard / Forest / Steampunk / ITheme), left menu (ADR-0013).
    Font Inter, local (SIL OFL 1.1). Colours only through the theme variables: no hard-coded light colours. */
 @font-face { font-family: "Inter"; font-weight: 400; font-display: swap; src: url(/static/fonts/inter-0.ttf) format("truetype"); }
 @font-face { font-family: "Inter"; font-weight: 500; font-display: swap; src: url(/static/fonts/inter-1.ttf) format("truetype"); }

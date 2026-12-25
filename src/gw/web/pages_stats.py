@@ -1,4 +1,4 @@
-"""Statistics (the other gateway tree): general view, Spam Scores, Virus Charts, Hourly Distribution, Domain, Sender,
+"""Statistics : general view, Spam Scores, Virus Charts, Hourly Distribution, Domain, Sender,
 Receiver, Refusals. A period selector (days) above every page; numbers are always shown next to the bars."""
 
 from __future__ import annotations

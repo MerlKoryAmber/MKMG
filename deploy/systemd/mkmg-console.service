@@ -1,5 +1,5 @@
 [Unit]
-Description=MK MG console (HTTPS, other gateway-style menu; ADR-0013)
+Description=MK MG console (HTTPS, ADR-0013)
 # network.target only — never network-online.target here (see docs/STAND.md, incident 19.12.2026).
 After=network.target postgresql.service
 Wants=postgresql.service

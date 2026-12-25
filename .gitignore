@@ -32,3 +32,5 @@ real-mail/
 # editors
 .vs/
 .vscode/
+# facts of the lab: only on this machine
+docs/STAND.md

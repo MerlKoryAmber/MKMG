@@ -29,7 +29,7 @@ from gw.rules import objects
 from gw.rules.facts import Attachment, Facts
 from gw.rules.objects import Directory, Item, ObjectError
 
-# block: report to the sender as the setting rules.ndr_on_block says; bounce: always; drop: never (other gateway)
+# block: report to the sender as the setting rules.ndr_on_block says; bounce: always; drop: never
 FINAL = ("accept", "block", "bounce", "drop", "quarantine")
 BLOCKING = ("block", "bounce", "drop")
 # redirect (another recipient) and route (another delivery host) change where the message goes
@@ -200,7 +200,7 @@ def check_actions(raw: list[dict[str, Any]]) -> tuple[Action, ...]:
 
 
 def _check_new(kind: str, params: dict[str, Any]) -> None:
-    """Checks of the actions added after stage 6 (owner 20.12.2026:)."""
+    """Checks of the actions added after stage 6 (owner 20.12.2026)."""
     if kind == "header_remove":
         name = str(params.get("field", "")).strip()
         if not _HEADER_NAME.match(name):

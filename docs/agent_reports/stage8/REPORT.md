@@ -5,7 +5,7 @@
 
 ## Что сделано (8a)
 
-- **MIME-лимиты:** `mime.max_parts` (500), `mime.max_depth` (20) → `mime: broken` → карантин вложений ().
+- **MIME-лимиты:** `mime.max_parts` (500), `mime.max_depth` (20) → `mime: broken` → карантин вложений.
 - **Зависшая проверка:** сторож прогона фильтра `filter.time_limit_seconds` (300, SIGALRM → 75); `mkmg-in/out_time_limit`
   Postfix = предел + 180 с (сторож откладывает сигнал на время сдачи письма sendmail, до 120 с); число фильтров — настройка `filter.processes` (было зашито 4).
 - **SELinux:** модуль `deploy/selinux/mkmg.te` — тип `mkmg_var_lib_t` на `/var/lib/mkmg`, домену фильтра

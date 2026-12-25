@@ -1,4 +1,4 @@
-"""Import of a the other gateway backup (ADR-0034): reading the file, translation, preview, import, the page."""
+"""Import of a backup of another gateway (ADR-0034): reading the file, translation, preview, import, the page."""
 
 from __future__ import annotations
 
@@ -16,10 +16,10 @@ from gw import rootreq
 from gw.db.models import Audit
 from gw.db.models_console import UserList
 from gw.db.models_rules import ObjectGroup, Rule
-from gw.transfer import backup, config, plan, rules
 from gw.rules import store
 from gw.settings import SettingsService
 from gw.settings.registry import REGISTRY
+from gw.transfer import backup, config, plan, rules
 from gw.web import auth
 from transfer_support import FILES, Ruledb, make, office, tar
 
@@ -645,7 +645,7 @@ def test_nothing_chosen_and_wrong_files(client):
     r = client.post(PATH + "/choose", data={"csrf": csrf(client, PATH), "job": job, "mode": "add"})
     assert r.status_code == 400 and "Nothing is chosen." in r.text
     r = upload(client, b"claude")
-    assert r.status_code == 400 and "This is not a backup of the other gateway" in r.text
+    assert r.status_code == 400 and "This is not a backup of another gateway" in r.text
     r = client.post(PATH, headers={"content-length": str(300 << 20)}, content=b"x")
     assert r.status_code == 413
 
@@ -662,3 +662,9 @@ def test_who_may_import(client):
     login(client, "claude-admin")
     assert client.post(PATH + "/choose", data={"csrf": "x", "job": job}).status_code in (400, 403)
     assert client.get(f"{PATH}?job={'0' * 32}").status_code == 404
+
+
+def test_audit_line_of_an_earlier_version_has_the_same_words():
+    from gw.web.labels import audit_action
+    assert audit_action("old.import", "en") == audit_action("import.run", "en") == "Import from another gateway"
+    assert audit_action("rule.set", "en") == "Rule saved"

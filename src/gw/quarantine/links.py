@@ -1,4 +1,4 @@
-"""Signed links of the letters about the quarantine (ADR-0012, ADR-0035; ticket).
+"""Signed links of the letters about the quarantine (ADR-0012, ADR-0035).
 
 * a message link opens one item; it ends together with the item;
 * a mailbox link signs in to the quarantine portal for one address, for as long as messages are kept.

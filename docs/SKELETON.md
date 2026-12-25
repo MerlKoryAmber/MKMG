@@ -20,7 +20,7 @@
 | `web/auth.py` | роли прежнего шлюза (admin, qmanager, audit, helpdesk) и права; scrypt, блокировка после неудач, сессии (SHA-256 токена, простой), портал по AD bind |
 | `web/core.py` | Jinja + gettext, `need(perm)`, CSRF в `form()`, flash, время в `rules.timezone` |
 | `web/pages_*.py` | страницы: session (вход/выход/язык), filter (список правил слева, правило справа — блоки From/To/What/When/Action, ADR-0019; импорт/экспорт), actions (объекты действий: встроенные финальные и свои), objects (кто/что/когда), config (вкладки настроек), users (учётки, LDAP, сертификаты), admin (сводка, службы, журнал, трекинг, очереди, аудит), quarantine (3 карантина, личные списки), portal (владелец ящика), stats |
-| `locks/run.txt`, `locks/build.txt` | точные версии и контрольные суммы библиотек; создаёт `tools/lock.ps1`, ставит `scripts/install.sh` |
+| `locks/run.txt`, `locks/build.txt` | точные версии и контрольные суммы библиотек; создаёт `tools/lock.ps1`, ставит `scripts/install.sh` при первой установке; обновление берёт самые новые (ADR-0049) |
 | `web/starter_texts.py` | описания стартовых групп объектов: перевод при показе |
 | `web/setting_forms.py`, `templates/settings_macros.html` | настройки: таблица параметров + окно правки одного значения; таблицы списков «Создать / Изменить / Убрать» с комментариями; список по одному в строке; узел + порт + Use MX; узлы доставки для правил |
 | `web/labels.py` | подписи вместо кодов: действия аудита, задачи root, очереди, ошибки форм (msgid `ui` у SettingError/AuthError) |
@@ -155,6 +155,8 @@ Syslog/SIEM (ADR-0039): `syslog.enabled` off, `host`, `port` 514, `protocol` tcp
 | Путь | Что |
 | --- | --- |
 | `install.sh`, `scripts/install.sh`, `scripts/install-menu.sh` | одна команда без параметров: скачивает репозиторий, если запущена по ссылке, собирает пакет, вопросы и меню; `--unattended` и остальные ключи — для скриптов; `--dev-passwordless on|off` — вход в консоль без пароля (только лаба, флаг в env); пакеты (только недостающие), PostgreSQL, пользователь `mkmg`, роль/БД, env, релиз на каждый wheel `releases/<версия>-<sha12>` (venv на месте, маркер sha256 последним), `db upgrade`, юнит (рядом или `../deploy/systemd`), health, откат симлинка на прошлую версию с проверкой health |
+| `scripts/install-libs.sh` | библиотеки: проверенный список или самые новые, проба загрузки, пометка `libs-held` (ADR-0049) |
+| `scripts/mkmg-menu.sh` | команда `mkmg` без параметров: меню установленного шлюза, лежит в `/opt/mkmg/menu` |
 | `scripts/uninstall.sh [--purge]` | снять своё; `--purge` — БД, данные, конфиг, пользователь; `--purge` снимает и модуль SELinux `mkmg` |
 | `deploy/systemd/mkmg-web.service`, `mkmg-policy.service`, `mkmg-test-sink.service` | юниты: веб, policy+выкачка AD, тестовый приёмник (только `--test-sink`) |
 | `mkmg-spamd-kam.service`, `mkmg-spamrules.service/.timer`, `mkmg-spamrules-recover.service` | KAM (ADR-0022): второй SpamAssassin на 127.0.0.1:10027; обновление правил раз в сутки; возврат прерванного обновления при загрузке |

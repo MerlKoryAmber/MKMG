@@ -1,4 +1,4 @@
-"""Custom SpamAssassin scores from the console (owner 20.12.2026: in the other gateway only through local.cf)."""
+"""Custom SpamAssassin scores from the console (owner 20.12.2026)."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ def test_console_scores_tab_saves_and_requests_apply(engine, starter, vault, tmp
     login(client, "claude-admin")
     url = "/config/spam?tab=scores"
     page = client.get(url).text
-    assert 'data-list-grid="spam.custom_scores"' in page and "other gateway" in page
+    assert 'data-list-grid="spam.custom_scores"' in page and "--lint" in page
     token = csrf(client, url)
     r = client.post(url, data={"csrf": token, "__key": "spam.custom_scores", "__op": "add", "c0": "BAYES_99",
                                "c1": "4.5", "c2": "claude note"}, follow_redirects=False)

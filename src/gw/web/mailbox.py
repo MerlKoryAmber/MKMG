@@ -1,5 +1,5 @@
 """The quarantine as a mailbox (ADR-0036): messages on the left, the chosen one on the right, the buttons of
-the other gateway over it. One code for the console and for the portal of a mailbox owner; ``Box`` says what is allowed.
+One code for the console and for the portal of a mailbox owner; ``Box`` says what is allowed.
 
 The message itself is an answer of its own for a sandboxed frame. The page works without the script too: a
 row is a link to the same page with that message open.

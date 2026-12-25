@@ -677,7 +677,7 @@ for svc in mkmg-clamd spamassassin; do
   sink_file "$NONCE-$svc" >/dev/null && ok "delivered after $svc recovery" || bad "not delivered after $svc recovery"
 done
 
-echo "== stage 5: console (HTTPS): sign-in, the other gateway menu, roles, a rule made in the web changes mail"
+echo "== stage 5: console (HTTPS): sign-in, menu, roles, a rule made in the web changes mail"
 CB="https://127.0.0.1:$CONSOLE_PORT"; CJ=$(mktemp); CJA=$(mktemp)
 CPW=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 for role in admin audit; do
@@ -693,7 +693,7 @@ csrf_of() { curl -sk -b "$1" "$CB$2" | grep -o 'name="csrf" value="[^"]*"' | tai
 [[ $(c_login "$CJ" claude-verify-admin "$CPW") == 303 ]] && ok "administrator signs in" || bad "admin sign-in"
 page=$(curl -sk -b "$CJ" "$CB/dashboard")
 grep -q '>Mail Filter<' <<<"$page" && grep -q '>Who Objects<' <<<"$page" && grep -q '>Tracking Center<' <<<"$page" \
-  && grep -q '>Spam Scores<' <<<"$page" && ok "left menu: the other gateway tree" || bad "menu is not the the other gateway tree"
+  && grep -q '>Spam Scores<' <<<"$page" && ok "left menu: the tree" || bad "menu is not the tree"
 T=$(csrf_of "$CJ" /objects/who)
 loc=$(curl -sk -b "$CJ" -o /dev/null -w '%{redirect_url}' -d "csrf=$T" --data-urlencode "name=$NONCE-who" "$CB/objects/who")
 gid=$(sed -n 's#.*/objects/who/\([0-9]*\).*#\1#p' <<<"$loc")
@@ -1229,7 +1229,7 @@ done
 [[ "$marks" == "ham: ham console; spam: spam console; clear: none; " ]] && ok "marks become labels ($marks)" || bad "marks: $marks"
 rm -f "$CJM"
 
-echo "== ADR-0034: import of a the other gateway backup through the console; \"none of\" in a group"
+echo "== ADR-0034: import of a backup of another gateway through the console; \"none of\" in a group"
 PG="$NONCE-import"; CJG="$RULES_BAK.cjg"; PGF="$RULES_BAK.tgz"
 /opt/mkmg/current/venv/bin/python -I - "$PGF" "$PG" <<'PY'
 import io, sys, tarfile
@@ -1259,7 +1259,7 @@ c_login "$CJG" claude-verify-admin "$CPW" >/dev/null; PGT=$(csrf_of "$CJG" /conf
 loc=$(curl -sk -b "$CJG" -o /dev/null -w '%{redirect_url}' --form-string "csrf=$PGT" -F "file=@$PGF;type=application/gzip" "$PGU"); job=${loc##*job=}
 page=$(curl -sk -b "$CJG" "$PGU?job=$job")
 [[ "$job" =~ ^[0-9a-f]{32}$ ]] && grep -q "$PG-rule" <<<"$page" && grep -q 'set:mail.inbound_next_hop' <<<"$page" && [[ "$($MKMG rules export)" == "$PGB" ]] \
-  && ok "the other gateway backup read, the page shows it, nothing changed" || bad "the other gateway import: upload '$loc'"
+  && ok "backup of another gateway read, the page shows it, nothing changed" || bad "import: upload '$loc'"
 curl -sk -b "$CJG" -o /dev/null -d "csrf=$PGT" -d "job=$job" -d mode=add -d go=1 -d 'section[]=rules' -d 'section[]=lists' -d 'row[]=rule:1' -d 'row[]=list:welcome' \
   -d 'row[]=set:quarantine.retention_days' "$PGU/choose"
 for _ in $(seq 1 120); do st=$(curl -sk -b "$CJG" "$PGU/state?job=$job"); [[ "$st" == *wait* ]] || break; sleep 1; done
@@ -1269,7 +1269,7 @@ PGN=$(sqlv "select count(*) from user_lists where owner like :'nonce';")
   && $MKMG rules export | /opt/mkmg/current/venv/bin/python -I -c 'import sys, yaml
 r = [r for r in yaml.safe_load(sys.stdin)["rules"] if r["name"] == sys.argv[1]]
 sys.exit(not (len(r) == 1 and r[0]["enabled"] is False))' "$PG-rule" \
-  && ok "imported after our own backup: the rule is off, 1 list entry; sections without a tick are untouched" || bad "the other gateway import: state $st, list $PGN"
+  && ok "imported after our own backup: the rule is off, 1 list entry; sections without a tick are untouched" || bad "import: state $st, list $PGN"
 PGD=$(grep -l '"kind": "backup", "actor": "web:claude-verify-admin"' /var/lib/mkmg/requests-done/*.json 2>/dev/null | tail -1); PGD=$(sed -n 's/.*backup OK: \([^ ]*\).*/\1/p' "${PGD:-/dev/null}")
 [[ "$PGD" == *.tgz && -s "$PGD" ]] && $MKMG backup check "$PGD" >/dev/null && ok "the backup before the import is good: $PGD" || bad "backup before the import: '$PGD'"
 [[ "$PGD" == *.tgz && -f "$PGD" && $(stat -c %Y "$PGD") -ge $START_EPOCH ]] && rm -f "$PGD" && $MKMG backup index >/dev/null  # it holds our test accounts
@@ -1278,12 +1278,12 @@ d = yaml.safe_load(sys.stdin)
 for r in d["rules"]:
     if r["name"] == sys.argv[1]: r["enabled"], r["priority"] = True, 100
 yaml.safe_dump(d, sys.stdout, allow_unicode=True, sort_keys=False)' "$PG-rule" > "$RULES_BAK.ra"
-$MKMG rules import "$RULES_BAK.ra" --apply --actor claude-verify >/dev/null || bad "the other gateway import: rule on"
+$MKMG rules import "$RULES_BAK.ra" --apply --actor claude-verify >/dev/null || bad "import: rule on"
 r1=$(smtp "$PORT_IN" "$PG-not@example.org" "$RCPT" "$PG-s-not"); r2=$(smtp "$PORT_IN" "$PG-yes@example.org" "$RCPT" "$PG-s-yes")
 f1=$(sink_file "$PG-s-not"); f2=$(sink_file "$PG-s-yes")
 [[ "$r1 $r2" == "250 250 250 250" && -n "$f1" && -n "$f2" ]] && ! grep -qi '^X-Claude-Import:' "$f1" && grep -qi '^X-Claude-Import: yes' "$f2" \
   && ok "\"none of\": the rule acts on every sender but those in the group" || bad "none of: $r1 / $r2, '$f1' '$f2'"
-$MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null; [[ "$($MKMG rules export)" == "$PGB" ]] && ok "rules restored after the the other gateway import" || bad "rules restore after the the other gateway import"
+$MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null; [[ "$($MKMG rules export)" == "$PGB" ]] && ok "rules restored after the import" || bad "rules restore after the import"
 rm -f "$CJG" "$PGF"
 
 echo "== ADR-0038: backup and restore through the console"

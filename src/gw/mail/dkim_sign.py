@@ -70,7 +70,7 @@ class Signer:
         """The From domain when it is one we sign for, else None."""
         msg = F.parse(raw)
         addrs = [a for _n, a in getaddresses(msg.get_all("from", [])) if "@" in a]
-        if len(addrs) != 1:  # no From or several: nothing to sign for (as Mail::DKIM in the other gateway)
+        if len(addrs) != 1:  # no From or several: nothing to sign for
             return None
         domain = addrs[0].rpartition("@")[2].lower()
         return domain if is_ours(addrs[0], self.domains) else None

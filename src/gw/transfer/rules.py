@@ -1,7 +1,9 @@
-"""Rules and objects of a the other gateway backup → groups and rules of the gateway (ADR-0034).
+"""Rules and objects of a backup of another gateway → groups and rules of the gateway (ADR-0034).
 
-Object types and values as the rule database writes them. What cannot be carried over exactly is said in a note;
-a rule that lost an object or an action is ``broken``: it is imported switched off whatever the other gateway had.
+Object types and values as the rule database writes them. What cannot be carried over exactly is said
+in a note;
+a rule that lost an object or an action is ``broken``: it is imported switched off whatever the other
+gateway had.
 """
 
 from __future__ import annotations
@@ -12,10 +14,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from gw.i18n import N_
-from gw.transfer.backup import Backup, Row, bytea, number, text
 from gw.rules import actions as action_objects
 from gw.rules import engine
 from gw.settings.validators import items as split_items
+from gw.transfer.backup import Backup, Row, bytea, number, text
 
 FIELDS = {0: "from", 1: "to", 2: "when", 3: "what", 4: "actions"}  # RuleGroup.Grouptype
 KINDS = ("who", "what", "when", "action")
@@ -28,13 +30,15 @@ MISSING = N_("a group of objects that is not in the backup or does not belong in
 REGEX = N_("a regular expression that only Perl understands ({value})")
 UNKNOWN = N_("an unknown object (type {value})")
 BAD_VALUE = N_("a value the gateway does not accept ({value})")
-CONTENT = N_("The content type is compared as the letter names it; the other gateway also looks at the file itself.")
+CONTENT = N_("The content type is compared as the letter names it; the other gateway also looks "
+             "at the file itself.")
 MESSAGE_TEXT = N_("The content type is compared for attachments only, not for the text of the message.")
 IN_ARCHIVES = N_("The content types of files inside archives are not compared, only that of the archive "
                  "itself.")
 PART_HEADERS = N_("Only the headers of the message are compared, not those of its parts.")
 OWN_NAME = N_("The name is looked for inside archives only, not among the attachments themselves.")
-NETWORK_TO = N_("IP networks are left out of \"To\": a recipient has no address, they matched nothing before either.")
+NETWORK_TO = N_("IP networks are left out of \"To\": a recipient has no address, they matched "
+                "nothing before either.")
 NOTICE_TEXT = N_("The notice uses the text of the gateway, not that of the other one.")
 NOTICE_COPY = N_("The notice does not attach the message.")
 REMOVED_TEXT = N_("The notice in place of an attachment is that of the gateway.")
@@ -70,7 +74,7 @@ class ImportedRule:
     enabled: bool
     fields: dict[str, list[str]] = field(default_factory=dict)  # from / to / what / when → group names
     modes: dict[str, str] = field(default_factory=dict)
-    actions: list[dict[str, Any]] = field(default_factory=list)  # descriptions, with the the other gateway name
+    actions: list[dict[str, Any]] = field(default_factory=list)  # descriptions, with their name there
     action_names: list[str] = field(default_factory=list)
     notes: list[Note] = field(default_factory=list)
     broken: bool = False
@@ -86,7 +90,7 @@ class Converted:
 
 
 def _mode(attrs: dict[str, str], prefix: str = "") -> str:
-    """the other gateway keeps two switches, "and" and "invert"."""
+    """The other gateway keeps two switches, "and" and "invert"."""
     both = attrs.get(f"{prefix}and", "0") not in ("", "0"), attrs.get(f"{prefix}invert", "0") not in ("", "0")
     return {(False, False): "any", (True, False): "all", (False, True): "none", (True, True): "not_all"}[both]
 
@@ -143,7 +147,7 @@ def _alternatives(rx: str) -> list[str]:
 
 
 def _in_archive(rx: str) -> str:
-    """``^rx$`` for the last part of a path. As in the other gateway the anchors belong to the first and the last choice."""
+    """``^rx$`` for the last part of a path. The anchors belong to the first and the last choice."""
     parts = [f"(?:{p})" for p in _alternatives(rx)]
     parts[1:] = [f"[^/]*?{p}" for p in parts[1:]]
     parts[-1] += "$"
@@ -174,7 +178,8 @@ def _who(otype: int, value: str) -> dict[str, Any]:
     value = value.strip()
     if otype == 1000:
         rx = _need_regex(value)
-        # the other gateway compares with ^value$: with "a|b" the anchors belong to the ends of it, not to each choice
+        # the other gateway compares with ^value$: with "a|b" the anchors belong to the ends of it, not
+        # to each choice
         return {"type": "regex", "value": rf"(?s:.*?)(?:^{rx}$)(?s:.*)" if "|" in rx else rx}
     if otype == 1001:
         return {"type": "email", "value": value}
@@ -216,7 +221,8 @@ def _what(otype: int, value: str, attrs: dict[str, str], alone: bool,
         if otype == 3004:
             return [named]
         inside = {"type": "archive_filename", "value": {"regex": _in_archive(rx)}}
-        if alone:  # the other gateway looks at the attachment and at the files in it; two objects say the same
+        # the other gateway looks at the attachment and at the files in it; two objects say the same
+        if alone:
             return [named, inside]
         notes.append((OWN_NAME, {}))
         return [inside]
@@ -332,7 +338,8 @@ def _note(notes: list[Note], note: Note) -> None:
 
 def _group(g: Group, objs: list[tuple[int, int, str]], attrs: dict[int, dict[str, str]]) -> None:
     """Fill a who / what / when group. With one object "all" is the same as "any". An empty who or when group
-    with "all" matches in the other gateway, here nothing empty does: the same is said by the opposite mode."""
+    with "all" matches in the other gateway, here nothing empty does: the same is said by the opposite
+    mode."""
     if not objs and g.kind != "what":
         g.mode = {"all": "none", "not_all": "any"}.get(g.mode, g.mode)
     if len(objs) == 1:

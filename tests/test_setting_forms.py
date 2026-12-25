@@ -1,4 +1,4 @@
-"""Settings in the the other gateway manner: property grid + edit window, grids of entries, lists one per row."""
+"""Settings: property grid + edit window, grids of entries, lists one per row."""
 
 from __future__ import annotations
 

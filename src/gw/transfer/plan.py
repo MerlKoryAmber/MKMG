@@ -18,13 +18,13 @@ from gw.db.models import Audit, utcnow
 from gw.db.models_console import UserList
 from gw.db.models_rules import Rule
 from gw.i18n import N_
-from gw.transfer import config, rules
-from gw.transfer.backup import Backup
-from gw.transfer.rules import Converted, Group, ImportedRule, Note
 from gw.rules import actions as action_objects
 from gw.rules import edit, store
 from gw.rules.engine import RuleError
 from gw.settings import SettingsService
+from gw.transfer import config, rules
+from gw.transfer.backup import Backup
+from gw.transfer.rules import Converted, Group, ImportedRule, Note
 from gw.web import setting_forms
 
 MODES = ("add", "replace")
@@ -40,7 +40,8 @@ SECTIONS: tuple[tuple[str, str, str, bool], ...] = (
         "a wrong one stops mail."), False),
     ("smtp", N_("Receiving mail"), N_("Limits and checks of the SMTP session, the queue."), True),
     ("connect", N_("DNS blocklists and SPF"),
-     N_("The blocklists of the other gateway take the place of those here, with their weights and the threshold."), True),
+     N_("The blocklists of the other gateway take the place of those here, with their weights and the "
+        "threshold."), True),
     ("spam", N_("Spam check"), N_("Own scores of SpamAssassin rules are added to those here."), True),
     ("virus", N_("Virus check"), N_("Limits for archives."), True),
     ("quarantine", N_("Quarantine"), N_("How long messages are kept, the report to the users."), True),
@@ -122,7 +123,8 @@ def translate(backup: Backup) -> Source:
 
 # --- names: ours and theirs side by side -------------------------------------------------------------------
 class _Names:
-    """Gives every object of the other gateway its name here. The same object under the same name is used as it is; another
+    """Gives every object of the other gateway its name here. The same object under the same name is
+    used as it is; another
     one under a taken name becomes "name (imported)"."""
 
     def __init__(self, session: Session, replace: bool) -> None:
@@ -209,7 +211,8 @@ def preview(session: Session, src: Source, mode: str = "add") -> list[Section]:
             continue
         before = len(names.groups)
         name = names.group(g)
-        rows["groups"].append(Row(f"group:{g.source_id}", name, "new" if len(names.groups) > before else "same",
+        rows["groups"].append(Row(f"group:{g.source_id}", name, "new" if len(names.groups) > before
+        else "same",
                                   broken=g.broken, objects=[(i["type"], i["value"]) for i in g.items],
                                   notes=g.notes))
     svc = SettingsService(session)

@@ -25,7 +25,8 @@ ACCESS_DEFS = [
     SettingDef(
         key="smtp.skip_senders",
         label="Senders without checks on receipt",
-        hint="Addresses, domains and *.domain (with subdomains), one per row. For them SPF, the sender domain and the name of the sending server are not checked on "
+        hint="Addresses, domains and *.domain (with subdomains), one per row. For them SPF, the sender "
+             "domain and the name of the sending server are not checked on "
              "receipt. A sender address is easy to forge, so the antivirus, the spam check and the rules "
              "work as usual. Blocklists are asked before the sender is known: use the networks above.",
         type=str, default="", validate=v.sender_list,

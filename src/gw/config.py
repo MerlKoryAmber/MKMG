@@ -19,7 +19,7 @@ DEFAULT_POLICY_PORT = 10040  # fixed in the generated Postfix config (gw.mail.po
 DEFAULT_AD_SECRET_FILE = "/etc/mkmg/ad.secret"
 DEFAULT_MFA_SECRET_FILE = "/etc/mkmg/mfa.secret"
 DEFAULT_MAIL_KEY_FILE = "/etc/mkmg/mail.key"  # quarantine encryption key (ADR-0012)
-# HTTPS console (stage 5, ADR-0013): all interfaces, port
+# HTTPS console (stage 5, ADR-0013): all interfaces
 DEFAULT_CONSOLE_HOST = "0.0.0.0"  # noqa: S104 — the console is meant to be reached from the LAN
 DEFAULT_CONSOLE_PORT = 8006
 ENV_FILE = "/etc/mkmg/mkmg.env"

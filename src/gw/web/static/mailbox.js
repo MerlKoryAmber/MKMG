@@ -93,7 +93,7 @@
     });
   });
 
-  // the keys of the other gateway; by place, so that they work with the Russian layout too
+  // the keys; by place, so that they work with the Russian layout too
   var KEYS = {KeyD: "d", KeyW: "w", KeyB: "b", Delete: "delete"};
   document.addEventListener("keydown", function (ev) {
     var t = ev.target;

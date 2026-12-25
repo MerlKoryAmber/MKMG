@@ -1,4 +1,4 @@
-"""Left menu: the navigation tree of the other gateway (owner 20.12.2026, ADR-0013 п. 1).
+"""Left menu: the navigation tree (owner 20.12.2026, ADR-0013 п. 1).
 
 A parent node is a page itself. Labels are English msgids.
 """

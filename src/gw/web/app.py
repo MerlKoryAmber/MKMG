@@ -1,7 +1,7 @@
 """Web application.
 
 * ``mkmg-web`` (127.0.0.1:8600, HTTP): ``/health`` for the CLI and install, quarantine link pages.
-* ``mkmg-console`` (port 8006, HTTPS; ADR-0013): the console with the the other gateway menu, the quarantine portal
+* ``mkmg-console`` (port 8006, HTTPS; ADR-0013): the console with the menu, the quarantine portal
   for mailbox owners, the same quarantine link pages.
 """
 
@@ -97,7 +97,6 @@ def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, 
         pages_model,
         pages_network,
         pages_objects,
-        pages_transfer,
         pages_portal,
         pages_quarantine,
         pages_second,
@@ -105,6 +104,7 @@ def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, 
         pages_stats,
         pages_syslog,
         pages_terminal,
+        pages_transfer,
         pages_users,
     )
     from gw.web.core import (

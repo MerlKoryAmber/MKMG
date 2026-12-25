@@ -1,4 +1,4 @@
-"""Mail Filter → Action / Who / What / When Objects (the other gateway model; groups of items, OR inside a group)."""
+"""Mail Filter → Action / Who / What / When Objects (groups of items, OR inside a group)."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ TYPE_LABELS = {
     "kam_score": "KAM score at least",
     "timeframe": "Time frame",
 }
-# how many objects of a group, or groups of a block, must match: the wording of the other gateway (ADR-0034)
+# how many objects of a group, or groups of a block, must match: the wording (ADR-0034)
 MODE_LABELS = {
     "any": N_("Any must match"),
     "all": N_("All must match"),

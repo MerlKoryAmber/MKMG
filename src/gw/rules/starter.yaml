@@ -1,5 +1,5 @@
 # MK MG starter rules (PLAN.md §5.4, ADR-0012). A template, not the production policy: it is replaced
-# by the agreed set once the the other gateway rules are exported. Thresholds and the list of dangerous
+# by the agreed set once the rules in use are exported. Thresholds and the list of dangerous
 # extensions are settings (spam.threshold_*, rules.dangerous_extensions), not numbers in this file.
 #
 # Priority: higher runs first. A final action (accept, block, quarantine) stops the rules for that

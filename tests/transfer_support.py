@@ -1,4 +1,4 @@
-"""A synthetic backup of the other gateway, laid out as the backup and the rule database write it."""
+"""A synthetic backup of the other gateway, laid out as that gateway writes it."""
 
 from __future__ import annotations
 
@@ -137,7 +137,7 @@ def make(db: Ruledb, files: dict[str, str] | None = None, prefix: str = "./", **
 
 
 def office() -> Ruledb:
-    """A small set in the way of the stock rules of the other gateway."""
+    """A small set in the way of its stock rules."""
     db = Ruledb()
     accept = db.group("Accept", "action", (4000, ""))
     block = db.group("Block", "action", (4001, ""))

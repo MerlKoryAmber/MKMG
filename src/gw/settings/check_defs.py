@@ -117,7 +117,7 @@ CHECK_DEFS = [
         key="dns.mode",
         label="Resolver for checks",
         hint="How the gateway's own resolver (used by blocklists, SPF and the spam check) finds answers. "
-             "Own recursive resolver asks the internet directly (recommended, many blocklists "
+             "Own recursive resolver asks the internet directly (recommended: many blocklists "
              "refuse public resolvers). Forward to the system resolvers is for networks that intercept DNS.",
         type=str, default="recursive", choices=("recursive", "forward"),
     ),

@@ -148,7 +148,7 @@ baseline → dry-run → регресс → apply с бэкапом → пров
 
 ## 25. Site-данные и секреты — не в код
 
-IP стенда, имена хостов, домены, учётки AD, bind-пароль, ключи DKIM, ключ шифрования писем — не в код, UI, тесты, дефолты install (`.cursor/rules/no-stand-ips-in-ui.mdc`). Факты стенда — только handoff/docs, без секретов. В примерах — `example.local`, `10.0.0.5`.
+IP стенда, имена хостов, домены, учётки AD, bind-пароль, ключи DKIM, ключ шифрования писем — не в код, UI, тесты, дефолты install (`.cursor/rules/no-stand-ips-in-ui.mdc`). В git, в том числе в docs и handoff, их нет (владелец, 26.12.2026): факты лабы — в `docs/STAND.md`, он только на рабочей машине. Другие шлюзы по названию продукта не упоминать: «прежний шлюз», «другой шлюз». В примерах — `example.local`, `10.0.0.5`.
 
 ## 26. Два агента: Cursor + Claude Code
 
@@ -200,7 +200,7 @@ IP стенда, имена хостов, домены, учётки AD, bind-п
 | Деплой | AlmaLinux 10, **без контейнеров**, systemd, SELinux enforcing, `/opt/mkmg`; порты 25 (вход) и 26 (выход), порт консоли — в ADR этапа 1 |
 | План | `PLAN.md` |
 | Роли | код и выкладка — Claude; проверка — Cursor по `docs/cursor/TASK-cursor-review-<этап>.md` (владелец, 19.12.2026) |
-| Стенд | `ssh stand` (алиас в `~/.ssh/config` рабочей машины), AlmaLinux 10.3, 2 CPU / 3.5 ГБ, **общий** с LinuxOps.Web и MK FW — PLAN.md §1.2 п. 9. Факты — `docs/STAND.md`/handoff, без секретов и IP |
+| Стенд | `ssh stand` (алиас в `~/.ssh/config` рабочей машины), AlmaLinux 10.3, 2 CPU / 3.5 ГБ, **общий** с LinuxOps.Web и MK FW — PLAN.md §1.2 п. 9. Факты — `docs/STAND.md` (только на рабочей машине, вне git) |
 | Handoff / отчёты | `docs/handoff/CURRENT.md`, `docs/agent_reports/<этап>/REPORT.md` |
 | ADR | `docs/adr/README.md` |
 | Ветки | `main`; код — `feature/…`/`fix/…`, слияние по команде владельца; docs — сразу в main |

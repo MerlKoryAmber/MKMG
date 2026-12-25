@@ -1,4 +1,4 @@
-"""Objects of rules (the other gateway model): who / what / when items and how each one matches.
+"""Objects of rules : who / what / when items and how each one matches.
 
 Who: ``email``, ``domain`` (``*.example.com`` also matches subdomains), ``regex`` (whole address, case
 ignored), ``network`` (client address; "from" only), ``ad_user`` (sAMAccountName, UPN, DN or any of its

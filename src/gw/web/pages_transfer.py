@@ -19,10 +19,10 @@ from sqlalchemy.exc import OperationalError
 
 from gw import rootreq
 from gw.i18n import N_, tr
-from gw.transfer import backup as source_backup
-from gw.transfer import plan
 from gw.rules.engine import RuleError
 from gw.settings.registry import REGISTRY, SettingError
+from gw.transfer import backup as source_backup
+from gw.transfer import plan
 from gw.web import labels, pages_network, setting_forms
 from gw.web.core import actor, back, form, need, render, web
 
@@ -113,7 +113,8 @@ def _page(request: Request, p, token: str = "", error: str = "", status: int = 2
         status = 404
     ctx: dict[str, Any] = {"job": None, "step": "upload"}
     if job is not None:
-        ctx |= {"job": token, "filename": job.filename, "source_version": job.source.version, "mode": job.mode}
+        ctx |= {"job": token, "filename": job.filename, "source_version": job.source.version,
+                "mode": job.mode}
         if job.report is not None:
             ctx |= {"step": "done", "report": job.report}
         elif job.backup:

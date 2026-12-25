@@ -314,7 +314,7 @@ def test_apply_restores_backup_when_check_fails(tmp_path):
     assert not (etc / postfix.HEADER_CHECKS).exists()
 
 
-# --- round 1 review fixes and the other gateway options ---------------------------------------------------------
+# --- round 1 review fixes and session options ---------------------------------------------------------
 def test_add_header_crlf_keeps_body():
     raw = b"Subject: a\r\nX-MKMG-ID: forged\r\n\r\nX-MKMG-ID: body line\r\n"
     out = mfilter.add_header(raw, "gw-y")

@@ -188,7 +188,7 @@ MAIL_DEFS = [
              "spam model learned from these actions stays.",
         type=int, default=365, unit="days", min=7, max=3650,
     ),
-    # --- SMTP session options Mail Proxy → Options (pmg.conf, section mail) ---------------
+    # --- SMTP session options, Mail Proxy → Options ---------------
     SettingDef(
         key="smtp.greeting_name_in",
         label="Greeting host name, inbound port",

@@ -119,9 +119,8 @@ OUTBOUND_DEFS = [
     SettingDef(
         key="mail.delivery_hosts",
         label="Delivery hosts",
-        hint="Hosts a rule can send a message to instead of the usual next hop (action \"Deliver via\"; "
-        "other gateway: alternate destination): name, host and port (25 if empty). A host that is unreachable "
-        "keeps the message in the queue.",
+        hint="Hosts a rule can send a message to instead of the usual next hop (action \"Deliver via\"): "
+        "name, host and port (25 if empty). A host that is unreachable keeps the message in the queue.",
         type=str,
         default="",
         validate=v.delivery_hosts,

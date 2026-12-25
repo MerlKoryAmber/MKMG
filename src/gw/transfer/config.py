@@ -1,7 +1,9 @@
-"""Configuration files and personal lists of a the other gateway backup → settings of the gateway (ADR-0034).
+"""Configuration files and personal lists of a backup of another gateway → settings of the gateway (ADR-0034).
 
-Only what the files say is carried over: the other gateway does not write a parameter that has its default value, and a
-default of the other gateway is no reason to change a setting here. Lists are added to ours, single values replace ours.
+Only what the files say is carried over: the other gateway does not write a parameter that has its
+default value, and a
+default of the other gateway is no reason to change a setting here. Lists are added to ours, single
+values replace ours.
 """
 
 from __future__ import annotations
@@ -12,11 +14,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from gw.i18n import N_
-from gw.transfer.backup import Backup, sections, text
-from gw.transfer.rules import Converted, Note
 from gw.rules import userlists
 from gw.settings.registry import SettingError, get_def
 from gw.settings.validators import items as split_items
+from gw.transfer.backup import Backup, sections, text
+from gw.transfer.rules import Converted, Note
 
 NO_GREYLIST = N_("The gateway does not do greylisting.")
 NO_TLS_POLICY = N_("Only encrypt, verify and secure are carried over.")
@@ -119,7 +121,7 @@ DIRECT: dict[tuple[str, str], tuple[str, str, Callable[[str], str]]] = {
     ("admin", "dailyreport"): ("admin", "notify.daily_report", _switch),
     ("admin", "dkim_selector"): ("dkim", "dkim.selector", _same),
 }
-# names of the other gateway parameters that are not carried over shows them
+# parameters of the other gateway that are not carried over, as it shows them
 OTHER: dict[tuple[str, str], tuple[str, str]] = {
     ("mail", "greylist"): (N_("Greylisting for IPv4"), NO_GREYLIST),
     ("mail", "greylist6"): (N_("Greylisting for IPv6"), NO_GREYLIST),
@@ -239,7 +241,7 @@ def _route(mail: dict[str, str], out: Settings) -> None:
             out.settings.append(Setting("path", key, hop, note=(NO_MX, {}) if host == "smarthost" else None))
     if mail.get("smarthost"):  # also when its value is not accepted: never past it
         out.settings.append(Setting("path", "mail.outbound_mode", "hop"))
-    elif mail.get("relay"):  # a the other gateway at work
+    elif mail.get("relay"):  # a gateway at work
         out.settings.append(Setting("path", "mail.outbound_mode", "direct", note=(NO_SMARTHOST, {})))
 
 
@@ -296,7 +298,8 @@ def _transport(content: str, out: Settings) -> None:
 
 
 def _tls(backup: Backup, out: Settings) -> None:
-    """Both lists of the other gateway are one table here: a domain, what outgoing and what incoming mail needs."""
+    """Both lists of the other gateway are one table here: a domain, what outgoing and what incoming "
+    "mail needs."""
     need: dict[str, list[str]] = {}
     secure = False
     for line, comment in _entries(backup.files.get("etc/pmg/tls_policy", "")):
@@ -326,7 +329,8 @@ def _dnsbl(mail: dict[str, str], rules: Converted, out: Settings) -> None:
         sites = [[*r[:3], ""] for r in rows(DNSBL, mail["dnsbl_sites"])]
         _list(out, "connect", DNSBL, sites, replace=True)
     threshold = mail.get("dnsbl_threshold", "")
-    if out.settings and out.settings[-1].key == DNSBL:  # one row for both; 1 is the default of the other gateway
+    # one row for both; 1 is the default of the other gateway
+    if out.settings and out.settings[-1].key == DNSBL:
         if _accepted("dnsbl.threshold", threshold or "1"):
             out.settings[-1].value = threshold or "1"
         else:

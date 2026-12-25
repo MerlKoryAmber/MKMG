@@ -118,7 +118,7 @@
 
 ### 4. DKIM / DMARC
 
-DKIM из имён тестов SA: `DKIM_VALID` → pass (плюс `DKIM_VALID_AU` в detail); `DKIM_INVALID` / только `DKIM_SIGNED` → fail; иначе none; спам не scored → `not_checked`. DMARC всегда явный `not_checked` («as in the other gateway»). Совпадает с ADR-0011. Если в одном письме и VALID, и INVALID — побеждает VALID (мелочь реализации, в ТЗ не разворачивал). Юнит DKIM-подделки нет; стенд (handoff) → `X-MKMG-DKIM: fail`.
+DKIM из имён тестов SA: `DKIM_VALID` → pass (плюс `DKIM_VALID_AU` в detail); `DKIM_INVALID` / только `DKIM_SIGNED` → fail; иначе none; спам не scored → `not_checked`. DMARC всегда явный `not_checked` (как в прежнем шлюзе). Совпадает с ADR-0011. Если в одном письме и VALID, и INVALID — побеждает VALID (мелочь реализации, в ТЗ не разворачивал). Юнит DKIM-подделки нет; стенд (handoff) → `X-MKMG-DKIM: fail`.
 
 ### 5. Протоколы
 
