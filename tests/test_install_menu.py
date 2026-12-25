@@ -118,6 +118,42 @@ def test_an_account_there_is_becomes_an_administrator(tmp_path):
 
 
 @bash
+def test_the_menu_of_the_gateway(tmp_path):
+    """Every item leads back to the menu; an update leaves it; a restore asks twice."""
+    import json
+
+    (tmp_path / "bk").mkdir()
+    for n in ("mkmg-20261224-000700.tgz", "mkmg-20261225-000700.tgz", "other.txt"):
+        (tmp_path / "bk" / n).touch()
+    (tmp_path / "s.backup.dir").write_text(json.dumps(str(tmp_path / "bk")))
+    go = f"T='{tmp_path}'; {FAKE} journalctl() {{ echo JOURNAL $*; }}; LANG_FILE=$T/lang; UPDATE=1; installed_menu; echo UPDATED"
+    typed = "9\n\n10\n1\ny\nn\n\n10\n2\ny\ny\n\n8\n1\n\n11\n2\n12\n08\n0\n\n1\n"
+    r = sh(go, typed)
+    out = r.stdout.decode()
+    assert r.returncode == 0, r.stderr.decode()
+    assert (tmp_path / "log").read_text().splitlines() == [
+        "backup run", "backup restore mkmg-20261225-000700.tgz --part rules config",
+        "backup restore mkmg-20261224-000700.tgz --part rules config",
+        "backup restore mkmg-20261224-000700.tgz --part rules config --apply"]
+    assert "JOURNAL -u postfix" in out and "from 0 to 11" in out and out.rstrip().endswith("UPDATED")
+    assert (tmp_path / "lang").read_text().strip() == "en" and "Restore from a backup" in out
+    r = sh(go, "0\n")
+    assert r.returncode == 0 and "UPDATED" not in r.stdout.decode()
+
+
+def test_the_command_of_the_menu_hides_no_other():
+    """`mkmg status` opens the menu's part: a command of the same name in the program would never be reached."""
+    from gw.cli import build_parser
+
+    text = (ROOT / "scripts/install.sh").read_text(encoding="utf-8")
+    words = set(re.search(r"^  (menu\|[a-z|]+)\)", text, re.M)[1].split("|"))
+    have = next(a.choices for a in build_parser()._actions if getattr(a, "choices", None) and isinstance(a.choices, dict))
+    assert len(words) == 7 and not words & set(have)
+    menu = (ROOT / "scripts/mkmg-menu.sh").read_text(encoding="utf-8")
+    assert all(re.search(rf"^  {w}\)", menu, re.M) for w in words)
+
+
+@bash
 def test_problems_are_shown_instead_of_success():
     r = sh('LOG=/x; UI_OUT=1; UPDATE=1; problem "Антивирус не запустился" "clamd is down"; farewell')
     out = r.stdout.decode()
@@ -131,7 +167,8 @@ def test_a_new_gateway_is_never_made_without_the_questions(tmp_path):
     head = text[:text.index("cd /  # runuser")].replace("[[ $EUID -eq 0 ]]", "true")
     head = "\n".join(ln for ln in head.split("\n") if "almalinux-release" not in ln)
     (tmp_path / "install.sh").write_text(head + "\necho REACHED\n", encoding="utf-8")
-    (tmp_path / "mkmg-1-py3-none-any.whl").touch()
+    for name in ("mkmg-1-py3-none-any.whl", "get.sh", "mkmg-menu.sh"):
+        (tmp_path / name).touch()
     menu = (ROOT / "scripts/install-menu.sh").read_text(encoding="utf-8").replace("/opt/mkmg/", "/none/mkmg/")
     (tmp_path / "install-menu.sh").write_text(menu, encoding="utf-8")
     run = lambda *a: subprocess.run(["bash", str(tmp_path / "install.sh"), *a], stdin=subprocess.DEVNULL,  # noqa: E731
@@ -144,7 +181,7 @@ def test_nothing_needs_parameters_and_the_package_is_whole():
     install = (ROOT / "scripts/install.sh").read_text(encoding="utf-8")
     assert "--wheel <file> is required" not in install and 'pip" wheel' in install
     package = (ROOT / "tools/package.ps1").read_text(encoding="utf-8")
-    assert "install-menu.sh" in package and "install-libs.sh" in package
+    assert "install-menu.sh" in package and "install-libs.sh" in package and "mkmg-menu.sh" in package and "get.sh" in package
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     link = re.search(r"https://raw\.githubusercontent\.com/\S+/main/(\S+?)\)", readme)
     assert link and (ROOT / link[1]).is_file() and "--wheel" not in readme

@@ -5,6 +5,8 @@
 UI=ru
 MKMG=/opt/mkmg/current/venv/bin/mkmg
 SINK_HOP="[127.0.0.1]:2526"
+LANG_FILE=/etc/mkmg/menu-language
+LOG="${LOG:-/var/log/mkmg-install.log}"
 UNFINISHED=/etc/mkmg/first-install  # from the answers of a first installation to its end
 # answers; empty: not asked or left for the console
 A_HOST="" A_DOMAINS="" A_NEXT="" A_ADMIN="" A_PW="" A_LAB=0
@@ -44,7 +46,7 @@ choose() {  # variable, highest number, default
     printf '%s [%s]: ' "$(t "Номер" "Number")" "$3"
     IFS= read -r got || gone
     got="${got:-$3}"
-    if [[ "$got" =~ ^[0-9]$ ]] && ((got <= $2)); then printf -v "$1" '%s' "$got"; return; fi
+    if [[ "$got" =~ ^[0-9]{1,2}$ ]] && ((10#$got <= $2)); then printf -v "$1" '%s' "$((10#$got))"; return; fi
     wrong "Введите число от 0 до $2." "Enter a number from 0 to $2."
   done
 }
@@ -219,6 +221,7 @@ farewell() {
     hint "Подробности: $LOG" "Details: $LOG"
   elif ((UPDATE)); then title "Обновлено, шлюз работает" "Updated, the gateway works"
   else title "Готово, шлюз работает" "Done, the gateway works"; fi
+  hint "Меню управления: mkmg" "The management menu: mkmg"
   if ((UPDATE)); then
     [[ -z "${LIB_RU:-}" ]] || say "  $LIB_RU" "  $LIB_EN"
     say "  Консоль: $(address)" "  Console: $(address)"; return
@@ -260,8 +263,10 @@ remove() {
   ask word "" "Почта через этот шлюз перестанет ходить. Напишите «удалить»" "Mail through this gateway stops. Type \"remove\""
   [[ "$word" == удалить || "$word" == remove ]] || { say "Ничего не удалено." "Nothing is removed."; return; }
   trap - INT
-  if bash "$HERE/uninstall.sh" "${purge[@]}"; then say "Удалено." "Removed."; exit 0; fi
-  wrong "Удалено не всё, причина выше. Исправьте её и повторите." "Not everything is removed, the reason is above. Correct it and repeat."
+  # a copy: the removal deletes the folder this menu is in, and it may have to be repeated
+  local copy=/var/tmp/mkmg-uninstall.sh; install -m 700 "$HERE/uninstall.sh" "$copy"
+  if bash "$copy" "${purge[@]}"; then rm -f "$copy"; say "Удалено." "Removed."; exit 0; fi
+  wrong "Удалено не всё, причина выше. Исправьте её и повторите: bash $copy ${purge[*]}" "Not everything is removed, the reason is above. Correct it and repeat: bash $copy ${purge[*]}"
   exit 1
 }
 
@@ -294,27 +299,107 @@ mail_settings() {
   else say "Применено, почта работает." "Applied, mail works."; fi
 }
 
+administrator() {
+  ask_admin
+  if set_admin "$A_ADMIN" "$A_PW"; then second_factor "$A_ADMIN"; say "Готово: $A_ADMIN" "Done: $A_ADMIN"; fi
+  A_ADMIN="" A_PW=""
+}
+
+restart_services() {
+  yes_no n "Перезапустить шлюз? Почта подождёт у отправителей несколько секунд." "Restart the gateway? Mail waits at the senders for a few seconds." || return 0
+  if systemctl restart mkmg-web mkmg-policy mkmg-console mkmg-syslog postfix; then say "Перезапущен." "Restarted."
+  else wrong "Запустилось не всё: см. «Состояние» и «Журналы»." "Not everything started: see State and Logs."; fi
+}
+
+logs() {
+  local what
+  title "Журналы, последние 60 строк" "Logs, the last 60 lines"
+  say "  1. Почта" "  1. Mail"
+  say "  2. Консоль" "  2. Console"
+  say "  3. Антивирус и антиспам" "  3. Antivirus and antispam"
+  say "  4. Установка и обновление" "  4. Installation and update"
+  say "  0. Назад" "  0. Back"
+  choose what 4 0
+  case "$what" in
+    1) journalctl -u postfix -u mkmg-policy -n 60 --no-pager || true ;;
+    2) journalctl -u mkmg-console -u mkmg-web -n 60 --no-pager || true ;;
+    3) journalctl -u mkmg-clamd -u mkmg-freshclam -u spamassassin -u mkmg-spamrules -n 60 --no-pager || true ;;
+    4) tail -n 60 "$LOG" 2>/dev/null || say "Журнала нет." "There is no log." ;;
+  esac
+}
+
+backup_now() {
+  if "$MKMG" backup run; then say "Копия сделана." "The backup is made."; else wrong "Копия не сделана: причина выше." "No backup is made: the reason is above."; fi
+}
+
+restore() {
+  local dir n i list=()
+  dir="$(now backup.dir)"
+  [[ -z "$dir" ]] || mapfile -t list < <(find "$dir" -maxdepth 1 -type f -name 'mkmg-*.tgz' -printf '%f\n' 2>/dev/null | sort -r | head -n 20)
+  title "Восстановление правил и настроек" "Restore of the rules and settings"
+  if ((${#list[@]} == 0)); then say "Копий нет." "There are no backups."; return 0; fi
+  for i in "${!list[@]}"; do printf '  %2d. %s\n' "$((i + 1))" "${list[i]}"; done
+  say "   0. Назад" "   0. Back"
+  choose n "${#list[@]}" 0
+  [[ "$n" == 0 ]] && return 0
+  "$MKMG" backup restore "${list[n - 1]}" --part rules config || { wrong "Копия не читается: причина выше." "The backup cannot be read: the reason is above."; return 0; }
+  yes_no n "Заменить правила и настройки на показанные выше?" "Replace the rules and settings as shown above?" || return 0
+  yes_no n "Точно? Текущие правила и настройки будут заменены." "Sure? The present rules and settings are replaced." || return 0
+  if "$MKMG" backup restore "${list[n - 1]}" --part rules config --apply; then say "Восстановлено." "Restored."
+  else wrong "Не восстановлено: причина выше." "Not restored: the reason is above."; fi
+}
+
+language() {
+  local n
+  printf '  1. Русский\n  2. English\n'
+  choose n 2 "$([[ "$UI" == ru ]] && echo 1 || echo 2)"
+  case "$n" in 1) UI=ru ;; 2) UI=en ;; esac
+  echo "$UI" > "$LANG_FILE"
+}
+
+item() { printf '  \033[32m%2d.\033[0m %s\n' "$1" "$(t "$2" "$3")"; }
+line() { printf '%s\n' "————————————————————————————————"; }
+pause() { printf '\n%s ' "$(t "Enter — в меню" "Enter: back to the menu")"; IFS= read -r _ || gone; }
+
 installed_menu() {
   local what
   while :; do
-    title "MK MG установлен" "MK MG is installed"
-    say "  1. Обновить шлюз и библиотеки" "  1. Update the gateway and its libraries"
-    say "  2. Почта: имя, домены, почтовый сервер" "  2. Mail: name, domains, mail server"
-    say "  3. Администратор консоли: создать или сменить пароль" "  3. Administrator of the console: make one or change the password"
-    say "  4. Состояние" "  4. State"
-    say "  5. Вход без пароля (только для лаборатории)" "  5. Sign-in without a password (lab only)"
-    say "  6. Удалить" "  6. Remove"
-    say "  0. Выход" "  0. Exit"
-    choose what 6 1
+    printf '\n  \033[1mMK MG\033[0m  %s\n' "$(address)"
+    line
+    item 0 "Выход" "Exit"
+    line
+    item 1 "Обновить шлюз и библиотеки" "Update the gateway and its libraries"
+    item 2 "Удалить" "Uninstall"
+    line
+    item 3 "Почта: имя, домены, почтовый сервер" "Mail: name, domains, mail server"
+    item 4 "Администратор консоли: создать или сменить пароль" "Administrator of the console: make one or change the password"
+    item 5 "Вход без пароля (только для лаборатории)" "Sign-in without a password (lab only)"
+    line
+    item 6 "Состояние" "Status"
+    item 7 "Перезапустить" "Restart"
+    item 8 "Журналы" "Logs"
+    line
+    item 9 "Сделать резервную копию" "Back up"
+    item 10 "Восстановить из копии" "Restore from a backup"
+    line
+    item 11 "Язык меню / Language" "Language / Язык меню"
+    line
+    choose what 11 "${1:-0}"
     case "$what" in
       0) exit 0 ;;
       1) return ;;
-      2) mail_settings ;;
-      3) ask_admin; if set_admin "$A_ADMIN" "$A_PW"; then second_factor "$A_ADMIN"; say "Готово: $A_ADMIN" "Done: $A_ADMIN"; fi; A_ADMIN="" A_PW="" ;;
-      4) state ;;
+      2) remove ;;
+      3) mail_settings ;;
+      4) administrator ;;
       5) passwordless ;;
-      6) remove ;;
+      6) state ;;
+      7) restart_services ;;
+      8) logs ;;
+      9) backup_now ;;
+      10) restore ;;
+      11) language; continue ;;
     esac
+    pause
   done
 }
 
@@ -326,7 +411,7 @@ menu() {
   if [[ -e "$UNFINISHED" ]]; then
     say "Прошлая установка не закончена, начнём её заново: сделанное сохранится." "The last installation is not finished: it starts again, what is done stays."
     first_install
-  elif [[ -x "$MKMG" ]]; then UPDATE=1; installed_menu
+  elif [[ -x "$MKMG" ]]; then UPDATE=1; installed_menu 1
   elif [[ -s /etc/mkmg/mkmg.env ]] && yes_no y "На сервере остались данные прежней установки. Поставить программу с прежними настройками?" \
          "The data of an earlier installation are here. Install the program with the settings as they were?"; then UPDATE=1
   else first_install; fi

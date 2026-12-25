@@ -28,6 +28,7 @@ WHEEL=""
 TEST_SINK=0
 OPEN_FW=0
 LISTED=0
+ASKED=0
 DEV_PWLESS=""
 UNATTENDED=$#
 MENU=0; [[ $# -eq 0 && -t 0 ]] && MENU=1
@@ -38,6 +39,7 @@ while [[ $# -gt 0 ]]; do
     --open-firewall) OPEN_FW=1; shift ;;
     --dev-passwordless) DEV_PWLESS="${2:?on|off}"; [[ "$DEV_PWLESS" =~ ^(on|off)$ ]] || { echo "--dev-passwordless on|off" >&2; exit 2; }; shift 2 ;;
     --listed-libraries) LISTED=1; shift ;;
+    --update) ASKED=1; [[ ! -t 0 ]] || MENU=1; shift ;;  # chosen in the menu of the gateway: no more questions
     --unattended) shift ;;
     -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -56,7 +58,13 @@ fi
 # shellcheck source=scripts/install-menu.sh
 source "$HERE/install-menu.sh"
 UI_OUT=1; LOG=/var/log/mkmg-install.log; BUILD="" BACK=0
-if ((MENU)); then menu
+GET=""
+for c in "$HERE/get.sh" "$HERE/../install.sh"; do [[ -f "$c" ]] && { GET="$c"; break; }; done
+[[ -n "$GET" && -f "$HERE/mkmg-menu.sh" ]] || { echo "get.sh or mkmg-menu.sh missing next to install.sh" >&2; exit 2; }
+if ((ASKED)); then
+  [[ -x "$MKMG" && ! -e "$UNFINISHED" ]] || { echo "Шлюз не установлен / The gateway is not installed" >&2; exit 2; }
+  UPDATE=1; UI="$(cat "$LANG_FILE" 2>/dev/null || true)"; [[ "$UI" == ru ]] || UI=en
+elif ((MENU)); then menu
 elif ((!UNATTENDED)) && [[ ! -x "$MKMG" ]]; then  # a new gateway is never made without the questions
   echo "Запустите установку в терминале, она задаст вопросы / Run it in a terminal, it asks questions" >&2; exit 2
 fi
@@ -280,7 +288,23 @@ runuser -u mkmg -- bash -c "set -a; . '$ENVFILE'; set +a; exec '$REL/venv/bin/mk
   exit 1
 }
 ln -sfn "$REL" "$PREFIX/current"
-ln -sfn "$PREFIX/current/venv/bin/mkmg" /usr/local/bin/mkmg
+# `mkmg` without parameters is the menu, with them the command line. /usr/bin: sudo does not look into /usr/local/bin
+install -d -m 755 "$PREFIX/menu"
+install -m 644 "$HERE/install-menu.sh" "$HERE/uninstall.sh" "$HERE/mkmg-menu.sh" "$PREFIX/menu/"
+install -m 644 "$GET" "$PREFIX/menu/get.sh"
+cat > "$PREFIX/menu/mkmg" <<'EOF'
+#!/bin/bash
+# MK MG: made by install.sh. No parameters: the menu; otherwise the command line of the gateway.
+case "${1:-}" in
+  "") [[ -t 0 ]] && exec /bin/bash /opt/mkmg/menu/mkmg-menu.sh ;;
+  menu|update|status|restart|logs|password|uninstall) [[ $# -eq 1 ]] && exec /bin/bash /opt/mkmg/menu/mkmg-menu.sh "$1" ;;
+esac
+exec /opt/mkmg/current/venv/bin/mkmg "$@"
+EOF
+rm -f /usr/local/bin/mkmg  # was a link into the release: never written through
+install -m 755 "$PREFIX/menu/mkmg" /usr/bin/mkmg
+ln -s /usr/bin/mkmg /usr/local/bin/mkmg
+if ((MENU)); then echo "$UI" > "$LANG_FILE"; fi
 
 step "Службы" "Services"
 # --- service -------------------------------------------------------------------------------------

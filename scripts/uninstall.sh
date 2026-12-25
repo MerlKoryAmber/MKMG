@@ -76,6 +76,7 @@ if [[ -f /etc/mkmg/selinux-dns-port ]] && command -v semanage >/dev/null; then  
   rm -f /etc/mkmg/selinux-dns-port
 fi
 rm -rf /opt/mkmg
+if grep -qs '^# MK MG: made by install.sh' /usr/bin/mkmg; then rm -f /usr/bin/mkmg; fi
 [[ -L /usr/local/bin/mkmg && ! -e /usr/local/bin/mkmg ]] && rm -f /usr/local/bin/mkmg
 log "services and /opt/mkmg removed; postfix package, its config and queue are kept"
 

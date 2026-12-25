@@ -4,7 +4,7 @@
 #   bash <(curl -fsSL https://raw.githubusercontent.com/MerlKoryAmber/MKMG/main/install.sh)
 #
 # or, in a copy of the repository: bash install.sh
-# The same command later opens the menu of the installed gateway: update, settings, administrator, state, removal.
+# The menu of the installed gateway: mkmg (this command opens it too).
 set -euo pipefail
 
 REPO="${MKMG_REPO:-https://github.com/MerlKoryAmber/MKMG}"
