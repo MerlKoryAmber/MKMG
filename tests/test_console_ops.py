@@ -202,9 +202,9 @@ def test_quarantine_view_is_harmless(app, factory, session, monkeypatch, vault):
     with factory() as s:
         item = s.scalars(select(QuarantineItem)).one()
     login(client, "claude-admin")
-    page = client.get(f"/quarantines/spam/{item.id}").text
+    page = client.get(f"/quarantines/mail/{item.id}").text
     assert "Hello" not in page  # the text is in a frame of its own
-    page = client.get(f"/quarantines/spam/{item.id}/body").text
+    page = client.get(f"/quarantines/mail/{item.id}/body").text
     assert "Hello" in page and "click" in page
     assert "<script>alert" not in page and "<img src='http://t" not in page and "href='http://x'" not in page
 

@@ -36,7 +36,7 @@ RULE_DEFS = [
     SettingDef(
         key="quarantine.daily_report",
         label="Quarantine report",
-        hint="Send each recipient a list of their messages held as spam or because of an attachment. No "
+        hint="Send each recipient a list of their messages in the quarantine. No "
              "letter goes when there is nothing to list. Viruses are never listed.",
         type=str, default="on", choices=("on", "off"),
     ),

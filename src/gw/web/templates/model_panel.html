@@ -17,7 +17,7 @@
   <div class="tile"><div class="v">{% if model.current_fp is not none %}{{ "%.2f"|format(model.current_fp) }} %{% else %}—{% endif %}</div>
     <div class="l">{{ _("False positives of the model in use") }}</div></div>
 </div>
-<p class="field-hint">{{ _("Labels come from people: a message released from the spam quarantine is not spam, a message deleted there is spam, a message sent to a learning port is what the port is for, a message from a sender in the list is not spam. The model sees only the check results, never the text.") }}</p>
+<p class="field-hint">{{ _("Labels come from people: a message held as spam and then released is not spam, a deleted one is spam, a message sent to a learning port is what the port is for, a message from a sender in the list is not spam. The model sees only the check results, never the text.") }}</p>
 {% if model.current_broken %}<p class="flash err">{{ _("The model file cannot be read: the gateway works without the model. Train and apply a new one.") }}</p>{% endif %}
 
 <div class="cols">

@@ -62,6 +62,7 @@ PERMS: dict[str, frozenset[str]] = {
             "act_quarantine",
             "act_queue",
             "edit_userlists",
+            "view_virus",  # the virus quarantine: nobody else (owner 25.12.2026)
             "release_virus",
         )
     ),

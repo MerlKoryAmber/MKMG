@@ -46,9 +46,8 @@ TREE: tuple[Node, ...] = (
         "Administration",
         "view_server",
         (
-            Node("/quarantines/spam", "Spam Quarantine", "view_quarantine"),
-            Node("/quarantines/virus", "Virus Quarantine", "view_quarantine"),
-            Node("/quarantines/attachment", "Attachment Quarantine", "view_quarantine"),
+            Node("/quarantines/mail", "Quarantine", "view_quarantine"),
+            Node("/quarantines/virus", "Virus Quarantine", "view_virus"),
             Node("/userlists/welcome", "User Welcomelist", "view_userlists"),
             Node("/userlists/block", "User Blocklist", "view_userlists"),
             Node("/tracking", "Tracking Center", "view_tracking"),

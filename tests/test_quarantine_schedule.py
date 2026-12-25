@@ -231,7 +231,7 @@ def test_spam_and_attachments_but_no_virus_in_one_letter(session, vault, tick, p
     assert tick(msk(21, 9)) == (0, ["u@example.local"])
     body = post.sent[0][1]
     assert "Sale" in body and "Invoice" in body and "Trojan" not in body
-    assert body.count("held because of its attachment") == 2 and "score 6.0" in body  # text and HTML
+    assert "because of its attachment" not in body and "score 6.0" in body
 
 
 @pytest.mark.parametrize("state", ["released", "deleted", "expired"])
@@ -257,7 +257,7 @@ def test_only_the_owner_makes_a_message_read(engine, session, factory, vault, tm
 
     admin, _host = make_client(engine, vault, tmp_path)
     login(admin, "claude-admin")
-    assert admin.get(f"/quarantines/spam/{item}").status_code == 200
+    assert admin.get(f"/quarantines/mail/{item}").status_code == 200
     assert marks() == (True, False)  # an administrator looked: its owner must still hear of it
     with factory() as s:
         assert report.send_reports(s, vault.key, run=post) == 1

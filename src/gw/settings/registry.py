@@ -99,20 +99,20 @@ _DEFS = [
     SettingDef(
         key="quarantine.retention_days",
         label="Quarantine retention",
-        hint="How long a message in the spam or attachment quarantine is kept before it is deleted.",
+        hint="How long a message in the quarantine is kept before it is deleted.",
         type=int, default=7, unit="days", min=1, max=365,
     ),
     SettingDef(
         key="spam.threshold_low",
         label="Spam score: low",
-        hint="Messages with a SpamAssassin score at or above this: inbound go to the spam quarantine, "
+        hint="Messages with a SpamAssassin score at or above this: inbound go to the quarantine, "
              "outbound are blocked (starter rules).",
         type=float, default=3.0, unit="points", min=0, max=100,
     ),
     SettingDef(
         key="spam.threshold_mid",
         label="Spam score: medium",
-        hint="Inbound messages with a score at or above this go to the spam quarantine (starter rules).",
+        hint="Inbound messages with a score at or above this go to the quarantine (starter rules).",
         type=float, default=5.0, unit="points", min=0, max=100,
     ),
     SettingDef(

@@ -42,18 +42,18 @@ msgid ""
 " it is never lost."
 msgstr "Предел времени одной проверки (спам, антивирус, DNS). Не успела — письмо откладывается, но не теряется."
 
-msgid "How long a message in the spam or attachment quarantine is kept before it is deleted."
+msgid "How long a message in the quarantine is kept before it is deleted."
 msgstr "Сколько хранится письмо в карантине до удаления."
 
 msgid ""
-"Messages with a SpamAssassin score at or above this: inbound go to the spam quarantine, outbound are "
+"Messages with a SpamAssassin score at or above this: inbound go to the quarantine, outbound are "
 "blocked (starter rules)."
 msgstr ""
-"Письма со счётом SpamAssassin не ниже этого: входящие — в карантин спама, исходящие блокируются (стартовые "
+"Письма со счётом SpamAssassin не ниже этого: входящие — в карантин, исходящие блокируются (стартовые "
 "правила)."
 
-msgid "Inbound messages with a score at or above this go to the spam quarantine (starter rules)."
-msgstr "Входящие письма со счётом не ниже этого попадают в карантин спама (стартовые правила)."
+msgid "Inbound messages with a score at or above this go to the quarantine (starter rules)."
+msgstr "Входящие письма со счётом не ниже этого попадают в карантин (стартовые правила)."
 
 msgid "Inbound messages with a score at or above this are blocked (starter rules)."
 msgstr "Входящие письма со счётом не ниже этого блокируются (стартовые правила)."
@@ -358,8 +358,8 @@ msgstr "Срок хранения карантина вирусов"
 msgid "How long a message in the virus quarantine is kept before it is deleted."
 msgstr "Сколько хранится письмо в карантине вирусов, прежде чем будет удалено."
 
-msgid "Send each recipient a list of their messages held as spam or because of an attachment. No letter goes when there is nothing to list. Viruses are never listed."
-msgstr "Отправлять каждому получателю список его писем, задержанных как спам или из-за вложения. Если сообщать не о чем, письма нет. Письма с вирусами в список не попадают."
+msgid "Send each recipient a list of their messages in the quarantine. No letter goes when there is nothing to list. Viruses are never listed."
+msgstr "Отправлять каждому получателю список его писем в карантине. Если сообщать не о чем, письма нет. Письма с вирусами в список не попадают."
 
 msgid "Quarantine link address"
 msgstr "Адрес ссылок карантина"
@@ -537,17 +537,11 @@ msgstr "Минимум символов: %(num)d («Конфигурация →
 msgid "Attachment"
 msgstr "Вложение"
 
-msgid "Attachment Quarantine"
-msgstr "Карантин вложений"
-
 msgid "Attachment content type"
 msgstr "Тип содержимого вложения"
 
 msgid "Attachment file name"
 msgstr "Имя файла вложения"
-
-msgid "Attachment quarantine"
-msgstr "Карантин вложений"
 
 msgid "Attachments"
 msgstr "Вложения"
@@ -602,7 +596,7 @@ msgid ""
 "in the attachment quarantine."
 msgstr ""
 "Изменение. Снимает вложения, выбранные группами «Что» правила, и добавляет уведомление; оригинал можно "
-"сохранить в карантине вложений."
+"сохранить в карантине."
 
 msgid "Changes of settings, rules, accounts"
 msgstr "Изменения настроек, правил, учётных записей"
@@ -724,8 +718,8 @@ msgstr "Экспорт (YAML)"
 msgid "Final. Delivers the message to this recipient."
 msgstr "Финальное. Доставляет письмо этому получателю."
 
-msgid "Final. Keeps the message, encrypted, in the spam, virus or attachment quarantine."
-msgstr "Финальное. Сохраняет письмо в зашифрованном виде в карантине спама, вирусов или вложений."
+msgid "Final. Keeps the message, encrypted, in the quarantine."
+msgstr "Финальное. Сохраняет письмо в зашифрованном виде в карантине."
 
 msgid ""
 "Final. The recipient does not get the message; a non-delivery report only if the setting \"Notify sender on"
@@ -825,8 +819,8 @@ msgstr ""
 msgid "Issuer"
 msgstr "Издатель"
 
-msgid "Keep the original in the attachment quarantine"
-msgstr "Сохранить оригинал в карантине вложений"
+msgid "Keep the original in the quarantine"
+msgstr "Сохранить оригинал в карантине"
 
 msgid "Kept until"
 msgstr "Хранится до"
@@ -1243,14 +1237,8 @@ msgstr "Спам"
 msgid "Spam Detector"
 msgstr "Детектор спама"
 
-msgid "Spam Quarantine"
-msgstr "Карантин спама"
-
 msgid "Spam Scores"
 msgstr "Спам-счёт"
-
-msgid "Spam quarantine"
-msgstr "Карантин спама"
 
 msgid "Spam score"
 msgstr "Спам-счёт"
@@ -1395,9 +1383,6 @@ msgstr "Карантин вирусов"
 
 msgid "Virus found"
 msgstr "Найден вирус"
-
-msgid "Virus quarantine"
-msgstr "Карантин вирусов"
 
 msgid "Viruses"
 msgstr "Вирусы"
@@ -2973,7 +2958,7 @@ msgid ""
 "Not above the refusal score."
 msgstr ""
 "Клиент ниже порога отказа, но с весом не меньше этого, принимается; фильтр сам спрашивает те же списки, а "
-"решают правила (объект «Что» «Вес блок-листов не меньше», стартовое правило DNSBL: карантин спама; можно "
+"решают правила (объект «Что» «Вес блок-листов не меньше», стартовое правило DNSBL: карантин; можно "
 "заменить на отбой или метку). Вес также признак модели спама. 0 — фильтр списки не спрашивает. Не больше "
 "порога отказа."
 
@@ -4230,8 +4215,8 @@ msgstr "Входящие письма от этих отправителей с�
 msgid "Inbound port"
 msgstr "Входящий порт"
 
-msgid "Labels come from people: a message released from the spam quarantine is not spam, a message deleted there is spam, a message sent to a learning port is what the port is for, a message from a sender in the list is not spam. The model sees only the check results, never the text."
-msgstr "Метки дают люди: письмо, выпущенное из карантина спама, — не спам, удалённое там — спам; письмо на порт обучения — то, для чего этот порт; письмо от отправителя из списка — не спам. Модель видит только результаты проверок, текст писем — никогда."
+msgid "Labels come from people: a message held as spam and then released is not spam, a deleted one is spam, a message sent to a learning port is what the port is for, a message from a sender in the list is not spam. The model sees only the check results, never the text."
+msgstr "Метки дают люди: письмо, задержанное как спам и доставленное, — не спам, удалённое — спам; письмо на порт обучения — то, для чего этот порт; письмо от отправителя из списка — не спам. Модель видит только результаты проверок, текст писем — никогда."
 
 msgid "Learning Ports"
 msgstr "Порты обучения"
@@ -5228,9 +5213,6 @@ msgstr "Белый список"
 msgid "Blocked senders"
 msgstr "Чёрный список"
 
-msgid "Held because of its attachment"
-msgstr "Задержано из-за вложения"
-
 msgid "Sender or subject"
 msgstr "Отправитель или тема"
 
@@ -5800,9 +5782,6 @@ msgstr "Все непрочитанные"
 
 msgid "Every day"
 msgstr "Каждый день"
-
-msgid "True when it is held because of its attachment, not as spam"
-msgstr "Верно, если письмо задержано из-за вложения, а не как спам"
 
 msgid "Points: a number from −10 to 10, not 0, at most one digit after the point"
 msgstr "Баллы: число от −10 до 10, не 0, не больше одного знака после запятой"

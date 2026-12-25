@@ -20,7 +20,7 @@ from gw.quarantine.view import html_text, view
 from gw.rules import store
 from gw.settings import SettingsService
 
-SPAM = "/quarantines/spam"
+SPAM = "/quarantines/mail"
 PAGE = (b"From: Shop <news@shop.example>\nSubject: x\nMIME-Version: 1.0\nContent-Type: text/html; charset=utf-8\n\n"
         b"<html><head><title>T</title><style>p{color:red}</style></head><body bgcolor=#eee onload=evil()>"
         b"<script>evil()</script><p onclick=evil()>Hello <a href='https://phish.example/x'>click</a></p>"
@@ -263,7 +263,7 @@ def test_search_and_filters_survive_the_action(app, session, factory, vault):
     b = put(session, vault, 2, sender="two@a.example", subject="Second")
     c = put(session, vault, 3, sender="three@b.example", rcpt="z@example.local")
     login(client, "claude-admin")
-    found = lambda q: re.findall(r'data-row href="/quarantines/spam/(\d+)', client.get(SPAM + q).text)  # noqa: E731
+    found = lambda q: re.findall(r'data-row href="/quarantines/mail/(\d+)', client.get(SPAM + q).text)  # noqa: E731
     assert found("?q=a.example") == [str(a), str(b)] and found("?q=SECOND") == [str(b)]
     assert found("?q=0%25") == [str(a)] and found("?q=_") == [] and found("?rcpt=z@") == [str(c)]
     r = client.post(f"{SPAM}/{a}?q=a.example", data={"csrf": csrf(client), "action": "delete", "go": "next"},
@@ -313,7 +313,31 @@ def test_who_may_press_what(app, session, factory, vault):
     assert 'name="ids[]"' not in page and "Deliver" not in page and "Source text" in page
     assert client.post(f"{SPAM}/{n}", data={"csrf": csrf(client), "action": "delete"}).status_code == 403
     login(client, "claude-admin")
-    assert client.get(f"/quarantines/attachment/{n}/body").status_code == 404  # another quarantine
+    assert client.get(f"/quarantines/virus/{n}/body").status_code == 404  # another quarantine
+
+
+def test_spam_and_attachments_are_one_quarantine_viruses_only_for_the_administrator(app, session, vault):
+    client, _host = app
+    put(session, vault, subject="Sale")
+    exe = put(session, vault, 2, kind="attachment", subject="Setup")
+    bad = put(session, vault, 3, kind="virus", subject="Trojan")
+    login(client, "claude-admin")
+    page = client.get(SPAM).text
+    assert "Sale" in page and "Setup" in page and "Trojan" not in page and 'href="/quarantines/virus"' in page
+    assert client.get(f"{SPAM}/{exe}").status_code == 200 and "Trojan" in client.get("/quarantines/virus").text
+    for role in ("qmanager", "helpdesk", "audit"):
+        login(client, f"claude-{role}")
+        page = client.get(SPAM).text
+        assert "Setup" in page and "/quarantines/virus" not in page and "Trojan" not in page
+        for path in ("", f"/{bad}", f"/{bad}/body", f"/{bad}/body?view=source"):
+            assert client.get("/quarantines/virus" + path).status_code == 403, (role, path)
+        assert client.get(f"{SPAM}/{bad}/body").status_code == 404
+        if role != "audit":
+            token = csrf(client, SPAM)
+            for path in ("/quarantines/virus", f"/quarantines/virus/{bad}", f"{SPAM}/{bad}"):
+                client.post(path, data={"csrf": token, "action": "delete", "ids[]": [str(bad)]})
+    session.expire_all()
+    assert session.get(QuarantineItem, bad).state == "held"
 
 
 # --- the portal ----------------------------------------------------------------------------------------------
@@ -325,7 +349,7 @@ def test_the_portal_shows_only_its_own(app, session, factory, vault):
     enter(client, session, vault)
     page = client.get(f"/portal/q/{mine}").text
     assert "Sale" in page and "Not yours" not in page and "Message ID" not in page and "<aside" not in page
-    assert "Setup" in page and "Held because of its attachment" in page and "Bad" not in page  # one list
+    assert "Setup" in page and "ecause of its attachment" not in page and "Bad" not in page  # one list
     assert "Continue?" in client.get(f"/portal/q/{exe}?part=1").text
     assert "Continue?" not in client.get(f"/portal/q/{mine}?part=1").text
     assert 'href="/portal"' in client.get("/portal/lists/block").text

@@ -1,6 +1,6 @@
 {# The chosen message: drawn with the page, or alone when the script asks for it (part=1). #}
 {% from "icons.html" import icon %}
-{% from "macros.html" import csrf_field, status, qkind with context %}
+{% from "macros.html" import csrf_field, status with context %}
 {% from "mailbox_macros.html" import main_button, view_link, nothing with context %}
 {% if part %}<span data-view-new hidden>{{ view_link() }}</span>{% endif %}
 {% if not item %}
@@ -37,7 +37,6 @@
     {% if mv and mv.attachments %}<div class="mbx-files">{% for n, t, s in mv.attachments %}{% set open = kinds and kinds[loop.index0] %}<{{ "a" if open else "span" }}{% if open %} data-pane href="{{ here }}{{ qs }}{{ sep }}file={{ loop.index0 }}"{% if file == loop.index0 %} aria-current="true"{% endif %}{% endif %} class="mbx-file" title="{{ _("Show the attachment") if open else _("This file is not shown.") if kinds else t }}">{{ icon("clip") }}{{ n or _("(no name)") }} <span class="muted">{{ (s / 1024)|round(0, "ceil")|int }} {{ _("KB") }}</span></{{ "a" if open else "span" }}>{% endfor %}</div>{% endif %}
     <details class="mbx-facts"><summary>{{ _("Details") }}</summary>
       <table class="grid kv">
-        <tr><td>{{ _("Quarantine") }}</td><td>{{ qkind(item.kind) }}</td></tr>
         <tr><td>{{ _("Kept until") }}</td><td>{{ when(item.expires_at) }}</td></tr>
         {% if caught %}<tr><td>{{ _("Rule") }}</td><td>{{ caught|join(", ") }}</td></tr>{% endif %}
         {% if virus %}<tr><td>{{ _("Virus") }}</td><td>{{ virus }}</td></tr>{% endif %}

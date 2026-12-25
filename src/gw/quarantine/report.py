@@ -41,7 +41,6 @@ def compose(rcpt: str, items: list[QuarantineItem], s: SettingsService, mail_key
             "sender": (it.sender or "<>")[:200],
             "subject": " ".join((it.subject or "-").split())[:200] or "-",
             "score": f"{it.score:.1f}" if it.score is not None else "-",
-            "attachment": it.kind == "attachment",
             **{f"{a}_url": url for a, url in links.item_urls(s, mail_key, it).items()},
         })
     ctx = {"address": rcpt, "count": len(items), "days": s.get("quarantine.retention_days"),

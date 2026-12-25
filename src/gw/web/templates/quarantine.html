@@ -36,7 +36,7 @@
             <span class="mbx-from">{{ i.sender or "<>" }}</span>
             <span class="mbx-time">{{ at }}</span>
             <span class="mbx-subject">{{ i.subject or (_("(no subject)") if i.state == "held" else "—") }}</span>
-            {% if i.state != "held" %}{{ status(i.state) }}{% elif i.kind == "attachment" and not box.kind %}<span class="mbx-score" title="{{ _("Held because of its attachment") }}">{{ icon("clip") }}{{ _("Attachment") }}</span>{% elif i.kind == "spam" and i.score is not none %}<span class="mbx-score" title="{{ _("Spam score") }}">{{ "%.1f"|format(i.score) }}</span>{% endif %}
+            {% if i.state != "held" %}{{ status(i.state) }}{% elif i.kind != "virus" and i.score is not none %}<span class="mbx-score" title="{{ _("Spam score") }}">{{ "%.1f"|format(i.score) }}</span>{% endif %}
             {% if not box.portal %}<span class="mbx-to">{{ i.recipient }}</span>{% endif %}
           </a>
           {% if box.can_act and i.state == "held" %}<input type="checkbox" name="ids[]" value="{{ i.id }}" form="mbx-bulk" class="mbx-check" aria-label="{{ _("Select") }} {{ i.subject or i.id }}">{% endif %}

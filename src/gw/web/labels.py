@@ -337,8 +337,8 @@ def action_detail(raw: str | None, lang: str) -> str:
     m = re.match(r"(spam|virus|attachment); item (\d+)(.*)", raw or "", re.S)
     if m is None:
         return raw or ""
-    kind = {"spam": tr("Spam", lang), "virus": tr("Virus", lang), "attachment": tr("Attachment", lang)}[m[1]]
-    return f"{kind}, {tr('quarantine item', lang)} {m[2]}{m[3]}"
+    kind = tr("Virus", lang) + ", " if m[1] == "virus" else ""
+    return f"{kind}{tr('quarantine item', lang)} {m[2]}{m[3]}"
 
 
 def setting_error(exc, lang: str) -> str:

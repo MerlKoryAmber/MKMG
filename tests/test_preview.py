@@ -262,7 +262,7 @@ def test_no_more_than_two_at_once(app, session, vault, monkeypatch):
     monkeypatch.setattr(preview, "WAIT_SECONDS", 0.2)
     n = put(session, vault)
     login(app, "claude-admin")
-    url = f"/quarantines/spam/{n}/body?file=0"
+    url = f"/quarantines/mail/{n}/body?file=0"
     with preview.turn(), preview.turn():
         r = app.get(url)
         assert r.status_code == 503 and "Other files are being opened" in r.text
@@ -308,7 +308,7 @@ def put(session, vault, n=1, kind="spam", rcpt="u@example.local"):
 def test_the_administrator_opens_an_attachment_in_place(app, session, vault):
     n = put(session, vault)
     login(app, "claude-audit")
-    base = f"/quarantines/spam/{n}"
+    base = f"/quarantines/mail/{n}"
     page = app.get(base).text
     assert f'href="{base}?file=0"' in page and f'href="{base}?file=2"' in page and "?file=1" not in page
     page = app.get(f"{base}?file=0").text
@@ -346,7 +346,7 @@ def test_never_with_a_virus(app, session, vault):
     session.add(Verdict(gw_id="gw-2", source="antivirus", result="virus", detail="Eicar"))
     session.commit()
     login(app, "claude-admin")
-    for base in (f"/quarantines/virus/{n}", f"/quarantines/spam/{marked}"):
+    for base in (f"/quarantines/virus/{n}", f"/quarantines/mail/{marked}"):
         assert "?file=" not in app.get(base).text and app.get(f"{base}/body?file=0").status_code == 404
 
 

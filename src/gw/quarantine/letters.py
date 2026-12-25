@@ -43,7 +43,6 @@ VARIABLES: dict[str, list[tuple[str, str]]] = {
         ("m.sender", N_("Sender")),
         ("m.subject", N_("Subject")),
         ("m.score", N_("Spam score")),
-        ("m.attachment", N_("True when it is held because of its attachment, not as spam")),
         ("m.release_url", N_("Link: deliver; empty when links are off")),
         ("m.delete_url", N_("Link: delete")),
         ("m.welcome_url", N_("Link: always accept this sender; empty without a sender")),

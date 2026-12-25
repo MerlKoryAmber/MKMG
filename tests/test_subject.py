@@ -318,10 +318,10 @@ def test_a_role_without_tracking_sees_no_subject(client, session):
 
 def test_an_erased_subject_of_a_released_item_is_a_dash(client, session):
     message(session, "gw-a", "", 0, "released")
-    page = client.get("/quarantines/spam", params={"state": "released"}).text
+    page = client.get("/quarantines/mail", params={"state": "released"}).text
     assert ">—</span>" in page and "(no subject)" not in page
     item = session.scalars(select(QuarantineItem.id)).one()
-    card = client.get(f"/quarantines/spam/{item}")
+    card = client.get(f"/quarantines/mail/{item}")
     assert card.status_code == 200 and "(no subject)" not in card.text
 
 

@@ -24,8 +24,8 @@ PAGES = ["/dashboard", "/rules", "/rules?id=1", "/objects/action", "/objects/who
          "/config/spam", "/config/spam?tab=quarantine", "/config/spam?tab=model", "/config/spam?tab=learn",
          "/config/spam?tab=scores", "/config/virus", "/config/virus?tab=quarantine",
          "/config/users", "/config/users?tab=ldap", "/config/certificates", "/admin", "/admin?tab=services",
-         "/admin?tab=syslog", "/admin?tab=tasks", "/quarantines/spam", "/quarantines/virus",
-         "/quarantines/attachment", "/userlists/welcome", "/userlists/block", "/tracking", "/queues", "/audit",
+         "/admin?tab=syslog", "/admin?tab=tasks", "/quarantines/mail", "/quarantines/virus",
+         "/quarantines/mail", "/userlists/welcome", "/userlists/block", "/tracking", "/queues", "/audit",
          "/stats", "/stats/spamscores", "/stats/virus", "/stats/hourly", "/stats/domain", "/stats/sender",
          "/stats/receiver", "/stats/rejects", "/stats/rejects?days=30&direction=out"]
 
@@ -42,9 +42,8 @@ def test_menu_tree():
     assert top == ["Dashboard", "Mail Filter", "Configuration", "Administration", "Statistics"]
     assert [c.label for c in nav.TREE[1].children] == ["Action Objects", "Who Objects", "What Objects",
                                                        "When Objects"]
-    assert [c.label for c in nav.TREE[3].children][:5] == ["Spam Quarantine", "Virus Quarantine",
-                                                           "Attachment Quarantine", "User Welcomelist",
-                                                           "User Blocklist"]
+    assert [c.label for c in nav.TREE[3].children][:4] == ["Quarantine", "Virus Quarantine",
+                                                           "User Welcomelist", "User Blocklist"]
 
 
 def test_pages_need_sign_in(app):
@@ -132,10 +131,11 @@ def test_main_form_token_saves(app, session):
 
 
 @pytest.mark.parametrize(("role", "allowed", "denied"), [
-    ("audit", ["/rules", "/config", "/tracking", "/audit", "/stats", "/quarantines/spam"], []),
-    ("qmanager", ["/dashboard", "/quarantines/spam", "/userlists/welcome"],
-     ["/rules", "/config", "/tracking", "/queues", "/audit", "/stats", "/admin"]),
-    ("helpdesk", ["/rules", "/quarantines/virus", "/tracking"], []),
+    ("audit", ["/rules", "/config", "/tracking", "/audit", "/stats", "/quarantines/mail"], ["/quarantines/virus"]),
+    ("qmanager", ["/dashboard", "/quarantines/mail", "/userlists/welcome"],
+     ["/rules", "/config", "/tracking", "/queues", "/audit", "/stats", "/admin", "/quarantines/virus"]),
+    ("helpdesk", ["/rules", "/quarantines/mail", "/tracking"], ["/quarantines/virus"]),
+    ("admin", ["/quarantines/mail", "/quarantines/virus"], []),
 ])
 def test_role_pages(app, role, allowed, denied):
     client, _ = app

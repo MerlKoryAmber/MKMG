@@ -23,7 +23,7 @@
     <div class="field" data-for-type="subject_tag"><label>{{ _("Position") }}</label><select name="position">
       <option value="prefix"{% if v.position != 'suffix' %} selected{% endif %}>{{ _("Before the subject") }}</option>
       <option value="suffix"{% if v.position == 'suffix' %} selected{% endif %}>{{ _("After the subject") }}</option></select></div>
-    <div class="field" data-for-type="remove_attachments"><label class="check-row"><input type="checkbox" name="quarantine" value="1"{% if v.quarantine is not defined or v.quarantine in (True, '1') %} checked{% endif %}> {{ _("Keep the original in the attachment quarantine") }}</label>
+    <div class="field" data-for-type="remove_attachments"><label class="check-row"><input type="checkbox" name="quarantine" value="1"{% if v.quarantine is not defined or v.quarantine in (True, '1') %} checked{% endif %}> {{ _("Keep the original in the quarantine") }}</label>
       <div class="field-hint">{{ _("Removes the attachments the rule's What objects select (file type, name, dangerous extension).") }}</div></div>
     <div class="field" data-for-type="disclaimer"><label>{{ _("Disclaimer") }}</label><textarea name="text" rows="4">{{ v.text or '' }}</textarea>
       <label class="check-row"><input type="checkbox" name="separator" value="1"{% if v.separator is not defined or v.separator in (True, '1') %} checked{% endif %}> {{ _("Separator line before the text") }}</label></div>

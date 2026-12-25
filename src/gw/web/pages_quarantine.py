@@ -1,4 +1,7 @@
-"""Administration → Spam / Virus / Attachment Quarantine and User Welcomelist / Blocklist (console side).
+"""Administration → Quarantine, Virus Quarantine and User Welcomelist / Blocklist (console side).
+
+Spam and messages held because of an attachment are one quarantine for people (owner 25.12.2026); the kind
+stays in the database: only what was held as spam teaches the model. Viruses are for administrators only.
 
 Release and delete are separate actions in ``actions_log``. A virus is released only by a role with
 ``release_virus`` (Administrator) and only with the explicit confirmation box (ADR-0012).
@@ -13,20 +16,24 @@ from gw.i18n import tr
 from gw.mail import ad
 from gw.rules import userlists
 from gw.web import labels, mailbox
-from gw.web.core import actor, back, form, need, render, web
+from gw.web.core import Forbidden, actor, back, form, need, render, web
 
 router = APIRouter()
-TITLES = {"spam": "Spam Quarantine", "virus": "Virus Quarantine", "attachment": "Attachment Quarantine"}
-FOLDERS = {"spam": "Spam", "virus": "Viruses", "attachment": "Attachments"}
+TITLES = {"mail": "Quarantine", "virus": "Virus Quarantine"}
+FOLDERS = {"mail": "Messages", "virus": "Viruses"}
+KINDS = {"mail": ("spam", "attachment"), "virus": ("virus",)}
 LIST_TITLES = {"welcome": "User Welcomelist", "block": "User Blocklist"}
 
 
 def _box(p, kind: str) -> mailbox.Box | None:
     if kind not in TITLES:
         return None
+    if kind == "virus" and not p.can("view_virus"):
+        raise Forbidden()
     return mailbox.Box(
-        (kind,), f"/quarantines/{kind}", tr(TITLES[kind], p.language),
-        tuple((f"/quarantines/{k}", tr(name, p.language), k == kind) for k, name in FOLDERS.items()),
+        KINDS[kind], f"/quarantines/{kind}", tr(TITLES[kind], p.language),
+        tuple((f"/quarantines/{k}", tr(name, p.language), k == kind) for k, name in FOLDERS.items())
+        if p.can("view_virus") else (),
         (("/userlists/welcome", tr("Allowed senders", p.language)),
          ("/userlists/block", tr("Blocked senders", p.language)))
         if p.can("view_userlists") else (),

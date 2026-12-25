@@ -75,7 +75,7 @@ ACTIONS = (
     (
         "quarantine",
         "Quarantine",
-        "Final. Keeps the message, encrypted, in the spam, virus or attachment quarantine.",
+        "Final. Keeps the message, encrypted, in the quarantine.",
     ),
     (
         "remove_attachments",

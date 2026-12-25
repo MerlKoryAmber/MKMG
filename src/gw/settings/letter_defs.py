@@ -8,14 +8,14 @@ from gw.settings.registry import SettingDef
 REPORT_EN = '''\
 <div style="font-family: Arial, sans-serif; font-size: 14px; color: #222222; max-width: 760px">
 <h2 style="font-size: 18px">Messages in the quarantine: {{ count }}</h2>
-<p>These messages addressed to {{ address }} are held as spam or because of an attachment. They are deleted automatically after {{ days }} days.</p>
+<p>These messages addressed to {{ address }} are held in the quarantine. They are deleted automatically after {{ days }} days.</p>
 {% if portal_url %}
 <p><a href="{{ portal_url }}" style="font-weight: bold">Open my quarantine</a></p>
 {% endif %}
 {% for m in messages %}
 <div style="border-top: 1px solid #cccccc; padding: 8px 0">
 <div><b>{{ m.subject }}</b></div>
-<div style="color: #666666">{{ m.received }} | {{ m.sender }} | {% if m.attachment %}held because of its attachment{% else %}score {{ m.score }}{% endif %}</div>
+<div style="color: #666666">{{ m.received }} | {{ m.sender }}{% if m.score != "-" %} | score {{ m.score }}{% endif %}</div>
 {% if m.release_url %}
 <div>
 <a href="{{ m.release_url }}">Deliver</a> &middot;
@@ -39,14 +39,14 @@ REPORT_EN = '''\
 REPORT_RU = '''\
 <div style="font-family: Arial, sans-serif; font-size: 14px; color: #222222; max-width: 760px">
 <h2 style="font-size: 18px">Писем в карантине: {{ count }}</h2>
-<p>Эти письма на адрес {{ address }} задержаны как спам или из-за вложения. Через {{ days }} дн. они удаляются автоматически.</p>
+<p>Эти письма на адрес {{ address }} задержаны в карантине. Через {{ days }} дн. они удаляются автоматически.</p>
 {% if portal_url %}
 <p><a href="{{ portal_url }}" style="font-weight: bold">Открыть мой карантин</a></p>
 {% endif %}
 {% for m in messages %}
 <div style="border-top: 1px solid #cccccc; padding: 8px 0">
 <div><b>{{ m.subject }}</b></div>
-<div style="color: #666666">{{ m.received }} | {{ m.sender }} | {% if m.attachment %}задержано из-за вложения{% else %}счёт {{ m.score }}{% endif %}</div>
+<div style="color: #666666">{{ m.received }} | {{ m.sender }}{% if m.score != "-" %} | счёт {{ m.score }}{% endif %}</div>
 {% if m.release_url %}
 <div>
 <a href="{{ m.release_url }}">Доставить</a> &middot;

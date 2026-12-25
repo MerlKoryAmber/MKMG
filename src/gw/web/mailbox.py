@@ -70,7 +70,7 @@ vertical-align:top;white-space:pre-wrap;max-width:420px}table.sheet td:empty{min
 
 @dataclass(frozen=True)
 class Box:
-    kinds: tuple[str, ...]  # the portal shows its spam and its attachments together
+    kinds: tuple[str, ...]  # spam and attachments together, or viruses
     base: str  # address of the list
     title: str
     folders: tuple[tuple[str, str, bool], ...]  # (address, name, chosen)
