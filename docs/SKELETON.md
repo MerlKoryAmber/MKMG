@@ -20,6 +20,7 @@
 | `web/auth.py` | роли прежнего шлюза (admin, qmanager, audit, helpdesk) и права; scrypt, блокировка после неудач, сессии (SHA-256 токена, простой), портал по AD bind |
 | `web/core.py` | Jinja + gettext, `need(perm)`, CSRF в `form()`, flash, время в `rules.timezone` |
 | `web/pages_*.py` | страницы: session (вход/выход/язык), filter (список правил слева, правило справа — блоки From/To/What/When/Action, ADR-0019; импорт/экспорт), actions (объекты действий: встроенные финальные и свои), objects (кто/что/когда), config (вкладки настроек), users (учётки, LDAP, сертификаты), admin (сводка, службы, журнал, трекинг, очереди, аудит), quarantine (3 карантина, личные списки), portal (владелец ящика), stats |
+| `web/starter_texts.py` | описания стартовых групп объектов: перевод при показе |
 | `web/setting_forms.py`, `templates/settings_macros.html` | настройки: таблица параметров + окно правки одного значения; таблицы списков «Создать / Изменить / Убрать» с комментариями; список по одному в строке; узел + порт + Use MX; узлы доставки для правил |
 | `web/labels.py` | подписи вместо кодов: действия аудита, задачи root, очереди, ошибки форм (msgid `ui` у SettingError/AuthError) |
 | `web/stats.py`, `web/system.py` | статистика из БД; systemctl / journalctl / `postqueue -j` (только чтение) |
