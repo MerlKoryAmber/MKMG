@@ -16,7 +16,8 @@
     <td>{{ u.comment }}</td><td>{{ when(u.last_login_at) }}</td>
     {% if editable %}
     <td>
-      <form method="post" class="toolbar">
+      <details class="row-edit"><summary>{{ _("Edit") }}</summary>
+      <form method="post">
         {{ csrf_field() }}<input type="hidden" name="action" value="update"><input type="hidden" name="name" value="{{ u.name }}">
         <select name="role" aria-label="{{ _('Role') }}">{% for r in roles %}<option value="{{ r }}"{% if r == u.role %} selected{% endif %}>{{ role_label(r) }}</option>{% endfor %}</select>
         <label class="check-row"><input type="checkbox" name="enabled" value="1"{% if u.enabled %} checked{% endif %}> {{ _("On") }}</label>
@@ -26,6 +27,7 @@
         <input type="text" name="mfa_login" value="{{ u.mfa_login }}" placeholder="{{ _('Login in MK 2FA, if it is another') }}" aria-label="{{ _('Login in MK 2FA, if it is another') }}" maxlength="128">
         <button type="submit" class="small">{{ _("Save") }}</button>
       </form>
+      </details>
       {% if u.name != p.name %}
       <form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{ u.name }}">
         {{ confirm_button(_("Delete"), _("Delete the account %(name)s? Its sessions end at once.", name=u.name), cls="small") }}</form>
