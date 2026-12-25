@@ -57,12 +57,4 @@ mkmg users set ИМЯ --no-second-factor   # снять второй факто�
 - Открытые вопросы: [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md)
 - Решения: [docs/adr/README.md](docs/adr/README.md)
 - Чего нет по сравнению с прежним шлюзом: [docs/COMPARISON.md](docs/COMPARISON.md)
-- Руководство: [правила KAM и обновление правил антиспама](docs/guide/kam.md), [архивы во вложениях](docs/guide/archives.md),
-  [макросы Office и отметки для модели](docs/guide/macros.md),
-  [карантин по ссылке из письма, расписание сводок, тексты писем](docs/guide/quarantine-link.md),
-  [карантин: список, письмо, вложения, телефон](docs/guide/quarantine-view.md),
-  [импорт настроек из прежнего шлюза и условия «все», «ни один»](docs/guide/import.md),
-  [события в syslog и SIEM](docs/guide/syslog.md),
-  [баллы правил](docs/guide/rule-points.md), [API карантина](docs/guide/api.md),
-  [отказы при приёме](docs/guide/refusals.md),
-  [TLS по доменам, исключения, лимит отправителя, второй фактор](docs/guide/access.md)
+- **Инструкции с картинками: [docs/guide/README.md](docs/guide/README.md)** — установка, первая настройка, правила, поиск писем, карантин, страница для сотрудников

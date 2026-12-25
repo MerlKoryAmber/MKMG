@@ -176,7 +176,7 @@ Syslog/SIEM (ADR-0039): `syslog.enabled` off, `host`, `port` 514, `protocol` tcp
 
 ## Инструменты
 
-`tools/verify.ps1` (ruff + pytest; стендовый `scripts/verify.sh` — с 1b, `.venv` на Python 3.12 через uv) · `tools/package.ps1` (wheel + скрипты в `dist/`) · `tools/deploy-stand.ps1` (выкладка на `ssh stand` + проверка соседей) · `tools/graphify.ps1`.
+`tools/verify.ps1` (ruff + pytest; стендовый `scripts/verify.sh` — с 1b, `.venv` на Python 3.12 через uv) · `tools/package.ps1` (wheel + скрипты в `dist/`) · `tools/deploy-stand.ps1` (выкладка на `ssh stand` + проверка соседей) · `tools/graphify.ps1` · `tools/doc_shots.py` (экраны для инструкций: консоль с вымышленными данными → `docs/guide/img`; `--serve` — просто поднять её).
 
 ## ADR
 
