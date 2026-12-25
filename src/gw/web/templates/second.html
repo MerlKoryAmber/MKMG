@@ -18,6 +18,7 @@
     {%- if note == "wrong_code" %}{{ _("This code does not fit. Try again.") }}
     {%- elif note == "reused_code" %}{{ _("This code was already used. Wait for the next one in the app.") }}
     {%- elif note == "bad_code" %}{{ _("Type the digits from the app.") }}
+    {%- elif note == "busy" %}{{ _("Too many requests to MK 2FA, try again in a minute.") }}
     {%- else %}{{ _("MK 2FA does not answer for the moment.") }}{% endif %}</div>{% endif %}
   {% if code %}
   <form method="post" action="/login/second">

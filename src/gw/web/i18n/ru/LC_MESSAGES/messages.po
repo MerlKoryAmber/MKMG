@@ -5968,9 +5968,6 @@ msgstr "Соединение без шифрования от домена с о
 msgid "Delay"
 msgstr "Придержать"
 
-msgid "Delay: your mail server is asked to try again later, nothing is lost. Block: everything from this sender is refused, and the person gets a non-delivery report, until an administrator unblocks the sender below."
-msgstr "Придержать: вашему почтовому серверу отвечают «повторите позже», письма не теряются. Блокировать: все письма этого отправителя отклоняются, и он получает отчёт о недоставке, пока администратор не разблокирует его ниже."
-
 msgid "Delayed"
 msgstr "Придержан"
 
@@ -5988,9 +5985,6 @@ msgstr "Исключения почтового прокси: шаблоны н�
 
 msgid "Incoming mail"
 msgstr "Входящие письма"
-
-msgid "Its mail server is asked to try again later, nothing is lost."
-msgstr "Его почтовому серверу отвечают «повторите позже», письма не теряются."
 
 msgid "Last time"
 msgstr "Последний раз"
@@ -6201,3 +6195,15 @@ msgstr "второй фактор не подтверждён"
 
 msgid "too many requests to MK 2FA"
 msgstr "слишком много запросов к MK 2FA"
+
+msgid "Delay: your mail server is asked to try again, and does so until the time of its own queue is over. Block: everything from this sender is refused, and the person gets a non-delivery report, until an administrator unblocks the sender below."
+msgstr "Придержать: вашему почтовому серверу отвечают «повторите позже», и он повторяет, пока не выйдет срок его очереди. Блокировать: все письма этого отправителя отклоняются, и он получает отчёт о недоставке, пока администратор не разблокирует его ниже."
+
+msgid "Its mail server is asked to try again, and does so until the time of its own queue is over."
+msgstr "Его почтовому серверу отвечают «повторите позже», и он повторяет, пока не выйдет срок его очереди."
+
+msgid "Password accepted, waiting for the second factor"
+msgstr "Пароль верен, ждём второй фактор"
+
+msgid "secure becomes a check of the certificate against the name of the next server."
+msgstr "secure становится проверкой сертификата по имени следующего сервера."

@@ -190,11 +190,11 @@ def skip_senders_table(entries: tuple[str, ...]) -> str:
 
 
 def render_main(ms: MailSettings, hostname: str) -> str:
-    defer = []
+    defer, tls = [], TLS_TRANSPORTS.items() if ms.tls_out else ()
     if not ms.inbound_next_hop:
-        defer.append("relay")
+        defer += ["relay", *(name for (_l, inward), name in tls if inward)]
     if not ms.outbound_next_hop:
-        defer.append("smtp")
+        defer += ["smtp", *(name for (_l, inward), name in tls if not inward)]
     known = f"check_sender_access regexp:/etc/postfix/{SKIP_SENDERS}, " if ms.skip_senders else ""
     params: list[tuple[str, str]] = [
         ("compatibility_level", "3.8"),

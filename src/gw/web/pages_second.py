@@ -57,6 +57,9 @@ def begin(request: Request, user, lang: str, target: str):
             auth.note_login(session, "login.failed", user.name, a.ip, f"mfa_{exc.reason}")
             session.commit()
         return None, exc.reason
+    with web(request).factory() as session:  # without a "signed in" after it: the password may be stolen
+        auth.note_login(session, "login.password", user.name, a.ip)
+        session.commit()
     token, replaced = attempts(request).add(a)
     for old in replaced:
         s.cancel(old)
@@ -85,6 +88,11 @@ def _advance(request: Request, code: str | None):
             return RedirectResponse("/", status_code=303)
         s = steps(request)
         result = s.poll(a) if code is None else s.code(a, code)
+        if code is not None and result == "waiting" and a.note == "wrong_code":
+            with web(request).factory() as session:
+                if auth.second_failed(session, a.user, client_ip(request)):  # locked: no more codes
+                    s.cancel(a)
+                    result = "changed"
         if result == "waiting":
             if code is not None:
                 return RedirectResponse(PATH, status_code=303)

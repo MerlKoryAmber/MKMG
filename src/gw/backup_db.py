@@ -19,7 +19,7 @@ from gw.db.models_console import ConsoleUser, UserList, WebSession
 from gw.i18n import N_
 from gw.rules import store, userlists
 from gw.settings import REGISTRY, SettingsService
-from gw.web.auth import MFA_LOGIN, NAME_RE, ROLES
+from gw.web.auth import MFA_LOGIN, NAME_RE, ROLES, shown
 
 PARTS = ("rules", "config")
 # What belongs to this server and not to the configuration: never restored. The series of links is here
@@ -91,6 +91,11 @@ def _settings(session: Session, values: dict[str, Any], actor: str) -> dict[str,
     return {"settings": [[k, shown(before[k]), shown(svc.get(k))] for k in ours if svc.get(k) != before[k]]}
 
 
+def _like(old: ConsoleUser | None) -> dict[str, Any]:
+    """The second factor of an account, for a backup that says nothing of it."""
+    return {"second_factor": bool(old and old.second_factor), "mfa_login": old.mfa_login if old else ""}
+
+
 def _users(session: Session, users: list[dict[str, Any]], actor: str) -> dict[str, Any]:
     """The accounts of the backup take the place of ours; the one who restores keeps theirs as it is."""
     me = actor.removeprefix("web:") if actor.startswith("web:") else None
@@ -114,8 +119,8 @@ def _users(session: Session, users: list[dict[str, Any]], actor: str) -> dict[st
 
     def audit(action: str, name: str, old: ConsoleUser | None, now: dict[str, Any] | None) -> None:
         session.add(Audit(actor=actor, action=action, object=name,
-                          old_value=f"{old.role} enabled={old.enabled}" if old else None,
-                          new_value=f"{now['role']} enabled={now['enabled']}" if now else None))
+                          old_value=shown(old) if old else None,
+                          new_value=shown(ConsoleUser(**(_like(old) | now))) if now else None))
 
     for name in sorted(set(have) - set(new) - {me}):
         audit("user.delete", name, have[name], None)
@@ -130,7 +135,7 @@ def _users(session: Session, users: list[dict[str, Any]], actor: str) -> dict[st
             counts["users_added"] += 1
         elif any(getattr(row, k) != v for k, v in want.items()):
             audit("user.set", name, row, want)
-            if row.pw_hash != want["pw_hash"]:
+            if row.pw_hash != want["pw_hash"] or (want.get("second_factor") and not row.second_factor):
                 signed_out.append(name)
             for k, v in want.items():
                 setattr(row, k, v)

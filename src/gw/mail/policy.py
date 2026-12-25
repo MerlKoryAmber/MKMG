@@ -28,7 +28,7 @@ import asyncio
 import logging
 import time
 from collections import OrderedDict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -216,7 +216,12 @@ class Policy:
                 log.warning("sender over the limit is not recorded: %s", exc)
                 self._noted.pop(sender, None)
                 return SENDER_DELAYED
-        return SENDER_BLOCKED if block else SENDER_DELAYED
+        if not block:
+            return SENDER_DELAYED
+        # in force at once; the count is over, so that nothing of it is left after "Unblock"
+        self.state = replace(self.state, blocked=self.state.blocked | {sender})
+        self._recipients.reset(sender)
+        return SENDER_BLOCKED
 
     def _rate(self, attrs: dict[str, str]) -> str:
         limit = (self.state.values or {}).get("out.rate_limit_per_domain", 0)

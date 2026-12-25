@@ -26,6 +26,7 @@ OWN_WAY = N_("Works in another way here, see the guide.")
 BY_HAND = N_("Set it by hand: a wrong port stops mail.")
 AFTER_KEY = N_("Turn the signature on after a key is created here and its record is in DNS.")
 ONE_LDAP = N_("Only one LDAP profile can be used, the first one that is on is taken.")
+AS_VERIFY = N_("secure becomes a check of the certificate against the name of the next server.")
 NO_PATTERN = N_("Exceptions of the mail proxy: patterns are not carried over.")
 OWN_RULES = N_("Own rules of SpamAssassin are not carried over.")
 OWN_TEMPLATES = N_("Changed configuration templates are not carried over.")
@@ -292,17 +293,24 @@ def _transport(content: str, out: Settings) -> None:
 def _tls(backup: Backup, out: Settings) -> None:
     """Both lists of the other gateway are one table here: a domain, what outgoing and what incoming mail needs."""
     need: dict[str, list[str]] = {}
+    secure = False
     for line, comment in _entries(backup.files.get("etc/pmg/tls_policy", "")):
-        domain, _space, policy = line.partition(" ")
+        domain, policy = (*line.split(None, 1), "")[:2]
         level = {"encrypt": "encrypt", "verify": "verify", "secure": "verify"}.get(policy.strip())
+        secure = secure or policy.strip() == "secure"
         if level is None:
             out.skip(N_("TLS per domain"), line, NO_TLS_POLICY)
         else:
             need[domain.lower()] = [domain.lower(), level, "none", comment]
     for line, comment in _entries(backup.files.get("etc/pmg/tls_inbound_domains", "")):
-        row = need.setdefault(line.lower(), [line.lower(), "none", "none", comment])
-        row[2] = "encrypt"
+        domain, action = (*line.split(None, 1), "")[:2]
+        if action.strip() not in ("", "reject_plaintext_session"):
+            out.skip(N_("TLS per domain"), line, NOT_ACCEPTED)
+            continue
+        need.setdefault(domain.lower(), [domain.lower(), "none", "none", comment])[2] = "encrypt"
     _list(out, "smtp", "tls.domains", list(need.values()))
+    if secure and out.settings and out.settings[-1].key == "tls.domains":
+        out.settings[-1].note = (AS_VERIFY, {})
 
 
 def _dnsbl(mail: dict[str, str], rules: Converted, out: Settings) -> None:

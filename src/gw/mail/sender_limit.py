@@ -30,12 +30,18 @@ class Counter:
 
     def __init__(self) -> None:
         self._times: dict[str, deque[float]] = {}
+        self._cleaned = 0.0
         self._lock = threading.Lock()  # requests are answered in several threads
 
     def take(self, sender: str, limit: int, window: float, now: float) -> bool:
         with self._lock:
-            self._forget(now, window)
+            if now - self._cleaned >= 60:
+                self._cleaned = now
+                for s in [s for s, t in self._times.items() if now - t[-1] >= window]:
+                    del self._times[s]
             times = self._times.setdefault(sender, deque())
+            while times and now - times[0] >= window:
+                times.popleft()
             if len(times) >= limit:
                 return False
             times.append(now)
@@ -44,14 +50,6 @@ class Counter:
     def reset(self, sender: str) -> None:
         with self._lock:
             self._times.pop(sender, None)
-
-    def _forget(self, now: float, window: float) -> None:
-        for sender in list(self._times):
-            times = self._times[sender]
-            while times and now - times[0] >= window:
-                times.popleft()
-            if not times:
-                del self._times[sender]
 
 
 def blocked(session: Session) -> frozenset[str]:

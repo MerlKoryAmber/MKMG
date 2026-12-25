@@ -49,7 +49,8 @@ ACCESS_DEFS = [
     SettingDef(
         key="out.sender_limit_action",
         label="When a sender is over the limit",
-        hint="Delay: your mail server is asked to try again later, nothing is lost. Block: everything from "
+        hint="Delay: your mail server is asked to try again, and does so until the time of "
+             "its own queue is over. Block: everything from "
              "this sender is refused, and the person gets a non-delivery report, until an administrator "
              "unblocks the sender below.",
         type=str, default="delay", choices=("delay", "block"),

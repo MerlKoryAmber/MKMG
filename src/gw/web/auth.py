@@ -169,7 +169,7 @@ def add_user(
     return user
 
 
-def _shown(user: ConsoleUser) -> str:
+def shown(user: ConsoleUser) -> str:
     second = f" second_factor {user.mfa_login}".rstrip() if user.second_factor else ""
     return f"{user.role} enabled={user.enabled}{second}"
 
@@ -187,7 +187,7 @@ def update_user(
 ) -> ConsoleUser:
     user = get_user(session, name)
     was_admin = user.role == "admin" and user.enabled
-    old = _shown(user)
+    old = shown(user)
     if role is not None:
         if role not in ROLES:
             raise AuthError(f"role must be one of: {', '.join(ROLES)}", "Choose a role from the list")
@@ -214,7 +214,7 @@ def update_user(
         session.execute(
             delete(WebSession).where(WebSession.kind == "console", WebSession.user_name == user.name)
         )
-    new = _shown(user) + (" password" if password else "")
+    new = shown(user) + (" password" if password else "")
     session.add(Audit(actor=actor, action="user.set", object=user.name, old_value=old, new_value=new))
     session.commit()
     return user
@@ -365,11 +365,14 @@ def second_done(session: Session, name: str, was: str, client_ip: str,
     return user
 
 
-def second_failed(session: Session, name: str, client_ip: str, now: datetime | None = None) -> None:
-    """Not confirmed, or no codes left: counts as a wrong password."""
+def second_failed(session: Session, name: str, client_ip: str, now: datetime | None = None) -> bool:
+    """Not confirmed, or a wrong code: counts as a wrong password. True: the account is locked now."""
+    now = now or utcnow()
     user = session.scalars(select(ConsoleUser).where(ConsoleUser.name == name)).first()
     if user is not None:
-        _failure(session, user, now or utcnow(), client_ip, "second_factor")
+        _failure(session, user, now, client_ip, "second_factor")
+    until = _aware(user.locked_until) if user is not None else None
+    return until is not None and until > now
 
 
 def login_dev(session: Session, name: str, now: datetime | None = None) -> ConsoleUser | None:

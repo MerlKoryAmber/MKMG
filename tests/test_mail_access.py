@@ -66,7 +66,10 @@ def test_mail_goes_the_same_way_by_a_transport_that_needs_tls(session):
 def test_without_a_next_hop_the_mail_waits_and_an_empty_list_changes_nothing(session):
     put(session, tls__domains="a.example=encrypt/none")
     assert table(session) == []
-    assert "defer_transports = relay smtp" in files(session)["main.cf"]
+    parked = "defer_transports = relay mkmg-relay-tls mkmg-relay-tlsv"
+    assert f"{parked} smtp mkmg-tls mkmg-tlsv\n" in files(session)["main.cf"]
+    put(session, mail__outbound_next_hop="[10.0.0.6]:26")
+    assert f"{parked}\n" in files(session)["main.cf"]
     put(session, tls__domains="")
     assert re.search(r"^transport_maps = *$", files(session)["main.cf"], re.M)
 
@@ -175,11 +178,17 @@ def test_a_block_stays_until_somebody_unblocks(office, session, factory):
 def test_after_unblocking_the_old_recipients_do_not_count(office, session):
     put(session, out__sender_limit_action="block")
     assert [office.send() for _ in range(4)][-1] == policy.SENDER_BLOCKED
-    office.wait(6)
-    office.send()  # the service has read the block
+    office.wait(6)  # nobody has sent anything since: the service has not read the block from the database
     sender_limit.unblock(session, BOX, "admin")
     office.wait(6)
     assert [office.send() for _ in range(3)] == [policy.DUNNO] * 3
+
+
+def test_quiet_senders_are_forgotten():
+    c = sender_limit.Counter()
+    for i in range(50):
+        assert c.take(f"u{i}", 2, 600.0, 1000.0 + i)
+    assert c.take("new", 2, 600.0, 1700.0) and list(c._times) == ["new"]
 
 
 def test_a_block_that_cannot_be_written_down_is_only_a_delay(office, monkeypatch):
@@ -281,13 +290,14 @@ def test_imported_lists_become_ours():
     from gw.transfer.rules import Converted
     from transfer_support import FILES
 
-    text = {**FILES, "etc/pmg/tls_policy": "a.example encrypt\nb.example secure\nc.example may\n",
-            "etc/pmg/tls_inbound_domains": "b.example\nd.example\n"}
+    text = {**FILES, "etc/pmg/tls_policy": "a.example\tencrypt\nb.example secure\nc.example may\n",
+            "etc/pmg/tls_inbound_domains": "b.example reject_plaintext_session\nd.example\treject_plaintext_session\n"}
     b = Backup.__new__(Backup)
     b.files, b.templates = text, []
     out = config.Settings()
     config._tls(b, out)
     (s,) = out.settings
+    assert s.note == (config.AS_VERIFY, {})
     assert sf.join_rows(s.key, s.rows)[0] == (
         "a.example=encrypt/none b.example=verify/encrypt d.example=none/encrypt")
     assert [x.value for x in out.skipped] == ["c.example may"]

@@ -42,6 +42,7 @@ def audit_action(code: str, lang: str) -> str:
         "user.delete": tr("Console account deleted", lang),
         "user.locked": tr("Console account locked after failed sign-ins", lang),
         "login.ok": tr("Signed in to the console", lang),
+        "login.password": tr("Password accepted, waiting for the second factor", lang),
         "login.failed": tr("Failed sign-in to the console", lang),
         "login.out": tr("Signed out of the console", lang),
         "login.portal": tr("Signed in to the quarantine", lang),

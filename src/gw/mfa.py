@@ -144,7 +144,7 @@ class Attempt:
     challenge: str = ""
     status: str = ""
     wait: int = POLL
-    note: str = ""  # shown once: wrong_code, reused_code, bad_code, down
+    note: str = ""  # shown once: wrong_code, reused_code, bad_code, busy, down
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -158,7 +158,8 @@ def same_person(a: str, b: str) -> bool:
 
 
 class Second:
-    """The steps of one attempt. ``waiting``, ``ok``, ``denied`` or ``over`` (start again)."""
+    """The steps of one attempt. ``waiting``, ``ok``, ``denied``, ``over`` (start again) or ``down`` (MK 2FA
+    does not know this gateway any more)."""
 
     def __init__(self, cfg: Config, call: Call = request) -> None:
         self.cfg, self.call = cfg, call
@@ -206,6 +207,8 @@ class Second:
             return "waiting"
         if status == 200 and (now == "approved" or (now == "consumed" and a.consuming)):
             return self._consume(a)
+        if status in (401, 403):  # the secret was changed meanwhile
+            return "down"
         return "denied" if status == 200 and now == "denied" else "over"
 
     def code(self, a: Attempt, code: str) -> str:
@@ -231,9 +234,9 @@ class Second:
             a.note = "reused_code" if reused else "wrong_code"
             return "waiting"
         if status == 429 or status >= 500:
-            a.note = "down"
+            a.note = "busy" if status == 429 else "down"
             return "waiting"
-        return self.poll(a) if status == 409 else "over"
+        return self.poll(a) if status in (401, 403, 409) else "over"
 
     def _consume(self, a: Attempt) -> str:
         """The only way in. Without an answer the attempt goes on: the next poll asks under the same key."""

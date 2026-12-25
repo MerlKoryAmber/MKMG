@@ -403,7 +403,8 @@ def senders(session: Session, run: Callable[..., Any] = subprocess.run, sendmail
             text += "\n\n" + (
                 tr("All its outgoing mail is refused until you unblock it: Mail Proxy, Outgoing limits.",
                    lang)
-                if blocked else tr("Its mail server is asked to try again later, nothing is lost.", lang))
+                if blocked else tr("Its mail server is asked to try again, and does so until the time of "
+                                      "its own queue is over.", lang))
             send(compose(s, subject % {"name": r.sender}, [], [], text), run, sendmail)
             sent += 1
         r.notified_at = now

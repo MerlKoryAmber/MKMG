@@ -57,7 +57,8 @@ def reasons(session) -> list:
 def test_the_button_in_express(client, session, fake):
     r = login(client, NAME, lang="ru")
     assert r.status_code == 303 and r.headers["location"] == SECOND
-    assert "mkmg_session" not in r.cookies and not signed_in(session) and reasons(session) == []
+    assert "mkmg_session" not in r.cookies and not signed_in(session)
+    assert reasons(session) == [("login.password", None)]
     cookie = r.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=strict" in cookie and "path=/login/second" in cookie
     assert go(client, "/dashboard").headers["location"].startswith("/login")
@@ -67,7 +68,7 @@ def test_the_button_in_express(client, session, fake):
     fake.last["status"] = "approved"
     r = go(client)
     assert r.status_code == 303 and signed_in(session) and client.get("/dashboard").status_code == 200
-    assert reasons(session) == [("login.ok", None)]
+    assert reasons(session)[1:] == [("login.ok", None)]
     assert go(client).headers["location"] == "/login?out=1"  # used up
 
 
@@ -98,7 +99,25 @@ def test_no_codes_left_and_denied_count_as_a_wrong_password(client, session, fak
     assert login(client, NAME).status_code == 401 and not signed_in(session)
     session.expire_all()
     assert auth.get_user(session, NAME).locked_until is not None
-    assert reasons(session)[:3] == [("login.failed", "second_factor")] * 3
+    assert [r for r in reasons(session) if r[0] != "login.password"][:3] == [("login.failed", "second_factor")] * 3
+
+
+def test_wrong_codes_lock_the_account_whatever_mk_2fa_says(client, session, fake):
+    SettingsService(session).set("web.login_max_failures", 3, "test")
+    fake.first, fake.tries = "pending_code", 99
+    for _ in range(3):  # a new attempt each time
+        login(client, NAME)
+        r = client.post(SECOND, data={"code": "000000"}, follow_redirects=False)
+        client.post(SECOND + "/cancel") if r.status_code == 303 else None
+    assert r.status_code == 401 and "locked" in r.text and fake.last["status"] == "cancelled"
+    assert login(client, NAME).status_code == 401
+
+
+def test_the_secret_changed_meanwhile(client, session, fake):
+    login(client, NAME)
+    fake.fail = [(401, {"error": {"code": "unauthorized"}}, 0)]
+    r = go(client)
+    assert r.status_code == 401 and "does not answer" in r.text and not signed_in(session)
 
 
 @pytest.mark.parametrize(("answer", "status", "text", "reason"), [
@@ -278,9 +297,14 @@ def test_the_secret_goes_into_a_header(bad):
 def test_a_backup_keeps_the_second_factor(session, client):
     db = json.loads(json.dumps(backup_db.export(session)))
     auth.update_user(session, NAME, "test", second_factor=False)
+    login(client, NAME)
+    assert signed_in(session)
     users = db["users"]
     backup_db._users(session, users, "test")
     session.commit()
+    assert not signed_in(session)  # opened by the password alone
+    row = session.scalars(select(Audit).where(Audit.action == "user.set").order_by(Audit.id.desc())).first()
+    assert (row.old_value, row.new_value) == ("admin enabled=True", "admin enabled=True second_factor")
     assert auth.get_user(session, NAME).second_factor
     for u in users:  # as an older release wrote it
         del u["second_factor"], u["mfa_login"]
