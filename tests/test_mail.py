@@ -15,6 +15,7 @@ from gw.gwid import is_gw_id
 from gw.mail import ad, postfix
 from gw.mail import filter as mfilter
 from gw.mail.policy import DB_DOWN, DUNNO, LIST_STALE, NO_MAILBOX, NOT_YET, Policy
+from gw.rules import store
 from gw.settings import SettingError, SettingsService
 from gw.settings.registry import get_def
 
@@ -158,6 +159,9 @@ def _policy(factory, tmp_path, mailboxes=("in@example.local",), secret="pw"):
         for k, val in {"mail.relay_domains": "example.local", "ad.servers": "dc1.example.local",
                        "ad.base_dn": "DC=example,DC=local", "ad.bind_user": "svc@example.local"}.items():
             svc.set(k, val, "test")
+        store.import_rules(s, "groups: [{name: u, kind: who, items: [{type: ad_unknown, value: null}]}]\n"
+                              "rules: [{name: U, direction: in, priority: 9, to: [u], actions: [{type: block}]}]",
+                           "test", apply=True)
     clock = Clock()
     box = {"list": list(mailboxes)}
     p = Policy(factory, str(tmp_path / "secret"), fetch=lambda _c: [{"mail": box["list"]}], now=clock)
@@ -168,9 +172,9 @@ def rcpt(addr, port="25"):
     return {"protocol_state": "RCPT", "recipient": addr, "server_port": port}
 
 
-def test_policy_before_first_download_is_450(factory, tmp_path):
+def test_policy_before_first_download_accepts(factory, tmp_path):
     p, _, _ = _policy(factory, tmp_path)
-    assert p.decide(rcpt("in@example.local")) == LIST_STALE.format(rcpt="in@example.local")
+    assert p.decide(rcpt("in@example.local")) == DUNNO  # ADR-0043: no list, nobody is refused
 
 
 def test_policy_550_only_after_a_later_download(factory, tmp_path):
@@ -207,14 +211,6 @@ def test_policy_ad_down_keeps_serving_previous_list(factory, tmp_path):
     clock.t += timedelta(hours=23)  # last good list now older than ad.max_list_age_hours (24)
     assert p.decide(rcpt("in@example.local")) == DUNNO  # known addresses still accepted
     assert p.decide(rcpt("zz@example.local")) == LIST_STALE.format(rcpt="zz@example.local")
-
-
-def test_policy_check_off_accepts(factory, tmp_path):
-    p, _, _ = _policy(factory, tmp_path)
-    with factory() as s:
-        SettingsService(s).set("ad.recipient_check", "off", "test")
-    p.refresh(force=True)
-    assert p.decide(rcpt("anyone@example.local")) == DUNNO
 
 
 def test_policy_foreign_domain_and_outbound_port_skip_check(factory, tmp_path):

@@ -10,15 +10,17 @@ from datetime import UTC, datetime, timedelta
 from email import message_from_bytes, policy
 
 import pytest
+from sqlalchemy import select
 
 from console_support import add_users, login, make_client
 from gw import admin_mail, cli_ops
 from gw.db.models import AdSyncState, Audit, Message, Recipient
 from gw.db.models_rejects import Reject
-from gw.db.models_rules import QuarantineItem
+from gw.db.models_rules import QuarantineItem, Rule
 from gw.mail import sa_rules
 from gw.settings import SettingsService
 from gw.web import system
+from rules_support import ad_rule
 
 NOW = datetime(2026, 12, 22, 4, 5, tzinfo=UTC)  # 07:05 in Moscow
 ADMIN = "claude-admin@example.local"
@@ -170,6 +172,8 @@ def test_spam_rules_that_are_not_updated(s, host, monkeypatch):
 
 
 def test_the_list_of_mailboxes(s, session, host):
+    assert problems(s, host) == []  # no rule needs the list
+    ad_rule(session)
     st = session.get(AdSyncState, 1)
     st.last_error = "claude-bind"
     session.commit()
@@ -180,7 +184,8 @@ def test_the_list_of_mailboxes(s, session, host):
     st.last_ok_at = None
     session.commit()
     assert "out of date: —" in problems(s, host)[0]
-    s.set("ad.recipient_check", "off", "test")
+    session.scalars(select(Rule)).one().enabled = False
+    session.commit()
     assert problems(s, host) == []
 
 

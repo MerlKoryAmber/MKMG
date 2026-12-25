@@ -291,14 +291,7 @@ MAIL_DEFS = [
         hint="Client networks that are never checked against the blocklists, one per row.",
         type=str, default="", validate=v.network_list,
     ),
-    # --- Active Directory recipient check ------------------------------------------------------
-    SettingDef(
-        key="ad.recipient_check",
-        label="Check recipients in Active Directory",
-        hint="Inbound mail for an address that is not in the mailbox list downloaded from AD is deferred "
-             "(450) until the next download; if that download still lacks the address, it is refused (550).",
-        type=str, default="on", choices=("on", "off"),
-    ),
+    # --- Active Directory: the list of mailboxes ------------------------------------------------------
     SettingDef(
         key="ad.servers",
         label="Domain controllers",

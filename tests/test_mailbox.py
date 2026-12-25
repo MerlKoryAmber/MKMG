@@ -33,7 +33,6 @@ def app(engine, starter, vault, tmp_path):
     add_users(starter)
     s = SettingsService(starter)
     s.set("mail.relay_domains", "example.local", "test")
-    s.set("ad.recipient_check", "off", "test")
     s.set("quarantine.public_url", "https://gw.example.local", "test")
     return make_client(engine, vault, tmp_path)
 

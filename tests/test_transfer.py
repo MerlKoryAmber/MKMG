@@ -165,9 +165,20 @@ def test_regular_expressions(perl, python):
     assert rules.regex(perl) == python
 
 
+def test_known_and_unknown_addresses_of_ldap():
+    db = Ruledb()
+    block = db.group("block", "action", (4001, ""))
+    db.rule("unknown", 9, to=[db.group("u", "who", (1005, "office:-"))], action=[block])
+    db.rule("known", 8, to=[db.group("k", "who", (1005, "office:"))], action=[block])
+    c = converted(db)
+    assert {g.name: g.items for g in c.groups if g.kind == "who"} == {
+        "u": [{"type": "ad_unknown", "value": None}], "k": [{"type": "ad_known", "value": None}]}
+    assert not any(r.broken or notes(r) for r in c.rules)
+
+
 def test_a_lost_object_makes_the_rule_incomplete():
     db = Ruledb()
-    g = db.group("a", "who", (1000, r"\Qx\E"), (1005, "office:"), (1001, "a@example.org"))
+    g = db.group("a", "who", (1000, r"\Qx\E"), (1007, "office:"), (1001, "a@example.org"))
     x = db.group("x", "action", (4003, "X-Claude:__HOSTNAME__"), (4000, ""))
     db.rule("r", 5, from_=[g], action=[x])
     r = converted(db).rules[0]

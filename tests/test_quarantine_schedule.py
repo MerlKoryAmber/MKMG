@@ -61,7 +61,7 @@ def put(session, vault, at, n=1, rcpt="u@example.local", kind="spam", subject="S
 
 def configure(session, days="mon tue wed thu fri", times="09:00 13:00 17:00", changed=None, **more):
     s = SettingsService(session)
-    values = {"mail.relay_domains": "example.local", "ad.recipient_check": "off",
+    values = {"mail.relay_domains": "example.local",
               "quarantine.report_days": days, "quarantine.report_times": times,
               **{f"quarantine.{k}": v for k, v in more.items()}}
     for k, v in values.items():

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from importlib import resources
 from typing import Any
@@ -24,9 +25,10 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy import text as sql
 from sqlalchemy.orm import Session
 
-from gw.db.models import AdAddress, Audit, utcnow
+from gw.db.models import AdAddress, AdSyncState, Audit, utcnow
 from gw.db.models_rules import AdGroupMember, AdOwner, ObjectGroup, ObjectItem, Rule, RuleVersion
 from gw.i18n import N_
+from gw.rules import objects
 from gw.rules.engine import Group, PreparedRule, RuleError, RuleSet, check_modes, prepare_group, prepare_rule
 from gw.settings import SettingsService
 
@@ -53,8 +55,23 @@ def _groups(session: Session, s: SettingsService) -> dict[str, Group]:
 class DbDirectory:
     """AD lookups for one message, from the downloaded tables (AD itself is never asked here)."""
 
-    def __init__(self, session: Session) -> None:
-        self.session = session
+    def __init__(self, session: Session, now: datetime | None = None, stale: bool = False) -> None:
+        """``stale``: a list that is out of date counts too (on receipt the sender is told to come later)."""
+        self.session, self.stale, self.now = session, stale, now or utcnow()
+        self._ready: bool | None = None
+
+    def listed(self, address: str) -> bool:
+        return self.session.get(AdAddress, address.lower()) is not None
+
+    def list_ready(self) -> bool:
+        if self._ready is None:
+            state = self.session.get(AdSyncState, 1)
+            at = state.last_ok_at if state is not None else None
+            if at is not None and at.tzinfo is None:
+                at = at.replace(tzinfo=UTC)  # SQLite returns naive UTC
+            hours = SettingsService(self.session).get("ad.max_list_age_hours")
+            self._ready = at is not None and (self.stale or self.now - at <= timedelta(hours=hours))
+        return self._ready
 
     @lru_cache(maxsize=256)  # noqa: B019 — one instance per message
     def owner(self, address: str) -> str | None:
@@ -75,6 +92,21 @@ class DbDirectory:
         col = AdGroupMember.group_dn if "=" in group else AdGroupMember.group_name
         q = select(AdGroupMember).where(AdGroupMember.owner_dn == owner_dn, col == group.lower())
         return self.session.scalars(q).first() is not None
+
+
+def prepare_one(session: Session, name: str, direction: str, body: dict[str, Any]):
+    """One rule as the filter would load it."""
+    return prepare_rule(None, name, 1, direction, 0, body, _groups(session, SettingsService(session)))
+
+
+def by_ad_list(session: Session) -> bool:
+    """Is there an enabled inbound rule about addresses that are, or are not, in AD (ADR-0043)?"""
+    names = set(session.scalars(select(ObjectGroup.name)
+                                .join(ObjectItem, ObjectItem.group_id == ObjectGroup.id)
+                                .where(ObjectItem.type.in_(objects.AD_LIST_TYPES))))
+    return bool(names) and any(
+        names & {*((r.body or {}).get("from") or ()), *((r.body or {}).get("to") or ())}
+        for r in session.scalars(select(Rule).where(Rule.enabled.is_(True), Rule.direction != "out")))
 
 
 # --- import / export ---------------------------------------------------------------------------------------

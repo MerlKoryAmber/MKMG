@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from gw.db.models import utcnow
 from gw.db.models_console import WebSession
 from gw.mail import ad
-from gw.rules import userlists
+from gw.rules import store, userlists
 from gw.settings import SettingsService
 from gw.settings.validators import items
 
@@ -100,7 +100,9 @@ def ours(session: Session, s: SettingsService, address: str) -> bool:
     address = address.lower().removesuffix(".")  # as the policy service does
     if address.rpartition("@")[2] not in {d.lower() for d in items(s.get("mail.relay_domains"))}:
         return False
-    return s.get("ad.recipient_check") != "on" or ad.known(session, address)
+    # where unknown recipients are told apart by a rule, a mailbox is what AD has
+    return (ad.known(session, address) or not store.by_ad_list(session)
+            or not store.DbDirectory(session, stale=True).list_ready())
 
 
 def enabled(s: SettingsService) -> bool:

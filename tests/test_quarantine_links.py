@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import select
 
 from console_support import add_users, csrf, login, make_client
-from gw.db.models import AdAddress, Audit
+from gw.db.models import AdAddress, AdSyncState, Audit
 from gw.db.models_console import UserList, WebSession
 from gw.db.models_rules import ActionLog, QuarantineItem
 from gw.quarantine import letters, links, report
@@ -18,6 +18,7 @@ from gw.quarantine import store as qstore
 from gw.settings import SettingsService
 from gw.settings.registry import get_def
 from gw.web import pages_link
+from rules_support import ad_rule
 
 BASE = "https://gw.example.local:8006"
 LETTERS_PAGE = "/config/spam/letters"
@@ -25,7 +26,6 @@ LETTERS_PAGE = "/config/spam/letters"
 
 def behind_us(s):
     s.set("mail.relay_domains", "example.local", "test")
-    s.set("ad.recipient_check", "off", "test")
 
 
 @pytest.fixture()
@@ -213,7 +213,10 @@ def test_a_foreign_recipient_gets_nothing(app, session, vault):
     assert client.get(one).status_code == 200
     enter(client, session, vault)
     assert client.get("/portal/q", follow_redirects=False).status_code == 200
-    s.set("ad.recipient_check", "on", "test")
+    ad_rule(session)
+    assert links.ours(session, s, "u@example.local")  # AD is not connected: the rule tells nobody apart
+    session.merge(AdSyncState(id=1, last_ok_at=datetime.now(UTC)))
+    session.commit()
     assert client.get("/portal", follow_redirects=False).headers["location"] == "/portal/login"
     assert not links.ours(session, s, "u@example.local.")
     assert client.get(one).status_code == 404 and client.post(mailbox_link(session, vault)).status_code == 404

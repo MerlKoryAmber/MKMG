@@ -117,9 +117,6 @@ msgstr "Сколько писем один IP может отправить за
 msgid "DNS blocklists"
 msgstr "Чёрные списки DNS (DNSBL)"
 
-msgid "Check recipients in Active Directory"
-msgstr "Проверять получателей в Active Directory"
-
 msgid "Domain controllers"
 msgstr "Контроллеры домена"
 
@@ -164,13 +161,6 @@ msgstr "МБ"
 
 msgid "per minute"
 msgstr "в минуту"
-
-msgid ""
-"Inbound mail for an address that is not in the mailbox list downloaded from AD is deferred (450) until the "
-"next download; if that download still lacks the address, it is refused (550)."
-msgstr ""
-"Почта на адрес, которого нет в списке ящиков из AD, откладывается (450) до следующей выкачки; если и она "
-"адреса не дала — отказ (550)."
 
 msgid "Mailbox search filter"
 msgstr "Фильтр поиска ящиков"
@@ -4424,9 +4414,6 @@ msgstr "Группа — именованный набор объектов дл
 msgid "Match in the blocks"
 msgstr "Условие в блоках"
 
-msgid "\"any\" or \"no\" account of LDAP"
-msgstr "«любая» или «никакая» учётная запись LDAP"
-
 #, python-format
 msgid "%(all)d in the backup, %(new)d of them new"
 msgstr "%(all)d в копии, из них новых: %(new)d"
@@ -5929,3 +5916,21 @@ msgstr "ключ с этого адреса не работает"
 
 msgid "Final. Keeps the message, encrypted, in the quarantine; with a virus found, in the virus quarantine."
 msgstr "Финальное. Сохраняет письмо в зашифрованном виде в карантине, а если найден вирус — в карантине вирусов."
+
+msgid "Address is in AD"
+msgstr "Адрес есть в AD"
+
+msgid "Address is not in AD"
+msgstr "Адреса нет в AD"
+
+msgid "No value: compared with the list of mailboxes from Active Directory, addresses of the accepted domains only. While there is no list, a rule with this object does nothing."
+msgstr "Без значения: сверяется со списком ящиков из Active Directory, только адреса принимаемых доменов. Пока списка нет, правило с этим объектом ничего не делает."
+
+msgid "There is no list of mailboxes from Active Directory yet: the rule does nothing. Connect it in User Management → LDAP / Active Directory."
+msgstr "Списка ящиков из Active Directory ещё нет: правило ничего не делает. Подключите AD в «Управление пользователями → LDAP / Active Directory»."
+
+msgid "The recipient is refused at once, the message is not even taken. For a new address the sender is first asked to come again after the next download of the list."
+msgstr "Получателю отказывают сразу, письмо даже не принимается. Для нового адреса отправителя сначала просят повторить после следующего скачивания списка."
+
+msgid "The list alone refuses nobody. To refuse mail for addresses that are not in it, turn on the rule Unknown recipients in the Mail Filter."
+msgstr "Сам список никому не отказывает. Чтобы не принимать письма на адреса, которых в нём нет, включите в «Почтовом фильтре» правило Unknown recipients."

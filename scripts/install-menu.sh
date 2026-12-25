@@ -180,8 +180,6 @@ apply_answers() {  # after the program is installed, before Postfix is configure
   if [[ -n "$A_DOMAINS" ]]; then put mail.relay_domains "$A_DOMAINS"; fi
   if [[ -n "$A_NEXT" ]]; then put mail.inbound_next_hop "$A_NEXT"; fi
   if ((A_LAB)); then put mail.outbound_next_hop "$SINK_HOP"; fi
-  # AD is connected in the console only (owner 25.12.2026); until then recipients are not checked in it
-  if ((!UPDATE)); then put ad.recipient_check off; fi
   if [[ -n "$A_ADMIN" ]]; then set_admin "$A_ADMIN" "$A_PW" || ADMIN_BAD=1; fi
 }
 

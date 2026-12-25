@@ -169,7 +169,6 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
     ),
 }
 AD_KEYS = [
-    "ad.recipient_check",
     "ad.servers",
     "ad.security",
     "ad.base_dn",

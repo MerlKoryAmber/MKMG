@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -86,6 +87,19 @@ class PreparedRule:
     fields: dict[str, tuple[Group, ...]]
     actions: tuple[Action, ...]  # changes first, then at most one final action
     modes: dict[str, str] = field(default_factory=dict)  # field → mode, only when it is not "any"
+
+    @property
+    def uses_ad_list(self) -> bool:
+        return any(i.type in objects.AD_LIST_TYPES for f in ("from", "to")
+                   for g in self.fields[f] for i in g.items)
+
+    @property
+    def refuses_on_receipt(self) -> bool:
+        """The rule only blocks, and needs nothing of the message to decide: Postfix refuses the recipient at
+        once instead (ADR-0043), nothing is taken, checked and thrown away."""
+        return (self.direction in ("in", "both") and not self.fields["what"]
+                and any(i.type in objects.AD_LIST_TYPES for g in self.fields["to"] for i in g.items)
+                and len(self.actions) == 1 and self.actions[0].type in ("block", "bounce"))
 
     @property
     def attachment_items(self) -> tuple[Item, ...]:
@@ -337,21 +351,46 @@ def _what(r: PreparedRule, facts: Facts) -> tuple[bool, frozenset[Attachment] | 
     return _combine([m for m, _a in results], mode), chosen if r.attachment_items else None
 
 
+def _addressed(r: PreparedRule, sender: str, sender_ip: str | None, recipient: str, at: datetime,
+               tz: ZoneInfo, directory: Directory | None) -> bool:
+    """From, To and When of the rule. A rule about the AD list does nothing without a list: with "none must
+    match" it would act on everybody."""
+    if r.uses_ad_list and (directory is None or not directory.list_ready()):
+        return False
+    f, m = r.fields, r.modes
+    return (_field(f["from"], m.get("from", "any"),
+                   lambda i: objects.match_address(i, sender, sender_ip, directory))
+            and _field(f["to"], m.get("to", "any"),
+                       lambda i: objects.match_address(i, recipient, None, directory))
+            and _field(f["when"], m.get("when", "any"), lambda i: objects.match_when(i, at, tz)))
+
+
+def refused_on_receipt(rs: RuleSet, sender: str, sender_ip: str | None, recipient: str, at: datetime,
+                       directory: Directory | None) -> PreparedRule | None:
+    """The rule that refuses this recipient before the message is taken, or None: take it, the rules decide
+    then. A rule above that ends the way of the message for this recipient, or may accept it by its content,
+    goes first."""
+    for r in rs.rules:
+        if r.direction not in ("in", "both"):
+            continue
+        if not _addressed(r, sender, sender_ip, recipient, at, rs.tz, directory):
+            continue
+        if r.refuses_on_receipt:
+            return r
+        final = r.actions[-1].type if r.actions and r.actions[-1].type in FINAL else None
+        if final == "accept" or final and not r.fields["what"]:
+            return None
+    return None
+
+
 def evaluate(rs: RuleSet, facts: Facts, recipient: str, directory: Directory | None) -> Decision:
     changes: list[Change] = []
     side: list[Change] = []
     hits: list[Hit] = []
-    sender, sender_ip, received_at = facts.sender, facts.client_ip, facts.received_at
     for r in rs.rules:
         if r.direction not in (facts.direction, "both"):
             continue
-        f, m = r.fields, r.modes
-        if not (_field(f["from"], m.get("from", "any"),
-                       lambda i: objects.match_address(i, sender, sender_ip, directory))
-                and _field(f["to"], m.get("to", "any"),
-                           lambda i: objects.match_address(i, recipient, None, directory))
-                and _field(f["when"], m.get("when", "any"),
-                           lambda i: objects.match_when(i, received_at, rs.tz))):
+        if not _addressed(r, facts.sender, facts.client_ip, recipient, facts.received_at, rs.tz, directory):
             continue
         matched, chosen = _what(r, facts)
         if not matched:

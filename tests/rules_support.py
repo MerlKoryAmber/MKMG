@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from gw.db.models import AdAddress
-from gw.db.models_rules import AdGroupMember, AdOwner
+from gw.db.models_rules import AdGroupMember, AdOwner, ObjectGroup, ObjectItem, Rule
 from gw.mail import checks
 from gw.mail import filter as mfilter
 from gw.mail.scanners import Result
@@ -34,6 +34,14 @@ def add_owner(session, address, dn, groups=()):
     session.merge(AdOwner(dn=dn, sam=dn.split(",")[0][3:], upn=address))
     for g in groups:
         session.add(AdGroupMember(group_dn=g, owner_dn=dn, group_name=g.split(",")[0][3:]))
+    session.commit()
+
+
+def ad_rule(session):
+    """The rule that refuses recipients who are not in AD (ADR-0043)."""
+    session.add(ObjectGroup(name="claude-ad", kind="who", items=[ObjectItem(type="ad_unknown", value=None)]))
+    session.add(Rule(name="claude-ad", direction="in", priority=100, enabled=True,
+                     body={"to": ["claude-ad"], "actions": ["block"]}))
     session.commit()
 
 

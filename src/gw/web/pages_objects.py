@@ -25,6 +25,8 @@ TYPE_LABELS = {
     "network": "IP network (senders only)",
     "ad_user": "AD user",
     "ad_group": "AD group",
+    "ad_known": "Address is in AD",
+    "ad_unknown": "Address is not in AD",
     "spam_score": "Spam score at least",
     "virus": "Virus found",
     "av_partial": "Antivirus could not check everything",
@@ -117,7 +119,7 @@ ACTIONS = (
 
 def describe(type_: str, value: Any, lang: str) -> str:
     label = tr(TYPE_LABELS.get(type_, type_), lang)
-    if type_ in ("external", "internal"):
+    if type_ in objects.WHO_WITHOUT_VALUE:
         return label
     if type_ == "size_over":
         return f"{label} {(value or {}).get('mb')} {tr('MB', lang)}"
@@ -277,7 +279,7 @@ def item_from_form(kind: str, data: dict[str, Any]) -> dict[str, Any]:
     t = data.get("type", "")
     if t not in objects.TYPES.get(kind, ()):
         raise RuleError("choose an object type")
-    if t in ("external", "internal"):
+    if t in objects.WHO_WITHOUT_VALUE:
         return {"type": t, "value": None}
     if kind == "who":
         value = str(data.get("value", "")).strip()

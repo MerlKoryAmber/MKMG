@@ -41,6 +41,7 @@
   <div class="field" data-for-type="email domain regex network ad_user ad_group"><label for="i-val">{{ _("Value") }}</label><input id="i-val" type="text" name="value" value="{{ typed.value or '' }}">
     <div class="field-hint">{{ _("Address: user@example.org. Domain: example.org, or *.example.org with subdomains. Network: 10.0.0.0/8. AD user: login, UPN or address. AD group: group name.") }}</div></div>
   <p class="field-hint" data-for-type="external internal">{{ _("No value: our domains are the accepted domains (Configuration → Mail Proxy → Relay Domains). A subdomain that is not in the list is outside.") }}</p>
+  <p class="field-hint" data-for-type="ad_known ad_unknown">{{ _("No value: compared with the list of mailboxes from Active Directory, addresses of the accepted domains only. While there is no list, a rule with this object does nothing.") }}</p>
   {% elif g.kind == "when" %}
   <div class="field"><label>{{ _("Days") }}</label><div class="choice-stack">
     {% for d in days %}<label class="check-row"><input type="checkbox" name="days[]" value="{{ loop.index }}"{% if not typed or loop.index|string in (typed["days[]"] or []) %} checked{% endif %}> {{ _(d) }}</label>{% endfor %}</div></div>

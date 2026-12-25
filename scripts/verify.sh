@@ -29,7 +29,11 @@ setting() { $MKMG settings get "$1" | python3 -c 'import json,sys; print(json.lo
 # Whatever happens (failure, Ctrl-C, kill): PostgreSQL up, ad.servers and spam thresholds back,
 # synthetic mail removed (sink, queue, database). What is in the quarantine stays there with its records until
 # its term ends (owner 22.12.2026).
-ORIG_AD_SERVERS=$(setting ad.servers)
+ORIG_AD_SERVERS=$(setting ad.servers); AD_FAKE=0; ADR_BAK=""
+ad_fake_off() {  # the list that stood for AD on a host without it
+  ((AD_FAKE)) || return 0
+  sqlv "delete from ad_addresses where address = lower(:'a');" "$RCPT"; sqlv "update ad_sync_state set last_ok_at = null, address_count = 0 where id = 1;"; AD_FAKE=0
+}
 ORIG_LOW=$(setting spam.threshold_low); ORIG_MID=$(setting spam.threshold_mid)
 ORIG_PUBLIC_URL=$(setting quarantine.public_url); ORIG_SERIES=$(setting quarantine.link_series); ORIG_LINK=$(setting quarantine.link_login); ORIG_PREVIEW=$(setting quarantine.preview_users 2>/dev/null || echo off)
 ORIG_DKIM_SIGN=$(setting dkim.sign); ORIG_DKIM_SEL=$(setting dkim.selector)
@@ -122,6 +126,10 @@ cleanup() {
       $MKMG settings set mail.transports "$ORIG_TRANSPORTS" --actor claude-verify >/dev/null 2>&1
       $MKMG settings set mail.delivery_hosts "$ORIG_HOSTS" --actor claude-verify >/dev/null 2>&1
       $MKMG postfix apply >/dev/null 2>&1
+    fi
+    ad_fake_off
+    if [[ -n "$ADR_BAK" && -s "$ADR_BAK" ]]; then
+      $MKMG rules import "$ADR_BAK" --apply --actor claude-verify >/dev/null 2>&1 && rm -f "$ADR_BAK" "$ADR_BAK.new" || problems+=("rules after the AD check: $ADR_BAK")
     fi
     [[ "$(setting checks.spam)" == "$ORIG_SPAM_CHECK" ]] || $MKMG settings set checks.spam "$ORIG_SPAM_CHECK" --actor claude-verify >/dev/null 2>&1
     [[ "$(setting checks.spam)" == "$ORIG_SPAM_CHECK" ]] || problems+=("checks.spam is not '$ORIG_SPAM_CHECK'")
@@ -363,13 +371,45 @@ if f=$(sink_file "$NONCE-in"); then
   grep -q 'relay=127.0.0.1\[127.0.0.1\]:2526' <<<"$t" && ok "trace shows delivery to the sink" || bad "trace has no delivery line"
 else bad "inbound not in the sink after 60 s"; fi
 
-echo "== AD list: downloaded, contains the test mailbox"
-$MKMG ad sync >/dev/null && ok "ad sync: $($MKMG ad status | tr -d '\n ' )" || bad "ad sync failed"
-
-echo "== unknown mailbox → 450 first, 550 after the next download"
-r=$(smtp "$PORT_IN" "$FROM" "$NONCE-nobody@$DOMAIN" "$NONCE-x"); [[ "$r" == 450* ]] && ok "unknown, first time: $r" || bad "unknown first: $r"
-sleep 1; $MKMG ad sync >/dev/null
-r=$(smtp "$PORT_IN" "$FROM" "$NONCE-nobody@$DOMAIN" "$NONCE-x"); [[ "$r" == 550* ]] && ok "unknown after download: $r" || bad "unknown after download: $r"
+echo "== ADR-0043: recipients that are not in AD are refused only by a rule"
+rcpt() {  # the answer to RCPT; no message is sent
+  python3 -I - "$PORT_IN" "$FROM" "$1" <<'PY'
+import smtplib, sys
+s = smtplib.SMTP("127.0.0.1", int(sys.argv[1]), timeout=60)
+s.ehlo("verify.example.org"); s.mail(sys.argv[2]); print(s.rcpt(sys.argv[3])[0]); s.rset(); s.quit()
+PY
+}
+ad_rule_set() {  # true|false; waits until the policy service has read it
+  /opt/mkmg/current/venv/bin/python -I - "$ADR_BAK" "$1" > "$ADR_BAK.new" <<'PY'
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+[r.update(enabled=sys.argv[2] == "true") for r in d["rules"] if r["name"] == "Unknown recipients"]
+print(yaml.safe_dump(d, allow_unicode=True, sort_keys=False))
+PY
+  $MKMG rules import "$ADR_BAK.new" --apply --actor claude-verify >/dev/null; sleep 7
+}
+ad_newer() {  # the next download: from AD, or its trace in the database on a host without AD
+  sleep 1; if [[ -n "$ORIG_AD_SERVERS" ]]; then $MKMG ad sync >/dev/null; else sqlv "update ad_sync_state set last_ok_at = now() where id = 1;"; fi
+}
+ADR_BAK=$(mktemp); $MKMG rules export > "$ADR_BAK"; NOBODY="$NONCE-nobody@$DOMAIN"
+if [[ -n "$ORIG_AD_SERVERS" ]]; then $MKMG ad sync >/dev/null && ok "ad sync: $($MKMG ad status | tr -d '\n ' )" || bad "ad sync failed"
+else  # no AD on this host: a list of one mailbox stands for the download
+  [[ $(sqlv "select count(*) from ad_addresses;") == 0 ]] && AD_FAKE=1
+  ad_rule_set true; c=$(rcpt "$NOBODY"); [[ "$c" == 250 ]] && ok "the rule is on, AD is not connected: nobody is refused" || bad "no AD list: $c"
+  sqlv "insert into ad_addresses (address, synced_at) values (lower(:'a'), now());" "$RCPT"
+  sqlv "insert into ad_sync_state (id, last_ok_at, address_count) values (1, now(), 1) on conflict (id) do update set last_ok_at = now(), address_count = 1;"
+fi
+ad_rule_set false; c=$(rcpt "$NOBODY"); [[ "$c" == 250 ]] && ok "the rule is off: an unknown address is accepted" || bad "rule off: $c"
+ad_rule_set true
+c=$(rcpt "$NOBODY"); c2=$(rcpt "$RCPT"); [[ "$c $c2" == "450 250" ]] && ok "the rule is on: unknown, first time: 450, a mailbox: 250" || bad "rule on, first time: $c, mailbox: $c2"
+ad_newer; c=$(rcpt "$NOBODY"); c2=$(rcpt "$RCPT"); [[ "$c $c2" == "550 250" ]] && ok "after the next download: 550, a mailbox: 250" || bad "after download: $c, mailbox: $c2"
+if [[ -z "$ORIG_AD_SERVERS" ]]; then
+  sqlv "update ad_sync_state set last_ok_at = now() - interval '30 hours' where id = 1;"
+  c=$(rcpt "$NOBODY"); c2=$(rcpt "$RCPT"); [[ "$c $c2" == "450 250" ]] && ok "the list is out of date: 450, never 550; a mailbox: 250" || bad "old list: $c, mailbox: $c2"
+  ad_fake_off
+fi
+$MKMG rules import "$ADR_BAK" --apply --actor claude-verify >/dev/null && $MKMG rules export | cmp -s - "$ADR_BAK" && ok "rules restored after the AD rule" || bad "rules restore after the AD rule"
+rm -f "$ADR_BAK" "$ADR_BAK.new"; sleep 6
 echo "== foreign domain on port 25 → refused (no open relay)"
 r=$(smtp "$PORT_IN" "$FROM" "$NONCE@example.net" "$NONCE-x"); [[ "$r" == 5* ]] && ok "relay denied: $r" || bad "relay: $r"
 
@@ -386,7 +426,7 @@ r=$(smtp "$PORT_IN" "$FROM" "$RCPT" "$NONCE-adown"); [[ "$r" == "250 250" ]] && 
 sink_file "$NONCE-adown" >/dev/null && ok "AD-down message delivered" || bad "AD-down message missing"
 $MKMG settings set ad.servers "$ORIG_AD_SERVERS" --actor claude-verify >/dev/null
 [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] && ok "ad.servers restored" || bad "ad.servers NOT restored"
-$MKMG ad sync >/dev/null && ok "sync after restore ok" || bad "sync after restore failed"
+if [[ -n "$ORIG_AD_SERVERS" ]]; then $MKMG ad sync >/dev/null && ok "sync after restore ok" || bad "sync after restore failed"; fi
 echo "== database down → 450 at RCPT, filter defers (75)"
 systemctl stop postgresql; sleep 7
 r=$(smtp "$PORT_IN" "$FROM" "$RCPT" "$NONCE-x"); [[ "$r" == 450* ]] && ok "DB down: $r" || bad "DB down: $r"
@@ -1303,7 +1343,7 @@ loc=$(curl -sk -b "$SYJ" -o /dev/null -w '%{redirect_url}' --data-urlencode "csr
 [[ "$loc" == *ok=event_sent ]] && grep -aq '"event": "test"' "$SYD/tcp.log" && [[ "$(sy_queue)" == 0 ]] \
   && ok "the button sends a test event; nothing waits while sending is off" || bad "test event: '$loc', waiting $(sy_queue)"
 sy_set enabled on; sy_mark
-r=$(smtp "$PORT_IN" "$SY-1@example.org" "$RCPT" "$SY-1"); r2=$(smtp "$PORT_IN" "$SY-2@example.org" "$NONCE-none@$DOMAIN" "$SY-2")
+r=$(smtp "$PORT_IN" "$SY-1@example.org" "$RCPT" "$SY-1"); r2=$(smtp "$PORT_IN" "$SY-2@example.org" "$NONCE-none@example.net" "$SY-2")
 c_login "$(mktemp -p "$SYD")" claude-verify-admin "claude-wrong-$NONCE" >/dev/null; c_login "$(mktemp -p "$SYD")" "claude-typed-$NONCE" x >/dev/null
 systemctl start mkmg-rejects.service; sink_file "$SY-1" >/dev/null; sy_wait '[[ "$(sy_queue)" == 0 ]]'; sleep 2; n=$(sy_compare)
 [[ "$r" == "250 250" && "$r2" == *5* && "$n" =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)$ ]] && ((BASH_REMATCH[1] >= 4 && BASH_REMATCH[1] == BASH_REMATCH[2] && BASH_REMATCH[2] == BASH_REMATCH[3])) \

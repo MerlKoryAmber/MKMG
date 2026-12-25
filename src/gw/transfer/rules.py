@@ -26,7 +26,6 @@ LOST_OBJECT = N_("Object left out: {what}")
 LOST_ACTION = N_("Action left out: {what}")
 MISSING = N_("a group of objects that is not in the backup or does not belong in this block")
 REGEX = N_("a regular expression that only Perl understands ({value})")
-LDAP_ANY = N_("\"any\" or \"no\" account of LDAP")
 UNKNOWN = N_("an unknown object (type {value})")
 BAD_VALUE = N_("a value the gateway does not accept ({value})")
 CONTENT = N_("The content type is compared as the letter names it; the other gateway also looks at the file itself.")
@@ -184,8 +183,8 @@ def _who(otype: int, value: str) -> dict[str, Any]:
         return {"type": "network", "value": _network(value)}
     if otype in (1005, 1006):
         name = value.partition(":")[2].strip()
-        if otype == 1005 and name in ("", "-"):
-            raise _Skip(LDAP_ANY)
+        if otype == 1005 and name in ("", "-"):  # "any" address of LDAP, or "none"
+            return {"type": "ad_unknown" if name else "ad_known", "value": None}
         return {"type": "ad_group" if otype == 1005 else "ad_user", "value": name}
     raise _Skip(UNKNOWN, str(otype))
 

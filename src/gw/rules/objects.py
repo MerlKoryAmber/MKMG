@@ -31,7 +31,11 @@ from zoneinfo import ZoneInfo
 from gw.mail.dmarc import RESULTS as DMARC_RESULTS
 from gw.rules.facts import Attachment, Facts
 
-WHO_TYPES = ("email", "domain", "regex", "network", "ad_user", "ad_group", "external", "internal")
+WHO_TYPES = ("email", "domain", "regex", "network", "ad_user", "ad_group", "ad_known", "ad_unknown",
+             "external", "internal")
+# compared with the list of mailboxes from AD: nothing to compare without a list
+AD_LIST_TYPES = ("ad_known", "ad_unknown")
+WHO_WITHOUT_VALUE = ("external", "internal", *AD_LIST_TYPES)
 WHAT_TYPES = ("spam_score", "virus", "av_partial", "mime", "spf", "dkim", "dmarc", "header", "size_over",
               "content_type", "filename", "dangerous_attachment",
               "archive_filename", "archive_dangerous", "archive_encrypted", "archive_partial",
@@ -56,6 +60,8 @@ class Directory(Protocol):
     def owner(self, address: str) -> str | None: ...
     def user_owner(self, ident: str) -> str | None: ...
     def in_group(self, owner_dn: str, group: str) -> bool: ...
+    def listed(self, address: str) -> bool: ...
+    def list_ready(self) -> bool: ...
 
 
 @dataclass(frozen=True)
@@ -78,7 +84,7 @@ def prepare(kind: str, type_: str, value: Any, setting: Callable[[str], Any]) ->
     if type_ not in TYPES.get(kind, ()):
         allowed = ", ".join(TYPES.get(kind, ()))
         raise ObjectError(f"{type_!r} is not a {kind} object (expected one of: {allowed})")
-    if kind == "who" and type_ in ("external", "internal"):
+    if kind == "who" and type_ in WHO_WITHOUT_VALUE:
         # our domains: exactly those of mail.relay_domains, as Postfix routes them; a subdomain that is
         # not listed is outside: its mail goes to the Internet
         ours = re.split(r"[\s,]+", setting("mail.relay_domains") or "")
@@ -203,6 +209,10 @@ def match_address(item: Item, address: str, client_ip: str | None, directory: Di
             return False
     if directory is None or not a:
         return False
+    if item.type == "ad_known":
+        return directory.listed(a)
+    if item.type == "ad_unknown":  # of our domains only: the list has no others
+        return a.rpartition("@")[2] in item.compiled and not directory.listed(a)
     owner = directory.owner(a)
     if owner is None:
         return False

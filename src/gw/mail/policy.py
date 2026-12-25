@@ -5,9 +5,10 @@ Decides at RCPT time, before the message is accepted, from the database only (AD
 * gateway database unreachable                        → ``450 4.3.0`` (both ports);
 * inbound, an address of the gateway host itself (``<postmaster>``, ``root@[ip]``) → ``550 5.7.1``;
 * inbound, address in the mailbox list      → ``DUNNO`` (accept);
-* list never downloaded or older than ad.max_list_age_hours → ``450 4.4.3``;
-* address not in the list, first asked before the latest successful download → ``550 5.1.1``;
-* address not in the list, first asked after it (maybe a new mailbox)       → ``450 4.2.0``.
+* no enabled rule that only blocks addresses not in AD (ADR-0043), or no list yet → ``DUNNO`` (accept);
+* such a rule, and the list is older than ad.max_list_age_hours → ``450 4.4.3``;
+* such a rule, the address first asked before the latest successful download → ``550 5.1.1``;
+* such a rule, the address first asked after it (maybe a new mailbox)       → ``450 4.2.0``.
 
 Outbound: at most ``out.rate_limit_per_domain`` messages a minute per sender domain, more
 → ``450 4.7.1`` (the sender's server retries; nothing is lost). A message counts once (Postfix ``instance``).
@@ -30,6 +31,8 @@ from sqlalchemy import text
 
 from gw.mail import ad
 from gw.mail.spf import SpfChecker
+from gw.rules import store
+from gw.rules.engine import RuleError, RuleSet, refused_on_receipt
 from gw.settings import SettingsService
 from gw.settings.validators import items
 
@@ -43,12 +46,13 @@ DB_DOWN = "450 4.3.0 Mail system temporarily unavailable, try again later"
 LIST_STALE = "450 4.4.3 <{rcpt}>: Recipient check temporarily unavailable, try again later"
 NOT_YET = "450 4.2.0 <{rcpt}>: Recipient not yet known, try again later"
 NO_MAILBOX = "550 5.1.1 <{rcpt}>: Recipient address rejected: no such mailbox"
+BLOCKED = "550 5.7.1 <{rcpt}>: Recipient address rejected: blocked by a rule"
 LOCAL = "550 5.7.1 <{rcpt}>: Relay access denied"
 RATE_LIMITED = "450 4.7.1 Too many messages from {domain} this minute, try again later"
 RATE_WINDOW = 60.0
 SEEN_KEEP = 10000  # message instances remembered (one count per message)
 
-KEYS = ("mail.relay_domains", "ad.recipient_check", "ad.servers", "ad.security", "ad.base_dn", "ad.bind_user",
+KEYS = ("mail.relay_domains", "ad.servers", "ad.security", "ad.base_dn", "ad.bind_user",
         "ad.sync_filter", "ad.timeout_seconds", "ad.sync_interval_minutes", "ad.max_list_age_hours",
         "ad.sync_max_drop_percent", "spf.check", "spf.fail_action",
         "check.timeout_seconds", "mail.trusted_networks",
@@ -70,7 +74,7 @@ def aware(dt: datetime | None) -> datetime | None:
 class State:
     db_ok: bool = False
     domains: frozenset[str] = frozenset()
-    check_on: bool = True
+    rules: RuleSet | None = None  # only when one of them refuses on receipt
     values: dict | None = None
     loaded_at: float = 0.0
 
@@ -97,6 +101,7 @@ class Policy:
                 session.execute(text("select 1"))
                 s = SettingsService(session)
                 values = {k: s.get(k) for k in KEYS}
+                rules = self._rules(session)
         except Exception as exc:  # noqa: BLE001 — any DB problem means "database unavailable"
             if self.state.db_ok:
                 log.warning("database unavailable: %s", exc)
@@ -104,8 +109,19 @@ class Policy:
             return
         self.state = State(
             db_ok=True, domains=frozenset(d.lower() for d in items(values["mail.relay_domains"])),
-            check_on=values["ad.recipient_check"] == "on", values=values, loaded_at=self.clock(),
+            rules=rules, values=values, loaded_at=self.clock(),
         )
+
+    @staticmethod
+    def _rules(session) -> RuleSet | None:
+        if not store.by_ad_list(session):
+            return None
+        try:
+            rs = store.load(session)
+        except RuleError as exc:  # the filter holds the mail then: nobody is refused by broken rules
+            log.warning("rules: %s", exc)
+            return None
+        return rs if any(r.refuses_on_receipt for r in rs.rules) else None
 
     def ad_config(self) -> ad.AdConfig:
         v = self.state.values or {}
@@ -136,7 +152,7 @@ class Policy:
             return LOCAL.format(rcpt=rcpt)
         if domain not in self.state.domains:
             return DUNNO  # not ours: reject_unauth_destination decides
-        action = self._recipient(rcpt) if self.state.check_on else DUNNO
+        action = self._recipient(rcpt, attrs) if self.state.rules is not None else DUNNO
         if action != DUNNO:
             return action
         return self._spf(attrs) or DUNNO
@@ -180,12 +196,17 @@ class Policy:
         return self.spf.decide(attrs, skip, v["spf.fail_action"], v["mail.hostname"] or "mkmg",
                                timeout=float(v["check.timeout_seconds"]))
 
-    def _recipient(self, rcpt: str) -> str:
+    def _recipient(self, rcpt: str, attrs: dict[str, str]) -> str:
         try:
             with self.session_factory() as session:
-                if ad.known(session, rcpt):
-                    return DUNNO
                 now = self.now()
+                rule = refused_on_receipt(self.state.rules, attrs.get("sender", ""),
+                                          attrs.get("client_address"), rcpt, now,
+                                          store.DbDirectory(session, now, stale=True))
+                if rule is None:
+                    return DUNNO
+                if ad.known(session, rcpt):  # the rule names this mailbox too: nothing to wait for
+                    return BLOCKED.format(rcpt=rcpt)
                 last_ok = aware(ad.state(session).last_ok_at)
                 max_age = timedelta(hours=self.state.values["ad.max_list_age_hours"])
                 if last_ok is None or now - last_ok > max_age:

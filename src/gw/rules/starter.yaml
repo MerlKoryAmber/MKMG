@@ -13,6 +13,10 @@ groups:
     kind: who
     description: Senders whose mail is never treated as spam (addresses, domains). Empty after install.
     items: []
+  - name: ad-unknown
+    kind: who
+    description: Addresses of our domains that are not in Active Directory (User Management - LDAP / Active Directory).
+    items: [{type: ad_unknown, value: null}]
   - name: virus
     kind: what
     description: ClamAV found a virus.
@@ -76,6 +80,8 @@ groups:
 
 rules:
   # inbound, port 25
+  # ADR-0043: off after install, AD is connected in the console first. Refused before the message is taken.
+  - {name: Unknown recipients, direction: in, priority: 99, enabled: false, to: [ad-unknown], actions: [{type: block}]}
   - {name: Blocklist, direction: in, priority: 98, from: [blocklist], actions: [{type: block}]}
   - {name: Virus, direction: in, priority: 96, what: [virus], actions: [{type: quarantine}]}
   - name: Broken MIME

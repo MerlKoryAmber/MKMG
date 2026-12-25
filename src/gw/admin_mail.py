@@ -30,6 +30,7 @@ from gw.db.models_rejects import Reject
 from gw.db.models_rules import QuarantineItem
 from gw.i18n import tr
 from gw.mail import ad, sa_rules
+from gw.rules import store
 from gw.settings import SettingsService
 
 SENDMAIL = "/usr/sbin/sendmail"
@@ -198,7 +199,7 @@ class _Builder:
                          % {"name": names[channel], "error": str(st["error"])[:300]})
 
     def mailboxes(self) -> None:
-        if self.s.get("ad.recipient_check") != "on":
+        if not store.by_ad_list(self.session):
             return
         st = ad.state(self.session)
         last = _utc(st.last_ok_at)

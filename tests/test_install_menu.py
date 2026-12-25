@@ -89,7 +89,7 @@ def test_enter_on_every_question_changes_nothing(tmp_path):
     import json
 
     have = {"mail.hostname": "mx.example.org", "mail.relay_domains": "example.org\nexample.com",
-            "mail.inbound_next_hop": "mail.example.org", "ad.recipient_check": "on", "ad.servers": "dc1.example.org",
+            "mail.inbound_next_hop": "mail.example.org", "ad.servers": "dc1.example.org",
             "ad.base_dn": "OU=Почта,DC=example,DC=org", "ad.bind_user": "EXAMPLE\\nikita", "mail.port_in": 25}
     for k, v in have.items():
         (tmp_path / f"s.{k}").write_text(json.dumps(v), encoding="utf-8")
@@ -101,12 +101,11 @@ def test_enter_on_every_question_changes_nothing(tmp_path):
 
 @bash
 def test_ad_is_left_to_the_console(tmp_path):
-    """A new gateway does not check recipients in AD; a working one keeps what was set in the console."""
     r = sh(f"T='{tmp_path}'; {FAKE} UPDATE=0; apply_answers; UPDATE=1; A_HOST=mx.example.org; apply_answers")
     log = (tmp_path / "log").read_text(encoding="utf-8").splitlines()
-    assert r.returncode == 0 and log == ["SET ad.recipient_check=off", "SET mail.hostname=mx.example.org"]
+    assert r.returncode == 0 and log == ["SET mail.hostname=mx.example.org"]
     menu = (ROOT / "scripts/install-menu.sh").read_text(encoding="utf-8")
-    assert "ad.servers" not in menu and "ad.secret" not in menu
+    assert "ad." not in menu.replace("read.", "")
 
 
 @bash

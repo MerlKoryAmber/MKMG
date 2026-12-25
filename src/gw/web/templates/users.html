@@ -63,6 +63,7 @@
   {% endif %}
 </div>
 <h2 class="spaced">{{ _("Connection and download") }}</h2>
+<p class="muted">{{ _("The list alone refuses nobody. To refuse mail for addresses that are not in it, turn on the rule Unknown recipients in the Mail Filter.") }}</p>
 {{ props(fields, edit_config, "/config/users?tab=ldap", {"action": "ad_save"}) }}
 {% if edit_config %}
 <form method="post" action="/config/users?tab=ldap" class="card">

@@ -16,6 +16,7 @@ from gw.db.models_rules import ObjectGroup, Rule
 from gw.i18n import N_, tr
 from gw.rules import actions, edit, store
 from gw.rules.engine import FINAL, SCORE, RuleError
+from gw.rules.objects import AD_LIST_TYPES
 from gw.web import labels
 from gw.web.core import actor, back, form, need, render, web
 
@@ -127,7 +128,7 @@ def _detail(session, r: Rule, objects: dict[str, dict[str, Any]], lang: str,
     form = {"name": r.name, "direction": r.direction, "enabled": r.enabled, "version": r.version,
             **(draft or {})}
     return {"rule": rule_view(r, objects, lang), "form": form, "blocks": blocks, "dirty": draft is not None,
-            "late": _compared_above(session, r, body, objects, groups)}
+            "late": _compared_above(session, r, body, objects, groups), **_ad(session, r, body, groups)}
 
 
 def _compared_above(session, r: Rule, body: dict[str, Any], objects: dict[str, dict[str, Any]],
@@ -141,6 +142,20 @@ def _compared_above(session, r: Rule, body: dict[str, Any], objects: dict[str, d
             if x.enabled and x.direction != "out" and any(
                 i.type == "spam_score" for n in (x.body or {}).get("what") or [] if n in groups
                 for i in groups[n].items)]
+
+
+def _ad(session, r: Rule, body: dict[str, Any], groups: dict[str, ObjectGroup]) -> dict[str, bool]:
+    """What to say about a rule with the AD list: there is none yet; it refuses before taking the message."""
+    names = [n for f in ("from", "to") for n in body.get(f) or [] if n in groups]
+    if not any(i.type in AD_LIST_TYPES for n in names for i in groups[n].items):
+        return {}
+    receipt = False
+    try:  # exactly as the filter sees it
+        prepared = store.prepare_one(session, r.name, body.get("direction") or r.direction, body)
+        receipt = prepared.refuses_on_receipt
+    except RuleError:
+        pass
+    return {"no_ad_list": not store.DbDirectory(session, stale=True).list_ready(), "on_receipt": receipt}
 
 
 def _is_final(a: Any, objects: dict[str, dict[str, Any]]) -> bool:
