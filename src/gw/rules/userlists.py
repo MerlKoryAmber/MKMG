@@ -12,7 +12,7 @@ import re
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from gw.db.models import Audit, utcnow
+from gw.db.models import AdAddress, Audit, utcnow
 from gw.db.models_console import UserList
 from gw.i18n import N_
 
@@ -78,6 +78,17 @@ def entries(session: Session, kind: str, owners: list[str] | None = None) -> lis
     if owners is not None:
         q = q.where(UserList.owner.in_(owners))
     return list(session.scalars(q.order_by(UserList.owner, UserList.pattern)))
+
+
+def owner_names(session: Session, rows: list[UserList]) -> dict[str, str]:
+    """Owner as kept (its path in AD) → its addresses, for people."""
+    names: dict[str, list[str]] = {}
+    owners = {r.owner for r in rows if "=" in r.owner}
+    for owner, address in session.execute(
+            select(AdAddress.owner_dn, AdAddress.address).where(AdAddress.owner_dn.in_(owners))
+            .order_by(AdAddress.address)) if owners else ():
+        names.setdefault(owner, []).append(address)
+    return {k: ", ".join(v) for k, v in names.items()}
 
 
 def add(session: Session, owner: str, kind: str, pattern: str, actor: str) -> UserList:

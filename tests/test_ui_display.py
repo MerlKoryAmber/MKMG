@@ -159,6 +159,71 @@ def test_the_window_of_an_account_saves_every_field(client, session):
     assert (u.role, u.enabled, u.comment, u.mfa_login) == ("helpdesk", True, "claude-note", "claude-other")
 
 
+def test_a_refused_account_comes_back_as_it_was_typed(client):
+    r = client.post("/config/users", data={"csrf": csrf(client), "action": "add", "name": "claude-new",
+                                           "role": "audit", "comment": "claude-typed", "password": "short"})
+    form = r.text.split('value="add"')[1]
+    assert r.status_code == 400 and 'class="flash err"' in form
+    assert 'value="claude-new"' in form and 'value="claude-typed"' in form and 'value="audit" selected' in form
+    r = client.post("/config/users", data={"csrf": csrf(client), "action": "update", "name": "claude-audit",
+                                           "role": "helpdesk", "comment": "claude-typed", "password": "short"})
+    window = r.text.split('data-dialog="user-claude-audit"')
+    assert r.status_code == 400 and 'data-refused="1"' in window[0][-60:] and "hidden" not in window[0][-60:]
+    form = window[1].split("</form>")[0]
+    assert 'class="flash err"' in form and 'value="helpdesk" selected' in form and "claude-typed" in form
+    assert 'name="enabled" value="1">' in form and 'value="short"' not in r.text
+
+
+def test_an_account_deleted_meanwhile_is_named_on_the_page(client):
+    r = client.post("/config/users", data={"csrf": csrf(client), "action": "update", "name": "claude-gone",
+                                           "role": "audit"})
+    assert r.status_code == 400 and 'class="flash err"' in r.text
+
+
+def test_the_audit_names_comments_roles_and_mailboxes():
+    pair = labels.audit_pair("user.set", "audit enabled=True comment=", "audit enabled=True comment=ночная смена",
+                             "ru")
+    assert "комментарий: —" in pair[0][0] and "комментарий: ночная смена" in pair[1][0]
+    assert labels.audit_pair("user.delete", "helpdesk", None, "ru")[0][0] == "Поддержка"
+    assert labels.audit_pair("rule.order", '{"order": ["A", "B"]}', '{"order": ["B", "A"]}', "ru")[1][0] == "B, A"
+    assert labels.audit_object("userlist.block.add", "cn=anna,ou=people,dc=example,dc=local", "ru") == "anna"
+
+
+def test_sizes_are_read_with_units():
+    assert [labels.size(n, "ru") for n in (None, 0, 900, 1536, 2 * 1024 * 1024)] == [
+        "", "", "900\u00a0Б", "1,5\u00a0КБ", "2\u00a0МБ"]
+    assert labels.size(1536, "en") == "1.5\u00a0KB"
+
+
+def test_a_waiting_task_names_itself_but_not_its_secret(tmp_path):
+    from gw import rootreq
+
+    rootreq.submit(str(tmp_path), "ad-secret", {"password": "claude-secret"}, "web:claude-admin")
+    (row,) = rootreq.recent(str(tmp_path))
+    assert (row["state"], row["kind"], row["actor"]) == ("pending", "ad-secret", "web:claude-admin")
+    assert "claude-secret" not in str(row)
+
+
+@pytest.mark.parametrize("state", ["held", "released", "deleted"])
+def test_tracking_shows_what_became_of_a_quarantined_message(client, session, state):
+    from gw.db.models import Message, Recipient, utcnow
+    from gw.db.models_rules import QuarantineItem
+
+    session.add(Message(gw_id="gw-claude-1", received_at=utcnow(), direction="in", port=25,
+                        env_from="a@x.example", outcome="quarantined", size=1536))
+    session.flush()
+    session.add(Recipient(gw_id="gw-claude-1", address="b@example.local", status="quarantined"))
+    session.add(QuarantineItem(gw_id="gw-claude-1", recipient="b@example.local", kind="spam", path="x",
+                               state=state, sender="a@x.example", subject="", created_at=utcnow(),
+                               expires_at=utcnow()))
+    session.commit()
+    word = {"held": "В карантине", "released": "Выпущено", "deleted": "Удалено"}[state]
+    row = client.get("/tracking").text.split("/tracking/gw-claude-1/log")[1].split("</tr>")[0]
+    assert word in row and "1,5\u00a0КБ" in row
+    card = client.get("/tracking/gw-claude-1").text
+    assert word in card.split("Результат</td>")[1].split("</tr>")[0]
+
+
 def test_an_account_is_edited_in_a_window_not_in_its_cell(client):
     page = client.get("/config/users").text
     for role in ("admin", "audit"):

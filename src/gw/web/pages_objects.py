@@ -264,7 +264,8 @@ def _group_view(request: Request, p, g: ObjectGroup, error: str = "", status: in
         modes=modes(p.language),
         editable=p.can("edit_rules"),
         kind_label=tr(KINDS[g.kind], p.language),
-        error=error,
+        error="" if typed else error,
+        item_error=error if typed else "",
         typed={k: v for k, v in (typed or {}).items() if isinstance(v, str) or k in ("days[]", "dmarc[]")},
     )
 

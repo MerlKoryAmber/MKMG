@@ -63,7 +63,7 @@
 </div>
 {% if editable %}
 {% for f in fields %}
-<div class="modal-overlay{% if not f.error %} hidden{% endif %}" data-dialog="{{ f.key }}" role="dialog" aria-modal="true">
+<div class="modal-overlay{% if not f.error %} hidden{% endif %}" data-reset{% if f.error %} data-refused="1"{% endif %} data-dialog="{{ f.key }}" role="dialog" aria-modal="true">
   <form method="post" action="{{ action }}" class="modal-card wide">
     {{ csrf_field() }}{{ hidden_fields(hidden) }}
     <div class="modal-title">{{ _("Edit") }}: {{ f.label }}</div>
@@ -115,7 +115,7 @@
   </div>
   {% if editable %}
   {% set ro = g.reopen %}
-  <div class="modal-overlay{% if not ro %} hidden{% endif %}" data-dialog="grid-{{ g.key }}" role="dialog" aria-modal="true">
+  <div class="modal-overlay{% if not ro %} hidden{% endif %}"{% if ro %} data-refused="1"{% endif %} data-dialog="grid-{{ g.key }}" role="dialog" aria-modal="true">
     <form method="post" action="{{ action }}" class="modal-card wide">
       {{ csrf_field() }}
       <input type="hidden" name="__key" value="{{ g.key }}">
@@ -134,6 +134,7 @@
         <input id="c{{ loop.index0 }}-{{ g.key }}" type="{{ 'number' if c.kind in ('port', 'score', 'weight') else 'text' }}" name="c{{ loop.index0 }}" value="{{ v }}"{% if c.kind == "port" %} min="1" max="65535" placeholder="25"{% elif c.kind == "score" %} min="-100" max="100" step="0.001" placeholder="5.0"{% elif c.kind == "weight" %} min="-20" max="20" step="1" placeholder="1"{% elif c.kind == "codes" %} placeholder="127.0.0.2"{% elif c.kind == "comment" %} maxlength="200"{% endif %}></div>
       {% endif %}
       {% endfor %}
+      <p class="field-hint">{{ g.hint }}</p>
       <div class="modal-actions">
         <button type="button" class="ghost" data-dialog-cancel>{{ _("Cancel") }}</button>
         <button type="submit">{{ _("OK") }}</button>

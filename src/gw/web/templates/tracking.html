@@ -20,13 +20,13 @@
 <p class="muted">{{ _("A part of an address, of the subject or of the client address is enough; an address in angle brackets is found only as a whole.") }} {{ _("Times are in the console time zone (Configuration → Options → Time zone for rules).") }}</p>
 {% if q.subject %}<p class="muted">{% if subject_days %}{{ _("Subjects are kept for %(num)d days (Configuration → Options). Messages refused on receipt have no subject.", num=subject_days) }}{% else %}{{ _("Subjects are not kept: turn on Configuration → Options → Keep message subjects.") }}{% endif %}</p>{% endif %}
 <div class="table-wrap">
-<table class="grid">
+<table class="grid" data-list-page>
   <thead><tr><th class="expand-cell"></th><th>{{ _("Received") }}</th><th>{{ _("Direction") }}</th><th>{{ _("Sender") }}</th><th>{{ _("Recipient") }}</th><th>{{ _("Subject") }}</th><th>{{ _("Result") }}</th><th>{{ _("Size") }}</th><th>{{ _("Message ID") }}</th></tr></thead>
   <tbody>
   {% for r in rows %}
   {% set key = r.gw_id or ("r" ~ r.reject_id) %}
   <tr class="row-link" data-expand="/tracking/{{ key }}/log"><td class="expand-cell"><button type="button" class="expand-btn" aria-expanded="false" aria-label="{{ _('Log') }}: {{ r.gw_id or when(r.at, True) }}" title="{{ _('Log') }}"></button></td><td>{{ when(r.at, True) }}</td><td>{{ direction(r.direction) }}</td><td class="addr">{{ r.sender or ("<>" if r.recipient else "—") }}</td><td class="addr">{{ r.recipient }}</td><td class="detail">{% if r.subject %}<div class="clamp" title="{{ r.subject }}">{{ r.subject }}</div>{% elif r.subject is not none %}<span class="muted">{{ _("(no subject)") }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
-    <td class="result">{{ status(r.status) }}{% if r.kind %}<div class="muted">{{ why[r.kind] }}</div>{% endif %}{% if r.stripped %}<div class="muted">{{ _("attachments removed by a rule") }}</div>{% endif %}</td><td>{{ r.size or "" }}</td><td class="msg-id">{% if r.gw_id %}<a class="mono quiet" href="/tracking/{{ r.gw_id }}">{{ r.gw_id }}</a>{% else %}<span class="muted">{{ _("not accepted") }}</span>{% endif %}</td></tr>
+    <td class="result">{{ status(r.status) }}{% if r.kind %}<div class="muted">{{ why[r.kind] }}</div>{% endif %}{% if r.stripped %}<div class="muted">{{ _("attachments removed by a rule") }}</div>{% endif %}</td><td class="nowrap" data-sort="{{ r.size or 0 }}">{{ size_text(r.size) }}</td><td class="msg-id">{% if r.gw_id %}<a class="mono quiet" href="/tracking/{{ r.gw_id }}">{{ r.gw_id }}</a>{% else %}<span class="muted">{{ _("not accepted") }}</span>{% endif %}</td></tr>
   {% else %}<tr><td colspan="9" class="muted">{{ _("Nothing found.") }}</td></tr>{% endfor %}
   </tbody>
 </table>

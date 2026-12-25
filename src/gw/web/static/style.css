@@ -361,15 +361,23 @@ body.dev-on .rule-save { top: calc(var(--topbar-h) + 43px); }
 .ask-link { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
 @media (max-width: 1100px) { .letter-edit { grid-template-columns: minmax(0, 1fr); } }
 
-/* the pages of a mailbox owner on a phone: the title gives way, not the page */
-@media (max-width: 760px) {
-  .portal-side .topbar { padding: 0 12px; }
-  .portal-side .topbar h1 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .portal-side .top-brand { white-space: nowrap; margin-right: 12px; }
-  .portal-side .user-menu-btn { max-width: 130px; }
-  .portal-side .content { padding: 16px 12px 32px; }
+/* a tablet upright and a phone: the menu goes behind its button, the page keeps its room */
+.side-toggle { display: none; }
+td.nowrap { white-space: nowrap; }
+@media (max-width: 960px) {
+  .app-shell { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { display: none; }
+  .side-open .sidebar { display: flex; position: fixed; inset: 0 auto 0 0; width: min(var(--sidebar-w), 80vw); height: auto;
+    z-index: 40; box-shadow: 0 0 0 100vw rgba(0,0,0,.55); }
+  .side-toggle { display: inline-flex; padding: 8px; margin-right: 8px; }
+  .topbar h1 { margin-right: auto; }
 }
-.row-edit[open] { min-width: 200px; }
-.row-edit summary { cursor: pointer; color: var(--muted); list-style: none; text-decoration: underline; }
-.row-edit form { display: grid; gap: 10px; margin-top: 10px; justify-items: start; }
-.row-edit input[type=text], .row-edit input[type=password], .row-edit select { width: 100%; box-sizing: border-box; }
+/* a phone: the title gives way, not the page */
+@media (max-width: 760px) {
+  .topbar { padding: 0 12px; }
+  .topbar h1 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar .crumb { display: none; }
+  .top-brand { white-space: nowrap; margin-right: 12px; }
+  .user-menu-btn { max-width: 130px; }
+  .content { padding: 16px 12px 32px; }
+}

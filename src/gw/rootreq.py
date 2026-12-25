@@ -204,8 +204,17 @@ def recent(data_dir: str, limit: int = 50) -> list[dict[str, Any]]:
             out.append(json.loads(path.read_text(encoding="utf-8")))
         except (OSError, ValueError):
             continue
-    pending = sorted(p.stem for d in (todo, dirs(data_dir, True)[0]) for p in d.glob("*.json"))
-    return [{"id": p, "state": "pending"} for p in pending] + out
+    waiting = []
+    for path in sorted((p for d in (todo, dirs(data_dir, True)[0]) for p in d.glob("*.json")),
+                       key=lambda p: p.stem):
+        row = {"id": path.stem, "state": "pending"}
+        try:
+            asked = json.loads(path.read_text(encoding="utf-8"))
+            row |= {k: str(asked.get(k, "")) for k in ("kind", "actor")}  # never the arguments: passwords
+        except (OSError, ValueError, AttributeError):  # taken by root meanwhile
+            pass
+        waiting.append(row)
+    return waiting + out
 
 
 # --- root side ---------------------------------------------------------------------------------------------

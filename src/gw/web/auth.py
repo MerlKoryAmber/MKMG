@@ -187,7 +187,7 @@ def update_user(
 ) -> ConsoleUser:
     user = get_user(session, name)
     was_admin = user.role == "admin" and user.enabled
-    old = shown(user)
+    old, was_comment = shown(user), user.comment or ""
     if role is not None:
         if role not in ROLES:
             raise AuthError(f"role must be one of: {', '.join(ROLES)}", "Choose a role from the list")
@@ -215,6 +215,8 @@ def update_user(
             delete(WebSession).where(WebSession.kind == "console", WebSession.user_name == user.name)
         )
     new = shown(user) + (" password" if password else "")
+    if (user.comment or "") != was_comment:  # at the end: a free text
+        old, new = f"{old} comment={was_comment}", f"{new} comment={user.comment or ''}"
     session.add(Audit(actor=actor, action="user.set", object=user.name, old_value=old, new_value=new))
     session.commit()
     return user

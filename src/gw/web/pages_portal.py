@@ -36,7 +36,16 @@ def my_addresses(session, p) -> list[str]:
 
 def _list_owners(session, p) -> list[str]:
     """Entries may be kept under an address too (imported from the other gateway): they work, so the owner sees them."""
-    return [p.name] if p.by_link else [p.owner_dn, *my_addresses(session, p)]
+    if p.by_link:  # an entry of the whole mailbox acts on this address too
+        mine = session.get(AdAddress, p.name)
+        return [p.name, *([mine.owner_dn] if mine is not None and mine.owner_dn else [])]
+    return [p.owner_dn, *my_addresses(session, p)]
+
+
+def _own_entries(session, p) -> list[str]:
+    """Whose entries may be taken off. A link opens one address (ADR-0035) and may have been forwarded: the
+    entries of the whole mailbox are only shown to it."""
+    return [p.name] if p.by_link else _list_owners(session, p)
 
 
 def _box(request: Request, p) -> mailbox.Box:
@@ -106,7 +115,7 @@ def portal_lists(request: Request, kind: str):
     if kind not in userlists.KINDS:
         return back("/portal")
     with web(request).factory() as session:
-        rows = userlists.entries(session, kind, _list_owners(session, p))
+        rows, mine = userlists.entries(session, kind, _list_owners(session, p)), _own_entries(session, p)
     title = _list_title(kind, p.language)
     return render(
         request,
@@ -115,6 +124,8 @@ def portal_lists(request: Request, kind: str):
         title,
         kind=kind,
         rows=rows,
+        mine=mine,
+        typed={},
         owner="",
         editable=True,
         base=f"/portal/lists/{kind}",
@@ -132,7 +143,7 @@ async def portal_lists_action(request: Request, kind: str):
         try:
             if data.get("action") == "delete":
                 userlists.remove(session, int(data.get("id", 0)), actor(p),
-                                 owners=_list_owners(session, p))
+                                 owners=_own_entries(session, p))
                 return back(f"/portal/lists/{kind}", "deleted")
             userlists.add(session, p.owner_dn or p.name, kind, str(data.get("pattern", "")), actor(p))
         except (userlists.ListError, ValueError) as exc:
@@ -145,6 +156,8 @@ async def portal_lists_action(request: Request, kind: str):
                 status=400,
                 kind=kind,
                 rows=rows,
+                mine=_own_entries(session, p),
+                typed=data,
                 owner="",
                 editable=True,
                 base=f"/portal/lists/{kind}",

@@ -228,8 +228,48 @@
     });
   }
 
+  // the menu of the console behind its button (tablet, phone)
+  document.addEventListener("click", function (ev) {
+    var side = document.body.classList;
+    if (ev.target.closest("[data-side-toggle]")) { side.toggle("side-open"); }
+    else if (!ev.target.closest(".sidebar")) { side.remove("side-open"); }
+  });
+
+  // buttons for the chosen rows work only while a row is chosen
+  document.querySelectorAll("form[data-needs-row]").forEach(function (form) {
+    var names = form.dataset.needsRow.split(" ");
+    function sync() {
+      var any = !!form.querySelector("tbody input[type=checkbox]:checked");
+      form.querySelectorAll("button[name=action]").forEach(function (b) {
+        if (names.indexOf(b.value) >= 0) { b.disabled = !any; }
+      });
+    }
+    form.addEventListener("change", function () { setTimeout(sync, 0); });  // after "select all"
+    window.addEventListener("pageshow", sync);
+    sync();
+  });
+
+  // the list is opened again as it was searched
+  try {
+    var LIST = "mkmg-list:";
+    document.querySelectorAll("a[data-return]").forEach(function (a) {
+      a.search = sessionStorage.getItem(LIST + a.pathname) || "";
+    });
+    if (document.querySelector("[data-list-page]")) { sessionStorage.setItem(LIST + location.pathname, location.search); }
+  } catch (e) { /* no storage: the plain list */ }
+
   document.addEventListener("submit", function (ev) {
     var form = ev.target;
+    var tick = form.querySelector("input[data-needed-by]");
+    if (tick && !tick.checked && ev.submitter && ev.submitter.value.indexOf(tick.dataset.neededBy) === 0) {
+      ev.preventDefault();  // asked before the question, not after it
+      tick.setCustomValidity(tick.dataset.message);
+      tick.reportValidity();
+      ["change", "blur", "keydown"].forEach(function (n) {
+        tick.addEventListener(n, function () { tick.setCustomValidity(""); }, {once: true});
+      });
+      return;
+    }
     var btn = ev.submitter || form.querySelector("[data-confirm]");
     if (btn && btn.form && btn.form !== form) { btn = null; }  // a button of another form drawn inside this one
     var src = btn && btn.dataset && btn.dataset.confirm ? btn : (form.dataset.confirm ? form : null);
@@ -363,6 +403,9 @@
     if (/^-?\d+(\.\d+)?$/.test(n)) { return [1, parseFloat(n)]; }
     return [2, s.toLowerCase()];
   }
+  function cellKey(cell) {  // a value shown with its unit says its number in data-sort
+    return cell.dataset.sort ? [1, parseFloat(cell.dataset.sort)] : sortKey(cell.textContent);
+  }
   function compare(a, b) {
     if (a[0] !== b[0]) { return a[0] - b[0]; }
     if (a[1] < b[1]) { return -1; }
@@ -382,7 +425,7 @@
         th.classList.add(asc ? "sort-asc" : "sort-desc");
         var rows = Array.prototype.slice.call(body.rows).filter(function (r) { return r.cells.length > col && !r.classList.contains("row-log"); });
         rows.sort(function (x, y) {
-          var d = compare(sortKey(x.cells[col].textContent), sortKey(y.cells[col].textContent));
+          var d = compare(cellKey(x.cells[col]), cellKey(y.cells[col]));
           return asc ? d : -d;
         });
         rows.forEach(function (r) {
@@ -462,12 +505,19 @@
   var opener = null;  // the focus goes back to it when the window closes
   function closeDialog(d) {
     if (d.classList.contains("hidden")) { return; }
+    // the page came back with a refused value in its table: what is in force is asked anew
+    if (d.dataset.refused) { location.replace(location.pathname + location.search); return; }
     d.classList.add("hidden");
+    if (d.hasAttribute("data-reset")) {  // what was typed and not saved is forgotten
+      d.querySelector("form").reset();
+      d.querySelectorAll("[data-list-edit] tbody").forEach(function (b) { if (b.was) { b.innerHTML = b.was; } });
+    }
     if (opener && opener.isConnected) { opener.focus(); }
     opener = null;
   }
   function openDialog(d) {
     opener = document.activeElement;
+    d.querySelectorAll("[data-list-edit] tbody").forEach(function (b) { b.was = b.innerHTML; });
     d.classList.remove("hidden");
     var first = d.querySelector("input:not([type=hidden]):not([disabled]), select");
     if (first) { first.focus(); }
@@ -534,7 +584,10 @@
     table.querySelectorAll("tbody tr").forEach(function (tr) {
       tr.addEventListener("click", function () { selectRow(table, tr); if (edit) { edit.disabled = false; } });
       tr.addEventListener("dblclick", function () { open(tr); });
-      tr.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { open(tr); } });
+      // the focus moves into the window: without preventDefault the same key would send its form
+      tr.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" && ev.target === tr) { ev.preventDefault(); tr.click(); open(tr); }
+      });
     });
     if (edit) {
       edit.addEventListener("click", function () {
@@ -589,6 +642,9 @@
         if (rmBtn) { rmBtn.disabled = false; rmForm.elements.__idx.value = tr.dataset.idx; }
       });
       tr.addEventListener("dblclick", function () { if (d) { fill("edit", tr); } });
+      tr.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" && ev.target === tr && d) { ev.preventDefault(); tr.click(); fill("edit", tr); }
+      });
     });
     var create = box.querySelector("[data-grid-create]");
     if (create) { create.addEventListener("click", function () { fill("add", null); }); }

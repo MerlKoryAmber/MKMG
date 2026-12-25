@@ -3,7 +3,7 @@
 .mailbox-page.dev-on .main { height: calc(100vh - 37px); }
 .mailbox-page .content { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px 16px 16px; }
 .mailbox { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-.mbx-folders, .mbx-back, .side-toggle { display: none; }
+.mbx-folders, .mbx-back { display: none; }
 
 .mbx-search { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .mbx-search input, .mbx-search select { width: auto; min-width: 0; }
@@ -111,28 +111,9 @@
 .mbx-stage > .mbx-body { height: 100%; background: transparent; color-scheme: light; position: relative; }
 .mbx-body { flex: 1; min-height: 160px; width: 100%; border: 0; background: #fff; }
 
-/* a tablet upright: the menu of the console goes behind its button, the list and the message keep their room */
-@media (min-width: 761px) and (max-width: 960px) {
-  .mailbox-page:not(.portal-side) .app-shell { grid-template-columns: minmax(0, 1fr); }
-  .mailbox-page:not(.portal-side) .sidebar { display: none; }
-  .mailbox-page.side-open .sidebar { display: flex !important; position: fixed; inset: 0 auto 0 0; width: var(--sidebar-w); height: auto;
-    z-index: 40; box-shadow: 0 0 0 100vw rgba(0,0,0,.55); }
-  .mailbox-page .side-toggle { display: inline-flex; padding: 8px; margin-right: 8px; }
-  .mailbox-page .topbar h1 { margin-right: auto; }
-}
-
 /* a phone: the list, or the message with one button (owner 23.12.2026: only reading and releasing) */
 @media (max-width: 760px) {
-  .mailbox-page .app-shell { grid-template-columns: minmax(0, 1fr); }
   .mailbox-page .main { height: 100dvh; }
-  .mailbox-page .sidebar { display: none; }
-  .mailbox-page.side-open .sidebar { display: flex; position: fixed; inset: 0 25% 0 0; height: auto; z-index: 40;
-    box-shadow: 0 0 0 100vw rgba(0,0,0,.55); }
-  .mailbox-page .side-toggle { display: inline-flex; padding: 8px; margin-right: 8px; }
-  .mailbox-page .topbar { padding: 0 12px; }
-  .mailbox-page .topbar h1 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mailbox-page .topbar .crumb { display: none; }
-  .mailbox-page .user-menu-btn { max-width: 130px; }
   .mailbox-page .content { padding: 0; }
   .mailbox { gap: 0; }
   .mbx-folders { display: flex; border-bottom: 1px solid var(--border); background: var(--surface); }

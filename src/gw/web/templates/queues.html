@@ -3,7 +3,7 @@
 {% block content %}
 {% if qerr %}<div class="flash err">{{ _("The queue could not be read:") }} {{ qerr }}</div>{% endif %}
 <p class="muted">{{ _("Messages Postfix has not delivered yet: deferred (waiting for a retry), active, held. A message is never removed without a record.") }}</p>
-<form method="post">
+<form method="post" data-needs-row="requeue hold release delete">
   {{ csrf_field() }}
   {% if can_act %}
   <div class="actions">
@@ -22,7 +22,7 @@
     <tbody>
     {% for m in items %}
     <tr>{% if can_act %}<td><input type="checkbox" name="ids[]" value="{{ m.queue_id }}" aria-label="{{ m.queue_id }}"></td>{% endif %}
-      <td>{{ queue_label(m.queue) }}</td><td class="mono">{{ m.queue_id }}</td><td>{{ when(m.arrived, True) }}</td><td>{{ m.size }}</td><td>{{ m.sender or "<>" }}</td>
+      <td>{{ queue_label(m.queue) }}</td><td class="mono">{{ m.queue_id }}</td><td>{{ when(m.arrived, True) }}</td><td class="nowrap" data-sort="{{ m.size or 0 }}">{{ size_text(m.size) }}</td><td>{{ m.sender or "<>" }}</td>
       <td>{% for a, why in m.recipients %}{{ a }}{% if why %} — <span class="muted">{{ why }}</span>{% endif %}<br>{% endfor %}</td></tr>
     {% else %}<tr><td colspan="7" class="muted">{{ _("The queue is empty.") }}</td></tr>{% endfor %}
     </tbody>

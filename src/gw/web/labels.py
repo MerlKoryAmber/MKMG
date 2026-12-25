@@ -178,6 +178,18 @@ def setting(key: str, lang: str) -> str:
     return tr(d.label, lang) if d else key
 
 
+def size(n: int | None, lang: str) -> str:
+    """Bytes as people read them."""
+    if not n:
+        return ""
+    if n < 1024:
+        return f"{n}\u00a0{tr('B', lang)}"
+    big = n >= 1024 * 1024
+    amount = f"{n / (1024 * 1024 if big else 1024):.1f}".removesuffix(".0")
+    unit = tr("MB", lang) if big else tr("KB", lang)
+    return f"{amount.replace('.', ',') if lang == 'ru' else amount}\u00a0{unit}"
+
+
 def result(code: str, lang: str) -> str:
     labels = {
         "broken": tr("broken (structure)", lang),
@@ -284,15 +296,18 @@ def audit_object(action: str, obj: str | None, lang: str) -> str:
         from gw.model.manage import SOURCE_NAMES
 
         return tr(SOURCE_NAMES.get(obj, obj), lang)
+    if action.startswith("userlist.") and (m := re.match(r"cn=((?:\\.|[^,\\])+)", obj, re.I)):
+        return m[1]  # the mailbox by its name in AD, not by its whole path there
     return obj
 
 
 def audit_value(action: str, raw: str | None, lang: str) -> tuple[str, str]:
     """(short, full) of an audit value; console accounts show the role and state in words."""
-    if action in ("user.add", "user.set") and raw:
+    if action in ("user.add", "user.set", "user.delete") and raw:
         from gw.web.auth import ROLE_LABELS
 
         words = []
+        raw, commented, comment = raw.partition(" comment=")
         for part in raw.split():
             if part in ROLE_LABELS:
                 words.append(tr(ROLE_LABELS[part], lang))
@@ -306,6 +321,8 @@ def audit_value(action: str, raw: str | None, lang: str) -> tuple[str, str]:
                 words.append(tr("second factor", lang))
             else:
                 words.append(part)
+        if commented:
+            words.append(f"{tr('comment', lang)}: {comment or '—'}")
         return ", ".join(words), ""
     if action.startswith("login.") and raw:
         try:
@@ -405,6 +422,8 @@ def _pair(action: str, old: str | None, new: str | None, lang: str, obj: str) ->
                 return [_short(x) for x in _changes(was, now, changed, lang)]
         if was or now:
             return [_short(_named(was, lang)), _short(_named(now, lang))]
+    if action == "rule.order":
+        return [_short([", ".join(json.loads(v)["order"])]) if v else ("", "") for v in (old, new)]
     if action == "setting.set":
         return [setting_value(obj, v, lang) for v in (old, new)]
     return [audit_value(action, v, lang) for v in (old, new)]

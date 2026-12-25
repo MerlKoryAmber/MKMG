@@ -1,3 +1,4 @@
+{% from "icons.html" import icon %}
 <!DOCTYPE html>
 <html lang="{{ lang }}" data-theme="{{ theme }}"{% if p %} data-user="{{ p.name }}"{% endif %}>
 <head>
@@ -39,7 +40,7 @@
   </aside>{% endif %}
   <div class="main mk-themed-body">
     <header class="topbar mk-themed-header">
-      {% block topbar %}{% endblock %}
+      {% if p and not portal_side %}<button type="button" class="ghost side-toggle" data-side-toggle aria-label="{{ _("Menu") }}">{{ icon("menu") }}</button>{% endif %}
       {% if portal_side %}<a class="brand-title top-brand" href="/portal">MK <span>MG</span></a>{% endif %}
       <h1>{% if nav_top and nav_child %}<span class="crumb">{{ t(nav_top.label) }} / </span>{% endif %}{{ title }}</h1>
       <div class="user-menu">

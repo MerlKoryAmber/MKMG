@@ -89,8 +89,9 @@ def userlists_page(request: Request, kind: str, owner: str = ""):
         return back("/dashboard")
     with web(request).factory() as session:
         rows = userlists.entries(session, kind)
-    if owner.strip():
-        rows = [r for r in rows if owner.strip().lower() in r.owner]
+        names = userlists.owner_names(session, rows)
+    if text := owner.strip().lower():
+        rows = [r for r in rows if text in r.owner or text in names.get(r.owner, "")]
     return render(
         request,
         "userlists.html",
@@ -98,6 +99,8 @@ def userlists_page(request: Request, kind: str, owner: str = ""):
         tr(LIST_TITLES[kind], p.language),
         kind=kind,
         rows=rows,
+        names=names,
+        typed={},
         owner=owner,
         editable=p.can("edit_userlists"),
         base=f"/userlists/{kind}",
@@ -133,6 +136,8 @@ async def userlists_action(request: Request, kind: str):
                 status=400,
                 kind=kind,
                 rows=rows,
+                names=userlists.owner_names(session, rows),
+                typed=data,
                 owner="",
                 editable=True,
                 base=f"/userlists/{kind}",

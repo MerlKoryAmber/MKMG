@@ -144,6 +144,7 @@ def _env(lang: str) -> Environment:
         setting_label=lambda key: labels.setting(key, lang),
         who=lambda raw: labels.actor(raw, lang),
         result_label=lambda code: labels.result(code, lang),
+        size_text=lambda n: labels.size(n, lang),
         static_v=static_version(),
     )
     return env

@@ -19,7 +19,7 @@
     {% if mv %}
     {% if remote and how != "images" and file is none %}<a class="btn ghost mbx-cmd" data-pane href="{{ here }}{{ qs }}{{ sep }}view=images" title="{{ _("The sender learns that the message was opened.") }}">{{ icon("image") }}{{ _("Load pictures") }}</a>{% endif %}
     {% endif %}
-    {% if item.kind == "virus" and box.can_virus %}<label class="check-row"><input type="checkbox" name="virus_confirmed" value="1"> {{ _("I understand this message contains a virus and release it anyway") }}</label>{% endif %}
+    {% if item.kind == "virus" and box.can_virus %}<label class="check-row"><input type="checkbox" name="virus_confirmed" value="1" data-needed-by="release" data-message="{{ _("Tick this first: the message contains a virus") }}"> {{ _("I understand this message contains a virus and release it anyway") }}</label>{% endif %}
   </form>
   {% endif %}
   <header class="mbx-head">

@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from gw.db.models_rejects import Reject
+from gw.db.models_rules import QuarantineItem
 from gw.mail.subject import one_line
 from gw.web import reject_stats
 
@@ -33,6 +34,15 @@ class Row:
     stripped: bool = False  # a rule removed attachments before the delivery
     subject: str | None = None  # ADR-0025; None: not kept, erased, or refused before it came
     kind: str = ""  # why it was refused, reject_stats.KINDS
+
+
+def after_quarantine(session, ids) -> dict[tuple[str, str], str]:
+    """(message, recipient) → released, deleted or expired: what was done with it in the quarantine."""
+    if not ids:
+        return {}
+    q = select(QuarantineItem.gw_id, QuarantineItem.recipient, QuarantineItem.state)
+    return {(g, a.lower()): s for g, a, s in session.execute(
+        q.where(QuarantineItem.gw_id.in_(ids), QuarantineItem.state != "held"))}
 
 
 def status_of(code: str) -> str:

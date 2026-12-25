@@ -1122,11 +1122,6 @@ msgstr "Результат"
 msgid "Role"
 msgstr "Роль"
 
-msgid "Roles: Administrator — everything; Quarantine Manager — quarantines and personal"
-" lists; Auditor — reads everything, changes nothing; Helpdesk — Auditor plus quarantines."
-msgstr "Роли: Администратор — всё; Менеджер карантина — карантины и личные списки; "
-"Аудитор — читает всё, ничего не меняет; Поддержка — Аудитор плюс карантины."
-
 msgid "Rule"
 msgstr "Правило"
 
@@ -6287,3 +6282,15 @@ msgstr "имя неизвестно"
 
 msgid "day"
 msgstr "дн."
+
+msgid "Roles: Administrator — everything; Quarantine Manager — quarantines and personal lists; Auditor — reads everything except the virus quarantine, changes nothing; Helpdesk — Auditor plus delivering and deleting in the ordinary quarantine."
+msgstr "Роли: Администратор — всё; Менеджер карантина — карантины и личные списки; Аудитор — читает всё, кроме вирусного карантина, ничего не меняет; Поддержка — как аудитор, а ещё доставляет и удаляет письма обычного карантина."
+
+msgid "Tick this first: the message contains a virus"
+msgstr "Сначала поставьте эту галочку: в письме вирус"
+
+msgid "B"
+msgstr "Б"
+
+msgid "comment"
+msgstr "комментарий"

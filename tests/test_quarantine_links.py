@@ -115,6 +115,26 @@ def test_other_lists_are_neither_shown_nor_removed(app, session, factory, vault)
         assert s.get(UserList, other) is not None
 
 
+def test_a_link_shows_the_entries_of_the_mailbox_but_takes_off_only_its_own(app, session, factory, vault):
+    from gw.rules import userlists
+
+    dn = "cn=u,ou=people,dc=example,dc=local"
+    for address in ("u@example.local", "alias@example.local"):
+        session.add(AdAddress(address=address, synced_at=datetime.now(UTC), owner_dn=dn))
+    session.commit()
+    whole = userlists.add(session, dn, "block", "whole.example", "test").id
+    own = userlists.add(session, "u@example.local", "block", "own.example", "test").id
+    client, _host = app
+    enter(client, session, vault)
+    page = client.get("/portal/lists/block").text
+    assert "whole.example" in page and f'name="id" value="{own}"' in page and f'name="id" value="{whole}"' not in page
+    for i in (whole, own):
+        client.post("/portal/lists/block", data={"csrf": csrf(client, "/portal/lists/block"), "action": "delete",
+                                                 "id": str(i)})
+    with factory() as s:
+        assert s.get(UserList, whole) is not None and s.get(UserList, own) is None
+
+
 def test_address_in_another_case_is_the_same_mailbox(app, session, vault):
     client, _host = app
     put(session, vault, "User@Example.local", subject="Mixed")

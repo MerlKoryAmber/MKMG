@@ -33,7 +33,7 @@ def _tabs(lang: str):
 
 
 def _users_page(request: Request, p, tab: str, error: str = "", status: int = 200, posted=None,
-                errors=None, checked: str = ""):
+                errors=None, checked: str = "", typed=None):
     w, second = web(request), pages_second.settings(request)
     with w.factory() as session:
         users = list(session.scalars(select(ConsoleUser).order_by(ConsoleUser.name)))
@@ -46,6 +46,10 @@ def _users_page(request: Request, p, tab: str, error: str = "", status: int = 20
         state = ad.state(session)
         count = ad.count(session)
         min_password = svc.get("web.password_min_length")
+    of = typed or {}
+    in_form = of.get("action") == "add" or (
+        of.get("action") == "update" and of.get("name") in {u.name for u in users})
+    form_error = error if in_form else ""
     secret_set = Path(w.extra.get("ad_secret_file", "/etc/mkmg/ad.secret")).exists()
     return render(
         request,
@@ -58,6 +62,7 @@ def _users_page(request: Request, p, tab: str, error: str = "", status: int = 20
         mfa={"ready": second.ready, "secret_set": bool(second.secret), "fields": fields, "checked": checked,
              "names": [u.name for u in users if u.second_factor and u.enabled]},
         users=users,
+        typed=typed or {},  # the refused form, without its password
         roles=auth.ROLES,
         fields=fields,
         editable=p.can("users"),
@@ -66,7 +71,8 @@ def _users_page(request: Request, p, tab: str, error: str = "", status: int = 20
         count=count,
         min_password=min_password,
         secret_set=secret_set,
-        error=error,
+        error="" if form_error else error,
+        form_error=form_error,
     )
 
 
@@ -151,7 +157,9 @@ async def users_action(request: Request, tab: str = ""):
                 )
                 return back("/config/users", "saved")
         except auth.AuthError as exc:
-            return _users_page(request, p, "local", labels.error(exc, p.language), 400)
+            session.rollback()  # a half-made change is not kept while the page is drawn
+            typed = {k: str(v) for k, v in data.items() if k not in ("password", "csrf")}
+            return _users_page(request, p, "local", labels.error(exc, p.language), 400, typed=typed)
     return back("/config/users")
 
 

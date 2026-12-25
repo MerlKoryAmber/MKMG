@@ -20,8 +20,8 @@
   <thead><tr>{% if not portal %}<th>{{ _("Mailbox owner") }}</th>{% endif %}<th>{{ _("Sender") }}</th><th>{{ _("Added by") }}</th><th>{{ _("When") }}</th><th></th></tr></thead>
   <tbody>
   {% for r in rows %}
-  <tr>{% if not portal %}<td class="mono">{{ r.owner }}</td>{% endif %}<td>{{ r.pattern }}</td><td>{{ who(r.created_by) }}</td><td>{{ when(r.created_at) }}</td>
-    <td>{% if editable %}<form method="post" action="{{ base }}" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ r.id }}">
+  <tr>{% if not portal %}<td>{{ names.get(r.owner, r.owner) }}</td>{% endif %}<td>{{ r.pattern }}</td><td>{{ who(r.created_by) }}</td><td>{{ when(r.created_at) }}</td>
+    <td>{% if editable and (not portal or r.owner in mine) %}<form method="post" action="{{ base }}" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ r.id }}">
       {{ confirm_button(_("Remove"), _("Remove this sender from the list?"), cls="small") }}</form>{% endif %}</td></tr>
   {% else %}<tr><td colspan="5" class="muted">{{ _("The list is empty.") }}</td></tr>{% endfor %}
   </tbody>
@@ -32,10 +32,10 @@
   {{ csrf_field() }}<input type="hidden" name="action" value="add">
   <h2>{{ _("Add sender") }}</h2>
   {% if not portal %}
-  <div class="field"><label for="l-own">{{ _("Mailbox") }}</label><input id="l-own" type="text" name="owner" required>
+  <div class="field"><label for="l-own">{{ _("Mailbox") }}</label><input id="l-own" type="text" name="owner" value="{{ typed.owner or '' }}" required>
     <div class="field-hint">{{ _("An address of the mailbox; the entry applies to all its aliases.") }}</div></div>
   {% endif %}
-  <div class="field"><label for="l-p">{{ _("Sender") }}</label><input id="l-p" type="text" name="pattern" required>
+  <div class="field"><label for="l-p">{{ _("Sender") }}</label><input id="l-p" type="text" name="pattern" value="{{ typed.pattern or '' }}" required>
     <div class="field-hint">{{ _("Address (user@example.org), domain (example.org) or a domain with subdomains (*.example.org).") }}</div></div>
   <button type="submit">{{ _("Add") }}</button>
 </form>

@@ -35,6 +35,7 @@
 <form method="post" class="card">
   {{ csrf_field() }}<input type="hidden" name="action" value="add_item">
   <h2>{{ _("Add object") }}</h2>
+  {% if item_error %}<div class="flash err">{{ item_error }}</div>{% endif %}
   <div class="field"><label for="i-type">{{ _("Type") }}</label>
     <select id="i-type" name="type" data-type-select="1">{% for t, label in types %}<option value="{{ t }}"{% if typed.type == t %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
   {% if g.kind == "who" %}

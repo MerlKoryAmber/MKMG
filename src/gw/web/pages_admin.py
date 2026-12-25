@@ -222,9 +222,15 @@ def tracking(
         ids = {m.gw_id for m, _r in found}
         cut = {(g, a) for g, a in session.execute(select(RuleHit.gw_id, RuleHit.recipient).where(
             RuleHit.action == "remove_attachments", RuleHit.gw_id.in_(ids)))} if ids else set()
+        later = tracked.after_quarantine(session, ids)
+
+        def state(m, r) -> str:
+            done = later.get((m.gw_id, r.address.lower()))
+            return done if done and r.status == "quarantined" else r.status
+
         rows = [
             tracked.Row(at=tracked.aware(m.received_at), direction=m.direction, sender=m.env_from or "",
-                        recipient=r.address, status=r.status, size=m.size, gw_id=m.gw_id,
+                        recipient=r.address, status=state(m, r), size=m.size, gw_id=m.gw_id,
                         subject=m.subject, stripped=(m.gw_id, r.address) in cut)
             for m, r in found]
         # ADR-0020: refused before acceptance; a message ID, a subject, a tag or an
@@ -336,6 +342,10 @@ def tracking_detail(request: Request, gw_id: str):
         items = list(session.scalars(select(QuarantineItem).where(QuarantineItem.gw_id == gw_id)))
         acts = list(session.scalars(select(ActionLog).where(ActionLog.gw_id == gw_id).order_by(ActionLog.id)))
         marks = _marks(session, p, msg)
+        later = tracked.after_quarantine(session, [gw_id])
+    states = [later.get((gw_id, r.address.lower()), r.status) if r.status == "quarantined" else r.status
+              for r in rcpts]
+    outcome = states[0] if msg.outcome == "quarantined" and len(set(states)) == 1 else msg.outcome
     log = _message_log(w, p, gw_id, msg.queue_id)
     return render(
         request,
@@ -343,7 +353,8 @@ def tracking_detail(request: Request, gw_id: str):
         p,
         gw_id,
         msg=msg,
-        rcpts=rcpts,
+        rcpts=list(zip(rcpts, states, strict=True)),
+        outcome=outcome,
         verdicts=verdicts,
         hits=hits,
         items=items,

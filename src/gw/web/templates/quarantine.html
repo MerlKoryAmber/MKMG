@@ -4,7 +4,6 @@
 {% from "mailbox_macros.html" import main_button, view_link, nothing with context %}
 {% block head %}<link rel="stylesheet" href="/static/mailbox.css?v={{ static_v }}">{% endblock %}
 {% block body_class %} mailbox-page{% if item %} reading{% endif %}{% endblock %}
-{% block topbar %}{% if not box.portal %}<button type="button" class="ghost side-toggle" data-side-toggle aria-label="{{ _("Menu") }}">{{ icon("menu") }}</button>{% endif %}{% endblock %}
 {% block content %}
 <div class="mailbox" data-mailbox="{{ box.base }}{{ qs }}">
   {% if box.folders %}<nav class="mbx-folders">{% for href, label, on in box.folders %}<a href="{{ href }}"{% if on %} class="on" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>{% endif %}

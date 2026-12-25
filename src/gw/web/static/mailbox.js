@@ -91,9 +91,6 @@
     box.querySelectorAll("details.mbx-more[open]").forEach(function (d) {
       if (!d.contains(ev.target)) { d.open = false; }
     });
-    var side = document.body.classList;
-    if (ev.target.closest("[data-side-toggle]")) { side.toggle("side-open"); }
-    else if (!ev.target.closest(".sidebar")) { side.remove("side-open"); }
   });
 
   // the keys of the other gateway; by place, so that they work with the Russian layout too

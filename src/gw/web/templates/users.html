@@ -4,7 +4,7 @@
 {% block content %}
 {{ tabbar(tabs, tab) }}
 {% if tab == "local" %}
-<p class="muted">{{ _("Roles: Administrator — everything; Quarantine Manager — quarantines and personal lists; Auditor — reads everything, changes nothing; Helpdesk — Auditor plus quarantines.") }}</p>
+<p class="muted">{{ _("Roles: Administrator — everything; Quarantine Manager — quarantines and personal lists; Auditor — reads everything except the virus quarantine, changes nothing; Helpdesk — Auditor plus delivering and deleting in the ordinary quarantine.") }}</p>
 <div class="table-wrap">
 <table class="grid">
   <thead><tr><th>{{ _("User") }}</th><th>{{ _("Role") }}</th><th>{{ _("State") }}</th><th>{{ _("Comment") }}</th><th>{{ _("Last sign-in") }}</th>{% if editable %}<th></th>{% endif %}</tr></thead>
@@ -30,22 +30,24 @@
 </div>
 {% if editable %}
 {% for u in users %}
-<div class="modal-overlay hidden" data-dialog="user-{{ u.name }}" role="dialog" aria-modal="true" aria-label="{{ _('Edit') }}: {{ u.name }}">
+{% set was = typed if typed.action == "update" and typed.name == u.name else None %}
+<div class="modal-overlay{% if not was %} hidden{% endif %}" data-reset{% if was %} data-refused="1"{% endif %} data-dialog="user-{{ u.name }}" role="dialog" aria-modal="true" aria-label="{{ _('Edit') }}: {{ u.name }}">
   <form method="post" class="modal-card wide">
     {{ csrf_field() }}<input type="hidden" name="action" value="update"><input type="hidden" name="name" value="{{ u.name }}">
     <div class="modal-title">{{ _("Edit") }}: {{ u.name }}</div>
+    {% if was %}<div class="flash err">{{ form_error }}</div>{% endif %}
     <div class="field"><label for="e{{ loop.index }}-role">{{ _("Role") }}</label>
-      <select id="e{{ loop.index }}-role" name="role">{% for r in roles %}<option value="{{ r }}"{% if r == u.role %} selected{% endif %}>{{ role_label(r) }}</option>{% endfor %}</select>
-      <label class="check-row"><input type="checkbox" name="enabled" value="1"{% if u.enabled %} checked{% endif %}> {{ _("Account is on") }}</label></div>
+      <select id="e{{ loop.index }}-role" name="role">{% for r in roles %}<option value="{{ r }}"{% if r == (was.role if was else u.role) %} selected{% endif %}>{{ role_label(r) }}</option>{% endfor %}</select>
+      <label class="check-row"><input type="checkbox" name="enabled" value="1"{% if (was.enabled if was else u.enabled) %} checked{% endif %}> {{ _("Account is on") }}</label></div>
     <div class="field"><label for="e{{ loop.index }}-comment">{{ _("Comment") }}</label>
-      <input id="e{{ loop.index }}-comment" type="text" name="comment" value="{{ u.comment }}"></div>
+      <input id="e{{ loop.index }}-comment" type="text" name="comment" value="{{ was.comment if was else u.comment }}"></div>
     <div class="field"><label for="e{{ loop.index }}-pw">{{ _("New password") }}</label>
       <input id="e{{ loop.index }}-pw" type="password" name="password" autocomplete="new-password">
       <div class="field-hint">{{ _("Empty: the password stays as it is.") }} {{ _("At least %(num)d characters (Configuration → Options).", num=min_password) }}</div></div>
-    <div class="field"><label class="check-row"><input type="checkbox" name="second_factor" value="1"{% if u.second_factor %} checked{% elif not mfa.ready %} disabled{% endif %}> {{ _("Second factor") }}</label>
+    <div class="field"><label class="check-row"><input type="checkbox" name="second_factor" value="1"{% if (was.second_factor if was else u.second_factor) %} checked{% elif not mfa.ready %} disabled{% endif %}> {{ _("Second factor") }}</label>
       {% if not mfa.ready and not u.second_factor %}<div class="field-hint">{{ _("Set it up first: tab Second factor") }}</div>{% endif %}</div>
     <div class="field"><label for="e{{ loop.index }}-mfa">{{ _("Login in MK 2FA, if it is another") }}</label>
-      <input id="e{{ loop.index }}-mfa" type="text" name="mfa_login" value="{{ u.mfa_login }}" maxlength="128"></div>
+      <input id="e{{ loop.index }}-mfa" type="text" name="mfa_login" value="{{ was.mfa_login if was else u.mfa_login }}" maxlength="128"></div>
     <div class="modal-actions">
       <button type="button" class="ghost" data-dialog-cancel>{{ _("Cancel") }}</button>
       <button type="submit">{{ _("Save") }}</button>
@@ -58,12 +60,14 @@
 <form method="post" class="card spaced">
   {{ csrf_field() }}<input type="hidden" name="action" value="add">
   <h2>{{ _("New account") }}</h2>
-  <div class="field"><label for="u-name">{{ _("User name") }}</label><input id="u-name" type="text" name="name" required maxlength="64">
+  {% set new = typed if typed.action == "add" else {} %}
+  {% if new %}<div class="flash err">{{ form_error }}</div>{% endif %}
+  <div class="field"><label for="u-name">{{ _("User name") }}</label><input id="u-name" type="text" name="name" value="{{ new.name or '' }}" required maxlength="64">
     <div class="field-hint">{{ _("Letters, digits, dot, dash and underscore.") }}</div></div>
-  <div class="field"><label for="u-role">{{ _("Role") }}</label><select id="u-role" name="role" required><option value="">{{ _("Choose a role") }}</option>{% for r in roles %}<option value="{{ r }}">{{ role_label(r) }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="u-role">{{ _("Role") }}</label><select id="u-role" name="role" required><option value="">{{ _("Choose a role") }}</option>{% for r in roles %}<option value="{{ r }}"{% if r == new.role %} selected{% endif %}>{{ role_label(r) }}</option>{% endfor %}</select></div>
   <div class="field"><label for="u-pw">{{ _("Password") }}</label><input id="u-pw" type="password" name="password" required autocomplete="new-password">
     <div class="field-hint">{{ _("At least %(num)d characters (Configuration → Options).", num=min_password) }}</div></div>
-  <div class="field"><label for="u-c">{{ _("Comment") }}</label><input id="u-c" type="text" name="comment"></div>
+  <div class="field"><label for="u-c">{{ _("Comment") }}</label><input id="u-c" type="text" name="comment" value="{{ new.comment or '' }}"></div>
   <button type="submit">{{ _("Add account") }}</button>
 </form>
 {% endif %}

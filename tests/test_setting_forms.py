@@ -78,7 +78,7 @@ def test_console_property_grid_and_entry_grid(engine, starter, vault, tmp_path):
     bad = client.post(url, data={"csrf": token, "__key": "mail.relay_domains", "__op": "add", "c0": "not a domain"})
     assert bad.status_code == 400 and "claude-b.example.local" in bad.text
     # the refused entry's window is open again with what was typed (no hidden class), only for that grid
-    assert 'class="modal-overlay" data-dialog="grid-mail.relay_domains"' in bad.text
+    assert 'class="modal-overlay" data-refused="1" data-dialog="grid-mail.relay_domains"' in bad.text
     assert 'value="not a domain"' in bad.text
     starter.expire_all()
     assert svc.get("mail.relay_domains") == "claude-b.example.local"
