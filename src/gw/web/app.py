@@ -107,7 +107,17 @@ def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, 
         pages_terminal,
         pages_users,
     )
-    from gw.web.core import Forbidden, LoginRequired, StaleForm, Web, _lang_of, principal, render, web
+    from gw.web.core import (
+        Forbidden,
+        LoginRequired,
+        StaleForm,
+        Web,
+        _lang_of,
+        page_of,
+        principal,
+        render,
+        web,
+    )
 
     run = extra.pop("run", None)
     app.state.web = Web(
@@ -136,7 +146,7 @@ def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, 
 
     @app.exception_handler(LoginRequired)
     def _login(request: Request, exc: LoginRequired):
-        target = "/portal/login" if exc.portal else f"/login?next={request.url.path}"
+        target = "/portal/login" if exc.portal else f"/login?next={page_of(request)}"
         return RedirectResponse(target, status_code=303)
 
     @app.exception_handler(StaleForm)

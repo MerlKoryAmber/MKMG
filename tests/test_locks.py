@@ -20,7 +20,7 @@ def locked(name):
     text = (LOCKS / name).read_text(encoding="utf-8").replace("\\\n", " ")
     for line in text.splitlines():
         if line.strip():
-            m = re.match(r"([\w.\-]+)(?:\[\w,]+)?==([^\s;]+)", line)
+            m = re.match(r"([\w.\-]+)(?:\[[\w,]+\])?==([^\s;]+)", line)
             assert m, line[:80]
             out[canonicalize_name(m[1])] = (m[2], len(re.findall(r"--hash=sha256:[0-9a-f]{64}", line)))
     return out
@@ -49,7 +49,8 @@ def test_the_tests_run_on_what_is_shipped():
 
 def test_the_installer_takes_nothing_unchecked():
     text = (ROOT / "scripts/install.sh").read_text(encoding="utf-8")
-    calls = [ln for ln in text.splitlines() if re.search(r'pip" (install|wheel)|"\$\{PIP\[@\]\}"', ln) and "PIP=(" not in ln]
+    calls = [ln for ln in text.splitlines() if re.search(r'pip[\d.]*"? (install|wheel|download)|"\$\{PIP\[@\]\}"', ln) and "PIP=(" not in ln]
     assert len(calls) == 5
+    assert text.count("--no-cache-dir") == 3  # a library built earlier with unchecked tools is not taken
     for ln in calls:
         assert "--require-hashes" in ln or "--no-index" in ln or "--no-build-isolation --no-deps" in ln, ln

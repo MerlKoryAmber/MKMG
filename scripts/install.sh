@@ -147,8 +147,8 @@ if [[ -z "$WHEEL" ]]; then
   log "build the package from $(cd "$HERE/.." && pwd)"
   BUILD="$(mktemp -d /var/tmp/mkmg-build.XXXXXX)"
   python3 -m venv "$BUILD/venv"
-  "$BUILD/venv/bin/pip" install -q --disable-pip-version-check --only-binary :all: --require-hashes -r "$HERE/../src/gw/locks/build.txt"
-  "$BUILD/venv/bin/pip" wheel -q --disable-pip-version-check --no-build-isolation --no-deps -w "$BUILD/out" "$HERE/.."
+  "$BUILD/venv/bin/pip" install -q --no-cache-dir --disable-pip-version-check --only-binary :all: --require-hashes -r "$HERE/../src/gw/locks/build.txt"
+  "$BUILD/venv/bin/pip" wheel -q --no-cache-dir --disable-pip-version-check --no-build-isolation --no-deps -w "$BUILD/out" "$HERE/.."
   WHEEL="$(ls "$BUILD"/out/mkmg-*.whl)"
 fi
 VERSION="$(basename "$WHEEL" | sed -E 's/^mkmg-([^-]+)-.*/\1/')"
@@ -274,7 +274,8 @@ with zipfile.ZipFile(sys.argv[1]) as z:
         except KeyError:
             sys.exit(f"no list of checked libraries in {sys.argv[1]}: this package is too old for this installer")
 PY
-  PIP=("$REL/venv/bin/pip" install -q --disable-pip-version-check)
+  # no cache: it may hold a library built earlier with tools nobody checked
+  PIP=("$REL/venv/bin/pip" install -q --no-cache-dir --disable-pip-version-check)
   "${PIP[@]}" --only-binary :all: --require-hashes -r "$REL/locks/build.txt"
   "${PIP[@]}" --only-binary :all: --no-binary pyspf,dkimpy --no-build-isolation --use-pep517 --require-hashes -r "$REL/locks/run.txt"
   "$REL/venv/bin/pip" uninstall -q -y --disable-pip-version-check -r "$REL/locks/build.txt"  # not needed any more

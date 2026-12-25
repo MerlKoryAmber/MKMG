@@ -81,6 +81,17 @@ def web(request: Request) -> Web:
     return request.app.state.web
 
 
+def page_of(request: Request) -> str:
+    """The page to open after a sign-in: a form has no page of its own, so the one it was sent from."""
+    if request.method in ("GET", "HEAD"):
+        return request.url.path
+    try:
+        ref = urlsplit(request.headers.get("referer", ""))
+        return ref.path if ref.netloc.lower() == request.headers.get("host", "").lower() else ""
+    except ValueError:
+        return ""
+
+
 def own_page(request: Request) -> bool:
     """Was the form sent from a page of this site? Before a sign-in there is no session and so no CSRF token.
     Sec-Fetch-Site says it; an old browser sends only Origin; a program that is no browser sends neither."""

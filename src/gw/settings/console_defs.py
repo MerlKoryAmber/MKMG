@@ -34,7 +34,7 @@ CONSOLE_DEFS = [
         key="web.session_max_hours",
         label="Longest session",
         hint="A console or quarantine portal session ends after this long even while it is used: "
-             "sign in again. A stolen session does not live for ever.",
+             "sign in again. An open server console window is closed too.",
         type=int, default=12, unit="hours", min=1, max=720,
     ),
     SettingDef(

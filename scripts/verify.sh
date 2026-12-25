@@ -1828,9 +1828,10 @@ echo "== libraries of the gateway: exactly the checked list"
 LIB_DIFF=$(/opt/mkmg/current/venv/bin/python -I - <<'PY'
 import importlib.metadata as md, importlib.resources as res, re
 canon = lambda n: re.sub(r"[-_.]+", "-", n).lower()
-want = dict((canon(n), v) for n, v in re.findall(r"^([\w.\-]+)(?:\[[\w,]+\])?==([^\s;]+)", (res.files("gw") / "locks/run.txt").read_text(), re.M))
+from pip._vendor.packaging.markers import Marker
+want = {canon(n): v for n, v, m in re.findall(r"^([\w.\-]+)(?:\[[\w,]+\])?==([^\s;]+)(?: *; *([^\\\n]+))?", (res.files("gw") / "locks/run.txt").read_text(), re.M) if not m or Marker(m.strip()).evaluate()}
 have = {canon(d.name): d.version for d in md.distributions() if canon(d.name) not in ("mkmg", "pip")}
-print(len(have), *(f"{n}:{have[n]}!={want.get(n)}" for n in sorted(have) if have[n] != want.get(n)))
+print(len(have), *(f"{n}:{have.get(n)}!={want.get(n)}" for n in sorted(have | want) if have.get(n) != want.get(n)))
 PY
 )
 [[ "$LIB_DIFF" =~ ^[1-9][0-9]+$ ]] && ok "$LIB_DIFF libraries, all of the versions in the list" || bad "libraries differ from the list: $LIB_DIFF"

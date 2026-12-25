@@ -407,6 +407,7 @@ def new_session(
 ) -> str:
     token = secrets.token_urlsafe(32)
     now = utcnow()
+    purge_sessions(session, now)
     session.add(
         WebSession(
             token_hash=_digest(token),

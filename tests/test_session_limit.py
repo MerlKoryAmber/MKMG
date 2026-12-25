@@ -62,3 +62,20 @@ def test_the_page_asks_to_sign_in_again(engine, starter, vault, tmp_path):
     starter.commit()
     r = client.get("/dashboard", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/login")
+
+
+def test_a_sign_in_clears_what_has_ended(session, token):
+    session.query(WebSession).one().created_at = utcnow() - timedelta(hours=13)
+    session.commit()
+    auth.new_session(session, "console", "claude-admin", "admin", "en")
+    assert session.query(WebSession).count() == 1
+
+
+@pytest.mark.parametrize(("referer", "target"), [
+    ("http://testserver/config?tab=options", "/config"), ("http://other.example/config", ""), ("", ""), ("http://[", "")])
+def test_a_form_after_the_end_leads_back_to_its_page(engine, starter, vault, tmp_path, referer, target):
+    add_users(starter)
+    client, _host = make_client(engine, vault, tmp_path)
+    host = client.base_url.netloc.decode()
+    r = client.post("/config/report/send", headers={"referer": referer.replace("testserver", host)}, follow_redirects=False)
+    assert (r.status_code, r.headers["location"]) == (303, f"/login?next={target}")
