@@ -308,8 +308,19 @@ def audit_value(action: str, raw: str | None, lang: str) -> tuple[str, str]:
                  "key": tr("the key is wrong, revoked or expired", lang),
                  "address": tr("the key does not work from this address", lang),
                  "more": tr("further failures from there in this minute are not listed", lang)}
-        return ", ".join(x for x in (got.get("client_ip"), words.get(got.get("account")),
-                                     words.get(got.get("reason"))) if x), ""
+        account = None if action == "login.api.failed" else words.get(got.get("account"))
+        return ", ".join(x for x in (got.get("client_ip"), account, words.get(got.get("reason"))) if x), ""
+    if action == "api.key.add" and raw:
+        from gw.web.pages_api import RIGHT_LABELS, SCOPE_LABELS, TERM_LABELS
+
+        try:
+            got = json.loads(raw)
+        except ValueError:
+            return value(raw)
+        return "; ".join([tr(SCOPE_LABELS[got["scope"]], lang),
+                          ", ".join(tr(RIGHT_LABELS[r], lang) for r in got["rights"]),
+                          ", ".join(got["networks"]) or tr("Any address", lang),
+                          tr(TERM_LABELS[got["days"]], lang)]), ""
     if action == "terminal.close" and raw:
         from gw.web.pages_terminal import REASONS
 

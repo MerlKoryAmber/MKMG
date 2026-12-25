@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import json
 import re
 import secrets
 import threading
@@ -78,8 +79,8 @@ def create(session: Session, name: str, scope: str, rights: set[str], where: str
                        networks=" ".join(nets), expires_at=now + timedelta(days=days) if days else None,
                        created_by=actor, created_at=now))
     session.add(Audit(actor=actor, action="api.key.add", object=name, old_value=None,
-                      new_value=f"{scope}: {', '.join(r for r in RIGHTS if r in rights)}"
-                                + (f"; {' '.join(nets)}" if nets else "") + (f"; {days} d" if days else "")))
+                      new_value=json.dumps({"scope": scope, "rights": [r for r in RIGHTS if r in rights],
+                                            "networks": nets, "days": days})))
     session.commit()
     return key
 
@@ -88,7 +89,7 @@ def revoke(session: Session, key_id: int, actor: str) -> None:
     row = session.get(ApiKey, key_id)
     if row is None:
         return
-    session.add(Audit(actor=actor, action="api.key.delete", object=row.name, old_value=row.scope,
+    session.add(Audit(actor=actor, action="api.key.delete", object=row.name, old_value=None,
                       new_value=None))
     session.delete(row)
     session.commit()

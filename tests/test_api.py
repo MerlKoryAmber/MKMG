@@ -131,11 +131,13 @@ def test_the_audit_log_and_syslog_show_a_wrong_key(app, session):
     page = app.get("/audit")
     assert page.status_code == 200 and "Request to the API with a wrong key" in page.text
     assert "the key is wrong, revoked or expired" in page.text and "claude far" in page.text
+    assert "unknown account" not in page.text
     rows = session.scalars(select(Audit).where(Audit.action == "login.api.failed").order_by(Audit.id)).all()
     got = [next(events._audit(session, str(r.id), "login")) for r in rows]
     assert [(e["client_ip"], e["reason"], e["result"]) for e in got] == [
         ("testclient", "key", "failure"), ("testclient", "address", "failure")]
-    assert labels.audit_value("login.api.failed", "not json", "en")[0]  # an odd line does not close the page
+    for action in ("login.api.failed", "api.key.add"):  # an odd line does not close the page
+        assert labels.audit_value(action, "not json", "en")[0]
 
 
 def test_limit_of_requests(app, session):
@@ -449,6 +451,10 @@ def test_make_use_and_revoke_a_key_in_the_console(app, session, vault):
     audit = [a.action for a in session.scalars(select(Audit).where(Audit.action.like("api.%")).order_by(Audit.id))]
     assert audit == ["api.key.add", "api.key.delete"]
     assert labels.audit_action("api.key.add", "ru") == "Ключ API создан"
+    line = session.scalars(select(Audit).where(Audit.action == "api.key.add")).one().new_value
+    assert labels.audit_value("api.key.add", line, "ru")[0] == (
+        "От имени сотрудника; Смотреть, Доставить; Любой адрес; 90 дней")
+    assert app.get("/audit").status_code == 200
 
 
 @pytest.mark.parametrize("change", [
