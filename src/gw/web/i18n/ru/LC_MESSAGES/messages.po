@@ -6294,3 +6294,9 @@ msgstr "Б"
 
 msgid "comment"
 msgstr "комментарий"
+
+msgid "Longest session"
+msgstr "Предельный срок сеанса"
+
+msgid "A console or quarantine portal session ends after this long even while it is used: sign in again. A stolen session does not live for ever."
+msgstr "Сеанс консоли или портала карантина заканчивается через это время, даже если им пользуются: нужно войти снова. Украденный сеанс не будет жить вечно."

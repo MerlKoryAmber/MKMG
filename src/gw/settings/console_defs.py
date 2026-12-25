@@ -31,6 +31,13 @@ CONSOLE_DEFS = [
         type=int, default=60, unit="minutes", min=5, max=1440,
     ),
     SettingDef(
+        key="web.session_max_hours",
+        label="Longest session",
+        hint="A console or quarantine portal session ends after this long even while it is used: "
+             "sign in again. A stolen session does not live for ever.",
+        type=int, default=12, unit="hours", min=1, max=720,
+    ),
+    SettingDef(
         key="web.login_max_failures",
         label="Failed sign-ins before lock",
         hint="After this many wrong passwords in a row the account is locked for the lock time.",

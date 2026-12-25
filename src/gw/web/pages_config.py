@@ -50,6 +50,7 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                     "tracking.action_days",
                     "queue.alert_deferred",
                     "web.session_idle_minutes",
+                    "web.session_max_hours",
                     "web.login_max_failures",
                     "web.lockout_minutes",
                     "web.password_min_length",

@@ -1824,5 +1824,16 @@ kept=$(held_of_run)
 gone=$(while read -r f; do [[ -z "$f" || -f "$f" ]] || echo "$f"; done <<<"$kept" | wc -l)
 [[ -n "$kept" && "$kept" == "$held_before" && "$gone" == 0 ]] && ok "the quarantine is kept: $(wc -l <<<"$kept") held messages of this run" || bad "quarantine: held before the cleanup $(grep -c . <<<"$held_before"), after $(grep -c . <<<"$kept"), files missing $gone"
 [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] && ok "ad.servers as before" || bad "ad.servers changed"
+echo "== libraries of the gateway: exactly the checked list"
+LIB_DIFF=$(/opt/mkmg/current/venv/bin/python -I - <<'PY'
+import importlib.metadata as md, importlib.resources as res, re
+canon = lambda n: re.sub(r"[-_.]+", "-", n).lower()
+want = dict((canon(n), v) for n, v in re.findall(r"^([\w.\-]+)(?:\[[\w,]+\])?==([^\s;]+)", (res.files("gw") / "locks/run.txt").read_text(), re.M))
+have = {canon(d.name): d.version for d in md.distributions() if canon(d.name) not in ("mkmg", "pip")}
+print(len(have), *(f"{n}:{have[n]}!={want.get(n)}" for n in sorted(have) if have[n] != want.get(n)))
+PY
+)
+[[ "$LIB_DIFF" =~ ^[1-9][0-9]+$ ]] && ok "$LIB_DIFF libraries, all of the versions in the list" || bad "libraries differ from the list: $LIB_DIFF"
+
 echo "== result: $PASS passed, $FAIL failed"
 ((FAIL == 0))

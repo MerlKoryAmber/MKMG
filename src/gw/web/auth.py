@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from gw.db.models import Audit, utcnow
@@ -435,6 +435,13 @@ def _still_ours(session: Session, address: str) -> bool:
     return links.ours(session, SettingsService(session), address)
 
 
+def _limits(session: Session) -> tuple[timedelta, timedelta]:
+    """How long a session lives without activity, and at all."""
+    s = SettingsService(session)
+    return (timedelta(minutes=s.get("web.session_idle_minutes")),
+            timedelta(hours=s.get("web.session_max_hours")))
+
+
 def find_session(session: Session, token: str | None, now: datetime | None = None,
                  touch: bool = True) -> Principal | None:
     if not token:
@@ -443,9 +450,9 @@ def find_session(session: Session, token: str | None, now: datetime | None = Non
     row = session.get(WebSession, _digest(token))
     if row is None:
         return None
-    idle = timedelta(minutes=SettingsService(session).get("web.session_idle_minutes"))
+    idle, longest = _limits(session)
     seen = _aware(row.last_seen_at)
-    if seen + idle < now:
+    if seen + idle < now or _aware(row.created_at) + longest < now:
         session.delete(row)
         session.commit()
         return None
@@ -489,7 +496,9 @@ def end_session(session: Session, token: str | None) -> None:
 
 def purge_sessions(session: Session, now: datetime | None = None) -> int:
     now = now or utcnow()
-    idle = timedelta(minutes=SettingsService(session).get("web.session_idle_minutes"))
-    n = session.execute(delete(WebSession).where(WebSession.last_seen_at < now - idle)).rowcount or 0
+    idle, longest = _limits(session)
+    over = or_(WebSession.last_seen_at < now - idle, WebSession.created_at < now - longest)
+    gone = delete(WebSession).where(over).execution_options(synchronize_session=False)
+    n = session.execute(gone).rowcount or 0
     session.commit()
     return n

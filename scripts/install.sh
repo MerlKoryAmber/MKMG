@@ -147,7 +147,8 @@ if [[ -z "$WHEEL" ]]; then
   log "build the package from $(cd "$HERE/.." && pwd)"
   BUILD="$(mktemp -d /var/tmp/mkmg-build.XXXXXX)"
   python3 -m venv "$BUILD/venv"
-  "$BUILD/venv/bin/pip" wheel -q --disable-pip-version-check --no-deps -w "$BUILD/out" "$HERE/.."
+  "$BUILD/venv/bin/pip" install -q --disable-pip-version-check --only-binary :all: --require-hashes -r "$HERE/../src/gw/locks/build.txt"
+  "$BUILD/venv/bin/pip" wheel -q --disable-pip-version-check --no-build-isolation --no-deps -w "$BUILD/out" "$HERE/.."
   WHEEL="$(ls "$BUILD"/out/mkmg-*.whl)"
 fi
 VERSION="$(basename "$WHEEL" | sed -E 's/^mkmg-([^-]+)-.*/\1/')"
@@ -261,7 +262,24 @@ if [[ "$(cat "$REL/.wheel.sha256" 2>/dev/null)" != "$WHEEL_SHA" || ! -x "$REL/ve
   log "release $(basename "$REL")"
   rm -rf "$REL"
   python3 -m venv "$REL/venv"
-  "$REL/venv/bin/pip" install -q --disable-pip-version-check "$WHEEL"
+  # exact versions with checksums, from the package itself: a file that was replaced on the way is refused.
+  # pyspf and dkimpy are published as source only; the tools that build them are checked the same way.
+  "$REL/venv/bin/python" - "$WHEEL" "$REL/locks" <<'PY'
+import pathlib, sys, zipfile
+out = pathlib.Path(sys.argv[2]); out.mkdir()
+with zipfile.ZipFile(sys.argv[1]) as z:
+    for name in ("build.txt", "run.txt"):
+        try:
+            (out / name).write_bytes(z.read(f"gw/locks/{name}"))
+        except KeyError:
+            sys.exit(f"no list of checked libraries in {sys.argv[1]}: this package is too old for this installer")
+PY
+  PIP=("$REL/venv/bin/pip" install -q --disable-pip-version-check)
+  "${PIP[@]}" --only-binary :all: --require-hashes -r "$REL/locks/build.txt"
+  "${PIP[@]}" --only-binary :all: --no-binary pyspf,dkimpy --no-build-isolation --use-pep517 --require-hashes -r "$REL/locks/run.txt"
+  "$REL/venv/bin/pip" uninstall -q -y --disable-pip-version-check -r "$REL/locks/build.txt"  # not needed any more
+  "${PIP[@]}" --no-deps --no-index "$WHEEL"
+  "$REL/venv/bin/pip" check >/dev/null || { "$REL/venv/bin/pip" check >&2; exit 1; }
   echo "$WHEEL_SHA" > "$REL/.wheel.sha256"
 fi
 # Code is root-owned and read-only for the service user, whatever umask the caller had.
