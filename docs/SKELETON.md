@@ -61,6 +61,8 @@
 | `quarantine/preview.py`, `quarantine/preview_worker.py` | просмотр вложений (ADR-0037): вид файла по содержимому, очередь, проверка ответа службы; разборщик — отдельный процесс без доступа к шлюзу |
 | `quarantine/view.py` | безопасный показ письма: заголовки, текст (HTML → текст), список вложений |
 | `settings/console_defs.py` | `web.session_idle_minutes` 60, `web.login_max_failures` 5, `web.lockout_minutes` 15, `web.password_min_length` 12, `web.portal` |
+| `web/api.py`, `apikeys.py` | API карантина `/api/v1/quarantine` (ADR-0042): ключ `Bearer`, чьи письма видны, ошибки в JSON; создание, проверка, отзыв ключей, предел запросов |
+| `web/pages_api.py`, `templates/api_keys.html` | Конфигурация → «Ключи API», только администратор |
 | `web/quarantine.py` | `GET/POST /quarantine/{token}?do=…`: одно письмо, доставить / удалить / белый / чёрный список только POST; вирус — отказ |
 | `web/pages_link.py`, `templates/link_open.html` | вход в портал по ссылке `/quarantine/open/{token}` (один адрес, `Principal.by_link`); «Прислать ссылку» `/portal/link` |
 | `web/pages_letters.py`, `templates/letters.html` | Детектор спама → Письма: правка, просмотр в рамке без скриптов, пробное письмо; отзыв всех ссылок |

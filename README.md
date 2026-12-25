@@ -64,5 +64,5 @@ mkmg report daily --show         # показать ежедневный отч�
   [карантин: список, письмо, вложения, телефон](docs/guide/quarantine-view.md),
   [импорт настроек из прежнего шлюза и условия «все», «ни один»](docs/guide/import.md),
   [события в syslog и SIEM](docs/guide/syslog.md),
-  [баллы правил](docs/guide/rule-points.md),
+  [баллы правил](docs/guide/rule-points.md), [API карантина](docs/guide/api.md),
   [отказы при приёме](docs/guide/refusals.md)
