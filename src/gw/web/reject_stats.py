@@ -22,6 +22,9 @@ _temporary = _code.like("4%")
 # the first line that matches wins
 _RULES = (
     ("dnsbl", Reject.dnsbl.is_not(None)),
+    ("tls", _code.like("% 4.7.10")),
+    ("sender_limit", or_(_text.like("%: Too many recipients from this sender for now, try again later"),
+                         _text.like("%: This sender is blocked by the mail gateway for sending too much%"))),
     ("busy", or_(_code.like("% 4.3.1"), _code.like("% 4.3.2"))),  # the gateway itself: disk, processes
     ("limit", or_(and_(Reject.service == "postscreen", _temporary), _code.like("421 4.7.0"),
                   and_(_code.like("450 4.7.1"), or_(_text.like("%: Too many messages from %"),

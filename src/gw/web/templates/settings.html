@@ -18,12 +18,14 @@
 {% elif grids %}
 {% if plain %}{{ props(plain, editable, action) }}{% endif %}
 {% for g in grids %}{{ list_grid(g, editable, action) }}{% endfor %}
+{% for n in tls_notes %}<p class="flash warn">{{ n }}</p>{% endfor %}
 {% if catalog is not none %}{% include "dnsbl_catalog.html" %}{% endif %}
 {% if editable and page != "system" %}<p class="muted">{{ _("Every change also applies the mail service configuration (a root task).") }}</p>{% endif %}
 {% else %}
 {{ props(fields, editable, action) }}
 {% if not editable %}<p class="muted">{{ _("Your role can view the configuration but not change it.") }}</p>
 {% elif page != "system" %}<p class="muted">{{ _("Every change also applies the mail service configuration (a root task).") }}</p>{% endif %}
+{% if senders is not none %}{% include "sender_blocks.html" %}{% endif %}
 {% if console_port %}
 <p class="field-hint">{{ _("The direction of a message is decided by the port it arrives on, never by its addresses.") }} {% if firewall_ours %}{{ _("The firewall of the server opens the new port and closes the old one by itself.") }}{% else %}{{ _("The firewall of the server is not managed by the gateway: open a new port there yourself.") }}{% endif %}</p>
 <h2 class="spaced">{{ _("Port of the console") }}</h2>

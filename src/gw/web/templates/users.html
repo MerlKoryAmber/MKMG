@@ -12,7 +12,7 @@
   {% for u in users %}
   <tr>
     <td>{{ u.name }}</td><td>{{ role_label(u.role) }}</td>
-    <td>{% if u.enabled %}<span class="badge ok">{{ _("On") }}</span>{% else %}<span class="badge">{{ _("Off") }}</span>{% endif %}</td>
+    <td>{% if u.enabled %}<span class="badge ok">{{ _("On") }}</span>{% else %}<span class="badge">{{ _("Off") }}</span>{% endif %}{% if u.second_factor %} <span class="badge">{{ _("Second factor") }}</span>{% endif %}</td>
     <td>{{ u.comment }}</td><td>{{ when(u.last_login_at) }}</td>
     {% if editable %}
     <td>
@@ -22,6 +22,8 @@
         <label class="check-row"><input type="checkbox" name="enabled" value="1"{% if u.enabled %} checked{% endif %}> {{ _("On") }}</label>
         <input type="text" name="comment" value="{{ u.comment }}" placeholder="{{ _('Comment') }}" aria-label="{{ _('Comment') }}">
         <input type="password" name="password" placeholder="{{ _('New password (empty: keep)') }}" autocomplete="new-password" aria-label="{{ _('New password') }}">
+        <label class="check-row"><input type="checkbox" name="second_factor" value="1"{% if u.second_factor %} checked{% elif not mfa.ready %} disabled title="{{ _('Set it up first: tab Second factor') }}"{% endif %}> {{ _("Second factor") }}</label>
+        <input type="text" name="mfa_login" value="{{ u.mfa_login }}" placeholder="{{ _('Login in MK 2FA, if it is another') }}" aria-label="{{ _('Login in MK 2FA, if it is another') }}" maxlength="128">
         <button type="submit" class="small">{{ _("Save") }}</button>
       </form>
       {% if u.name != p.name %}
@@ -48,6 +50,8 @@
   <button type="submit">{{ _("Add account") }}</button>
 </form>
 {% endif %}
+{% elif tab == "mfa" %}
+{% include "users_mfa.html" %}
 {% else %}
 <div class="card">
   <h2>{{ _("Mailbox list from Active Directory") }}</h2>

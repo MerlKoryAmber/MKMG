@@ -4519,9 +4519,6 @@ msgstr "Записи"
 msgid "Entries of personal lists"
 msgstr "Записи личных списков"
 
-msgid "Exceptions of the mail proxy: only addresses and networks are carried over."
-msgstr "Исключения почтового прокси: переносятся только адреса и сети."
-
 msgid "External SMTP Port"
 msgstr "Внешний порт SMTP"
 
@@ -4746,9 +4743,6 @@ msgstr "Шлюз не принимает такое значение."
 
 msgid "The gateway does not do greylisting."
 msgstr "В шлюзе нет серых списков."
-
-msgid "The gateway has no TLS rules per domain."
-msgstr "В шлюзе нет правил TLS по доменам."
 
 msgid "The import goes on by itself when it is ready. Nothing is changed yet."
 msgstr "Когда копия будет готова, импорт продолжится сам. Пока ничего не изменено."
@@ -5934,3 +5928,276 @@ msgstr "Получателю отказывают сразу, письмо да�
 
 msgid "The list alone refuses nobody. To refuse mail for addresses that are not in it, turn on the rule Unknown recipients in the Mail Filter."
 msgstr "Сам список никому не отказывает. Чтобы не принимать письма на адреса, которых в нём нет, включите в «Почтовом фильтре» правило Unknown recipients."
+
+msgid "%(domain)s: the next server is given by its address %(host)s, a certificate has a name. This mail will wait in the queue: give the server by name."
+msgstr "%(domain)s: следующий сервер задан адресом %(host)s, а в сертификате — имя. Эти письма будут ждать в очереди: укажите сервер по имени."
+
+msgid "%(name)s sent mail to more than %(num)d recipients in %(minutes)d minutes, at %(time)s. If this is not a newsletter, the mailbox may be stolen: change its password."
+msgstr "%(name)s: писем больше чем на %(num)d получателей за %(minutes)d мин, время %(time)s. Если это не рассылка, ящик могли взломать: смените его пароль."
+
+msgid "%(num)d recipients in %(minutes)d min"
+msgstr "получателей: %(num)d за %(minutes)d мин"
+
+msgid "A blocked sender stays here until somebody unblocks it, also when the limit is off. Before that, change the password of the mailbox: it may be stolen."
+msgstr "Заблокированный отправитель остаётся здесь, пока его не разблокируют, даже если лимит выключен. Сначала смените пароль ящика: его могли взломать."
+
+msgid "Addresses, domains and *.domain (with subdomains), one per row. For them SPF, the sender domain and the name of the sending server are not checked on receipt. A sender address is easy to forge, so the antivirus, the spam check and the rules work as usual. Blocklists are asked before the sender is known: use the networks above."
+msgstr "Адреса, домены и *.домен (с поддоменами), по одному в строке. Для них при приёме не проверяются SPF, домен отправителя и имя его сервера. Адрес отправителя легко подделать, поэтому антивирус, антиспам и правила работают как обычно. Чёрные списки DNS спрашивают раньше, чем известен отправитель: для них — сети выше."
+
+msgid "Addresses, domains and *.domain (with subdomains), one per row: newsletters, monitoring and other programs that send a lot."
+msgstr "Адреса, домены и *.домен (с поддоменами), по одному в строке: рассылки, мониторинг и другие программы, которые много отправляют."
+
+msgid "All its outgoing mail is refused until you unblock it: Mail Proxy, Outgoing limits."
+msgstr "Все его исходящие письма отклоняются, пока вы его не разблокируете: «Почтовый прокси», «Лимиты исходящих»."
+
+msgid "At most this many recipients from one sender address in the period below: a stolen mailbox cannot send spam to everybody. Recipients are counted, not messages. 0: no limit."
+msgstr "Не больше стольких получателей с одного адреса отправителя за период ниже: взломанный ящик не разошлёт спам всем. Считаются получатели, а не письма. 0 — без лимита."
+
+msgid "Block until an administrator unblocks"
+msgstr "Блокировать до решения администратора"
+
+msgid "Comments of domains that need TLS"
+msgstr "Комментарии доменов с обязательным TLS"
+
+msgid "Comments of senders without checks on receipt"
+msgstr "Комментарии отправителей без проверок при приёме"
+
+msgid "Connection without encryption from a domain that needs TLS"
+msgstr "Соединение без шифрования от домена с обязательным TLS"
+
+msgid "Delay"
+msgstr "Придержать"
+
+msgid "Delay: your mail server is asked to try again later, nothing is lost. Block: everything from this sender is refused, and the person gets a non-delivery report, until an administrator unblocks the sender below."
+msgstr "Придержать: вашему почтовому серверу отвечают «повторите позже», письма не теряются. Блокировать: все письма этого отправителя отклоняются, и он получает отчёт о недоставке, пока администратор не разблокирует его ниже."
+
+msgid "Delayed"
+msgstr "Придержан"
+
+msgid "Domains that need TLS"
+msgstr "Домены с обязательным TLS"
+
+msgid "Encryption"
+msgstr "Шифрование"
+
+msgid "Encryption and a valid certificate"
+msgstr "Шифрование и проверка сертификата"
+
+msgid "Exceptions of the mail proxy: patterns are not carried over."
+msgstr "Исключения почтового прокси: шаблоны не переносятся."
+
+msgid "Incoming mail"
+msgstr "Входящие письма"
+
+msgid "Its mail server is asked to try again later, nothing is lost."
+msgstr "Его почтовому серверу отвечают «повторите позже», письма не теряются."
+
+msgid "Last time"
+msgstr "Последний раз"
+
+msgid "Not required"
+msgstr "Не требовать"
+
+msgid "One message to the administrator address when a sender goes over the limit: for a delayed one at most once a day."
+msgstr "Одно письмо на адрес администратора, когда отправитель превысил лимит: о придержанном — не чаще раза в сутки."
+
+msgid "Only encrypt, verify and secure are carried over."
+msgstr "Переносятся только encrypt, verify и secure."
+
+msgid "Outgoing limits"
+msgstr "Лимиты исходящих"
+
+msgid "Outgoing mail"
+msgstr "Исходящие письма"
+
+msgid "Outgoing mail to %(domains)s goes through the outbound next hop, so TLS is required up to that server only. To require it up to the partner, add a route for the domain under Transports: the same domain as the host, with Use MX."
+msgstr "Исходящие на %(domains)s идут через следующий узел для исходящих, поэтому TLS обязателен только до него. Чтобы требовать его до партнёра, добавьте маршрут домена в «Маршруты»: узел — тот же домен, с использованием MX."
+
+msgid "Outgoing recipients per sender"
+msgstr "Получателей исходящих на отправителя"
+
+msgid "Period of the sender limit"
+msgstr "Период лимита на отправителя"
+
+msgid "Sender %(name)s is blocked"
+msgstr "Отправитель %(name)s заблокирован"
+
+msgid "Sender %(name)s is blocked since %(time)s"
+msgstr "Отправитель %(name)s заблокирован с %(time)s"
+
+msgid "Sender %(name)s is over the limit"
+msgstr "Отправитель %(name)s превысил лимит"
+
+msgid "Sender over the limit of outgoing recipients"
+msgstr "Отправитель превысил лимит получателей исходящих"
+
+msgid "Sender over the limit, blocked"
+msgstr "Отправитель превысил лимит, заблокирован"
+
+msgid "Sender over the limit, delayed"
+msgstr "Отправитель превысил лимит, придержан"
+
+msgid "Sender unblocked"
+msgstr "Отправитель разблокирован"
+
+msgid "Senders over the limit"
+msgstr "Отправители, превысившие лимит"
+
+msgid "Senders without a limit"
+msgstr "Отправители без лимита"
+
+msgid "Senders without checks on receipt"
+msgstr "Отправители без проверок при приёме"
+
+msgid "Since"
+msgstr "С какого времени"
+
+msgid "Tell the administrator"
+msgstr "Сообщать администратору"
+
+msgid "The recipients of the last so many minutes are counted."
+msgstr "Считаются получатели за последние столько минут."
+
+msgid "Unblock"
+msgstr "Разблокировать"
+
+msgid "Unblock %(name)s? Its outgoing mail is accepted again, and the count starts from nothing."
+msgstr "Разблокировать %(name)s? Его исходящие письма снова принимаются, счёт начнётся с нуля."
+
+msgid "When a sender is over the limit"
+msgstr "Когда отправитель превысил лимит"
+
+msgid "With everybody else TLS is used whenever the other side can, and mail goes without it when it cannot. For the domains here it does not: outgoing mail waits in the queue and is returned to its sender in the end, incoming mail is asked to come again. Exactly the domain, without its subdomains."
+msgstr "Со всеми остальными TLS используется, если другая сторона умеет, а если нет — письмо идёт без него. С доменами из списка без TLS нельзя: исходящее ждёт в очереди и в конце концов возвращается отправителю, входящему отвечают «повторите позже». Только сам домен, без поддоменов."
+
+msgid "recipients"
+msgstr "получателей"
+
+msgid "Add the gateway under 2FA services in MK 2FA, allow its address there and copy the secret. Stored only in a root-owned file on the gateway, never in the database or shown again."
+msgstr "Добавьте шлюз в MK 2FA в «Сервисы 2FA», разрешите там его адрес и скопируйте секрет. Хранится только в файле root на шлюзе, в базу не попадает и больше не показывается."
+
+msgid "Address of MK 2FA"
+msgstr "Адрес MK 2FA"
+
+msgid "After the password MK 2FA asks the person to confirm the sign-in: a button in Express or a code, as its policy says. Which accounts need it is set under Local Users. Mailbox owners are not asked."
+msgstr "После пароля MK 2FA просит подтвердить вход: кнопкой в Express или кодом, как задано в его политике. Кому это нужно, отмечается на вкладке «Локальные пользователи». Владельцев ящиков не спрашивают."
+
+msgid "Certificate authority of MK 2FA"
+msgstr "Корневой сертификат MK 2FA"
+
+msgid "Certificate in PEM form that signed the certificate of MK 2FA, or that certificate itself. Empty: the authorities this server trusts."
+msgstr "Сертификат в формате PEM, которым подписан сертификат MK 2FA, или сам этот сертификат. Пусто — те, кому доверяет этот сервер."
+
+msgid "Change the secret of MK 2FA"
+msgstr "Смена секрета MK 2FA"
+
+msgid "Check the connection"
+msgstr "Проверить связь"
+
+msgid "Code from the app"
+msgstr "Код из приложения"
+
+msgid "Confirm the sign-in"
+msgstr "Подтвердите вход"
+
+msgid "Confirm the sign-in in Express. This page goes on by itself."
+msgstr "Подтвердите вход в Express. Страница продолжит сама."
+
+msgid "For example https://2fa.example.local: the address of its panel. Empty: no second factor. When MK 2FA does not answer, accounts with a second factor cannot sign in."
+msgstr "Например, https://2fa.example.local — адрес его панели. Пусто — второго фактора нет. Когда MK 2FA не отвечает, учётки со вторым фактором войти не могут."
+
+msgid "Login in MK 2FA, if it is another"
+msgstr "Логин в MK 2FA, если другой"
+
+msgid "Login in MK 2FA: letters, digits, dot, dash, underscore, @ and \\"
+msgstr "Логин в MK 2FA: буквы, цифры, точка, дефис, подчёркивание, @ и \\"
+
+msgid "MK 2FA answers, the address and the secret are right."
+msgstr "MK 2FA отвечает, адрес и секрет верны."
+
+msgid "MK 2FA does not answer"
+msgstr "MK 2FA не отвечает"
+
+msgid "MK 2FA does not answer for the moment."
+msgstr "MK 2FA сейчас не отвечает."
+
+msgid "MK 2FA does not answer, and without it this account cannot sign in. Try again later."
+msgstr "MK 2FA не отвечает, а без него эта учётка войти не может. Попробуйте позже."
+
+msgid "MK 2FA does not answer: %(error)s"
+msgstr "MK 2FA не отвечает: %(error)s"
+
+msgid "MK 2FA does not confirm sign-ins of this account. Ask your administrator."
+msgstr "MK 2FA не подтверждает вход для этой учётки. Обратитесь к администратору."
+
+msgid "MK 2FA does not confirm this account"
+msgstr "MK 2FA не подтверждает эту учётку"
+
+msgid "MK 2FA refuses this gateway: the secret is wrong, or the address of the gateway is not allowed there."
+msgstr "MK 2FA не принимает этот шлюз: неверный секрет или адрес шлюза там не разрешён."
+
+msgid "Save secret"
+msgstr "Сохранить секрет"
+
+msgid "Second factor"
+msgstr "Второй фактор"
+
+msgid "Secret"
+msgstr "Секрет"
+
+msgid "Secret of MK 2FA"
+msgstr "Секрет MK 2FA"
+
+msgid "Secret of this gateway in MK 2FA"
+msgstr "Секрет этого шлюза в MK 2FA"
+
+msgid "Set it up first: tab Second factor"
+msgstr "Сначала настройте: вкладка «Второй фактор»"
+
+msgid "Set the address and the secret of MK 2FA first: tab Second factor"
+msgstr "Сначала задайте адрес и секрет MK 2FA: вкладка «Второй фактор»"
+
+msgid "Sign-in to the console of the mail gateway"
+msgstr "Вход в консоль почтового шлюза"
+
+msgid "The account was changed or locked meanwhile. Sign in again."
+msgstr "Учётку за это время изменили или заблокировали. Войдите заново."
+
+msgid "The sign-in was not confirmed."
+msgstr "Вход не подтверждён."
+
+msgid "The time for the confirmation is over. Sign in again."
+msgstr "Время на подтверждение вышло. Войдите заново."
+
+msgid "These accounts cannot sign in until the address and the secret are set: %(names)s"
+msgstr "Эти учётки не смогут войти, пока не заданы адрес и секрет: %(names)s"
+
+msgid "This code does not fit. Try again."
+msgstr "Код не подошёл. Попробуйте ещё раз."
+
+msgid "This code was already used. Wait for the next one in the app."
+msgstr "Этот код уже использован. Дождитесь следующего в приложении."
+
+msgid "Too many requests for a confirmation. Wait a few minutes and sign in again."
+msgstr "Слишком много запросов на подтверждение. Подождите несколько минут и войдите заново."
+
+msgid "Too many requests to MK 2FA, try again in a minute."
+msgstr "Слишком много запросов к MK 2FA, повторите через минуту."
+
+msgid "Type the digits from the app."
+msgstr "Введите цифры из приложения."
+
+msgid "Wait for an answer of MK 2FA"
+msgstr "Сколько ждать ответа MK 2FA"
+
+msgid "Without an answer in this time the request is repeated once."
+msgstr "Нет ответа за это время — запрос повторяется один раз."
+
+msgid "second factor"
+msgstr "второй фактор"
+
+msgid "the second factor was not confirmed"
+msgstr "второй фактор не подтверждён"
+
+msgid "too many requests to MK 2FA"
+msgstr "слишком много запросов к MK 2FA"

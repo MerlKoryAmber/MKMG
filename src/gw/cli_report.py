@@ -1,4 +1,4 @@
-"""``mkmg report daily|backup``: mail to the administrator (ADR-0027). Runs as the service user."""
+"""``mkmg report daily|backup|senders``: mail to the administrator (ADR-0027). Runs as the service user."""
 
 from __future__ import annotations
 
@@ -48,12 +48,26 @@ def cmd_backup(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_senders(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
+    from gw import admin_mail
+
+    with _session(cfg) as s:
+        try:
+            print(f"senders over the limit: {admin_mail.senders(s)}")
+        except admin_mail.NotSent as exc:
+            print(f"senders over the limit: NOT sent: {exc}", file=sys.stderr)
+            return 1
+    return 0
+
+
 def add_parsers(sub) -> None:
     rp = sub.add_parser("report", help="mail to the administrator (ADR-0027)")
     rps = rp.add_subparsers(dest="rp_cmd", required=True)
     d = rps.add_parser("daily", help="send the daily report if it is due (hourly timer)")
     d.add_argument("--show", action="store_true", help="print the report now, send nothing")
     d.set_defaults(func=cmd_daily)
+    n = rps.add_parser("senders", help="mail about senders over the outgoing limit (timer, every minute)")
+    n.set_defaults(func=cmd_senders)
     b = rps.add_parser("backup", help="mail the result of a backup, its text on stdin (used by `backup run`)")
     b.add_argument("--result", choices=("ok", "error"), required=True)
     b.set_defaults(func=cmd_backup)

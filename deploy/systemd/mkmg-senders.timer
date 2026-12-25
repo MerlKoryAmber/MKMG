@@ -1,0 +1,9 @@
+[Unit]
+Description=MK MG message about senders over the outgoing limit: every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:30
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

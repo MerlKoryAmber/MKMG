@@ -32,6 +32,7 @@ STATUS_UNITS = (
     "mkmg-spamrules.timer",
     "mkmg-backup.timer",
     "mkmg-report.timer",
+    "mkmg-senders.timer",
     "postgresql",
 )
 LOG_UNITS = (
@@ -50,6 +51,7 @@ LOG_UNITS = (
     "mkmg-spamrules",
     "mkmg-backup",
     "mkmg-report",
+    "mkmg-senders",
     "mkmg-syslog",
 )
 _SAFE_TEXT = re.compile(r"^[A-Za-z0-9@._+\-]{1,320}$")

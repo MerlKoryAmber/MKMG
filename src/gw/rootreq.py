@@ -44,6 +44,7 @@ KINDS = (
     "queue-requeue",
     "restart",
     "ad-secret",
+    "mfa-secret",
     "ad-sync",
     "certificate",
     "dkim-keygen",
@@ -113,6 +114,11 @@ def check(kind: str, args: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(pw, str) or not pw or len(pw) > 512 or any(c in pw for c in "\r\n\x00"):
             raise RequestError("password: one line of text")
         return {"password": pw}
+    if kind == "mfa-secret":
+        text = args.get("secret")
+        if not isinstance(text, str) or not re.fullmatch(r"[!-~]{8,512}", text):  # goes into a header
+            raise RequestError("secret: 8 to 512 letters, digits and signs, no spaces")
+        return {"secret": text}
     if kind == "certificate":
         name = args.get("name")
         if not isinstance(name, str) or not re.fullmatch(r"[0-9a-f]{16}", name):

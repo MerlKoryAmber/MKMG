@@ -33,7 +33,8 @@ PARTS = (("rules", N_("Rules, objects and personal lists"),
          ("config", N_("Settings, console accounts, keys and certificates"),
           N_("Replaced by those of the backup. Ports, the network, the backup folder and your own account "
              "stay as they are. The console may restart."), False))
-FILES = {"ad.secret": N_("Password of the AD account"), "smtp.crt": N_("Certificate of the mail service"),
+FILES = {"ad.secret": N_("Password of the AD account"), "mfa.secret": N_("Secret of MK 2FA"),
+         "smtp.crt": N_("Certificate of the mail service"),
          "smtp.key": N_("Certificate of the mail service"), "console.crt": N_("Certificate of the console"),
          "console.key": N_("Certificate of the console")}
 BUSY = N_("The server is busy with another task: try again in a minute.")

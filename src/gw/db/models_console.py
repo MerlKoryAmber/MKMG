@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from gw.db.models import Base, utcnow
@@ -22,6 +22,8 @@ class ConsoleUser(Base):
     language: Mapped[str | None] = mapped_column(String(8))  # None: setting ui.default_language
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     comment: Mapped[str] = mapped_column(String(256), default="")
+    second_factor: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # MK 2FA
+    mfa_login: Mapped[str] = mapped_column(String(128), default="", server_default="")  # empty: the name
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

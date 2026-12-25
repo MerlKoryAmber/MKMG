@@ -129,7 +129,7 @@ def test_the_stock_like_rules():
     assert groups["Partners (To)"].items == [{"type": "domain", "value": "partner.example.net"}]
     assert groups["Office Hours"].items[0]["value"]["start"] == "08:00"
     assert groups["Office Hours"].items[0]["value"]["end"] == "16:01"  # the other gateway takes 16:00 in
-    assert c.skip_networks == ["10.4.0.0/16"] and c.skip_other == ["grey.example.org"]
+    assert c.skip_networks == ["10.4.0.0/16"] and c.skip_senders == ["grey.example.org"] and not c.skip_other
 
 
 @pytest.mark.parametrize("all_, invert, mode", [(0, 0, "any"), (1, 0, "all"), (0, 1, "none"), (1, 1, "not_all")])
@@ -289,9 +289,11 @@ def test_settings_of_the_files():
     assert lists["mail.transports"] == [["partner.example.net", "10.0.0.9", "25", "", "Partner"],
                                         ["mx.example.net", "mail.example.net", "25", "1", ""]]
     assert lists["spam.custom_scores"] == [["CLAUDE_RULE", "1.5", "too strict"]]
+    assert lists["tls.domains"] == [["example.org", "encrypt", "none", ""]]
+    assert lists["smtp.skip_senders"] == [["grey.example.org", ""]]
     left = " ".join(f"{x.name} {x.value}" for x in s.skipped)
-    for word in ("lmtp.example.net", "Greylisting", "example.org encrypt", "second", "bad*@example.org",
-                 "grey.example.org", "objectClass"):
+    for word in ("lmtp.example.net", "Greylisting", "second", "bad*@example.org",
+                 "objectClass"):
         assert word in left, word
     assert "Y2xhdWRl" not in left
     assert s.lists == {"welcome": [("user@example.local", "friend@example.org"),

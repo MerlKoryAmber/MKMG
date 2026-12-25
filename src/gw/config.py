@@ -17,6 +17,7 @@ DEFAULT_WEB_PORT = 8600
 DEFAULT_DATA_DIR = "/var/lib/mkmg"
 DEFAULT_POLICY_PORT = 10040  # fixed in the generated Postfix config (gw.mail.postfix.POLICY)
 DEFAULT_AD_SECRET_FILE = "/etc/mkmg/ad.secret"
+DEFAULT_MFA_SECRET_FILE = "/etc/mkmg/mfa.secret"
 DEFAULT_MAIL_KEY_FILE = "/etc/mkmg/mail.key"  # quarantine encryption key (ADR-0012)
 # HTTPS console (stage 5, ADR-0013): all interfaces, port
 DEFAULT_CONSOLE_HOST = "0.0.0.0"  # noqa: S104 — the console is meant to be reached from the LAN
@@ -35,6 +36,7 @@ class BootstrapConfig:
     data_dir: str
     policy_port: int = DEFAULT_POLICY_PORT
     ad_secret_file: str = DEFAULT_AD_SECRET_FILE
+    mfa_secret_file: str = DEFAULT_MFA_SECRET_FILE
     mail_key_file: str = DEFAULT_MAIL_KEY_FILE
     console_host: str = DEFAULT_CONSOLE_HOST
     console_port: int = DEFAULT_CONSOLE_PORT
@@ -63,6 +65,7 @@ def load(env: dict[str, str] | None = None) -> BootstrapConfig:
         web_port=port,
         data_dir=env.get("MKMG_DATA_DIR", DEFAULT_DATA_DIR),
         ad_secret_file=env.get("MKMG_AD_SECRET_FILE", DEFAULT_AD_SECRET_FILE),
+        mfa_secret_file=env.get("MKMG_MFA_SECRET_FILE", DEFAULT_MFA_SECRET_FILE),
         mail_key_file=env.get("MKMG_MAIL_KEY_FILE", DEFAULT_MAIL_KEY_FILE),
         console_host=env.get("MKMG_CONSOLE_HOST", DEFAULT_CONSOLE_HOST),
         console_port=int(cport_raw),

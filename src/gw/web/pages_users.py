@@ -8,35 +8,40 @@ from pathlib import Path
 
 from fastapi import APIRouter, Request
 from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
 
-from gw import rootreq
+from gw import mfa, rootreq
 from gw.db.models_console import ConsoleUser
 from gw.i18n import tr
 from gw.mail import ad
 from gw.settings import SettingsService
-from gw.web import auth, labels, setting_forms
+from gw.web import auth, labels, pages_second, setting_forms
 from gw.web.core import actor, back, form, need, render, web
 from gw.web.pages_config import AD_KEYS, field_view
 
 router = APIRouter()
 MAX_PEM = 64 * 1024
+MFA_KEYS = ["mfa.url", "mfa.ca", "mfa.timeout_seconds"]
 
 
 def _tabs(lang: str):
     return [
         ("local", tr("Local Users", lang), "/config/users"),
         ("ldap", tr("LDAP / Active Directory", lang), "/config/users?tab=ldap"),
+        ("mfa", tr("Second factor", lang), "/config/users?tab=mfa"),
     ]
 
 
-def _users_page(request: Request, p, tab: str, error: str = "", status: int = 200, posted=None, errors=None):
-    w = web(request)
+def _users_page(request: Request, p, tab: str, error: str = "", status: int = 200, posted=None,
+                errors=None, checked: str = ""):
+    w, second = web(request), pages_second.settings(request)
     with w.factory() as session:
         users = list(session.scalars(select(ConsoleUser).order_by(ConsoleUser.name)))
         svc = SettingsService(session)
         fields = [
             field_view(svc, k, p.language, (posted or {}).get(k),
-                   labels.setting_error((errors or {}).get(k), p.language)) for k in AD_KEYS
+                       labels.setting_error((errors or {}).get(k), p.language))
+            for k in (MFA_KEYS if tab == "mfa" else AD_KEYS)
         ]
         state = ad.state(session)
         count = ad.count(session)
@@ -49,7 +54,9 @@ def _users_page(request: Request, p, tab: str, error: str = "", status: int = 20
         tr("User Management", p.language),
         status=status,
         tabs=_tabs(p.language),
-        tab="ldap" if tab == "ldap" else "local",
+        tab=tab if tab in ("ldap", "mfa") else "local",
+        mfa={"ready": second.ready, "secret_set": bool(second.secret), "fields": fields, "checked": checked,
+             "names": [u.name for u in users if u.second_factor and u.enabled]},
         users=users,
         roles=auth.ROLES,
         fields=fields,
@@ -103,6 +110,9 @@ async def users_action(request: Request, tab: str = ""):
         else:
             rootreq.submit(w.data_dir, "ad-sync", {}, actor(p))
         return back("/config/users?tab=ldap&ok=requested")
+    if action.startswith("mfa_"):
+        need(request, "edit_config")
+        return await _mfa_action(request, p, action, data)
     need(request, "users")
     with w.factory() as session:
         try:
@@ -123,6 +133,11 @@ async def users_action(request: Request, tab: str = ""):
                 auth.delete_user(session, name, actor(p))
                 return back("/config/users", "deleted")
             if action == "update":
+                second = data.get("second_factor") == "1"
+                if second and not auth.get_user(session, name).second_factor \
+                        and not pages_second.settings(request).ready:
+                    raise auth.AuthError("set the address and the secret of MK 2FA first",
+                                         "Set the address and the secret of MK 2FA first: tab Second factor")
                 auth.update_user(
                     session,
                     name,
@@ -131,11 +146,44 @@ async def users_action(request: Request, tab: str = ""):
                     enabled=data.get("enabled") == "1",
                     comment=str(data.get("comment", "")),
                     password=str(data.get("password", "")) or None,
+                    second_factor=second,
+                    mfa_login=str(data.get("mfa_login", "")),
                 )
                 return back("/config/users", "saved")
         except auth.AuthError as exc:
             return _users_page(request, p, "local", labels.error(exc, p.language), 400)
     return back("/config/users")
+
+
+async def _mfa_action(request: Request, p, action: str, data):
+    w, path = web(request), "/config/users?tab=mfa"
+    if action == "mfa_secret":
+        if not str(data.get("secret", "")).strip():
+            return back(path)
+        try:
+            rootreq.submit(w.data_dir, "mfa-secret", {"secret": str(data["secret"]).strip()}, actor(p))
+        except rootreq.RequestError as exc:
+            return _users_page(request, p, "mfa", labels.error(exc, p.language), 400)
+        return back(path, "requested")
+    if action == "mfa_check":
+        try:
+            await run_in_threadpool(mfa.check, pages_second.settings(request),
+                                    w.extra.get("mfa_call") or mfa.request)
+        except mfa.MfaError as exc:
+            text = {"denied": tr("MK 2FA refuses this gateway: the secret is wrong, or the address of the "
+                                 "gateway is not allowed there.", p.language),
+                    "busy": tr("Too many requests to MK 2FA, try again in a minute.", p.language)}.get(
+                exc.reason) or tr("MK 2FA does not answer: %(error)s", p.language) % {"error": exc.detail}
+            return _users_page(request, p, "mfa", text, 400)
+        return _users_page(request, p, "mfa", checked="ok")
+    with w.factory() as session:
+        svc = SettingsService(session)
+        posted = setting_forms.collect(data, MFA_KEYS, svc.get)
+        errors = svc.set_many(posted, actor(p))
+    if errors:
+        return _users_page(request, p, "mfa", tr("Nothing was saved: correct the marked fields.", p.language),
+                           400, posted, errors)
+    return back(path, "saved")
 
 
 # --- certificates ------------------------------------------------------------------------------------------

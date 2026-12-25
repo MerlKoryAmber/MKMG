@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import ssl
 
 _LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
 _DOMAIN = re.compile(rf"^(?:{_LABEL}\.)+{_LABEL}$")
@@ -23,6 +24,16 @@ DNSBL_ENTRY = _DNSBL  # also parsed by the filter (gw.mail.dnsbl)
 # the last label is not numeric: "127.0.0.3" is a stray code, not a zone
 _ZONE = re.compile(rf"^(?:{_LABEL}\.)+[A-Za-z](?:[A-Za-z0-9-]{{0,61}}[A-Za-z0-9])?$")
 _DN = re.compile(r"^(?:[A-Za-z]+=[^,=]+)(?:,[A-Za-z]+=[^,=]+)*$")
+
+
+def pem_or_empty(value: str) -> str | None:
+    if not value:
+        return None
+    try:
+        ssl.create_default_context(cadata=value)
+    except (ssl.SSLError, ValueError):
+        return "expected a certificate in PEM form"
+    return None
 
 
 def items(value: str) -> list[str]:
@@ -225,6 +236,28 @@ def sender_list(value: str) -> str | None:
     bad = [s for s in items(value)
            if not (_EMAIL.match(s) if "@" in s else _DOMAIN.match(s.removeprefix("*.")))]
     return f"not an address or a domain: {', '.join(bad)}" if bad else None
+
+
+TLS_OUT = ("none", "encrypt", "verify")
+TLS_IN = ("none", "encrypt")
+
+
+def tls_domains(value: str) -> str | None:
+    """``domain=outgoing/incoming`` entries (ADR-0044); a domain at most once."""
+    seen: set[str] = set()
+    for entry in items(value):
+        domain, _eq, need = entry.partition("=")
+        out, _slash, incoming = need.partition("/")
+        if not _DOMAIN.match(domain):
+            return f"not a domain name: {domain}"
+        if out not in TLS_OUT or incoming not in TLS_IN:
+            return f"{domain}: expected domain=none|encrypt|verify/none|encrypt"
+        if out == incoming == "none":
+            return f"{domain}: choose a requirement for outgoing or for incoming mail"
+        if domain.lower() in seen:
+            return f"{domain} given twice"
+        seen.add(domain.lower())
+    return None
 
 
 _SELECTOR = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")

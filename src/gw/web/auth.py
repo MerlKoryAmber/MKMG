@@ -73,6 +73,7 @@ PERMS: dict[str, frozenset[str]] = {
     "helpdesk": frozenset(VIEW + ("act_quarantine", "edit_userlists")),
     "user": frozenset(("portal",)),
 }
+MFA_LOGIN = re.compile(r"[\w.@\\-]{0,128}")  # ivanov, CORP\ivanov, ivanov@corp.example
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 SCRYPT = (2**14, 8, 1)  # n, r, p
 TOUCH_EVERY = timedelta(seconds=60)
@@ -168,6 +169,11 @@ def add_user(
     return user
 
 
+def _shown(user: ConsoleUser) -> str:
+    second = f" second_factor {user.mfa_login}".rstrip() if user.second_factor else ""
+    return f"{user.role} enabled={user.enabled}{second}"
+
+
 def update_user(
     session: Session,
     name: str,
@@ -176,10 +182,12 @@ def update_user(
     enabled: bool | None = None,
     password: str | None = None,
     comment: str | None = None,
+    second_factor: bool | None = None,
+    mfa_login: str | None = None,
 ) -> ConsoleUser:
     user = get_user(session, name)
     was_admin = user.role == "admin" and user.enabled
-    old = f"{user.role} enabled={user.enabled}"
+    old = _shown(user)
     if role is not None:
         if role not in ROLES:
             raise AuthError(f"role must be one of: {', '.join(ROLES)}", "Choose a role from the list")
@@ -188,6 +196,13 @@ def update_user(
         user.enabled = enabled
     if comment is not None:
         user.comment = comment[:256]
+    if second_factor is not None:
+        user.second_factor = second_factor
+    if mfa_login is not None:
+        if not MFA_LOGIN.fullmatch(mfa_login.strip()):
+            raise AuthError("the login in MK 2FA: a login of Active Directory",
+                            "Login in MK 2FA: letters, digits, dot, dash, underscore, @ and \\")
+        user.mfa_login = mfa_login.strip()
     if password:
         check_password_rules(session, password)
         user.pw_hash = hash_password(password)
@@ -199,7 +214,7 @@ def update_user(
         session.execute(
             delete(WebSession).where(WebSession.kind == "console", WebSession.user_name == user.name)
         )
-    new = f"{user.role} enabled={user.enabled}" + (" password" if password else "")
+    new = _shown(user) + (" password" if password else "")
     session.add(Audit(actor=actor, action="user.set", object=user.name, old_value=old, new_value=new))
     session.commit()
     return user
@@ -293,7 +308,6 @@ def login_console(
 ) -> ConsoleUser | str:
     """The user, or a reason: ``bad`` (unknown name or wrong password — not told apart), ``locked``."""
     now = now or utcnow()
-    s = SettingsService(session)
     user = session.scalars(select(ConsoleUser).where(ConsoleUser.name == name.strip().lower())).first()
     if user is None or not user.enabled:
         verify_password(password, _nobody())  # same work as a real check
@@ -307,26 +321,55 @@ def login_console(
         session.commit()
         return "locked"
     if not verify_password(password, user.pw_hash):
-        user.failed_logins = (user.failed_logins or 0) + 1
-        note_login(session, "login.failed", user.name, client_ip)
-        if user.failed_logins >= s.get("web.login_max_failures"):
-            user.locked_until = now + timedelta(minutes=s.get("web.lockout_minutes"))
-            user.failed_logins = 0
-            session.add(
-                Audit(
-                    actor=f"login:{user.name}",
-                    action="user.locked",
-                    object=user.name,
-                    old_value=None,
-                    new_value=None,
-                )
-            )
-        session.commit()
+        _failure(session, user, now, client_ip)
         return "bad"
+    if not user.second_factor:  # else the sign-in is not done yet: second_done
+        _success(session, user, now, client_ip)
+    return user
+
+
+def _success(session: Session, user: ConsoleUser, now: datetime, client_ip: str) -> None:
     user.failed_logins, user.locked_until, user.last_login_at = 0, None, now
     note_login(session, "login.ok", user.name, client_ip)
     session.commit()
+
+
+def _failure(session: Session, user: ConsoleUser, now: datetime, client_ip: str, reason: str = "") -> None:
+    s = SettingsService(session)
+    user.failed_logins = (user.failed_logins or 0) + 1
+    note_login(session, "login.failed", user.name, client_ip, reason)
+    if user.failed_logins >= s.get("web.login_max_failures"):
+        user.locked_until = now + timedelta(minutes=s.get("web.lockout_minutes"))
+        user.failed_logins = 0
+        session.add(Audit(actor=f"login:{user.name}", action="user.locked", object=user.name, old_value=None,
+                          new_value=None))
+    session.commit()
+
+
+# --- the second factor (ADR-0047) --------------------------------------------------------------------------
+def stamp(user: ConsoleUser) -> str:
+    """Changes with the password, the role and the second factor of the account."""
+    text = "\n".join((user.pw_hash, user.role, str(user.second_factor), user.mfa_login))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def second_done(session: Session, name: str, was: str, client_ip: str,
+                now: datetime | None = None) -> ConsoleUser | None:
+    """MK 2FA has confirmed the person. None: the account is not the one whose password was checked."""
+    now = now or utcnow()
+    user = session.scalars(select(ConsoleUser).where(ConsoleUser.name == name)).first()
+    locked = _aware(user.locked_until) if user is not None else None
+    if user is None or not user.enabled or stamp(user) != was or (locked is not None and locked > now):
+        return None
+    _success(session, user, now, client_ip)
     return user
+
+
+def second_failed(session: Session, name: str, client_ip: str, now: datetime | None = None) -> None:
+    """Not confirmed, or no codes left: counts as a wrong password."""
+    user = session.scalars(select(ConsoleUser).where(ConsoleUser.name == name)).first()
+    if user is not None:
+        _failure(session, user, now or utcnow(), client_ip, "second_factor")
 
 
 def login_dev(session: Session, name: str, now: datetime | None = None) -> ConsoleUser | None:

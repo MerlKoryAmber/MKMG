@@ -195,6 +195,13 @@ set_admin() {  # name, password: a new account; the one there is gets the passwo
   return 1
 }
 
+second_factor() {  # name: the only way in when MK 2FA is down
+  local row; row="$("$MKMG" users list 2>/dev/null | awk -F'\t' -v n="$1" '$1 == n && $5 != ""')"
+  [[ -n "$row" ]] || return 0
+  yes_no n "Для $1 включён второй фактор через MK 2FA. Выключить его?" "$1 has a second factor through MK 2FA. Turn it off?" || return 0
+  "$MKMG" users set "$1" --no-second-factor --actor install >/dev/null || wrong "Не выключен." "Not turned off."
+}
+
 address() {
   local ip port; ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
   port="$(sed -n 's/^MKMG_CONSOLE_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null | tail -1)"
@@ -300,7 +307,7 @@ installed_menu() {
       0) exit 0 ;;
       1) return ;;
       2) mail_settings ;;
-      3) ask_admin; if set_admin "$A_ADMIN" "$A_PW"; then say "Готово: $A_ADMIN" "Done: $A_ADMIN"; fi; A_ADMIN="" A_PW="" ;;
+      3) ask_admin; if set_admin "$A_ADMIN" "$A_PW"; then second_factor "$A_ADMIN"; say "Готово: $A_ADMIN" "Done: $A_ADMIN"; fi; A_ADMIN="" A_PW="" ;;
       4) state ;;
       5) passwordless ;;
       6) remove ;;

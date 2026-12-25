@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}" data-theme="{{ theme }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% if not code %}<meta http-equiv="refresh" content="{{ wait }}">{% endif %}
+<title>{{ title }} — MK MG</title>
+<script src="/static/mk-themes/theme.js"></script>
+<link rel="stylesheet" href="/static/mk-themes/themes.css">
+<link rel="stylesheet" href="/static/style.css?v={{ static_v }}">
+</head>
+<body>
+<div class="login-page">
+  <div class="login-box">
+  <div class="brand-title">MK <span>MG</span></div>
+  <p class="muted">{{ title }}: {{ name }}</p>
+  {% if note %}<div class="flash err" role="alert">
+    {%- if note == "wrong_code" %}{{ _("This code does not fit. Try again.") }}
+    {%- elif note == "reused_code" %}{{ _("This code was already used. Wait for the next one in the app.") }}
+    {%- elif note == "bad_code" %}{{ _("Type the digits from the app.") }}
+    {%- else %}{{ _("MK 2FA does not answer for the moment.") }}{% endif %}</div>{% endif %}
+  {% if code %}
+  <form method="post" action="/login/second">
+    <div class="field">
+      <label for="second-code">{{ _("Code from the app") }}</label>
+      <input id="second-code" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" autofocus required>
+    </div>
+    <button type="submit">{{ _("Sign in") }}</button>
+  </form>
+  {% else %}
+  <p role="status">{{ _("Confirm the sign-in in Express. This page goes on by itself.") }}</p>
+  {% endif %}
+  <form method="post" action="/login/second/cancel" class="ask-link"><button type="submit" class="ghost">{{ _("Cancel") }}</button></form>
+  </div>
+</div>
+</body>
+</html>

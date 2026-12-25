@@ -1,0 +1,16 @@
+<p class="muted">{{ _("After the password MK 2FA asks the person to confirm the sign-in: a button in Express or a code, as its policy says. Which accounts need it is set under Local Users. Mailbox owners are not asked.") }}</p>
+{% if mfa.names and not mfa.ready %}<p class="flash err">{{ _("These accounts cannot sign in until the address and the secret are set: %(names)s", names=mfa.names | join(", ")) }}</p>{% endif %}
+{% if mfa.checked == "ok" %}<p class="flash ok" role="status">{{ _("MK 2FA answers, the address and the secret are right.") }}</p>{% endif %}
+{{ props(mfa.fields, edit_config, "/config/users?tab=mfa", {"action": "mfa_save"}) }}
+{% if edit_config %}
+<form method="post" action="/config/users?tab=mfa" class="card">
+  {{ csrf_field() }}<input type="hidden" name="action" value="mfa_secret">
+  <h2>{{ _("Secret") }}</h2>
+  <div class="field"><label for="mfa-secret">{{ _("Secret of this gateway in MK 2FA") }}</label>
+    <input id="mfa-secret" type="password" name="secret" autocomplete="new-password" placeholder="{% if mfa.secret_set %}•••••••• {{ _('(set; empty: keep)') }}{% else %}{{ _('not set') }}{% endif %}">
+    <div class="field-hint">{{ _("Add the gateway under 2FA services in MK 2FA, allow its address there and copy the secret. Stored only in a root-owned file on the gateway, never in the database or shown again.") }}</div></div>
+  <button type="submit">{{ _("Save secret") }}</button>
+</form>
+<form method="post" action="/config/users?tab=mfa" class="actions">{{ csrf_field() }}<input type="hidden" name="action" value="mfa_check">
+  <button type="submit" class="ghost"{% if not mfa.ready %} disabled{% endif %}>{{ _("Check the connection") }}</button></form>
+{% endif %}

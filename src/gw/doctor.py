@@ -22,6 +22,7 @@ RULES = (
     Rule("/etc/mkmg/mkmg.env", "root", "mkmg", 0o640),
     Rule("/etc/mkmg/mail.key", "root", "mkmg", 0o640),
     Rule("/etc/mkmg/ad.secret", "root", "mkmg", 0o640),
+    Rule("/etc/mkmg/mfa.secret", "root", "mkmg", 0o640),
     Rule("/etc/mkmg/tls/*.key", "root", "root", 0o600),
     Rule("/etc/mkmg/dkim/*.key", "root", "mkmg", 0o640),
     Rule("/var/lib/mkmg/tls/*.key", "mkmg", "mkmg", 0o600),

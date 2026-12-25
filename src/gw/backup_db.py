@@ -19,7 +19,7 @@ from gw.db.models_console import ConsoleUser, UserList, WebSession
 from gw.i18n import N_
 from gw.rules import store, userlists
 from gw.settings import REGISTRY, SettingsService
-from gw.web.auth import NAME_RE, ROLES
+from gw.web.auth import MFA_LOGIN, NAME_RE, ROLES
 
 PARTS = ("rules", "config")
 # What belongs to this server and not to the configuration: never restored. The series of links is here
@@ -38,7 +38,8 @@ def export(session: Session) -> dict[str, Any]:
         "lists": [[r.owner, r.kind, r.pattern] for r in session.scalars(
             select(UserList).order_by(UserList.owner, UserList.kind, UserList.pattern))],
         "settings": {k: svc.get(k) for k in REGISTRY if k not in KEPT},
-        "users": [{k: getattr(u, k) for k in ("name", "role", "pw_hash", "language", "enabled", "comment")}
+        "users": [{k: getattr(u, k) for k in ("name", "role", "pw_hash", "language", "enabled", "comment",
+                                                "second_factor", "mfa_login")}
                   for u in session.scalars(select(ConsoleUser).order_by(ConsoleUser.name))],
     }
 
@@ -101,6 +102,11 @@ def _users(session: Session, users: list[dict[str, Any]], actor: str) -> dict[st
         new[name] = {"role": role, "pw_hash": pw, "enabled": bool(u["enabled"]),
                      "language": str(lang)[:8] if lang else None,
                      "comment": str(u.get("comment") or "")[:256]}
+        if "second_factor" in u:  # a backup made before it leaves the accounts here as they are
+            login = str(u.get("mfa_login") or "")
+            if not MFA_LOGIN.fullmatch(login):
+                raise BackupError(DAMAGED)
+            new[name] |= {"second_factor": bool(u["second_factor"]), "mfa_login": login}
     have = {u.name: u for u in session.scalars(select(ConsoleUser))}
     new.pop(me, None)
     counts = {"users_added": 0, "users_changed": 0, "users_removed": 0}

@@ -92,6 +92,7 @@ pending_port() { python3 -I -c 'import json
 try: s = json.load(open("/etc/mkmg/net/console.json"))
 except OSError: s = {}
 print(s.get("id", "") if s.get("phase") == "pending" else "")'; }
+. "$HERE/verify-access.sh"
 CLEANED=0
 cleanup() {
   ((CLEANED)) && return 0
@@ -105,6 +106,7 @@ cleanup() {
   for u in mkmg-clamd spamassassin; do systemctl is-active --quiet "$u" || systemctl start "$u"; done
   for _ in $(seq 1 90); do runuser -u postgres -- psql -qtAc 'select 1' >/dev/null 2>&1 && { db_up=1; break; }; sleep 1; done
   if ((db_up)); then
+    access_back || problems+=("settings of the access section")
     for _ in 1 2 3; do
       [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] && break
       $MKMG settings set ad.servers "$ORIG_AD_SERVERS" --actor claude-verify >/dev/null 2>&1; sleep 1
@@ -967,6 +969,7 @@ $MKMG settings set out.rate_limit_per_domain 2 --actor claude-verify >/dev/null;
 codes=""; for i in 1 2 3; do codes+="$(smtp "$PORT_OUT" "$S6-rate@$OURDOM" "claude-ext@example.org" "$S6-rate-$i" | cut -d' ' -f1) "; done
 [[ "$codes" == "250 250 450 " ]] && ok "rate limit: 250 250 450 (third refused, retried later)" || bad "rate limit codes: $codes"
 $MKMG settings set out.rate_limit_per_domain 0 --actor claude-verify >/dev/null
+access_section
 
 # rule actions (20.12.2026): deliver via a delivery host (FILTER in the re-inject header checks), subject tag,
 # tag in the Tracking Center, drop without a report

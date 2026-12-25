@@ -3,7 +3,7 @@
 mkmg users list
 mkmg users add NAME --role admin|qmanager|audit|helpdesk [--password-stdin] [--comment TEXT]
 mkmg users passwd NAME [--password-stdin]
-mkmg users set NAME [--role R] [--enable | --disable]
+mkmg users set NAME [--role R] [--enable | --disable] [--no-second-factor]
 mkmg users delete NAME
 mkmg console                    run the HTTPS console (service mkmg-console)
 mkmg root run-requests          (root, service mkmg-root) carry out the console's root requests
@@ -54,7 +54,8 @@ def cmd_users_list(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> in
     with _session(cfg) as session:
         for u in session.scalars(select(ConsoleUser).order_by(ConsoleUser.name)):
             state = "enabled" if u.enabled else "disabled"
-            print(f"{u.name}\t{u.role}\t{state}\t{u.comment}")
+            second = "\tsecond factor" if u.second_factor else ""
+            print(f"{u.name}\t{u.role}\t{state}\t{u.comment}{second}")
     return 0
 
 
@@ -81,7 +82,8 @@ def cmd_users_set(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
 
     enabled = True if args.enable else False if args.disable else None
     with _session(cfg) as session:
-        u = auth.update_user(session, args.name, _actor(args), role=args.role, enabled=enabled)
+        u = auth.update_user(session, args.name, _actor(args), role=args.role, enabled=enabled,
+                             second_factor=False if args.no_second_factor else None)
         print(f"{u.name}\t{u.role}\t{'enabled' if u.enabled else 'disabled'}")
     return 0
 
@@ -113,6 +115,7 @@ def cmd_console(cfg: config.BootstrapConfig, _args: argparse.Namespace) -> int:
         data_dir=cfg.data_dir,
         secure_cookies=True,
         dev_passwordless=cfg.dev_passwordless,
+        mfa_secret_file=cfg.mfa_secret_file,
         console_port=cfg.console_port,
     )
     uvicorn.run(
@@ -137,7 +140,7 @@ def _write_secret(path: str, text: str) -> None:
     import grp
 
     target = Path(path)
-    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".ad.secret.")
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(text + "\n")
     os.chown(tmp, 0, grp.getgrnam("mkmg").gr_gid)
@@ -228,7 +231,12 @@ def cmd_root_run(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
         _write_secret(cfg.ad_secret_file, args["password"])
         return 0, "AD bind password stored"
 
-    special = {"ad-secret": secret, "certificate": lambda a: install_certificate(cfg.data_dir, a["name"]),
+    def mfa_secret(args):
+        _write_secret(cfg.mfa_secret_file, args["secret"])
+        return 0, "secret of MK 2FA stored"
+
+    special = {"ad-secret": secret, "mfa-secret": mfa_secret,
+               "certificate": lambda a: install_certificate(cfg.data_dir, a["name"]),
                "dkim-keygen": lambda a: dkim_keygen(a["selector"], a["bits"]),
                **cli_net.handlers(cfg.data_dir),
                **backup_root.handlers(
@@ -261,6 +269,8 @@ def add_parsers(sub) -> None:
     s = us.add_parser("set", help="role, enable or disable")
     s.add_argument("name")
     s.add_argument("--role", choices=ROLES)
+    s.add_argument("--no-second-factor", action="store_true",
+                   help="sign in by the password alone, for example when MK 2FA does not answer (ADR-0047)")
     g = s.add_mutually_exclusive_group()
     g.add_argument("--enable", action="store_true")
     g.add_argument("--disable", action="store_true")

@@ -15,7 +15,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from gw.i18n import tr
+from gw.i18n import N_, tr
 from gw.settings.validators import WEEK_DAYS, items
 
 LIST_KEYS = {
@@ -28,6 +28,8 @@ LIST_KEYS = {
     "learn.networks",
     "learn.senders",
     "quarantine.report_times",
+    "smtp.skip_senders",
+    "out.sender_limit_skip",
 }
 DAYS_KEY = "quarantine.report_days"  # a box per day of the week
 TIME_KEYS = {"quarantine.report_times"}  # rows of a list that are a time of the day
@@ -35,26 +37,36 @@ DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 ROUTES = "mail.transports"
 HOSTS = "mail.delivery_hosts"  # same columns as ROUTES: name instead of domain
 SCORES = "spam.custom_scores"  # SpamAssassin rule=score
+TLS = "tls.domains"  # domain=outgoing/incoming (ADR-0044)
 DNSBL = "dnsbl.sites"  # postscreen zone[=codes][*weight]
 _DNSBL_ENTRY = re.compile(r"^(?P<zone>[^=*]+)(?:=(?P<codes>[^*]*))?(?:\*(?P<weight>-?\d+))?$")
 HOP_KEYS = {"mail.inbound_next_hop", "mail.outbound_next_hop"}
 COMMA_JOINED = {"rules.dangerous_extensions"}  # stored with commas (its default), the others with spaces
 GRIDS: dict[tuple[str, str], list[str]] = {
     ("mailproxy", "domains"): ["mail.relay_domains"],
-    ("mailproxy", "networks"): ["mail.trusted_networks", "dnsbl.skip_networks"],
+    ("mailproxy", "networks"): ["mail.trusted_networks", "dnsbl.skip_networks", "smtp.skip_senders"],
+    ("mailproxy", "tls"): [TLS],
     ("mailproxy", "transports"): [ROUTES, HOSTS],
     ("spam", "scores"): [SCORES],
     ("mailproxy", "dnsbl"): [DNSBL],
     ("spam", "learn"): ["learn.networks"],
     ("spam", "senders"): ["learn.senders"],
 }
-# grid columns: (label msgid, kind); kinds: text, port, score, mx (checkbox), comment
+# grid columns: (label msgid, kind); kinds: text, port, score, mx (checkbox), comment, or one of CHOICES
+CHOICES: dict[str, list[tuple[str, str]]] = {
+    "tls_out": [("encrypt", N_("Encryption")), ("verify", N_("Encryption and a valid certificate")),
+                ("none", N_("Not required"))],
+    "tls_in": [("encrypt", N_("Encryption")), ("none", N_("Not required"))],
+}
 COLUMNS: dict[str, list[tuple[str, str]]] = {
     "mail.relay_domains": [("Relay Domain", "text"), ("Comment", "comment")],
     "mail.trusted_networks": [("Trusted Network", "text"), ("Comment", "comment")],
     "dnsbl.skip_networks": [("Network", "text"), ("Comment", "comment")],
     "learn.networks": [("Network", "text"), ("Comment", "comment")],
     "learn.senders": [("Address or domain", "text"), ("Comment", "comment")],
+    "smtp.skip_senders": [("Address or domain", "text"), ("Comment", "comment")],
+    TLS: [("Domain", "text"), ("Outgoing mail", "tls_out"), ("Incoming mail", "tls_in"),
+          ("Comment", "comment")],
     ROUTES: [("Domain", "text"), ("Host", "text"), ("Port", "port"), ("Use MX", "mx"),
              ("Comment", "comment")],
     HOSTS: [("Name", "text"), ("Host", "text"), ("Port", "port"), ("Use MX", "mx"), ("Comment", "comment")],
@@ -113,6 +125,10 @@ def rows(key: str, value: str, comments: str = "") -> list[list[str]]:
             host, port, mx = split_hop(hop)
             cells = [domain, host, port, "1" if mx else ""]
             ident = domain.lower()
+        elif key == TLS:
+            domain, _eq, need = entry.partition("=")
+            out_, _slash, in_ = need.partition("/")
+            cells, ident = [domain, out_, in_], domain.lower()
         elif key == SCORES:
             name, _eq, score = entry.partition("=")
             cells, ident = [name, score], name.lower()
@@ -150,6 +166,13 @@ def join_rows(key: str, entries: list[list[str]]) -> tuple[str, str]:
             zone, codes, weight = (re.sub(r"[\s,]+", "_", x) for x in (zone, codes, weight))
             parts.append(zone + (f"={codes}" if codes else "") + ("" if weight == "1" else f"*{weight}"))
             ident = f"{zone}={codes}".lower()
+            note = e[3] if len(e) > 3 else ""
+        elif key == TLS:
+            domain, out_, in_ = ((e + ["", "", ""])[:3])
+            ident = re.sub(r"[\s,]+", "_", domain.strip().lower())
+            if not ident:
+                continue
+            parts.append(f"{ident}={out_ or 'none'}/{in_ or 'none'}")
             note = e[3] if len(e) > 3 else ""
         elif key == SCORES:
             name, score = (e + ["", ""])[:2]
@@ -268,7 +291,9 @@ def grid_view(key: str, label: str, hint: str, value: str, comments: str, lang: 
         "key": key,
         "label": label,
         "hint": hint,
-        "columns": [{"label": tr(c, lang), "kind": kind} for c, kind in COLUMNS[key]],
+        "columns": [{"label": tr(c, lang), "kind": kind,
+                     "choices": [(code, tr(name, lang)) for code, name in CHOICES.get(kind, [])]}
+                    for c, kind in COLUMNS[key]],
         "rows": rows(key, value, comments),
         "error": error,
     }

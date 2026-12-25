@@ -12,6 +12,11 @@ Decides at RCPT time, before the message is accepted, from the database only (AD
 
 Outbound: at most ``out.rate_limit_per_domain`` messages a minute per sender domain, more
 → ``450 4.7.1`` (the sender's server retries; nothing is lost). A message counts once (Postfix ``instance``).
+One sender address has a limit of recipients (ADR-0046): over it ``450 4.7.1``, or ``550 5.7.1`` until an
+administrator unblocks the sender.
+
+Inbound from a domain that needs TLS (``tls.domains``, ADR-0044) over an open connection → ``450 4.7.10``.
+SPF is not asked for ``smtp.skip_senders`` (ADR-0045).
 
 So 550 is given only when a list downloaded *after* the first attempt still lacks the address
 (CLAUDE.md, «Грабли»: 450 vs 550). The same process downloads the list every ad.sync_interval_minutes.
@@ -29,8 +34,10 @@ from pathlib import Path
 
 from sqlalchemy import text
 
-from gw.mail import ad
+from gw.mail import ad, sender_limit
+from gw.mail.postfix import tls_needs
 from gw.mail.spf import SpfChecker
+from gw.model.senders import matches
 from gw.rules import store
 from gw.rules.engine import RuleError, RuleSet, refused_on_receipt
 from gw.settings import SettingsService
@@ -49,14 +56,21 @@ NO_MAILBOX = "550 5.1.1 <{rcpt}>: Recipient address rejected: no such mailbox"
 BLOCKED = "550 5.7.1 <{rcpt}>: Recipient address rejected: blocked by a rule"
 LOCAL = "550 5.7.1 <{rcpt}>: Relay access denied"
 RATE_LIMITED = "450 4.7.1 Too many messages from {domain} this minute, try again later"
+SENDER_DELAYED = "450 4.7.1 Too many recipients from this sender for now, try again later"
+SENDER_BLOCKED = ("550 5.7.1 This sender is blocked by the mail gateway for sending too much, "
+                  "ask its administrator")
+TLS_NEEDED = "450 4.7.10 This gateway takes mail from {domain} over an encrypted connection only"
 RATE_WINDOW = 60.0
+NOTE_AGAIN = 60.0  # seconds: the row of a delayed sender is not written at every refusal
 SEEN_KEEP = 10000  # message instances remembered (one count per message)
 
 KEYS = ("mail.relay_domains", "ad.servers", "ad.security", "ad.base_dn", "ad.bind_user",
         "ad.sync_filter", "ad.timeout_seconds", "ad.sync_interval_minutes", "ad.max_list_age_hours",
         "ad.sync_max_drop_percent", "spf.check", "spf.fail_action",
         "check.timeout_seconds", "mail.trusted_networks",
-        "dnsbl.skip_networks", "mail.hostname", "out.rate_limit_per_domain")
+        "dnsbl.skip_networks", "mail.hostname", "out.rate_limit_per_domain",
+        "tls.domains", "smtp.skip_senders", "out.sender_limit", "out.sender_limit_minutes",
+        "out.sender_limit_action", "out.sender_limit_skip")
 
 
 def outbound(attrs: dict[str, str]) -> bool:
@@ -76,6 +90,8 @@ class State:
     domains: frozenset[str] = frozenset()
     rules: RuleSet | None = None  # only when one of them refuses on receipt
     values: dict | None = None
+    need_tls: frozenset[str] = frozenset()  # sender domains
+    blocked: frozenset[str] = frozenset()  # senders
     loaded_at: float = 0.0
 
 
@@ -91,6 +107,8 @@ class Policy:
         self.state = State()
         self._broken = ""
         self._sent: dict[str, deque[float]] = {}  # sender domain → times of counted messages
+        self._recipients = sender_limit.Counter()
+        self._noted: dict[str, float] = {}  # sender → when its row was written
         self._seen: OrderedDict[str, bool] = OrderedDict()  # message instance → allowed
 
     # --- settings -------------------------------------------------------------------------------
@@ -103,13 +121,19 @@ class Policy:
                 s = SettingsService(session)
                 values = {k: s.get(k) for k in KEYS}
                 rules = self._rules(session)
+                blocked = sender_limit.blocked(session)
         except Exception as exc:  # noqa: BLE001 — any DB problem means "database unavailable"
             if self.state.db_ok:
                 log.warning("database unavailable: %s", exc)
             self.state = State(db_ok=False, loaded_at=self.clock())
             return
+        for sender in self.state.blocked - blocked:  # unblocked: counted from nothing again
+            self._recipients.reset(sender)
         self.state = State(
-            db_ok=True, domains=frozenset(d.lower() for d in items(values["mail.relay_domains"])),
+            need_tls=frozenset(d for d, _out, incoming in tls_needs(values["tls.domains"])
+                               if incoming == "encrypt"),
+            blocked=blocked, db_ok=True,
+            domains=frozenset(d.lower() for d in items(values["mail.relay_domains"])),
             rules=rules, values=values, loaded_at=self.clock(),
         )
 
@@ -147,7 +171,8 @@ class Policy:
         if not self.state.db_ok:
             return DB_DOWN
         if outbound(attrs):
-            return self._rate(attrs)
+            action = self._blocked(attrs) or self._rate(attrs)
+            return self._sender(attrs) if action == DUNNO else action
         rcpt = rcpt.removesuffix(".")  # user@domain. is the same mailbox
         domain = rcpt.rpartition("@")[2].lower() if "@" in rcpt else ""
         # Postfix takes these as local (mydestination, its own IP): nobody outside writes to root of this host
@@ -155,10 +180,43 @@ class Policy:
             return LOCAL.format(rcpt=rcpt)
         if domain not in self.state.domains:
             return DUNNO  # not ours: reject_unauth_destination decides
+        sender_domain = attrs.get("sender", "").rpartition("@")[2].lower()
+        if sender_domain in self.state.need_tls and not attrs.get("encryption_protocol"):
+            return TLS_NEEDED.format(domain=sender_domain)
         action = self._recipient(rcpt, attrs) if self.state.rules is not None else DUNNO
         if action != DUNNO:
             return action
         return self._spf(attrs) or DUNNO
+
+    def _exempt(self, attrs: dict[str, str], key: str) -> bool:
+        entries = frozenset(e.lower() for e in items((self.state.values or {}).get(key, "")))
+        return bool(entries) and matches(attrs.get("sender", ""), entries)
+
+    def _blocked(self, attrs: dict[str, str]) -> str | None:
+        if attrs.get("sender", "").lower() not in self.state.blocked:
+            return None
+        return None if self._exempt(attrs, "out.sender_limit_skip") else SENDER_BLOCKED
+
+    def _sender(self, attrs: dict[str, str]) -> str:
+        """Each RCPT is one recipient. A non-delivery report has no sender and is not counted."""
+        v, sender = self.state.values or {}, attrs.get("sender", "").lower()
+        limit = v.get("out.sender_limit", 0)
+        if not limit or not sender or self._exempt(attrs, "out.sender_limit_skip"):
+            return DUNNO
+        minutes, action, now = v["out.sender_limit_minutes"], v["out.sender_limit_action"], self.clock()
+        if self._recipients.take(sender, limit, minutes * 60.0, now):
+            return DUNNO
+        block = action == sender_limit.BLOCK
+        if block or now - self._noted.get(sender, -NOTE_AGAIN) >= NOTE_AGAIN:
+            self._noted = {s: t for s, t in self._noted.items() if now - t < NOTE_AGAIN} | {sender: now}
+            try:
+                with self.session_factory() as session:
+                    sender_limit.note(session, sender[:320], action, limit, minutes, self.now())
+            except Exception as exc:  # noqa: BLE001 — not written down: refused for now, never for good
+                log.warning("sender over the limit is not recorded: %s", exc)
+                self._noted.pop(sender, None)
+                return SENDER_DELAYED
+        return SENDER_BLOCKED if block else SENDER_DELAYED
 
     def _rate(self, attrs: dict[str, str]) -> str:
         limit = (self.state.values or {}).get("out.rate_limit_per_domain", 0)
@@ -193,7 +251,7 @@ class Policy:
 
     def _spf(self, attrs: dict[str, str]) -> str | None:
         v = self.state.values
-        if v["spf.check"] != "on":
+        if v["spf.check"] != "on" or self._exempt(attrs, "smtp.skip_senders"):
             return None
         skip = tuple(items(v["mail.trusted_networks"])) + tuple(items(v["dnsbl.skip_networks"]))
         return self.spf.decide(attrs, skip, v["spf.fail_action"], v["mail.hostname"] or "mkmg",

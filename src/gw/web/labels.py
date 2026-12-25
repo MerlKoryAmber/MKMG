@@ -48,6 +48,9 @@ def audit_action(code: str, lang: str) -> str:
         "login.portal.failed": tr("Failed sign-in to the quarantine", lang),
         "login.portal.out": tr("Signed out of the quarantine", lang),
         "login.link": tr("Opened the quarantine by a link from a letter", lang),
+        "sender.delay": tr("Sender over the limit, delayed", lang),
+        "sender.block": tr("Sender over the limit, blocked", lang),
+        "sender.unblock": tr("Sender unblocked", lang),
         "syslog.test": tr("Test event sent to the syslog server", lang),
         "login.api.failed": tr("Request to the API with a wrong key", lang),
         "api.key.add": tr("API key made", lang),
@@ -100,6 +103,8 @@ def reject_kind(code: str, lang: str) -> str:
         "dnsbl": tr("Client is on a DNS blocklist", lang),
         "busy": tr("Gateway out of resources (receiving processes or disk space)", lang),
         "limit": tr("Too many connections or messages", lang),
+        "tls": tr("Connection without encryption from a domain that needs TLS", lang),
+        "sender_limit": tr("Sender over the limit of outgoing recipients", lang),
         "greeting": tr("Client broke the SMTP rules at the greeting", lang),
         "spf": tr("SPF: the client may not send for this domain", lang),
         "unavailable": tr("Check not possible (database, mailbox list, SPF)", lang),
@@ -133,6 +138,7 @@ def task(kind: str, lang: str) -> str:
         "backup-give": tr("Encrypt a backup for the download", lang),
         "backup-take": tr("Take in an uploaded backup", lang),
         "backup-delete": tr("Delete a backup", lang),
+        "mfa-secret": tr("Change the secret of MK 2FA", lang),
         "ad-secret": tr("Change the AD password", lang),
         "ad-sync": tr("Download the mailbox list from AD", lang),
         "certificate": tr("Install a certificate", lang),
@@ -295,6 +301,8 @@ def audit_value(action: str, raw: str | None, lang: str) -> tuple[str, str]:
                 words.append(tr("disabled", lang))
             elif part == "password":
                 words.append(tr("password changed", lang))
+            elif part == "second_factor":
+                words.append(tr("second factor", lang))
             else:
                 words.append(part)
         return ", ".join(words), ""
@@ -307,6 +315,10 @@ def audit_value(action: str, raw: str | None, lang: str) -> tuple[str, str]:
                  "disabled": tr("the account is disabled", lang),
                  "key": tr("the key is wrong, revoked or expired", lang),
                  "address": tr("the key does not work from this address", lang),
+                 "second_factor": tr("the second factor was not confirmed", lang),
+                 "mfa_refused": tr("MK 2FA does not confirm this account", lang),
+                 "mfa_busy": tr("too many requests to MK 2FA", lang),
+                 "mfa_down": tr("MK 2FA does not answer", lang),
                  "more": tr("further failures from there in this minute are not listed", lang)}
         account = None if action == "login.api.failed" else words.get(got.get("account"))
         return ", ".join(x for x in (got.get("client_ip"), account, words.get(got.get("reason"))) if x), ""

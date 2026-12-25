@@ -29,14 +29,14 @@ from gw.db.models import utcnow
 from gw.db.models_rejects import Reject
 from gw.db.models_rules import QuarantineItem
 from gw.i18n import tr
-from gw.mail import ad, sa_rules
+from gw.mail import ad, sa_rules, sender_limit
 from gw.rules import store
 from gw.settings import SettingsService
 
 SENDMAIL = "/usr/sbin/sendmail"
 # jobs of the timers: "failed" shows only in the result of the last run
 JOBS = ("mkmg-freshclam", "mkmg-spamrules", "mkmg-spamrules-recover", "mkmg-quarantine", "mkmg-qreport",
-        "mkmg-rejects", "mkmg-metrics", "mkmg-root")
+        "mkmg-rejects", "mkmg-metrics", "mkmg-senders", "mkmg-root")
 BACKUP_FILE = "last-backup.json"
 SKEW = timedelta(hours=1)  # a success later than now: the clock was wrong then
 BACKUP_AGE = timedelta(hours=26)  # the backup runs every night
@@ -134,6 +134,7 @@ class _Builder:
         lang = self.lang
         parts = ((tr("Services", lang), self.services), (tr("Postfix queue", lang), self.queue),
                  (tr("Syslog/SIEM", lang), self.events),
+                 (tr("Senders over the limit", lang), self.senders),
                  (tr("Rule updates", lang), self.updates), (tr("Mailbox list", lang), self.mailboxes),
                  (tr("Mail of the day", lang), self.mail), (tr("Quarantine", lang), self.quarantine),
                  (tr("Server", lang), self.server))
@@ -190,6 +191,12 @@ class _Builder:
         if st.get("lost") and self.now - datetime.fromisoformat(st["lost_at"]) < timedelta(days=1):
             self.bad(tr("Events dropped before the syslog server took them: %(num)d", self.lang)
                      % {"num": int(st["lost"])})
+
+    def senders(self) -> None:
+        for r in sender_limit.rows(self.session):
+            if r.action == sender_limit.BLOCK:
+                self.bad(tr("Sender %(name)s is blocked since %(time)s", self.lang)
+                         % {"name": r.sender, "time": self.when(_utc(r.since))})
 
     def updates(self) -> None:
         names = {"stock": tr("SpamAssassin rules", self.lang), "kam": tr("KAM rules", self.lang)}
@@ -372,3 +379,34 @@ def backup_result(session: Session, ok: bool, text: str, run: Callable[..., Any]
     subject = tr("Backup completed", lang) if ok else tr("Backup FAILED", lang)
     send(compose(s, subject, [], [], text.strip()[:4000] or "-"), run, sendmail)
     return "sent"
+
+
+def senders(session: Session, run: Callable[..., Any] = subprocess.run, sendmail: str = SENDMAIL,
+            now: datetime | None = None) -> str:
+    """Timer: a sender went over the limit of outgoing recipients (ADR-0046), one message for each case."""
+    s, now = SettingsService(session), now or utcnow()
+    sender_limit.purge(session, now)
+    new = [r for r in sender_limit.rows(session) if r.notified_at is None]
+    lang, tz = s.get("notify.language"), ZoneInfo(s.get("rules.timezone"))
+    wanted = s.get("out.sender_limit_notice") == "on" and bool(s.get("notify.admin_address"))
+    sent = 0
+    for r in new:
+        if wanted:
+            blocked = r.action == sender_limit.BLOCK
+            subject = tr("Sender %(name)s is blocked", lang) if blocked else tr(
+                "Sender %(name)s is over the limit", lang)
+            text = tr("%(name)s sent mail to more than %(num)d recipients in %(minutes)d minutes, at "
+                      "%(time)s. If this is not a newsletter, the mailbox may be stolen: change its "
+                      "password.", lang) % {
+                "name": r.sender, "num": r.recipients, "minutes": r.minutes,
+                "time": f"{_utc(r.since).astimezone(tz):%d.%m.%Y %H:%M}"}
+            text += "\n\n" + (
+                tr("All its outgoing mail is refused until you unblock it: Mail Proxy, Outgoing limits.",
+                   lang)
+                if blocked else tr("Its mail server is asked to try again later, nothing is lost.", lang))
+            send(compose(s, subject % {"name": r.sender}, [], [], text), run, sendmail)
+            sent += 1
+        r.notified_at = now
+        session.commit()  # each on its own: the next one may fail
+    session.commit()
+    return f"{sent} sent, {len(new)} new"

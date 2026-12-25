@@ -69,7 +69,7 @@ UNITS=(mkmg-web mkmg-policy mkmg-console mkmg-syslog)
 UNIT_DIR=""
 for c in "$HERE" "$HERE/../deploy/systemd"; do [[ -f "$c/mkmg-web.service" ]] && { UNIT_DIR="$c"; break; }; done
 [[ -n "$UNIT_DIR" ]] || { echo "unit files not found next to install.sh or in ../deploy/systemd" >&2; exit 2; }
-for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-qreport mkmg-root mkmg-backup mkmg-metrics mkmg-rejects mkmg-report mkmg-spamd-kam mkmg-spamrules mkmg-spamrules-recover mkmg-net-recover mkmg-net mkmg-terminal@ mkmg-preview@; do
+for u in "${UNITS[@]}" mkmg-unbound mkmg-clamd mkmg-freshclam mkmg-quarantine mkmg-qreport mkmg-root mkmg-backup mkmg-metrics mkmg-rejects mkmg-report mkmg-senders mkmg-spamd-kam mkmg-spamrules mkmg-spamrules-recover mkmg-net-recover mkmg-net mkmg-terminal@ mkmg-preview@; do
   [[ -f "$UNIT_DIR/$u.service" ]] || { echo "$u.service missing in $UNIT_DIR" >&2; exit 2; }
 done
 CONF_DIR=""
@@ -222,6 +222,7 @@ if [[ ! -f /etc/mkmg/ad.secret ]]; then
   log "create empty /etc/mkmg/ad.secret (AD service account password goes here)"
   install -m 640 -o root -g mkmg /dev/null /etc/mkmg/ad.secret
 fi
+[[ -f /etc/mkmg/mfa.secret ]] || install -m 640 -o root -g mkmg /dev/null /etc/mkmg/mfa.secret  # MK 2FA (ADR-0047), set in the console
 # quarantine: key created once and never replaced (a new key makes existing quarantine files unreadable)
 if [[ ! -s /etc/mkmg/mail.key ]]; then
   log "create /etc/mkmg/mail.key (quarantine encryption key; back it up together with /var/lib/mkmg)"
@@ -297,7 +298,7 @@ install -m 644 "$UNIT_DIR/mkmg-qreport.timer" /etc/systemd/system/mkmg-qreport.t
 # ADR-0020: refusals on receipt from the Postfix journal every minute (mkmg, group systemd-journal)
 # ADR-0022: daily update of the spam rules (root)
 # ADR-0027: daily report to the administrator, every hour (mkmg)
-for u in mkmg-backup mkmg-metrics mkmg-rejects mkmg-report mkmg-spamrules; do
+for u in mkmg-backup mkmg-metrics mkmg-rejects mkmg-report mkmg-senders mkmg-spamrules; do
   install -m 644 "$UNIT_DIR/$u.service" "/etc/systemd/system/$u.service"
   install -m 644 "$UNIT_DIR/$u.timer" "/etc/systemd/system/$u.timer"
 done
@@ -336,7 +337,7 @@ for u in mkmg-unbound mkmg-clamd spamassassin; do systemctl enable --now "$u" >/
 for u in "${CHANGED_SVC[@]}"; do systemctl restart "$u"; done
 systemctl enable --now mkmg-freshclam.timer >/dev/null 2>&1
 systemctl enable --now mkmg-quarantine.timer mkmg-qreport.timer >/dev/null 2>&1
-systemctl enable --now mkmg-backup.timer mkmg-metrics.timer mkmg-rejects.timer mkmg-report.timer mkmg-spamrules.timer >/dev/null 2>&1
+systemctl enable --now mkmg-backup.timer mkmg-metrics.timer mkmg-rejects.timer mkmg-report.timer mkmg-senders.timer mkmg-spamrules.timer >/dev/null 2>&1
 systemctl enable mkmg-spamrules-recover.service mkmg-net-recover.service >/dev/null 2>&1
 systemctl enable --now mkmg-root.path mkmg-net.path >/dev/null 2>&1
 "$PREFIX/current/venv/bin/mkmg" backup index || true  # the list the console shows
@@ -436,6 +437,7 @@ if [[ -n "$PREV" && "$PREV" != "$REL" && -x "$PREV/venv/bin/mkmg" ]]; then
   "$PREV/venv/bin/python" -I -c "import gw.quarantine.preview" 2>/dev/null || systemctl disable --now mkmg-preview.socket >/dev/null 2>&1 || true
   "$PREV/venv/bin/mkmg" quarantine report --help >/dev/null 2>&1 || systemctl disable --now mkmg-qreport.timer >/dev/null 2>&1 || true
   "$PREV/venv/bin/mkmg" report --help >/dev/null 2>&1 || systemctl disable --now mkmg-report.timer >/dev/null 2>&1 || true
+  "$PREV/venv/bin/mkmg" report senders --help >/dev/null 2>&1 || systemctl disable --now mkmg-senders.timer >/dev/null 2>&1 || true
   if "$PREV/venv/bin/mkmg" events --help >/dev/null 2>&1; then systemctl restart mkmg-syslog || true
   else systemctl disable --now mkmg-syslog >/dev/null 2>&1 || true; fi
   systemctl restart mkmg-console 2>/dev/null || true  # it may already run the new release

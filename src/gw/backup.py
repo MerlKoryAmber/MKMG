@@ -31,7 +31,7 @@ from gw.i18n import N_
 FORMAT = 1
 NAME = re.compile(r"^mkmg-\d{8}-\d{6}\.tgz\Z")
 OLD_NAME = re.compile(r"^mkmg-\d{8}-\d{6}\Z")  # folders of the releases before ADR-0038: only pruned
-MEMBER = re.compile(r"^(?:db\.json|files/(?:ad\.secret|(?:smtp|console)\.(?:crt|key)"
+MEMBER = re.compile(r"^(?:db\.json|files/(?:(?:ad|mfa)\.secret|(?:smtp|console)\.(?:crt|key)"
                     r"|dkim/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.key))\Z")
 MAX_FILE = 32 << 20  # of the packed file
 MAX_UNPACKED = 128 << 20

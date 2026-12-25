@@ -19,14 +19,14 @@ from gw.settings.registry import SettingError, get_def
 from gw.settings.validators import items as split_items
 
 NO_GREYLIST = N_("The gateway does not do greylisting.")
-NO_TLS_POLICY = N_("The gateway has no TLS rules per domain.")
+NO_TLS_POLICY = N_("Only encrypt, verify and secure are carried over.")
 NO_LMTP = N_("Delivery over LMTP is not supported.")
 NOT_ACCEPTED = N_("The gateway does not accept this value.")
 OWN_WAY = N_("Works in another way here, see the guide.")
 BY_HAND = N_("Set it by hand: a wrong port stops mail.")
 AFTER_KEY = N_("Turn the signature on after a key is created here and its record is in DNS.")
 ONE_LDAP = N_("Only one LDAP profile can be used, the first one that is on is taken.")
-ONLY_NETWORKS = N_("Exceptions of the mail proxy: only addresses and networks are carried over.")
+NO_PATTERN = N_("Exceptions of the mail proxy: patterns are not carried over.")
 OWN_RULES = N_("Own rules of SpamAssassin are not carried over.")
 OWN_TEMPLATES = N_("Changed configuration templates are not carried over.")
 WHOLE_USER = N_("A personal list entry: only an address, a domain or *.domain is possible here.")
@@ -179,9 +179,7 @@ def convert(backup: Backup, rules: Converted) -> Settings:
     _scores(backup, out)
     _dkim(conf.get("admin", {}), backup.files.get("etc/pmg/dkim/domains", ""), out)
     _ldap(backup.files.get("etc/pmg/ldap.conf", ""), out)
-    for name in ("etc/pmg/tls_policy", "etc/pmg/tls_inbound_domains"):
-        for line in _entries(backup.files.get(name, "")):
-            out.skip(N_("TLS per domain"), line[0], NO_TLS_POLICY)
+    _tls(backup, out)
     if backup.templates:
         out.skip(N_("Configuration templates"), ", ".join(sorted(backup.templates)), OWN_TEMPLATES)
     _personal(backup, out)
@@ -291,6 +289,22 @@ def _transport(content: str, out: Settings) -> None:
     _list(out, "path", "mail.transports", rows)
 
 
+def _tls(backup: Backup, out: Settings) -> None:
+    """Both lists of the other gateway are one table here: a domain, what outgoing and what incoming mail needs."""
+    need: dict[str, list[str]] = {}
+    for line, comment in _entries(backup.files.get("etc/pmg/tls_policy", "")):
+        domain, _space, policy = line.partition(" ")
+        level = {"encrypt": "encrypt", "verify": "verify", "secure": "verify"}.get(policy.strip())
+        if level is None:
+            out.skip(N_("TLS per domain"), line, NO_TLS_POLICY)
+        else:
+            need[domain.lower()] = [domain.lower(), level, "none", comment]
+    for line, comment in _entries(backup.files.get("etc/pmg/tls_inbound_domains", "")):
+        row = need.setdefault(line.lower(), [line.lower(), "none", "none", comment])
+        row[2] = "encrypt"
+    _list(out, "smtp", "tls.domains", list(need.values()))
+
+
 def _dnsbl(mail: dict[str, str], rules: Converted, out: Settings) -> None:
     from gw.web.setting_forms import DNSBL, rows
 
@@ -309,8 +323,10 @@ def _dnsbl(mail: dict[str, str], rules: Converted, out: Settings) -> None:
         out.skip(get_def("dnsbl.threshold").label, threshold, NO_SITES)
     if rules.skip_networks:
         _list(out, "connect", "dnsbl.skip_networks", [[n, ""] for n in rules.skip_networks])
+    if rules.skip_senders:
+        _list(out, "connect", "smtp.skip_senders", [[e, ""] for e in rules.skip_senders])
     for value in rules.skip_other:
-        out.skip(N_("Mail proxy welcomelist"), value, ONLY_NETWORKS)
+        out.skip(N_("Mail proxy welcomelist"), value, NO_PATTERN)
 
 
 def _scores(backup: Backup, out: Settings) -> None:

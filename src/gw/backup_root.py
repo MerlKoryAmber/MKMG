@@ -95,6 +95,8 @@ class Backups:
         """(folder, file, mode) of a member of the backup; the owner is that of the folder."""
         if name == "ad.secret":
             return self.ad_secret.parent, self.ad_secret.name, 0o640
+        if name == "mfa.secret":
+            return self.etc, name, 0o640
         if name.startswith("dkim/"):
             return self.etc / "dkim", name.removeprefix("dkim/"), 0o640
         if name.startswith("smtp."):
@@ -122,7 +124,7 @@ class Backups:
                 d.write(file, data, mode, owner=d.stat)
 
     def files(self) -> dict[str, bytes]:
-        names = ["ad.secret", "smtp.crt", "smtp.key", "console.crt", "console.key"]
+        names = ["ad.secret", "mfa.secret", "smtp.crt", "smtp.key", "console.crt", "console.key"]
         dkim = self.etc / "dkim"
         names += [f"dkim/{p.name}" for p in sorted(dkim.glob("*.key"))] if dkim.is_dir() else []
         got = {n: self._read(n) for n in names if backup.MEMBER.match(f"files/{n}")}

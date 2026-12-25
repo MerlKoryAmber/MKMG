@@ -77,6 +77,7 @@ class SettingDef:
 
 
 # Mail path settings (stage 1b) live in their own module to keep this one short.
+from gw.settings.access_defs import ACCESS_DEFS  # noqa: E402
 from gw.settings.check_defs import CHECK_DEFS  # noqa: E402
 from gw.settings.console_defs import CONSOLE_DEFS  # noqa: E402
 from gw.settings.hardening_defs import HARDENING_DEFS  # noqa: E402
@@ -134,7 +135,7 @@ _DEFS = [
         type=str, default="standard", choices=("standard", "forest", "steampunk", "itheme"),
     ),
 ] + MAIL_DEFS + CHECK_DEFS + RULE_DEFS + CONSOLE_DEFS + OUTBOUND_DEFS + MODEL_DEFS + HARDENING_DEFS \
-    + KAM_DEFS + LETTER_DEFS + SYSLOG_DEFS
+    + KAM_DEFS + LETTER_DEFS + SYSLOG_DEFS + ACCESS_DEFS
 
 REGISTRY: dict[str, SettingDef] = {d.key: d for d in _DEFS}
 

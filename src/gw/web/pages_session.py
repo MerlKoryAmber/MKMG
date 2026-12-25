@@ -9,12 +9,13 @@ import time
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
 
 from gw.db.models_console import ConsoleUser
 from gw.i18n import LANGUAGES, tr
 from gw.mail import ad
 from gw.settings import SettingsService
-from gw.web import auth, nav
+from gw.web import auth, nav, pages_second
 from gw.web.core import COOKIE, actor, back, client_ip, form, need, principal, render, web
 
 
@@ -85,14 +86,23 @@ def login_page(request: Request, next: str = "", out: str = ""):
         admin = [u for u in users if u["role"] == "admin"]
         if admin:
             return _dev_sign_in(request, admin[0]["name"], lang, _safe_next(next, "") if next else "")
+    return console_page(request, lang, next)
+
+
+def console_page(request: Request, lang: str, next: str = "", name: str = "", error: str = "",
+                 status: int = 200):
+    request.state.principal = None
     return render(
         request,
         "login.html",
         None,
         tr("Sign in to the console", lang),
+        status=status,
+        lang=lang,
         action="/login",
         next=next,
-        name="",
+        name=name,
+        error=error,
         dev_users=_dev_users(request),
         label_name=tr("User name", lang),
         other_href="/portal/login",
@@ -112,26 +122,20 @@ async def login(request: Request):
             # one text for a wrong password and a lock: the answer does not confirm that an account exists
             text = tr("Wrong user name or password, or the account is locked for a while after "
                       "failed attempts.", lang)
-            request.state.principal = None
-            return render(
-                request,
-                "login.html",
-                None,
-                tr("Sign in to the console", lang),
-                status=401,
-                action="/login",
-                next=str(data.get("next", "")),
-                name=name,
-                error=text,
-                dev_users=_dev_users(request),
-                label_name=tr("User name", lang),
-                other_href="/portal/login",
-                other_label=tr("Mailbox owner? Open your quarantine", lang),
-            )
+            return console_page(request, lang, str(data.get("next", "")), name, text, 401)
         lang = user.language or lang
-        token = auth.new_session(session, "console", user.name, user.role, lang)
-        can = auth.Principal("console", user.name, user.role, lang, "").can
-    resp = RedirectResponse(_safe_next(str(data.get("next", "")), nav.first_page(can)), status_code=303)
+        if not user.second_factor:
+            return signed_in(request, session, user, lang, str(data.get("next", "")))
+    resp, why = await run_in_threadpool(pages_second.begin, request, user, lang, str(data.get("next", "")))
+    return resp or console_page(request, lang, str(data.get("next", "")), name,
+                                pages_second.reason_text(why, lang), 401 if why == "refused" else 503)
+
+
+def signed_in(request: Request, session, user: ConsoleUser, lang: str, target: str):
+    """The end of every sign-in to the console: the session and its cookie."""
+    token = auth.new_session(session, "console", user.name, user.role, lang)
+    can = auth.Principal("console", user.name, user.role, lang, "").can
+    resp = RedirectResponse(_safe_next(target, nav.first_page(can)), status_code=303)
     _set_cookie(resp, request, token, lang)
     return resp
 

@@ -81,6 +81,7 @@ class Converted:
     groups: list[Group] = field(default_factory=list)
     rules: list[ImportedRule] = field(default_factory=list)  # in the order they run
     skip_networks: list[str] = field(default_factory=list)  # exceptions of the mail proxy: networks
+    skip_senders: list[str] = field(default_factory=list)  # addresses and domains
     skip_other: list[str] = field(default_factory=list)  # and what else is there
 
 
@@ -405,6 +406,9 @@ def convert(backup: Backup) -> Converted:
 def _exceptions(objs: list[tuple[int, int, str]], out: Converted) -> None:
     for _id, otype, value in objs:
         try:
+            if otype in (1001, 1002):
+                out.skip_senders.append(value.strip().lower())
+                continue
             if otype not in (1003, 1004):
                 raise _Skip(UNKNOWN)
             out.skip_networks.append(_network(value))

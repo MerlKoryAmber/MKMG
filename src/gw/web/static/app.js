@@ -577,7 +577,8 @@
       for (var i = 0; f.elements["c" + i]; i++) {
         var el = f.elements["c" + i];
         var v = values[i] || "";
-        if (el.type === "checkbox") { el.checked = v === "1"; } else { el.value = v; }
+        if (el.type === "checkbox") { el.checked = v === "1"; }
+        else if (el.tagName === "SELECT" && !v) { el.selectedIndex = 0; } else { el.value = v; }
       }
       openDialog(d);
     }

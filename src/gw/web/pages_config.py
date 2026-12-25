@@ -16,7 +16,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from gw import admin_mail, config, consoleport, netconf, rootreq
 from gw.i18n import N_, tr
-from gw.mail import dkim_sign, dnsbl_catalog, firewall, postfix, retention
+from gw.mail import dkim_sign, dnsbl_catalog, firewall, postfix, retention, sender_limit
 from gw.rules.store import _audit
 from gw.settings import REGISTRY, SettingError, SettingsService
 from gw.settings.validators import INTERNAL_PORTS, items
@@ -84,7 +84,6 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                     "smtp.conn_count_limit",
                     "smtp.conn_rate_limit",
                     "smtp.message_rate_limit",
-                    "out.rate_limit_per_domain",
                     "queue.delay_warning_hours",
                     "queue.lifetime_days",
                     "filter.processes",
@@ -99,11 +98,15 @@ PAGES: dict[str, tuple[str, list[tuple[str, str, list[str]]], bool]] = {
                     "dns.mode",
                 ],
             ),
-            ("networks", "Networks", ["mail.trusted_networks", "dnsbl.skip_networks"]),
+            ("networks", "Networks", ["mail.trusted_networks", "dnsbl.skip_networks", "smtp.skip_senders"]),
+            ("senders", "Outgoing limits",
+             ["out.sender_limit", "out.sender_limit_minutes", "out.sender_limit_action",
+              "out.sender_limit_notice",
+              "out.sender_limit_skip", "out.rate_limit_per_domain"]),
             ("dnsbl", "DNSBL",
              ["dnsbl.threshold", "dnsbl.mark_threshold", "dnsbl.timeout_seconds", "tracking.reject_days",
               "dnsbl.sites"]),
-            ("tls", "TLS", ["tls.received_header", "tls.log"]),
+            ("tls", "TLS", ["tls.received_header", "tls.log", "tls.domains"]),
             ("transports", "Transports", ["mail.transports", "mail.delivery_hosts"]),
             ("dkim", "DKIM",
              ["dkim.sign", "dkim.selector", "dkim.sign_all", "dkim.domains", "dkim.key_bits"]),
@@ -197,6 +200,8 @@ CHOICE_LABELS = {
     "reject": "Reject",
     "tag": "Only mark (header)",
     "daily": "Daily",
+    "delay": "Delay",
+    "block": "Block until an administrator unblocks",
     "always": "Always",
     "error": "Only when it failed",
     "never": "Never",
@@ -359,6 +364,8 @@ def _page(
         kam = pages_kam.view(session, days, w.data_dir) if (page, tab) == ("spam", "kam") else None
         scores = pages_kam.scores(svc, request.query_params) if (page, tab) == ("spam", "kamscores") else None
         catalog = _catalog(svc, p.language) if (page, tab) == ("mailproxy", "dnsbl") else None
+        senders = sender_limit.rows(session) if (page, tab) == ("mailproxy", "senders") else None
+        tls_notes = _tls_view(svc, p.language) if (page, tab) == ("mailproxy", "tls") else []
         forwarding = svc.get("dns.mode") == "forward"
         grid_keys = setting_forms.GRIDS.get((page, tab), [])
         grids = [
@@ -388,6 +395,8 @@ def _page(
         kam=kam,
         scores=scores,
         catalog=catalog,
+        senders=senders,
+        tls_notes=tls_notes,
         dns_forward=forwarding,
         editable=p.can("edit_config"),
         action=f"{base}?tab={tab}",
@@ -450,6 +459,36 @@ def _dkim_view(svc: SettingsService) -> dict:
         record = ""
     return {"selector": selector, "record": record, "names": [f"{selector}._domainkey.{d}" for d in domains],
             "bits": svc.get("dkim.key_bits")}
+
+
+def _tls_view(svc: SettingsService, lang: str) -> list[str]:
+    """What the table does not do by itself (ADR-0044): how far the requirement for outgoing mail reaches."""
+    ms = postfix.MailSettings.from_service(svc)
+    out, common = [], []
+    for domain, level in ms.tls_out:
+        hop, inward = postfix.route_of(ms, domain)
+        host, _port, mx = setting_forms.split_hop(hop)
+        if not inward:
+            common.append(domain)
+        if level == "verify" and not mx and setting_forms._is_ip(host):
+            out.append(tr("%(domain)s: the next server is given by its address %(host)s, a certificate has a "
+                          "name. This mail will wait in the queue: give the server by name.", lang)
+                       % {"domain": domain, "host": host})
+    if common:
+        out.insert(0, tr("Outgoing mail to %(domains)s goes through the outbound next hop, so TLS "
+                         "is required up to that server only. To require it up to the partner, add a route "
+                         "for the domain under Transports: the same domain as the host, with Use MX.", lang)
+                   % {"domains": ", ".join(common)})
+    return out
+
+
+@router.post("/config/mailproxy/unblock")
+async def sender_unblock(request: Request):
+    p = need(request, "edit_config")
+    data = await form(request, p)
+    with web(request).factory() as session:
+        sender_limit.unblock(session, str(data.get("sender", "")), actor(p))
+    return back("/config/mailproxy?tab=senders&ok=saved")
 
 
 @router.post("/config/dkim/keygen")
