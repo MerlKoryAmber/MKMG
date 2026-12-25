@@ -12,12 +12,12 @@
       {% if c.held %}<div class="field-hint">{{ _("Not installed by itself again") }}: <span class="mono">{{ c.held }}</span></div>{% endif %}</td></tr>
   {% endfor %}</tbody>
 </table></div>
-{% if editable %}<form method="post" action="/config/kam/update" class="spaced">{{ csrf_field() }}<button type="submit"{% if kam.waiting %} disabled{% endif %}>{{ _("Update now") }}</button>
+{% if editable %}<form method="post" action="/config/kam/update" class="spaced with-note">{{ csrf_field() }}<button type="submit"{% if kam.waiting %} disabled{% endif %}>{{ _("Update now") }}</button>
   <span class="muted">{% if kam.waiting %}{{ _("A root task is running; reload the page in a minute.") }}{% else %}{{ _("A root task; the result appears here in a minute. An update that does not work is put back.") }}{% endif %}</span></form>{% endif %}
 </div>
 
 <h2 class="spaced">{{ _("What KAM changes") }}</h2>
-<p>{% for d in kam.periods %}{% if d == kam.compare.days %}<strong>{{ d }} {{ _("days") }}</strong>{% else %}<a href="/config/spam?tab=kam&days={{ d }}">{{ d }} {{ _("days") }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% if kam.compare.days > kam.keep_days %}<p class="muted">{{ _("Records of messages are kept for %(num)d days, older ones are not in the numbers.", num=kam.keep_days) }}</p>{% endif %}
+<p>{% for d in kam.periods %}{% if d == kam.compare.days %}<strong>{{ d }} {{ (_("day") if d == 1 else _("days")) }}</strong>{% else %}<a href="/config/spam?tab=kam&days={{ d }}">{{ d }} {{ (_("day") if d == 1 else _("days")) }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% if kam.compare.days > kam.keep_days %}<p class="muted">{{ _("Records of messages are kept for %(num)d days, older ones are not in the numbers.", num=kam.keep_days) }}</p>{% endif %}
 {% set c = kam.compare %}
 <div class="tiles">
   <div class="tile"><div class="v">{{ c.total }}</div><div class="l">{{ _("Inbound messages with a KAM score") }}</div></div>

@@ -10,11 +10,12 @@ from fastapi import APIRouter, Request
 from sqlalchemy import select
 
 from gw.db.models_rules import ObjectGroup
-from gw.i18n import N_, tr
+from gw.i18n import LANGUAGES, N_, tr
 from gw.rules import edit, objects
 from gw.rules.engine import RuleError
 from gw.web import labels
 from gw.web.core import actor, back, form, need, render, web
+from gw.web.starter_texts import DESCRIPTIONS
 
 router = APIRouter()
 KINDS = {"who": "Who Objects", "what": "What Objects", "when": "When Objects"}
@@ -159,6 +160,9 @@ def summary(g: ObjectGroup, lang: str) -> str:
 
 def _readable(text: str, lang: str) -> str:
     """Descriptions of the starter set name settings by key: the console shows their labels."""
+    if text in DESCRIPTIONS:
+        return tr(text, lang)
+
     def label(m: re.Match) -> str:
         name = labels.setting(m[0], lang)
         return f'"{name}"' if name != m[0] else m[0]
@@ -249,6 +253,7 @@ def _group_view(request: Request, p, g: ObjectGroup, error: str = "", status: in
         g.name,
         status=status,
         g=g,
+        description=_readable(g.description or "", p.language),
         items=items,
         used=used,
         types=types,
@@ -388,7 +393,10 @@ async def group_save(request: Request, kind: str, group_id: int):
                 del current["items"][int(data["index"])]
             else:
                 current["name"] = str(data.get("name", "")).strip()
-                current["description"] = str(data.get("description", ""))
+                text = str(data.get("description", ""))
+                shown = {_readable(g.description or "", x) for x in LANGUAGES}
+                if text not in shown:  # as shown, in either language: nothing was typed
+                    current["description"] = text
                 current["mode"] = str(data.get("mode") or g.mode)
             edit.save_group(session, current, actor(p), group_id)
         except (RuleError, ValueError, KeyError, IndexError) as exc:

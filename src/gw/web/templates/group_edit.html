@@ -9,7 +9,7 @@
     <input id="g-name" type="text" name="name" value="{{ g.name }}" required maxlength="128"{% if not editable %} disabled{% endif %}>
     <div class="field-hint">{{ _("Renaming carries the new name into every rule that uses the group.") }}</div></div>
   <div class="field"><label for="g-desc">{{ _("Description") }}</label>
-    <input id="g-desc" type="text" name="description" value="{{ g.description }}"{% if not editable %} disabled{% endif %}></div>
+    <input id="g-desc" type="text" name="description" value="{{ description }}"{% if not editable %} disabled{% endif %}></div>
   <div class="field"><label for="g-mode">{{ _("Match") }}</label>
     <select id="g-mode" name="mode"{% if not editable %} disabled{% endif %}>{% for m, label in modes %}<option value="{{ m }}"{% if g.mode == m %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     <div class="field-hint">{{ _("How many of the objects below must match for the group to match. An empty group matches nothing, so with \"None must match\" it matches everything.") }}
@@ -23,7 +23,7 @@
   <table class="grid">
     <tbody>
     {% for i in items %}
-    <tr><td>{{ i.text }}</td><td>{% if editable %}
+    <tr><td>{{ i.text }}</td><td class="row-tools">{% if editable %}
       <form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="del_item"><input type="hidden" name="index" value="{{ loop.index0 }}">
         {{ confirm_button(_("Remove"), _("Remove this object from the group?"), cls="small") }}</form>{% endif %}</td></tr>
     {% else %}<tr><td class="any">{{ _("empty: matches nothing") }}</td></tr>{% endfor %}

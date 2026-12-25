@@ -115,7 +115,7 @@ msgid "How many messages one client IP may send per minute. 0 turns the limit of
 msgstr "Сколько писем один IP может отправить за минуту. 0 — без ограничения."
 
 msgid "DNS blocklists"
-msgstr "Чёрные списки DNS (DNSBL)"
+msgstr "Блок-листы DNS (DNSBL)"
 
 msgid "Domain controllers"
 msgstr "Контроллеры домена"
@@ -278,7 +278,7 @@ msgid "How long an undeliverable message is retried before it is returned to the
 msgstr "Сколько повторять доставку письма, прежде чем вернуть его отправителю."
 
 msgid "Networks without blocklist check"
-msgstr "Сети без проверки по чёрным спискам"
+msgstr "Сети без проверки по блок-листам"
 
 msgid "Antivirus check"
 msgstr "Антивирусная проверка"
@@ -303,7 +303,7 @@ msgid ""
 " the networks without blocklist check are not checked."
 msgstr ""
 "Проверять SPF отправителя во время SMTP-сессии. Клиенты из внутренних сетей и сетей без проверки "
-"по чёрным спискам не проверяются."
+"по блок-листам не проверяются."
 
 msgid "On SPF fail"
 msgstr "При провале SPF"
@@ -571,9 +571,6 @@ msgstr "Сертификат"
 
 msgid "Certificates"
 msgstr "Сертификаты"
-
-msgid "Change"
-msgstr "Изменить"
 
 msgid "Change. Adds or replaces a header (field and value)."
 msgstr "Изменение. Добавляет или заменяет заголовок (имя и значение)."
@@ -929,9 +926,6 @@ msgstr "Новая группа"
 
 msgid "New password"
 msgstr "Новый пароль"
-
-msgid "New password (empty: keep)"
-msgstr "Новый (пусто: прежний)"
 
 msgid "No certificate found."
 msgstr "Сертификат не найден."
@@ -1493,7 +1487,7 @@ msgid ""
 "resolver asks the internet directly (recommended, many blocklists refuse public resolvers). "
 "Forward to the system resolvers is for networks that intercept DNS."
 msgstr ""
-"Как собственный резолвер шлюза (для чёрных списков DNS, SPF и проверки на спам) получает ответы. "
+"Как собственный резолвер шлюза (для блок-листов DNS, SPF и проверки на спам) получает ответы. "
 "«Собственный рекурсивный резолвер» спрашивает интернет напрямую (рекомендуется, многие чёрные "
 "списки не отвечают публичным резолверам). «Пересылка на системные резолверы» — для сетей, где DNS "
 "перехватывается."
@@ -2011,7 +2005,7 @@ msgstr ""
 
 msgid "Client networks that are never checked against the blocklists, one per row."
 msgstr ""
-"Сети клиентов, которые никогда не проверяются по чёрным спискам, по одной в строке."
+"Сети клиентов, которые никогда не проверяются по блок-листам, по одной в строке."
 
 msgid "Host names of domain controllers, optionally with :port, one per row. They are tried in order."
 msgstr "Имена контроллеров домена, при необходимости с :порт, по одному в строке. Опрашиваются по порядку."
@@ -2084,7 +2078,7 @@ msgid "ITheme"
 msgstr "ITheme"
 
 msgid "Use MX"
-msgstr "Use MX"
+msgstr "Искать MX"
 
 msgid "Use MX lookup (host name only; an IP address is used as it is)"
 msgstr "Искать MX (только для имени узла; IP-адрес используется как есть)"
@@ -2105,7 +2099,7 @@ msgid "Comments of internal mail servers"
 msgstr "Комментарии к внутренним почтовым серверам"
 
 msgid "Comments of networks without blocklist check"
-msgstr "Комментарии к сетям без проверки по чёрным спискам"
+msgstr "Комментарии к сетям без проверки по блок-листам"
 
 msgid "Comments of routes per domain"
 msgstr "Комментарии к маршрутам по доменам"
@@ -3328,9 +3322,6 @@ msgstr "Без значения: наши домены — принимаемы�
 msgid "no archives"
 msgstr "архивов нет"
 
-msgid "10.0.0.5 or 10.0.0."
-msgstr "10.0.0.5 или 10.0.0."
-
 msgid "Check not possible (database, mailbox list, SPF)"
 msgstr "Проверка не удалась (база, список ящиков, SPF)"
 
@@ -3409,9 +3400,6 @@ msgstr "Отправители"
 
 msgid "Gateway out of resources (receiving processes or disk space)"
 msgstr "Шлюзу не хватает ресурсов (процессы приёма или место на диске)"
-
-msgid "part, or <whole address>"
-msgstr "часть или <адрес>"
 
 #, python-format
 msgid "Only the newest %(num)d are shown: narrow the search or raise the limit."
@@ -3509,9 +3497,6 @@ msgstr "изменились только порядок или повторы"
 
 msgid "Every block is set to any: the rule will work on all mail of its direction. Continue?"
 msgstr "Во всех блоках «любой»: правило будет действовать на всю почту своего направления. Продолжить?"
-
-msgid "part of the subject"
-msgstr "часть темы"
 
 msgid "not kept"
 msgstr "не сохранена"
@@ -5935,7 +5920,7 @@ msgid "A blocked sender stays here until somebody unblocks it, also when the lim
 msgstr "Заблокированный отправитель остаётся здесь, пока его не разблокируют, даже если лимит выключен. Сначала смените пароль ящика: его могли взломать."
 
 msgid "Addresses, domains and *.domain (with subdomains), one per row. For them SPF, the sender domain and the name of the sending server are not checked on receipt. A sender address is easy to forge, so the antivirus, the spam check and the rules work as usual. Blocklists are asked before the sender is known: use the networks above."
-msgstr "Адреса, домены и *.домен (с поддоменами), по одному в строке. Для них при приёме не проверяются SPF, домен отправителя и имя его сервера. Адрес отправителя легко подделать, поэтому антивирус, антиспам и правила работают как обычно. Чёрные списки DNS спрашивают раньше, чем известен отправитель: для них — сети выше."
+msgstr "Адреса, домены и *.домен (с поддоменами), по одному в строке. Для них при приёме не проверяются SPF, домен отправителя и имя его сервера. Адрес отправителя легко подделать, поэтому антивирус, антиспам и правила работают как обычно. Блок-листы DNS спрашивают раньше, чем известен отправитель: для них — сети выше."
 
 msgid "Addresses, domains and *.domain (with subdomains), one per row: newsletters, monitoring and other programs that send a lot."
 msgstr "Адреса, домены и *.домен (с поддоменами), по одному в строке: рассылки, мониторинг и другие программы, которые много отправляют."
@@ -6221,3 +6206,84 @@ msgstr "Это лаборатория с тестовым приёмником: 
 
 msgid "The other gateway has no smarthost: it delivers outgoing mail to the internet itself."
 msgstr "В другом шлюзе не задан smarthost: он сам доставляет исходящие в интернет."
+
+msgid "Senders whose mail is always blocked (addresses, domains). Empty after install."
+msgstr "Отправители, чья почта всегда блокируется (адреса, домены). После установки пусто."
+
+msgid "Senders whose mail is never treated as spam (addresses, domains). Empty after install."
+msgstr "Отправители, чья почта никогда не считается спамом (адреса, домены). После установки пусто."
+
+msgid "Addresses of our domains that are not in Active Directory (User Management - LDAP / Active Directory)."
+msgstr "Адреса наших доменов, которых нет в Active Directory («Управление пользователями» — LDAP / Active Directory)."
+
+msgid "ClamAV found a virus."
+msgstr "ClamAV нашёл вирус."
+
+msgid "The MIME structure cannot be trusted (parts may differ from what a mail client shows)."
+msgstr "Структуре MIME нельзя доверять: почтовая программа может показать не те части."
+
+msgid "Attachments with an extension from the list of dangerous extensions (Virus Detector settings)."
+msgstr "Вложения с расширением из списка опасных (настройки «Детектора вирусов»)."
+
+msgid "An archive with a file from the list of dangerous extensions inside (Virus Detector settings)."
+msgstr "Архив, в котором есть файл с расширением из списка опасных (настройки «Детектора вирусов»)."
+
+msgid "An archive with a password - the antivirus cannot look inside."
+msgstr "Архив с паролем: антивирус не может заглянуть внутрь."
+
+msgid "An Office document with macros, attached or in an archive."
+msgstr "Документ Office с макросами, вложенный или в архиве."
+
+msgid "Spam score at or above the high spam threshold (Spam Detector settings)."
+msgstr "Спам-счёт не ниже высокого порога (настройки «Детектора спама»)."
+
+msgid "Spam score at or above the medium spam threshold (Spam Detector settings)."
+msgstr "Спам-счёт не ниже среднего порога (настройки «Детектора спама»)."
+
+msgid "Spam score at or above the low spam threshold (Spam Detector settings)."
+msgstr "Спам-счёт не ниже низкого порога (настройки «Детектора спама»)."
+
+msgid "Blocklist score at or above the score for the rules (Mail Proxy - DNSBL). Never matches while that score is 0."
+msgstr "Вес блок-листов не меньше веса для правил («Почтовый прокси» — DNSBL). Пока этот вес 0, не срабатывает."
+
+msgid "DMARC did not confirm the domain in From, and its owner asks to quarantine or reject such mail; or From names no single domain."
+msgstr "DMARC не подтвердил домен из поля «От», а владелец домена просит отправлять такие письма в карантин или отклонять; либо в поле «От» нет одного понятного домена."
+
+msgid "SPF fail. Such mail gets this far only when \"On SPF fail\" (Mail Proxy - Options) is \"Only mark (header)\"."
+msgstr "Проверка SPF не пройдена. Такое письмо доходит сюда, только если «При провале SPF» («Почтовый прокси» — «Параметры») — «Только пометить (заголовок)»."
+
+msgid "Recipients outside our domains (accepted domains in Mail Proxy settings)."
+msgstr "Получатели вне наших доменов (принимаемые домены — в настройках «Почтового прокси»)."
+
+msgid "Our senders whose outgoing mail gets the disclaimer (addresses, domains). Empty after install."
+msgstr "Наши отправители, к чьим исходящим письмам добавляется дисклеймер (адреса, домены). После установки пусто."
+
+msgid "What must not leave unchecked. After install - messages above 25 MB; add file types and patterns."
+msgstr "Что не должно уходить без проверки. После установки — письма больше 25 МБ; добавьте типы файлов и шаблоны."
+
+msgid "Page not found"
+msgstr "Страница не найдена"
+
+msgid "There is no such page. Check the address or choose a section in the menu."
+msgstr "Такой страницы нет. Проверьте адрес или выберите раздел в меню."
+
+msgid "Message not found"
+msgstr "Письмо не найдено"
+
+msgid "There is no record of this message: the ID is wrong, or the record was deleted when its keeping time ended."
+msgstr "Записи об этом письме нет: идентификатор неверный или срок хранения записи вышел."
+
+msgid "A part of an address, of the subject or of the client address is enough; an address in angle brackets is found only as a whole."
+msgstr "Достаточно части адреса, темы или адреса клиента; адрес в угловых скобках ищется только целиком."
+
+msgid "Account is on"
+msgstr "Учётная запись включена"
+
+msgid "Empty: the password stays as it is."
+msgstr "Пусто — пароль останется прежним."
+
+msgid "name unknown"
+msgstr "имя неизвестно"
+
+msgid "day"
+msgstr "дн."

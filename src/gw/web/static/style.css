@@ -95,10 +95,12 @@ a { color: var(--link); }
 .content { padding: 20px 24px 40px; width: 100%; }  /* full width as in 2fa: tables use the whole screen */
 
 /* --- tabs --- */
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 16px; flex-wrap: wrap; }
-.tab { padding: 8px 16px; text-decoration: none; color: var(--fg); border: 1px solid transparent; border-bottom: none;
+/* the chosen one is underlined, not joined to the page below: many tabs may take two rows */
+.tabs { display: flex; gap: 0 2px; border-bottom: 1px solid var(--border); margin-bottom: 16px; flex-wrap: wrap; }
+.tab { padding: 8px 10px 7px; font-size: 13.5px; text-decoration: none; color: var(--fg); border-bottom: 2px solid transparent;
   border-radius: 6px 6px 0 0; }
-.tab.active { background: var(--surface); border-color: var(--border); margin-bottom: -1px; font-weight: 600; }
+.tab:hover { background: var(--surface-2); }
+.tab.active { background: var(--surface); border-bottom-color: var(--ir-accent); color: var(--heading); font-weight: 600; }
 
 /* --- cards, forms --- */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px 18px; margin-bottom: 16px;
@@ -107,15 +109,21 @@ a { color: var(--link); }
 td.detail { overflow-wrap: anywhere; min-width: 14em; }
 .grid-toolbar { display: flex; gap: 8px; margin: 0 0 8px; }
 table.grid.props td:first-child { width: 40%; }
-.table-wrap ~ .card[data-list-grid] { margin-top: 16px; }
+.table-wrap ~ .card { margin-top: 16px; }
 table.grid.props tbody tr, table.grid[data-entries] tbody tr:not(.empty) { cursor: pointer; }
 table.grid.props tbody tr:hover td, table.grid[data-entries] tbody tr:not(.empty):hover td { background: var(--surface-2); }
 table.grid tbody tr.selected td { background: var(--ir-accent-light); }
 .modal-card.wide { width: min(560px, 94vw); }
 .modal-card .field { max-width: none; }
-.modal-card input:not([type=checkbox]):not([type=radio]), .modal-card select { max-width: none; }
+.modal-card input:not([type=checkbox]):not([type=radio]):not([type=number]), .modal-card select { max-width: none; }
 table.list-edit { margin-bottom: 8px; }
 table.list-edit td { border-bottom: 0; padding: 3px 0; }
+td.row-tools { width: 1%; white-space: nowrap; text-align: right; }
+td.row-tools > .inline + .inline, td.row-tools > button + .inline { margin-left: 6px; }
+pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }
+td.audit-value { overflow-wrap: anywhere; min-width: 11em; }
+.with-note { display: flex; gap: 12px; align-items: center; }
+.with-note > button { flex: none; }
 td.row-actions > .actions { margin: 0; flex-wrap: nowrap; justify-content: flex-end; }
 table.list-edit td.row-actions { width: 1%; padding-left: 8px; white-space: nowrap; }
 tr.row-link { cursor: pointer; }
@@ -194,15 +202,16 @@ table.kv td:first-child { color: var(--muted); width: 220px; }
 fieldset { border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin: 0 0 14px; min-width: 0; }
 legend { padding: 0 6px; font-weight: 600; color: var(--heading); }
 .flash.err { scroll-margin-top: calc(var(--topbar-h) + 48px); }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
 a.tile { display: block; text-decoration: none; }
 .tile .v { font-size: 24px; font-weight: 700; color: var(--heading); }
 .tile .l { color: var(--muted); font-size: 12.5px; }
-.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); gap: 16px; }
+.cols td.detail { min-width: 9em; }
 .bars { display: grid; grid-template-columns: fit-content(55%) 1fr max-content; gap: 4px 10px; align-items: center; }
 .bars > span:nth-child(3n+1) { min-width: 0; overflow-wrap: anywhere; } /* a long address must not push the bars out */
-table.grid td.result { min-width: 190px; }
+table.grid td.result { min-width: 125px; }
 .bars .bar { height: 14px; background: var(--series-in); border-radius: 3px; min-width: 1px; }
 .bars .bar.b2 { background: var(--series-out); }
 .bars .bar.b3 { background: var(--err); }
@@ -215,10 +224,21 @@ pre.log { background: var(--ir-primary-dark); color: var(--fg); border: 1px soli
 .tracking table.grid th { font-size: 12px; }
 .tracking .mono { font-size: 11.5px; }
 .tracking .badge { font-size: 11px; }
-.tracking .toolbar { gap: 8px; }
-.tracking .toolbar .field:has(input[type=search]) { flex: 1 1 110px; max-width: 220px; }
+.tracking .toolbar { gap: 8px 6px; }
+.tracking .toolbar select { width: 94px; padding-left: 6px; padding-right: 2px; }
+.tracking .toolbar button { padding-left: 12px; padding-right: 12px; }
+.tracking .toolbar .field:has(input[type=search]) { flex: 1 1 66px; max-width: 220px; }
+.tracking .toolbar .field > label { white-space: nowrap; }
+.tracking .toolbar input[type=datetime-local] { width: 157px; padding-left: 7px; padding-right: 5px; }
+.tracking table.grid th, .tracking table.grid td { padding-left: 7px; padding-right: 7px; }
+.tracking table.grid th.sortable { white-space: normal; }
+.tracking td.detail { min-width: 9.5em; }
+.tracking td.addr { overflow-wrap: anywhere; min-width: 9em; }
+.tracking td.msg-id { overflow-wrap: anywhere; min-width: 7.5em; }
+/* a long subject takes three lines, the whole of it is in the title and in the card */
+.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .tracking .toolbar input[type=search] { width: 100%; }
-.tracking .toolbar input[type=number] { width: 72px; }
+.tracking .toolbar input[type=number] { width: 60px; padding-left: 7px; padding-right: 2px; }
 .filter-on a { margin-left: 4px; text-decoration: none; font-weight: 700; }
 /* Tracking Center: the log of a message under its row */
 .expand-cell { width: 1%; padding-right: 0 !important; }
@@ -253,7 +273,8 @@ body.dev-on .login-page { min-height: calc(100vh - 37px); }
 /* --- modal (no browser dialogs) --- */
 .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center;
   justify-content: center; z-index: 50; }
-.modal-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 20px 22px; width: min(440px, 92vw); }
+.modal-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 20px 22px; width: min(440px, 92vw);
+  max-height: 94vh; overflow-y: auto; }
 .modal-title { font-weight: 600; font-size: 16px; margin-bottom: 8px; color: var(--heading); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 
@@ -286,7 +307,7 @@ table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light
 
 /* Mail Proxy → DNSBL: the zone cell carries the note; codes stay on one line */
 .dnsbl-catalog td:first-child { width: 60%; }
-.dnsbl-catalog td:nth-child(3) { white-space: nowrap; }
+.dnsbl-catalog td:nth-child(2), .dnsbl-catalog td:nth-child(3) { white-space: nowrap; }
 /* Mail Filter: the rules on the left, the chosen rule on the right (ADR-0019) */
 .rule-split { display: grid; grid-template-columns: minmax(320px, 2fr) 3fr; gap: 16px; align-items: start; }
 @media (max-width: 1100px) { .rule-split { grid-template-columns: 1fr; } }
@@ -298,7 +319,7 @@ table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light
 /* the name column takes the room left and cuts the line of actions with an ellipsis (full text on hover) */
 .rule-order td:nth-child(2) { width: 100%; max-width: 0; }
 .rule-order td:nth-child(3), .rule-order td.order-cell { white-space: nowrap; }
-.rule-order tr.rule-off td > a, .rule-order tr.rule-off .one-line { opacity: .6; }
+.rule-order tr.rule-off td > a { opacity: .7; }
 .one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rule-head .rule-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .rule-head h2 { margin: 0; }
@@ -319,7 +340,6 @@ table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light
 .toast.gone { opacity: 0; transform: translateY(8px); pointer-events: none; }
 .rule-list tr.selected td { background: var(--surface-2); }
 .rule-list tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--ir-accent); }
-.rule-block table.grid td.row-tools { width: 1%; white-space: nowrap; text-align: right; }
 /* Save of the rule stays in sight while its blocks are changed */
 .rule-save { position: sticky; top: calc(var(--topbar-h) + 6px); z-index: 4; flex-wrap: wrap; background: var(--surface); }
 body.dev-on .rule-save { top: calc(var(--topbar-h) + 43px); }
@@ -341,8 +361,14 @@ body.dev-on .rule-save { top: calc(var(--topbar-h) + 43px); }
 .ask-link { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
 @media (max-width: 1100px) { .letter-edit { grid-template-columns: minmax(0, 1fr); } }
 
-/* an account changed in its row of the list */
-.row-edit { margin-bottom: 8px; }
+/* the pages of a mailbox owner on a phone: the title gives way, not the page */
+@media (max-width: 760px) {
+  .portal-side .topbar { padding: 0 12px; }
+  .portal-side .topbar h1 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .portal-side .top-brand { white-space: nowrap; margin-right: 12px; }
+  .portal-side .user-menu-btn { max-width: 130px; }
+  .portal-side .content { padding: 16px 12px 32px; }
+}
 .row-edit[open] { min-width: 200px; }
 .row-edit summary { cursor: pointer; color: var(--muted); list-style: none; text-decoration: underline; }
 .row-edit form { display: grid; gap: 10px; margin-top: 10px; justify-items: start; }

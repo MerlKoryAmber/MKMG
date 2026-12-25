@@ -135,7 +135,7 @@ def _env(lang: str) -> Environment:
         task_label=lambda kind: labels.task(kind, lang),
         queue_label=lambda name: labels.queue(name, lang),
         audit_value=lambda raw, action="": labels.audit_value(action, raw, lang),
-        audit_pair=lambda action, old, new: labels.audit_pair(action, old, new, lang),
+        audit_pair=lambda action, old, new, obj="": labels.audit_pair(action, old, new, lang, obj),
         action_detail=lambda raw: labels.action_detail(raw, lang),
         audit_object=lambda action, obj: labels.audit_object(action, obj, lang),
         check_label=lambda source: labels.check(source, lang),

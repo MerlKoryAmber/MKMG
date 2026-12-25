@@ -255,7 +255,9 @@ def decorate(view: dict[str, Any], key: str, value: Any, lang: str) -> dict[str,
     text = value if isinstance(value, str) else ("" if value is None else str(value))
     if key in LIST_KEYS:
         view["kind"], view["items"] = "list", [r[0] for r in rows(key, text)]
-        view["display"] = view["items"]
+        # a set of short words reads as one line, addresses stay one per line
+        short = key in COMMA_JOINED and view["items"]
+        view["display"] = [", ".join(view["items"])] if short else view["items"]
         view["input"] = "time" if key in TIME_KEYS else "text"
     elif key == DAYS_KEY:
         chosen = items(text)

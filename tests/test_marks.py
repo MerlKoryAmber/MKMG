@@ -202,7 +202,7 @@ def test_console(engine, starter, vault, tmp_path):
     assert post(mark="clear", view="card").headers["location"] == "/tracking/gw-1?ok=unmarked"
     assert taught(starter) == {}
     assert client.post("/tracking/gw-1/mark", data={"mark": "ham"}, follow_redirects=False).status_code != 303
-    assert client.post("/tracking/nope/mark", data={"csrf": token, "mark": "ham"}).status_code == 200
+    assert client.post("/tracking/nope/mark", data={"csrf": token, "mark": "ham"}).status_code == 404
     assert taught(starter) == {}
 
 

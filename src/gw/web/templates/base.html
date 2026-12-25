@@ -20,7 +20,7 @@
   {% if not portal_side %}<aside class="sidebar mk-themed-side">
     <div class="sidebar-brand">
       <div class="brand-title">MK <span>MG</span></div>
-      <div class="brand-sub">{{ _("Mail gateway") }} {{ version }}</div>
+      <div class="brand-sub">{{ _("Mail gateway") }}{% if p %} {{ version }}{% endif %}</div>
     </div>
     <nav class="sidebar-nav">
       {% block nav %}

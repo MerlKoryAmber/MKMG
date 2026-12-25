@@ -49,3 +49,11 @@ def _no_dmarc_dns(monkeypatch):
     from gw.mail import dmarc
 
     monkeypatch.setattr(dmarc, "dns_txt", lambda _name, _timeout: [])
+
+
+@pytest.fixture(autouse=True)
+def _fresh_failed_sign_ins(monkeypatch):
+    """The count of failed sign-ins of this minute belongs to the process: each test starts from zero."""
+    from gw.web import auth
+
+    monkeypatch.setattr(auth, "FAILED", auth._Failed())

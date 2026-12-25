@@ -7,27 +7,16 @@
 <p class="muted">{{ _("Roles: Administrator — everything; Quarantine Manager — quarantines and personal lists; Auditor — reads everything, changes nothing; Helpdesk — Auditor plus quarantines.") }}</p>
 <div class="table-wrap">
 <table class="grid">
-  <thead><tr><th>{{ _("User") }}</th><th>{{ _("Role") }}</th><th>{{ _("State") }}</th><th>{{ _("Comment") }}</th><th>{{ _("Last sign-in") }}</th>{% if editable %}<th>{{ _("Change") }}</th>{% endif %}</tr></thead>
+  <thead><tr><th>{{ _("User") }}</th><th>{{ _("Role") }}</th><th>{{ _("State") }}</th><th>{{ _("Comment") }}</th><th>{{ _("Last sign-in") }}</th>{% if editable %}<th></th>{% endif %}</tr></thead>
   <tbody>
   {% for u in users %}
-  <tr>
-    <td>{{ u.name }}</td><td>{{ role_label(u.role) }}</td>
+  <tr{% if editable %} class="row-link"{% endif %}>
+    <td>{% if editable %}<button type="button" class="row-open" data-open="user-{{ u.name }}">{{ u.name }}</button>{% else %}{{ u.name }}{% endif %}</td><td>{{ role_label(u.role) }}</td>
     <td>{% if u.enabled %}<span class="badge ok">{{ _("On") }}</span>{% else %}<span class="badge">{{ _("Off") }}</span>{% endif %}{% if u.second_factor %} <span class="badge">{{ _("Second factor") }}</span>{% endif %}</td>
     <td>{{ u.comment }}</td><td>{{ when(u.last_login_at) }}</td>
     {% if editable %}
-    <td>
-      <details class="row-edit"><summary>{{ _("Edit") }}</summary>
-      <form method="post">
-        {{ csrf_field() }}<input type="hidden" name="action" value="update"><input type="hidden" name="name" value="{{ u.name }}">
-        <select name="role" aria-label="{{ _('Role') }}">{% for r in roles %}<option value="{{ r }}"{% if r == u.role %} selected{% endif %}>{{ role_label(r) }}</option>{% endfor %}</select>
-        <label class="check-row"><input type="checkbox" name="enabled" value="1"{% if u.enabled %} checked{% endif %}> {{ _("On") }}</label>
-        <input type="text" name="comment" value="{{ u.comment }}" placeholder="{{ _('Comment') }}" aria-label="{{ _('Comment') }}">
-        <input type="password" name="password" placeholder="{{ _('New password (empty: keep)') }}" autocomplete="new-password" aria-label="{{ _('New password') }}">
-        <label class="check-row"><input type="checkbox" name="second_factor" value="1"{% if u.second_factor %} checked{% elif not mfa.ready %} disabled title="{{ _('Set it up first: tab Second factor') }}"{% endif %}> {{ _("Second factor") }}</label>
-        <input type="text" name="mfa_login" value="{{ u.mfa_login }}" placeholder="{{ _('Login in MK 2FA, if it is another') }}" aria-label="{{ _('Login in MK 2FA, if it is another') }}" maxlength="128">
-        <button type="submit" class="small">{{ _("Save") }}</button>
-      </form>
-      </details>
+    <td class="row-tools">
+      <button type="button" class="ghost small" data-open="user-{{ u.name }}">{{ _("Edit") }}</button>
       {% if u.name != p.name %}
       <form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{ u.name }}">
         {{ confirm_button(_("Delete"), _("Delete the account %(name)s? Its sessions end at once.", name=u.name), cls="small") }}</form>
@@ -39,6 +28,32 @@
   </tbody>
 </table>
 </div>
+{% if editable %}
+{% for u in users %}
+<div class="modal-overlay hidden" data-dialog="user-{{ u.name }}" role="dialog" aria-modal="true" aria-label="{{ _('Edit') }}: {{ u.name }}">
+  <form method="post" class="modal-card wide">
+    {{ csrf_field() }}<input type="hidden" name="action" value="update"><input type="hidden" name="name" value="{{ u.name }}">
+    <div class="modal-title">{{ _("Edit") }}: {{ u.name }}</div>
+    <div class="field"><label for="e{{ loop.index }}-role">{{ _("Role") }}</label>
+      <select id="e{{ loop.index }}-role" name="role">{% for r in roles %}<option value="{{ r }}"{% if r == u.role %} selected{% endif %}>{{ role_label(r) }}</option>{% endfor %}</select>
+      <label class="check-row"><input type="checkbox" name="enabled" value="1"{% if u.enabled %} checked{% endif %}> {{ _("Account is on") }}</label></div>
+    <div class="field"><label for="e{{ loop.index }}-comment">{{ _("Comment") }}</label>
+      <input id="e{{ loop.index }}-comment" type="text" name="comment" value="{{ u.comment }}"></div>
+    <div class="field"><label for="e{{ loop.index }}-pw">{{ _("New password") }}</label>
+      <input id="e{{ loop.index }}-pw" type="password" name="password" autocomplete="new-password">
+      <div class="field-hint">{{ _("Empty: the password stays as it is.") }} {{ _("At least %(num)d characters (Configuration → Options).", num=min_password) }}</div></div>
+    <div class="field"><label class="check-row"><input type="checkbox" name="second_factor" value="1"{% if u.second_factor %} checked{% elif not mfa.ready %} disabled{% endif %}> {{ _("Second factor") }}</label>
+      {% if not mfa.ready and not u.second_factor %}<div class="field-hint">{{ _("Set it up first: tab Second factor") }}</div>{% endif %}</div>
+    <div class="field"><label for="e{{ loop.index }}-mfa">{{ _("Login in MK 2FA, if it is another") }}</label>
+      <input id="e{{ loop.index }}-mfa" type="text" name="mfa_login" value="{{ u.mfa_login }}" maxlength="128"></div>
+    <div class="modal-actions">
+      <button type="button" class="ghost" data-dialog-cancel>{{ _("Cancel") }}</button>
+      <button type="submit">{{ _("Save") }}</button>
+    </div>
+  </form>
+</div>
+{% endfor %}
+{% endif %}
 {% if editable %}
 <form method="post" class="card spaced">
   {{ csrf_field() }}<input type="hidden" name="action" value="add">

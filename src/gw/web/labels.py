@@ -343,8 +343,60 @@ def audit_value(action: str, raw: str | None, lang: str) -> tuple[str, str]:
     return value(raw)
 
 
-def audit_pair(action: str, old: str | None, new: str | None, lang: str) -> list[tuple[str, str]]:
-    """Was / became of an audit line. A changed rule or group shows only the lines that differ."""
+def setting_value(key: str, raw: str | None, lang: str) -> tuple[str, str]:
+    """A stored setting as its page shows it: names of choices, units, the columns of a list."""
+    from gw.settings.registry import REGISTRY
+    from gw.web import setting_forms as forms
+    from gw.web.pages_config import CHOICE_LABELS
+
+    try:
+        data = json.loads(raw) if raw else None
+    except ValueError:
+        return value(raw)
+    d = REGISTRY.get(key)
+    if data is None or d is None or isinstance(data, dict | list):
+        return value(raw)
+    if key.endswith(".comments"):
+        lines = [f"{k}: {v}" for k, v in forms.comments_of(str(data)).items()]
+    elif key in forms.COLUMNS:
+        lines = [_entry(forms, key, cells, lang) for cells in forms.rows(key, str(data))]
+    else:
+        lines = forms.decorate({"choices": [(c, tr(CHOICE_LABELS.get(c, c), lang)) for c in d.choices],
+                                "unit": tr(d.unit, lang) if d.unit else ""}, key, data, lang)["display"]
+    if not lines:
+        return tr("not set", lang), ""
+    line = ", ".join(lines)
+    return (line, "") if len(line) <= 120 else _short(lines)
+
+
+def _entry(forms, key: str, cells: list[str], lang: str) -> str:
+    """One row of a list in one line: "partner.example: Encryption / Not required"."""
+    if key in forms.PAIRED:
+        host = f"{cells[1]}:{cells[2] or 25}" + (f" ({tr('MX lookup', lang)})" if cells[3] else "")
+        return f"{cells[0]} → {host}"
+    if key == forms.TLS:
+        names = [tr(dict(forms.CHOICES[kind]).get(v, v), lang)
+                 for v, kind in zip(cells[1:3], ("tls_out", "tls_in"), strict=True)]
+        return f"{cells[0]}: {' / '.join(names)}"
+    if key == forms.DNSBL:
+        codes = f"{cells[1]}, " if cells[1] else ""
+        return f"{cells[0]} ({codes}{tr('Weight', lang).lower()} {cells[2]})"
+    return " = ".join(x for x in cells[:2] if x) if key == forms.SCORES else cells[0]
+
+
+def audit_pair(action: str, old: str | None, new: str | None, lang: str,
+               obj: str | None = "") -> list[tuple[str, str]]:
+    """Was / became of an audit line. A changed rule or group shows only the lines that differ. An old or
+    damaged line is shown as it is stored: one line never closes the whole page."""
+    try:
+        pair = _pair(action, old, new, lang, obj or "")
+    except (ArithmeticError, AttributeError, LookupError, TypeError, ValueError):
+        return [value(old), value(new)]
+    # the words are the same, the values are not: then the values
+    return [value(old), value(new)] if old and new and old != new and pair[0] == pair[1] else pair
+
+
+def _pair(action: str, old: str | None, new: str | None, lang: str, obj: str) -> list[tuple[str, str]]:
     if action in ("rule.set", "group.set", "rule.delete", "group.delete"):
         was, now = _fields(old), _fields(new)
         if was and now:
@@ -353,6 +405,8 @@ def audit_pair(action: str, old: str | None, new: str | None, lang: str) -> list
                 return [_short(x) for x in _changes(was, now, changed, lang)]
         if was or now:
             return [_short(_named(was, lang)), _short(_named(now, lang))]
+    if action == "setting.set":
+        return [setting_value(obj, v, lang) for v in (old, new)]
     return [audit_value(action, v, lang) for v in (old, new)]
 
 
@@ -463,7 +517,7 @@ def _fields(raw: str | None) -> dict:
 
 def _named(fields: dict, lang: str) -> list[str]:
     from gw.rules.actions import BUILTIN
-    from gw.web.pages_objects import MODE_LABELS
+    from gw.web.pages_objects import KINDS, MODE_LABELS, _readable
 
     out = []
     for k, v in fields.items():
@@ -472,6 +526,12 @@ def _named(fields: dict, lang: str) -> list[str]:
         elif k == "direction":
             shown = {"in": tr("Inbound", lang), "out": tr("Outbound", lang),
                      "both": tr("Both directions", lang)}.get(str(v), _plain(v))
+        elif k == "kind":
+            shown = tr({**KINDS, "action": "Action Objects"}.get(str(v), str(v)), lang)
+        elif k == "description":
+            shown = _readable(str(v or ""), lang) or "—"
+        elif k == "items" and isinstance(v, list):
+            shown = "; ".join(_item(x, lang) for x in v) or "—"
         elif k == "mode":
             shown = tr(MODE_LABELS.get(str(v), str(v)), lang)
         elif k == "modes" and isinstance(v, dict):
@@ -485,6 +545,25 @@ def _named(fields: dict, lang: str) -> list[str]:
     return out
 
 
+def _item(x: object, lang: str) -> str:
+    """An object of a group, or an action object, in words, as on its page."""
+    from gw.rules import actions, objects
+    from gw.rules.engine import OWN
+    from gw.web.pages_filter import describe_actions
+    from gw.web.pages_objects import describe
+
+    try:
+        kind, body = x["type"], x.get("value")
+        # "header" is both an action (a value to set) and an object (an expression to match)
+        if kind in OWN and not (isinstance(body, dict) and "regex" in body):
+            return describe_actions([actions.describe(kind, body)], lang)[0]
+        if any(kind in types for types in objects.TYPES.values()):
+            return describe(kind, body, lang)
+    except (AttributeError, LookupError, TypeError, ValueError):  # an old line may hold another form
+        pass
+    return _plain(x)
+
+
 def _changes(was: dict, now: dict, changed: list[str], lang: str) -> tuple[list[str], list[str]]:
     """Only the changed fields; of a long list only what was taken out and what was added."""
     left, right = [], []
@@ -494,8 +573,9 @@ def _changes(was: dict, now: dict, changed: list[str], lang: str) -> tuple[list[
             gone, came = [x for x in a if x not in b], [x for x in b if x not in a]
             name = tr(AUDIT_KEYS.get(k, k), lang)
             if gone or came:
-                left.append(f"{name} ({len(a)}), {tr('removed', lang)}: {_plain(gone)}")
-                right.append(f"{name} ({len(b)}), {tr('added', lang)}: {_plain(came)}")
+                out, new = (_plain([_item(x, lang) for x in xs]) for xs in (gone, came))
+                left.append(f"{name} ({len(a)}), {tr('removed', lang)}: {out}")
+                right.append(f"{name} ({len(b)}), {tr('added', lang)}: {new}")
                 continue
             left.append(f"{name} ({len(a)})")
             right.append(f"{name} ({len(b)}): {tr('only the order or repeats changed', lang)}")

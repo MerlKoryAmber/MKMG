@@ -103,7 +103,8 @@ def stats_page(request: Request, page: str, days: int = 7, direction: str = "in"
         if page == "spamscores":
             ctx["rows"] = stats.spam_scores(session, t0, t1)
         elif page == "virus":
-            ctx["rows"] = stats.viruses(session, t0, t1)
+            ctx["rows"] = [(tr("name unknown", p.language) if k == "?" else k, n)
+                           for k, n in stats.viruses(session, t0, t1)]
         elif page == "hourly":
             ctx["hours"] = stats.hourly(session, t0, t1)
         else:

@@ -326,7 +326,10 @@ def tracking_detail(request: Request, gw_id: str):
     with w.factory() as session:
         msg = session.get(Message, gw_id.replace("\0", ""))
         if msg is None:
-            return back("/tracking")
+            return render(request, "message.html", p, tr("Message not found", p.language), status=404,
+                          text=tr("There is no record of this message: the ID is wrong, or the record was "
+                                  "deleted when its keeping time ended.", p.language),
+                          href="/tracking", link_label=tr("Tracking Center", p.language))
         rcpts = list(msg.recipients)
         verdicts = list(session.scalars(select(Verdict).where(Verdict.gw_id == gw_id).order_by(Verdict.id)))
         hits = list(session.scalars(select(RuleHit).where(RuleHit.gw_id == gw_id).order_by(RuleHit.id)))

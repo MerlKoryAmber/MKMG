@@ -13,8 +13,8 @@
   <tbody>
   {% for a in rows %}
   <tr><td>{{ when(a.at, True) }}</td><td>{{ who(a.actor) }}</td><td>{{ audit_label(a.action) }}</td><td>{{ audit_object(a.action, a.object) }}</td>
-    {% for short, full in audit_pair(a.action, a.old_value, a.new_value) %}
-    <td class="small">{% if full and full != short %}<details><summary>{{ short }}</summary><pre class="mono wrap">{{ full }}</pre></details>{% else %}{{ short }}{% endif %}</td>{% endfor %}</tr>
+    {% for short, full in audit_pair(a.action, a.old_value, a.new_value, a.object) %}
+    <td class="audit-value">{% if full and full != short %}<details><summary>{{ short }}</summary><pre class="mono wrap">{{ full }}</pre></details>{% else %}{{ short }}{% endif %}</td>{% endfor %}</tr>
   {% else %}<tr><td colspan="6" class="muted">—</td></tr>{% endfor %}
   </tbody>
 </table>

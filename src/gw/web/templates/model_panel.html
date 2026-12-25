@@ -58,7 +58,7 @@
 </div>
 
 <h2 class="spaced">{{ _("Model and SpamAssassin compared") }}</h2>
-<p>{% for d in model.periods %}{% if d == model.compare.days %}<strong>{{ d }} {{ _("days") }}</strong>{% else %}<a href="/config/spam?tab=model&days={{ d }}">{{ d }} {{ _("days") }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% if model.compare.days > model.keep_days %}<p class="muted">{{ _("Records of messages are kept for %(num)d days, older ones are not in the numbers.", num=model.keep_days) }}</p>{% endif %}
+<p>{% for d in model.periods %}{% if d == model.compare.days %}<strong>{{ d }} {{ (_("day") if d == 1 else _("days")) }}</strong>{% else %}<a href="/config/spam?tab=model&days={{ d }}">{{ d }} {{ (_("day") if d == 1 else _("days")) }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% if model.compare.days > model.keep_days %}<p class="muted">{{ _("Records of messages are kept for %(num)d days, older ones are not in the numbers.", num=model.keep_days) }}</p>{% endif %}
 {% set c = model.compare %}
 <div class="tiles">
   <div class="tile"><div class="v">{{ c.both }}</div><div class="l">{{ _("Both say spam") }}</div></div>

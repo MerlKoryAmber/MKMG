@@ -125,6 +125,13 @@ def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, 
     async def _http(request: Request, exc: HTTPException):
         if request.url.path.startswith(api.ROOT):
             return api.wrong_path(request, exc)
+        page = exc.status_code == 404 and not request.url.path.startswith("/static/")
+        if page and "text/html" in request.headers.get("accept", ""):
+            p = principal(request)
+            lang = p.language if p else _lang_of(request, web(request))
+            return render(request, "message.html", p, tr("Page not found", lang), status=404,
+                          text=tr("There is no such page. Check the address or choose a section in the menu.",
+                                  lang))
         return await http_exception_handler(request, exc)
 
     @app.exception_handler(LoginRequired)
