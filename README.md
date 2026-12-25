@@ -55,6 +55,7 @@ mkmg report daily --show         # показать ежедневный отч�
 - Срез и хвосты: [docs/handoff/CURRENT.md](docs/handoff/CURRENT.md)
 - Открытые вопросы: [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md)
 - Решения: [docs/adr/README.md](docs/adr/README.md)
+- Чего нет по сравнению с прежним шлюзом: [docs/COMPARISON.md](docs/COMPARISON.md)
 - Руководство: [правила KAM и обновление правил антиспама](docs/guide/kam.md), [архивы во вложениях](docs/guide/archives.md),
   [макросы Office и отметки для модели](docs/guide/macros.md),
   [карантин по ссылке из письма, расписание сводок, тексты писем](docs/guide/quarantine-link.md),
