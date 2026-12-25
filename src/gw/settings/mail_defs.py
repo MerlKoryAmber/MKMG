@@ -73,8 +73,8 @@ MAIL_DEFS = [
         key="mail.outbound_mode",
         label="Outbound delivery",
         hint="Through the next hop: everything goes to the server below. Directly: the gateway "
-             "finds the mail server of each recipient in DNS (MX) and delivers there. Domains with a route under Transports "
-             "go by their route in both cases.",
+             "finds the mail server of each recipient in DNS (MX) and delivers there. Domains with a "
+             "route under Transports go by their route in both cases.",
         type=str, default="hop", choices=("hop", "direct"),
     ),
     SettingDef(

@@ -56,7 +56,7 @@ COMMANDS_IN_TEXT = (
 
 
 def is_lab() -> bool:
-    """A host with the test sink never sends mail to the internet, whatever the settings say (ADR-0048)."""
+    """A host with the test sink: direct delivery is not in force there, whatever the settings say."""
     return os.path.exists(TEST_SINK_UNIT)
 
 

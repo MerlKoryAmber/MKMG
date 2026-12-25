@@ -108,6 +108,7 @@ cleanup() {
   for _ in $(seq 1 90); do runuser -u postgres -- psql -qtAc 'select 1' >/dev/null 2>&1 && { db_up=1; break; }; sleep 1; done
   if ((db_up)); then
     access_back || problems+=("settings of the access section")
+    direct_back || problems+=("mail.outbound_mode")
     for _ in 1 2 3; do
       [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] && break
       $MKMG settings set ad.servers "$ORIG_AD_SERVERS" --actor claude-verify >/dev/null 2>&1; sleep 1

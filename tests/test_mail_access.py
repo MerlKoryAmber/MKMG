@@ -359,4 +359,5 @@ def test_import_without_a_smarthost_delivers_itself():
 
     assert route({}) == {}
     assert route({"relay": "10.0.0.5"})["mail.outbound_mode"] == "direct"
+    assert route({"relay": "10.0.0.5", "smarthost": "a b"})["mail.outbound_mode"] == "hop"  # not accepted, not past it
     assert route({"smarthost": "10.0.0.6"}) == {"mail.outbound_mode": "hop", "mail.outbound_next_hop": "[10.0.0.6]:25"}

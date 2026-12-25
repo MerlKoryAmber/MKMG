@@ -2,6 +2,14 @@
 # Part of verify.sh (sourced): direct delivery by MX (ADR-0048). A lab never delivers directly, so a second Postfix
 # runs with files of the same generator in a network of its own: only loopback, its DNS and three mail servers are
 # made up here, nothing can leave the host. The Postfix of the gateway and its queue are not touched.
+DIRECT_WAS=""
+direct_back() {  # also from cleanup
+  rm -rf /root/claude-verify-direct.??????
+  [[ -n "$DIRECT_WAS" ]] || return 0
+  $MKMG settings set mail.outbound_mode "$DIRECT_WAS" --actor claude-verify >/dev/null && $MKMG postfix apply >/dev/null || return 1
+  DIRECT_WAS=""
+}
+
 direct_section() {
   echo "== direct delivery to the servers of the recipients (ADR-0048)"
   local dir line n=0
@@ -76,8 +84,9 @@ cp -a /etc/postfix "$D/etc"; $PY -I "$D/render.py" "$D/etc" || { echo "FAIL  dir
 like /var/lib/postfix "$D/data"; like /var/spool/postfix "$D/spool"
 for d in /var/spool/postfix/*/; do like "$d" "$D/spool/$(basename "$d")"; done
 echo "nameserver 127.0.0.1" > "$D/resolv"; chcon --reference=/etc/resolv.conf "$D/resolv" 2>/dev/null
-mount --bind "$D/etc" /etc/postfix; mount --bind "$D/spool" /var/spool/postfix; mount --bind "$D/data" /var/lib/postfix
-mount --bind "$D/resolv" /etc/resolv.conf
+for m in etc:/etc/postfix spool:/var/spool/postfix data:/var/lib/postfix resolv:/etc/resolv.conf; do
+  mount --bind "$D/${m%%:*}" "${m#*:}" || { echo "FAIL  direct: ${m#*:} not covered, nothing sent"; exit; }
+done
 python3 -I "$D/world.py" "$D" 2>"$D/log" &
 sleep 1; postfix start 2>&1 | tail -2 > "$D/start"
 [[ $(ip -o link | wc -l) == 1 ]] || { echo "FAIL  direct: the network is not isolated"; exit; }
@@ -102,5 +111,9 @@ SH
   done < <(timeout 120 unshare -mnpf --mount-proc --kill-child bash "$dir/run.sh" "$dir" 2>&1)
   ((n == 7)) || bad "direct: $n checks of 7 passed"
   systemctl is-active --quiet postfix && ok "direct: the Postfix of the gateway runs on" || bad "direct: postfix of the gateway"
-  rm -rf "$dir"
+  DIRECT_WAS=$(setting mail.outbound_mode)
+  $MKMG settings set mail.outbound_mode direct --actor claude-verify >/dev/null; $MKMG postfix apply >/dev/null
+  [[ "$(postconf -h default_transport)" == "smtp:$(setting mail.outbound_next_hop)" ]] \
+    && ok "direct: not in force on a lab, mail goes to the next hop" || bad "direct on a lab: $(postconf -h default_transport)"
+  direct_back && ok "direct: the setting is back" || bad "direct: the setting is NOT back"
 }

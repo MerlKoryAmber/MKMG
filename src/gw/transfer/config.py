@@ -237,9 +237,9 @@ def _route(mail: dict[str, str], out: Settings) -> None:
             out.skip(get_def(key).label, name, NOT_ACCEPTED)
         else:
             out.settings.append(Setting("path", key, hop, note=(NO_MX, {}) if host == "smarthost" else None))
-            if host == "smarthost":
-                out.settings.append(Setting("path", "mail.outbound_mode", "hop"))
-    if mail.get("relay") and not mail.get("smarthost"):  # a the other gateway at work
+    if mail.get("smarthost"):  # also when its value is not accepted: never past it
+        out.settings.append(Setting("path", "mail.outbound_mode", "hop"))
+    elif mail.get("relay"):  # a the other gateway at work
         out.settings.append(Setting("path", "mail.outbound_mode", "direct", note=(NO_SMARTHOST, {})))
 
 
