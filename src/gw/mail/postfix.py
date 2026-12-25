@@ -255,6 +255,11 @@ def render_main(ms: MailSettings, hostname: str) -> str:
         ("smtpd_helo_restrictions",
          f"permit_mynetworks, {known}reject_invalid_helo_hostname, reject_non_fqdn_helo_hostname"
          if ms.helo_checks else ""),
+        # SMTP smuggling (CVE-2023-51764): a lone LF before the dot must not end a message, or a second one
+        # with any sender hides in the text of the first. Postfix 3.8 has this off by default, and later ones
+        # leave out $mynetworks: that is the whole outbound port, so nobody is left out here.
+        ("smtpd_forbid_bare_newline", "normalize"),
+        ("smtpd_forbid_bare_newline_exclusions", ""),
         ("smtpd_client_restrictions",
          f"permit_mynetworks, {known}reject_unknown_client_hostname" if ms.reject_unknown_client else ""),
         ("disable_vrfy_command", "yes"),

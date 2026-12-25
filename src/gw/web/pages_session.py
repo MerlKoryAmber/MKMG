@@ -16,7 +16,19 @@ from gw.i18n import LANGUAGES, tr
 from gw.mail import ad
 from gw.settings import SettingsService
 from gw.web import auth, nav, pages_second
-from gw.web.core import COOKIE, actor, back, client_ip, form, need, principal, render, web
+from gw.web.core import (
+    COOKIE,
+    StaleForm,
+    actor,
+    back,
+    client_ip,
+    form,
+    need,
+    own_page,
+    principal,
+    render,
+    web,
+)
 
 
 class _Throttle:
@@ -112,6 +124,8 @@ def console_page(request: Request, lang: str, next: str = "", name: str = "", er
 
 @router.post("/login")
 async def login(request: Request):
+    if not own_page(request):  # a page elsewhere must not sign a visitor in to an account of its choice
+        raise StaleForm
     data = await request.form()
     name, password = str(data.get("name", "")), str(data.get("password", ""))
     lang = str(data.get("lang", "en"))
@@ -251,6 +265,8 @@ def portal_login_view(request: Request, lang: str, status: int = 200, asked: boo
 
 @router.post("/portal/login")
 async def portal_login(request: Request):
+    if not own_page(request):
+        raise StaleForm
     data = await request.form()
     name, password = str(data.get("name", "")).strip(), str(data.get("password", ""))
     lang = str(data.get("lang", "en"))

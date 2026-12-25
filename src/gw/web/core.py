@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import Request
@@ -78,6 +79,21 @@ class Web:
 
 def web(request: Request) -> Web:
     return request.app.state.web
+
+
+def own_page(request: Request) -> bool:
+    """Was the form sent from a page of this site? Before a sign-in there is no session and so no CSRF token.
+    Sec-Fetch-Site says it; an old browser sends only Origin; a program that is no browser sends neither."""
+    site = request.headers.get("sec-fetch-site")
+    if site is not None:
+        return site in ("same-origin", "none")
+    origin = request.headers.get("origin")
+    if origin is None:
+        return True
+    try:
+        return urlsplit(origin).netloc.lower() == request.headers.get("host", "").lower()
+    except ValueError:  # not an address at all
+        return False
 
 
 def client_ip(request: Request) -> str:

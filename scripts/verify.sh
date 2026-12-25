@@ -575,6 +575,38 @@ echo "== stage 2: SPF fail from an outside address → 550 during SMTP"
 IP=$(hostname -I | awk '{print $1}')
 r=$(send_file "$IP" "$NONCE@example.com" "$RCPT" "$TESTDATA/clean.eml" "$NONCE-spf"); [[ "$r" == 550* ]] && ok "SPF fail: $r" || bad "SPF fail: $r"
 
+echo "== SMTP smuggling: a lone LF before the dot does not end a message (CVE-2023-51764)"
+# "none": no answer until the real end. An answer means a second message can hide in the text of the first.
+# With "end" the last message is then ended as it should be: the 250 shows that the server was really waiting.
+smuggle() {  # SOURCE PORT FROM RCPT [end]
+  python3 -I - "$@" <<'PY'
+import smtplib, socket, sys
+host, port, sender, rcpt = sys.argv[1:5]
+ends = (b"\n.\r\n", b"\n.\n", b"\r\n.\n")
+out = []
+for end in ends:
+    s = smtplib.SMTP(host, int(port), timeout=60, source_address=(host, 0))
+    s.ehlo("verify.example.org")
+    codes = [s.mail(sender)[0], s.rcpt(rcpt)[0], s.docmd("DATA")[0]]
+    if codes != [250, 250, 354]:
+        out.append("not-sent:" + "/".join(map(str, codes))); s.close(); continue
+    s.sock.sendall(b"Subject: " + sender.encode() + b" claude-verify smuggling\r\n\r\nfirst" + end)
+    s.sock.settimeout(8)
+    try:
+        out.append(s.sock.recv(200).decode().split(" ")[0] or "closed")
+    except socket.timeout:
+        out.append("none")
+        if end is ends[-1] and sys.argv[5:] == ["end"]:
+            s.sock.settimeout(60); s.sock.sendall(b"last\r\n.\r\n"); out.append(s.sock.recv(200).decode().split(" ")[0])
+    s.close()  # without the real end nothing is accepted
+print(*out)
+PY
+}
+r=$(smuggle "$IP" "$PORT_IN" "$NONCE-smug@example.invalid" "$RCPT" end 2>&1 | tail -1)
+[[ "$r" == "none none none 250" ]] && ok "inbound port: $r" || bad "inbound port, expected none none none 250: $r"
+r=$(smuggle 127.0.0.1 "$PORT_OUT" "$RCPT" "$NONCE-smug@example.net" 2>&1 | tail -1)
+[[ "$r" == "none none none" ]] && ok "outbound port, our own servers: $r" || bad "outbound port, expected none none none: $r"
+
 echo "== ADR-0020: refusals on receipt reach the Tracking Center (journal → rejects, every minute)"
 systemctl is-enabled --quiet mkmg-rejects.timer && systemctl is-active --quiet mkmg-rejects.timer \
   && ok "mkmg-rejects.timer enabled and active" || bad "mkmg-rejects.timer not active"

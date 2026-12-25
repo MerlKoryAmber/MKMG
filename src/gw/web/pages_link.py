@@ -21,13 +21,12 @@ from gw.mail import ad
 from gw.quarantine import links, report
 from gw.settings import SettingsService
 from gw.web import auth
-from gw.web.core import client_ip, principal, render, web
+from gw.web.core import client_ip, own_page, principal, render, web
 from gw.web.pages_session import _set_cookie, portal_login_view
 
 log = logging.getLogger("mkmg.links")
 router = APIRouter()
 OPEN = "/quarantine/open"
-OWN_PAGE = ("same-origin", "none")  # Sec-Fetch-Site; a browser without the header is let through
 AGAIN = 3600  # seconds between two letters to one address
 BURST, BURST_SECONDS = 20, 60  # letters of all addresses together
 
@@ -107,7 +106,7 @@ def open_mailbox(request: Request, token: str, replace: str = Form("")):
     # an administrator would lose the sign-in to the console, and a form on another site could put a visitor
     # into a mailbox of its choice: both only by an own click on our page
     console = _in_console(request)
-    if (console and replace != "1") or request.headers.get("sec-fetch-site", "none") not in OWN_PAGE:
+    if (console and replace != "1") or not own_page(request):
         return _ask(request, token, address, lang, auto=False, console=console)
     with web(request).factory() as session:
         auth.note_login(session, "login.link", address.lower(), client_ip(request))

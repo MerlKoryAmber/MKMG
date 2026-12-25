@@ -37,11 +37,14 @@ def create_app(
         db_ok = ping(engine)
         body = {
             "status": "ok" if db_ok else "degraded",
-            "version": gw.__version__,
             "component": "console" if console else "web",
             "db": "ok" if db_ok else "error",
         }
+        if not console:  # loopback only; the console's port is seen by others: no version for them
+            body["version"] = gw.__version__
         return JSONResponse(body, status_code=200 if db_ok else 503)
+
+    _headers(app)
 
     app.mount("/static", StaticFiles(directory=str(resources.files("gw.web") / "static")), name="static")
     if vault is not None:
@@ -51,6 +54,31 @@ def create_app(
     if console:
         _console(app, factory, vault, data_dir, secure_cookies, extra)
     return app
+
+
+def _headers(app: FastAPI) -> None:
+    """For the console and for the pages of the links alike."""
+
+    @app.middleware("http")
+    async def _add(request: Request, call_next):
+        resp = await call_next(request)
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("Referrer-Policy", "same-origin")
+        resp.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; "
+            "form-action 'self'; frame-ancestors 'none'",
+        )
+        if request.url.path not in ("/health",) and not request.url.path.startswith("/static/"):
+            resp.headers.setdefault("Cache-Control", "no-store")
+        elif request.url.path.startswith("/static/") and resp.status_code in (200, 304):
+            # kept fonts and styles: without it a page is first drawn in another font and then moves
+            kept = ("max-age=31536000, immutable" if "v" in request.query_params
+                    else "max-age=2592000" if request.url.path.endswith((".ttf", ".jpg", ".png", ".webp"))
+                    else "no-cache")
+            resp.headers.setdefault("Cache-Control", kept)
+        return resp
 
 
 def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, extra: dict) -> None:
@@ -79,7 +107,7 @@ def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, 
         pages_terminal,
         pages_users,
     )
-    from gw.web.core import Forbidden, LoginRequired, StaleForm, Web, principal, render
+    from gw.web.core import Forbidden, LoginRequired, StaleForm, Web, _lang_of, principal, render, web
 
     run = extra.pop("run", None)
     app.state.web = Web(
@@ -107,7 +135,7 @@ def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, 
     @app.exception_handler(StaleForm)
     def _stale(request: Request, _exc: StaleForm):
         p = principal(request)
-        lang = p.language if p else "en"
+        lang = p.language if p else _lang_of(request, web(request))
         return render(request, "message.html", p, tr("Page out of date", lang), status=403,
                       text=tr("This form is out of date or was opened in another sign-in. "
                               "Reload the page and try again.", lang))
@@ -124,27 +152,6 @@ def _console(app: FastAPI, factory, vault, data_dir: str, secure_cookies: bool, 
             status=403,
             text=tr("Your role does not allow this page or action.", lang),
         )
-
-    @app.middleware("http")
-    async def _headers(request: Request, call_next):
-        resp = await call_next(request)
-        resp.headers.setdefault("X-Frame-Options", "DENY")
-        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
-        resp.headers.setdefault("Referrer-Policy", "same-origin")
-        resp.headers.setdefault(
-            "Content-Security-Policy",
-            "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; "
-            "form-action 'self'; frame-ancestors 'none'",
-        )
-        if request.url.path not in ("/health",) and not request.url.path.startswith("/static/"):
-            resp.headers.setdefault("Cache-Control", "no-store")
-        elif request.url.path.startswith("/static/") and resp.status_code in (200, 304):
-            # kept fonts and styles: without it a page is first drawn in another font and then moves
-            kept = ("max-age=31536000, immutable" if "v" in request.query_params
-                    else "max-age=2592000" if request.url.path.endswith((".ttf", ".jpg", ".png", ".webp"))
-                    else "no-cache")
-            resp.headers.setdefault("Cache-Control", kept)
-        return resp
 
     for module in (
         api,

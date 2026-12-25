@@ -189,11 +189,12 @@ def test_console_sign_in_is_not_lost_silently(app, session, vault):
     assert client.post(path, data={"replace": "1"}, follow_redirects=False).headers["location"] == "/portal"
 
 
-@pytest.mark.parametrize("site", ["cross-site", "same-site"])
-def test_a_form_on_another_site_signs_nobody_in(app, session, vault, site):
+@pytest.mark.parametrize("headers", [{"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"},
+                                     {"Origin": "https://evil.example"}, {"Origin": "null"}])
+def test_a_form_on_another_site_signs_nobody_in(app, session, vault, headers):
     client, _host = app
     path = mailbox_link(session, vault)
-    r = client.post(path, headers={"Sec-Fetch-Site": site}, follow_redirects=False)
+    r = client.post(path, headers=headers, follow_redirects=False)
     assert r.status_code == 200 and "data-send-now" not in r.text and not session.scalars(select(WebSession)).all()
     r = client.post(path, headers={"Sec-Fetch-Site": "same-origin"}, follow_redirects=False)
     assert r.headers["location"] == "/portal"
