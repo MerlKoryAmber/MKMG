@@ -16,6 +16,7 @@ import secrets
 import stat
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -256,7 +257,12 @@ class SafeDir:
         flags |= getattr(os, "O_BINARY", 0)  # Windows of a developer: no line ends of its own
         if self.fd is not None:
             return os.open(name, flags | NOFOLLOW, mode, dir_fd=self.fd)
-        return os.open(self.path / name, flags | NOFOLLOW, mode)
+        for _ in range(50):  # Windows only: a file that is being renamed cannot be opened for a moment
+            try:
+                return os.open(self.path / name, flags, mode)
+            except PermissionError:
+                time.sleep(0.02)
+        return os.open(self.path / name, flags, mode)
 
     def read(self, name: str, limit: int) -> bytes:
         """A regular file of at most ``limit`` bytes, never through a link."""
