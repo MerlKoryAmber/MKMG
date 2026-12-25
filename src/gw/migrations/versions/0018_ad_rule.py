@@ -33,6 +33,8 @@ rules = sa.table("rules", sa.column("id", sa.Integer), sa.column("name", sa.Stri
                  sa.column("enabled", sa.Boolean), sa.column("version", sa.Integer),
                  sa.column("body", sa.JSON),
                  sa.column("updated_at", TZ), sa.column("updated_by", sa.String))
+versions = sa.table("rule_versions", sa.column("rule_id", sa.Integer), sa.column("version", sa.Integer),
+                    sa.column("snapshot", sa.JSON), sa.column("actor", sa.String), sa.column("at", TZ))
 WHO = "migration 0018"
 
 
@@ -45,7 +47,9 @@ def upgrade() -> None:
     now = datetime.now(UTC)
     have = {k: json.loads(v) for k, v in conn.execute(sa.select(settings.c.key, settings.c.value).where(
         settings.c.key.in_(("ad.recipient_check", "ad.servers"))))}
-    on = have.get("ad.recipient_check", "on") == "on" and bool(have.get("ad.servers"))
+    rows = conn.execute(sa.select(rules.c.id, rules.c.priority, rules.c.name)).all()
+    # without any rules the installation is not finished: the starter set comes with this rule, turned off
+    on = have.get("ad.recipient_check", "on") == "on" and bool(have.get("ad.servers")) and bool(rows)
     if on:
         group = _free("ad-unknown", {n for (n,) in conn.execute(sa.select(groups.c.name))})
         gid = conn.execute(groups.insert().values(
@@ -53,7 +57,6 @@ def upgrade() -> None:
             description="Addresses of our domains that are not in Active Directory.",
         ).returning(groups.c.id)).scalar_one()
         conn.execute(items.insert().values(group_id=gid, type="ad_unknown", value=None))
-        rows = conn.execute(sa.select(rules.c.id, rules.c.priority, rules.c.name)).all()
         top = max((r.priority for r in rows), default=98) + 1
         if top > 100:  # the order stays, the numbers move
             rows = sorted(rows, key=lambda r: (-r.priority, r.name))
@@ -62,10 +65,13 @@ def upgrade() -> None:
                 conn.execute(rules.update().where(rules.c.id == r.id)
                              .values(priority=max(0, 100 - i * step)))
             top = 100
-        conn.execute(rules.insert().values(
-            name=_free("Unknown recipients", {r.name for r in rows}), direction="in", priority=top,
-            enabled=True, version=1, body={"to": [group], "actions": ["block"]}, updated_at=now,
-            updated_by=WHO))
+        name = _free("Unknown recipients", {r.name for r in rows})
+        body = {"from": [], "to": [group], "what": [], "when": [], "actions": ["block"]}
+        rid = conn.execute(rules.insert().values(
+            name=name, direction="in", priority=top, enabled=True, version=1, body=body, updated_at=now,
+            updated_by=WHO).returning(rules.c.id)).scalar_one()
+        conn.execute(versions.insert().values(rule_id=rid, version=1, actor=WHO, at=now, snapshot={
+            "name": name, "direction": "in", "priority": top, "enabled": True, "body": body}))
     conn.execute(settings.delete().where(settings.c.key == "ad.recipient_check"))
     print(f"0018: rule Unknown recipients {'added, on' if on else 'not needed'}")
 

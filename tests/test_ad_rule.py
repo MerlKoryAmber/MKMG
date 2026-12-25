@@ -142,6 +142,55 @@ def test_broken_rules_refuse_nobody(session, ask):
     assert ask("no@example.local") == DUNNO  # the filter keeps such mail in the queue
 
 
+def test_a_message_that_was_taken_is_never_thrown_away_by_it(session, ask):
+    """Taken because a rule above might accept it, by the outbound port, or before the rule was on."""
+    now = datetime.now(UTC)
+    ask.clock["now"] = now
+    load(session, rule(), rule("Maybe", 60, "unknown", "accept", what="[spam]"))
+    mailboxes(session, "in@example.local", now=now)
+    assert ask("new@example.local") == DUNNO
+    d = decide(session, facts(), "new@example.local")
+    assert d.final == "accept" and not d.hits
+    load(session, rule().replace("direction: in", "direction: both"))
+    assert ask("new@example.local") != DUNNO and ask("new@example.local", port="26") == DUNNO
+    for direction in ("in", "out"):
+        assert decide(session, facts(direction), "new@example.local").final == "accept"
+
+
+@pytest.mark.parametrize("when", ["known", "first_seen_unknown"])
+@pytest.mark.parametrize("to", ["unknown", "old"])
+def test_a_download_in_the_middle_never_ends_in_a_refusal(session, factory, ask, monkeypatch, when, to):
+    """The mailbox comes with the list that is saved between two questions to the database."""
+    from gw.mail import ad
+
+    load(session, rule(to=to))
+    mailboxes(session, "in@example.local")
+    ask.clock["now"] += timedelta(minutes=1)
+    assert ask("new@example.local").startswith("450")
+    mailboxes(session, now=NOW + timedelta(minutes=15))
+    ask.clock["now"] += timedelta(minutes=20)
+    real = getattr(ad, when)
+
+    def slow(s, *a):
+        with factory() as other:
+            mailboxes(other, "new@example.local", now=NOW + timedelta(minutes=20))
+        s.expire_all()
+        return real(s, *a)
+
+    monkeypatch.setattr(ad, when, slow)
+    assert ask("new@example.local").startswith("450")
+    monkeypatch.undo()
+    assert ask("new@example.local") == DUNNO
+
+
+def test_an_unfinished_installation_gets_the_starter_set_whole(engine, session):
+    session.merge(Setting(key="ad.servers", value='"dc1.example.local"', updated_by="test"))
+    session.commit()
+    _migrate(engine)
+    session.expire_all()
+    assert store.is_new_host(session) and not store.has_rules(session)
+
+
 # --- in the filter --------------------------------------------------------------------------------------------
 def test_other_actions_work_as_usual_rules(session):
     now = datetime.now(UTC)
@@ -201,7 +250,11 @@ def test_migration_keeps_what_a_working_gateway_does(engine, session, ask, check
     assert session.get(Setting, "ad.recipient_check") is None
     assert len({r.priority for r in rows}) == len(rows) and all(0 <= r.priority <= 100 for r in rows)
     assert (ask("no@example.local") != DUNNO) is added
-    store.import_rules(session, store.starter_text(), "test", apply=True)  # as an update does, nothing twice
+    if added:  # then the update adds what is missing of the starter set: not this rule again
+        rep = store.add_missing(session, store.starter_text(), "test", apply=True)
+        assert "Unknown recipients" not in rep.rules_added + rep.rules_changed
+        session.expire_all()
+        assert edit.ordered(session)[0].name == "Unknown recipients" and edit.ordered(session)[0].enabled
 
 
 def test_migration_with_the_names_taken(engine, session):

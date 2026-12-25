@@ -29,10 +29,10 @@ setting() { $MKMG settings get "$1" | python3 -c 'import json,sys; print(json.lo
 # Whatever happens (failure, Ctrl-C, kill): PostgreSQL up, ad.servers and spam thresholds back,
 # synthetic mail removed (sink, queue, database). What is in the quarantine stays there with its records until
 # its term ends (owner 22.12.2026).
-ORIG_AD_SERVERS=$(setting ad.servers); AD_FAKE=0; ADR_BAK=""
+ORIG_AD_SERVERS=$(setting ad.servers); AD_FAKE=0; AD_WAS="|0"; ADR_BAK=""
 ad_fake_off() {  # the list that stood for AD on a host without it
   ((AD_FAKE)) || return 0
-  sqlv "delete from ad_addresses where address = lower(:'a');" "$RCPT"; sqlv "update ad_sync_state set last_ok_at = null, address_count = 0 where id = 1;"; AD_FAKE=0
+  sqlv "delete from ad_addresses where address = lower(:'a');" "$RCPT"; sqlv "update ad_sync_state set last_ok_at = nullif(:'a', '')::timestamptz, address_count = :'b'::int where id = 1;" "${AD_WAS%|*}" "${AD_WAS#*|}"; AD_FAKE=0
 }
 ORIG_LOW=$(setting spam.threshold_low); ORIG_MID=$(setting spam.threshold_mid)
 ORIG_PUBLIC_URL=$(setting quarantine.public_url); ORIG_SERIES=$(setting quarantine.link_series); ORIG_LINK=$(setting quarantine.link_login); ORIG_PREVIEW=$(setting quarantine.preview_users 2>/dev/null || echo off)
@@ -376,7 +376,7 @@ rcpt() {  # the answer to RCPT; no message is sent
   python3 -I - "$PORT_IN" "$FROM" "$1" <<'PY'
 import smtplib, sys
 s = smtplib.SMTP("127.0.0.1", int(sys.argv[1]), timeout=60)
-s.ehlo("verify.example.org"); s.mail(sys.argv[2]); print(s.rcpt(sys.argv[3])[0]); s.rset(); s.quit()
+s.ehlo("verify.example.org"); s.mail(sys.argv[2]); c, text = s.rcpt(sys.argv[3]); print(c, text.decode(errors="replace").split()[0] if c != 250 else "ok"); s.rset(); s.quit()
 PY
 }
 ad_rule_set() {  # true|false; waits until the policy service has read it
@@ -393,20 +393,25 @@ ad_newer() {  # the next download: from AD, or its trace in the database on a ho
 }
 ADR_BAK=$(mktemp); $MKMG rules export > "$ADR_BAK"; NOBODY="$NONCE-nobody@$DOMAIN"
 if [[ -n "$ORIG_AD_SERVERS" ]]; then $MKMG ad sync >/dev/null && ok "ad sync: $($MKMG ad status | tr -d '\n ' )" || bad "ad sync failed"
+elif [[ $(sqlv "select count(*) from ad_addresses;") != 0 ]]; then
+  echo "SKIP  AD is not connected, but its list is still in the database: not touched"
 else  # no AD on this host: a list of one mailbox stands for the download
-  [[ $(sqlv "select count(*) from ad_addresses;") == 0 ]] && AD_FAKE=1
-  ad_rule_set true; c=$(rcpt "$NOBODY"); [[ "$c" == 250 ]] && ok "the rule is on, AD is not connected: nobody is refused" || bad "no AD list: $c"
+  AD_WAS=$(sqlv "select coalesce(last_ok_at::text, '') || '|' || address_count from ad_sync_state where id = 1;"); AD_FAKE=1
+  sqlv "update ad_sync_state set last_ok_at = null where id = 1;"
+  ad_rule_set true; c=$(rcpt "$NOBODY"); [[ "$c" == "250 ok" ]] && ok "the rule is on, AD is not connected: nobody is refused" || bad "no AD list: $c"
   sqlv "insert into ad_addresses (address, synced_at) values (lower(:'a'), now());" "$RCPT"
   sqlv "insert into ad_sync_state (id, last_ok_at, address_count) values (1, now(), 1) on conflict (id) do update set last_ok_at = now(), address_count = 1;"
 fi
-ad_rule_set false; c=$(rcpt "$NOBODY"); [[ "$c" == 250 ]] && ok "the rule is off: an unknown address is accepted" || bad "rule off: $c"
+if [[ -n "$ORIG_AD_SERVERS" ]] || ((AD_FAKE)); then
+ad_rule_set false; c=$(rcpt "$NOBODY"); [[ "$c" == "250 ok" ]] && ok "the rule is off: an unknown address is accepted" || bad "rule off: $c"
 ad_rule_set true
-c=$(rcpt "$NOBODY"); c2=$(rcpt "$RCPT"); [[ "$c $c2" == "450 250" ]] && ok "the rule is on: unknown, first time: 450, a mailbox: 250" || bad "rule on, first time: $c, mailbox: $c2"
-ad_newer; c=$(rcpt "$NOBODY"); c2=$(rcpt "$RCPT"); [[ "$c $c2" == "550 250" ]] && ok "after the next download: 550, a mailbox: 250" || bad "after download: $c, mailbox: $c2"
+c=$(rcpt "$NOBODY"); c2=$(rcpt "$RCPT"); [[ "$c $c2" == "450 4.2.0 250 ok" ]] && ok "the rule is on: unknown, first time: 450, a mailbox: 250" || bad "rule on, first time: $c, mailbox: $c2"
+ad_newer; c=$(rcpt "$NOBODY"); c2=$(rcpt "$RCPT"); [[ "$c $c2" == "550 5.1.1 250 ok" ]] && ok "after the next download: 550, a mailbox: 250" || bad "after download: $c, mailbox: $c2"
 if [[ -z "$ORIG_AD_SERVERS" ]]; then
   sqlv "update ad_sync_state set last_ok_at = now() - interval '30 hours' where id = 1;"
-  c=$(rcpt "$NOBODY"); c2=$(rcpt "$RCPT"); [[ "$c $c2" == "450 250" ]] && ok "the list is out of date: 450, never 550; a mailbox: 250" || bad "old list: $c, mailbox: $c2"
+  c=$(rcpt "$NOBODY"); c2=$(rcpt "$RCPT"); [[ "$c $c2" == "450 4.4.3 250 ok" ]] && ok "the list is out of date: 450, never 550; a mailbox: 250" || bad "old list: $c, mailbox: $c2"
   ad_fake_off
+fi
 fi
 $MKMG rules import "$ADR_BAK" --apply --actor claude-verify >/dev/null && $MKMG rules export | cmp -s - "$ADR_BAK" && ok "rules restored after the AD rule" || bad "rules restore after the AD rule"
 rm -f "$ADR_BAK" "$ADR_BAK.new"; sleep 6

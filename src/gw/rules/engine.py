@@ -96,7 +96,8 @@ class PreparedRule:
     @property
     def refuses_on_receipt(self) -> bool:
         """The rule only blocks, and needs nothing of the message to decide: Postfix refuses the recipient at
-        once instead (ADR-0043), nothing is taken, checked and thrown away."""
+        once instead (ADR-0043). Only there: a message that was taken is never thrown away by it, the sender
+        would not know, and a mailbox made just now is not in the list yet."""
         return (self.direction in ("in", "both") and not self.fields["what"]
                 and any(i.type in objects.AD_LIST_TYPES for g in self.fields["to"] for i in g.items)
                 and len(self.actions) == 1 and self.actions[0].type in ("block", "bounce"))
@@ -390,6 +391,8 @@ def evaluate(rs: RuleSet, facts: Facts, recipient: str, directory: Directory | N
     for r in rs.rules:
         if r.direction not in (facts.direction, "both"):
             continue
+        if r.refuses_on_receipt:
+            continue  # it has done its work before the message was taken
         if not _addressed(r, facts.sender, facts.client_ip, recipient, facts.received_at, rs.tz, directory):
             continue
         matched, chosen = _what(r, facts)

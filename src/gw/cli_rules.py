@@ -131,6 +131,11 @@ def cmd_rules_test(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int
             f = replace(facts, score_adjust=delta)
             d = engine.evaluate(ruleset, f, rcpt, directory)
             score = replace(f, points=d.points).spam_score
+            early = (engine.refused_on_receipt(ruleset, args.sender, args.client or None, rcpt, f.received_at,
+                                               store.DbDirectory(session, stale=True))
+                     if args.direction == "in" else None)
+            if early is not None:
+                print(f"{rcpt}: refused on receipt by {early.name}; if the message were taken:")
             final = d.final + (f" ({d.kind})" if d.kind else "")
             changes = ", ".join(f"{c.type} by {c.rule_name}" for c in d.changes) or "none"
             hits = ("; ".join(f"{h.rule_name} v{h.rule_version} → {h.action}" for h in d.hits)

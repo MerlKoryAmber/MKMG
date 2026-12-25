@@ -89,6 +89,7 @@ class Policy:
         self.clock = clock
         self.now = now
         self.state = State()
+        self._broken = ""
         self._sent: dict[str, deque[float]] = {}  # sender domain → times of counted messages
         self._seen: OrderedDict[str, bool] = OrderedDict()  # message instance → allowed
 
@@ -112,15 +113,17 @@ class Policy:
             rules=rules, values=values, loaded_at=self.clock(),
         )
 
-    @staticmethod
-    def _rules(session) -> RuleSet | None:
+    def _rules(self, session) -> RuleSet | None:
         if not store.by_ad_list(session):
             return None
         try:
             rs = store.load(session)
         except RuleError as exc:  # the filter holds the mail then: nobody is refused by broken rules
-            log.warning("rules: %s", exc)
+            if str(exc) != self._broken:  # asked every few seconds: said once
+                log.warning("rules: %s", exc)
+            self._broken = str(exc)
             return None
+        self._broken = ""
         return rs if any(r.refuses_on_receipt for r in rs.rules) else None
 
     def ad_config(self) -> ad.AdConfig:
@@ -200,23 +203,34 @@ class Policy:
         try:
             with self.session_factory() as session:
                 now = self.now()
+                last_ok = aware(ad.state(session).last_ok_at)
                 rule = refused_on_receipt(self.state.rules, attrs.get("sender", ""),
                                           attrs.get("client_address"), rcpt, now,
                                           store.DbDirectory(session, now, stale=True))
                 if rule is None:
                     return DUNNO
                 if ad.known(session, rcpt):  # the rule names this mailbox too: nothing to wait for
-                    return BLOCKED.format(rcpt=rcpt)
-                last_ok = aware(ad.state(session).last_ok_at)
+                    return self._sure(session, last_ok, BLOCKED, rcpt)
                 max_age = timedelta(hours=self.state.values["ad.max_list_age_hours"])
                 if last_ok is None or now - last_ok > max_age:
                     session.rollback()
                     return LIST_STALE.format(rcpt=rcpt)
                 first = aware(ad.first_seen_unknown(session, rcpt, now))
+                if last_ok > first:
+                    return self._sure(session, last_ok, NO_MAILBOX, rcpt)
         except Exception as exc:  # noqa: BLE001
             log.warning("database error at RCPT: %s", exc)
             return DB_DOWN
-        return NO_MAILBOX.format(rcpt=rcpt) if last_ok > first else NOT_YET.format(rcpt=rcpt)
+        return NOT_YET.format(rcpt=rcpt)
+
+    @staticmethod
+    def _sure(session, last_ok: datetime | None, refusal: str, rcpt: str) -> str:
+        """A refusal for good only when the list is the one it was at the first question: a download that came
+        in between may have brought this very mailbox."""
+        session.rollback()
+        session.expire_all()
+        same = aware(ad.state(session).last_ok_at) == last_ok
+        return (refusal if same else NOT_YET).format(rcpt=rcpt)
 
     # --- download -------------------------------------------------------------------------------
     def sync_once(self) -> tuple[bool, str]:
