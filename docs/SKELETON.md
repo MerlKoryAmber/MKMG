@@ -165,6 +165,7 @@ Syslog/SIEM (ADR-0039): `syslog.enabled` off, `host`, `port` 514, `protocol` tcp
 | `deploy/selinux/mkmg.te` | модуль SELinux (тип данных шлюза) |
 | `scripts/verify.sh --rcpt ящик@домен` | стендовый гейт (только лаборатория с sink): 140 проверок (PASS) на 20.12.2026, при любом выходе — восстановление стенда (trap EXIT), синтетика `claude-verify-` убирается, кроме попавшего в карантин |
 | `scripts/verify-access.sh` | часть гейта: TLS по доменам, исключения, лимит отправителя, второй фактор на имитации MK 2FA |
+| `scripts/verify-direct.sh` | часть гейта: прямая доставка по MX (ADR-0048) — второй Postfix в отдельной сети со своим DNS |
 | `/etc/mkmg/ad.secret`, `/etc/mkmg/tls/` | пароль учётки AD (root:mkmg 640); самоподписанный сертификат SMTP |
 | `/etc/mkmg/mail.key`, `/var/lib/mkmg/quarantine/` | ключ карантина (root:mkmg 640, создаётся один раз, бэкапить вместе с данными); зашифрованные письма |
 | `mkmg-report.timer` | каждый час: ежедневный отчёт администратору в час `notify.report_hour`, один раз в день |
