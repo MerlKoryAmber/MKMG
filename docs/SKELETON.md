@@ -95,6 +95,9 @@
 | `cli_rules.py` | `mkmg rules import/export/list/test` (`--at` — время приёма для «когда»), `mkmg quarantine list/show/release/delete/daily/report` |
 | `settings/rule_defs.py` | настройки правил и карантина: `rules.ndr_on_block`, `rules.dangerous_extensions`, `rules.timezone`, `quarantine.*`, `notify.language` |
 | `mail/policy.py` | policy-служба 127.0.0.1:10040: 550/450 по списку из БД, 450 при лежащей БД; цикл выкачки списка AD |
+| `mail/sender_limit.py`, `db/models_senders.py`, `templates/sender_blocks.html` | лимит на отправителя (ADR-0046): счётчик в памяти службы политики, таблица `sender_blocks` (миграция 0019), «Разблокировать»; письма — `mkmg report senders`, таймер `mkmg-senders` |
+| `settings/access_defs.py` | `tls.domains`, `smtp.skip_senders`, `out.sender_limit*`, `mfa.*` (ADR-0044 – 0047) |
+| `mfa.py`, `web/pages_second.py`, `templates/second.html`, `templates/users_mfa.html` | второй фактор через MK 2FA (ADR-0047): клиент API, попытки в памяти, `/login/second`; секрет `/etc/mkmg/mfa.secret`; миграция 0020 |
 | `mail/ad.py` | выкачка адресов из AD (ldap3, paged) с владельцем и группами (вложенность раскрыта), защита от пустой/урезанной выкачки, `ad_unknown` |
 | `mail/checks.py` | этап 2: запуск проверок (спам — в обе стороны), `hold_reason` (только без правил), заголовки `X-MKMG-*`, запись `verdicts` |
 | `mail/scanners.py` | клиенты clamd (INSTREAM) и spamd (SYMBOLS), MIME, DKIM из тестов SA, SPF из `Received-SPF` |
@@ -161,6 +164,7 @@ Syslog/SIEM (ADR-0039): `syslog.enabled` off, `host`, `port` 514, `protocol` tcp
 | `scripts/failtest.sh`, `scripts/loadtest.sh` | прогоны отказов и нагрузки (только лаборатория с sink) |
 | `deploy/selinux/mkmg.te` | модуль SELinux (тип данных шлюза) |
 | `scripts/verify.sh --rcpt ящик@домен` | стендовый гейт (только лаборатория с sink): 140 проверок (PASS) на 20.12.2026, при любом выходе — восстановление стенда (trap EXIT), синтетика `claude-verify-` убирается, кроме попавшего в карантин |
+| `scripts/verify-access.sh` | часть гейта: TLS по доменам, исключения, лимит отправителя, второй фактор на имитации MK 2FA |
 | `/etc/mkmg/ad.secret`, `/etc/mkmg/tls/` | пароль учётки AD (root:mkmg 640); самоподписанный сертификат SMTP |
 | `/etc/mkmg/mail.key`, `/var/lib/mkmg/quarantine/` | ключ карантина (root:mkmg 640, создаётся один раз, бэкапить вместе с данными); зашифрованные письма |
 | `mkmg-report.timer` | каждый час: ежедневный отчёт администратору в час `notify.report_hour`, один раз в день |

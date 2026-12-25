@@ -36,6 +36,7 @@ mkmg backup restore <файл>       # root: показать, что измен
 mkmg net show                    # сеть и время сервера (ADR-0029); правка — в консоли: Configuration → Network/Time
 mkmg net revert                  # root: вернуть прежнюю сеть, пока новая ждёт «Оставить» (если консоль недоступна)
 mkmg report daily --show         # показать ежедневный отчёт администратору, не отправляя (ADR-0027)
+mkmg users set ИМЯ --no-second-factor   # снять второй фактор, если MK 2FA недоступен (ADR-0047)
 ```
 
 Копия и восстановление — в консоли: Configuration → Backup/Restore ([руководство](docs/guide/backup.md)). В копии
@@ -63,4 +64,5 @@ mkmg report daily --show         # показать ежедневный отч�
   [импорт настроек из прежнего шлюза и условия «все», «ни один»](docs/guide/import.md),
   [события в syslog и SIEM](docs/guide/syslog.md),
   [баллы правил](docs/guide/rule-points.md), [API карантина](docs/guide/api.md),
-  [отказы при приёме](docs/guide/refusals.md)
+  [отказы при приёме](docs/guide/refusals.md),
+  [TLS по доменам, исключения, лимит отправителя, второй фактор](docs/guide/access.md)
