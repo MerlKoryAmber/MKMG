@@ -1,5 +1,6 @@
 """The libraries the installer takes are named exactly, with checksums."""
 
+import hashlib
 import re
 import shutil
 import subprocess
@@ -67,7 +68,7 @@ old="$T/releases/old"; mkdir -p "$old"; echo "$OLD" > "$old/.wheel.sha256"; ln -
 listed_release() { REL="$T/releases/listed"; }
 build_fresh() { [[ "$FITS" == 1 ]] && mkdir -p "$1" && echo "$WHEEL_SHA" > "$1/.wheel.sha256"; }
 libs_of() { [[ "$1" == "$old" ]] && printf 'a==1\\nb==1\\n' || printf 'a==1\\n%s\\n' "$NEW"; }
-fresh_release; echo "REL ${REL##*/}"; echo "NOTE $LIB_EN"; [[ ! -e "$HELD" ]] || echo HELD
+fresh_release; echo "REL ${REL##*/}"; echo "NOTE $LIB_EN"; [[ -z "$TRY" ]] || echo TRY
 """
 SAME, OTHER = "aaaaaaaaaaaabbbb", "cccc"
 
@@ -77,18 +78,21 @@ SAME, OTHER = "aaaaaaaaaaaabbbb", "cccc"
     (SAME, 1, "b==2", "", "1-aaaaaaaaaaaa-2", "Libraries updated: 1.", True),
     (SAME, 1, "b==1", "", "old", "newest already", False),
     (SAME, 0, "b==2", "", "old", "not updated", False),
-    (SAME, 1, "b==2", SAME, "1-aaaaaaaaaaaa-2", "updated: 1.", True),  # tried again: there is a way back
+    (SAME, 1, "b==2", f"{SAME} b==2", "old", "did not start", False),
+    (SAME, 1, "b==3", f"{SAME} b==2", "1-aaaaaaaaaaaa-2", "updated: 1.", True),  # newer ones: tried
     (OTHER, 1, "b==2", "", "1-aaaaaaaaaaaa-2", "updated: 1.", True),
     (OTHER, 1, "b==1", "", "1-aaaaaaaaaaaa-2", "newest already", True),
     (OTHER, 0, "b==2", "", "listed", "do not fit", False),
-    (OTHER, 1, "b==2", SAME, "listed", "did not start", True),
-    (OTHER, 1, "b==2", OTHER, "1-aaaaaaaaaaaa-2", "updated: 1.", True)])
+    (OTHER, 1, "b==2", f"{SAME} b==2", "listed", "did not start", False),
+    (OTHER, 1, "b==2", f"{OTHER} b==2", "1-aaaaaaaaaaaa-2", "updated: 1.", True)])
 def test_an_update_takes_new_libraries_or_keeps_what_works(tmp_path, old, fits, new, held, rel, note, marked):
     if held:
-        (tmp_path / "libs-held").write_text(held + "\n")
+        sha, lib = held.split()
+        libs = hashlib.sha256(f"a==1\n{lib}\n".encode()).hexdigest()[:16]
+        (tmp_path / "libs-held").write_text(f"{sha} {libs}\n")
     r = subprocess.run(["bash", "-euo", "pipefail", "-c", FAKE], capture_output=True, text=True, timeout=20, check=False,
                        env={"PATH": "/usr/bin:/bin", "T": str(tmp_path), "ROOT": str(ROOT), "OLD": old, "FITS": str(fits), "NEW": new})
     assert r.returncode == 0, r.stderr
-    assert re.search(rf"^REL {rel}", r.stdout, re.M) and note in r.stdout and ("\nHELD" in r.stdout) is marked, r.stdout
+    assert re.search(rf"^REL {rel}", r.stdout, re.M) and note in r.stdout and ("\nTRY" in r.stdout) is marked, r.stdout
     left = {p.name for p in (tmp_path / "releases").iterdir()}
     assert left == {"old"} | ({re.search(r"^REL (.*)$", r.stdout, re.M)[1]} - {"listed"})  # nothing half-made stays

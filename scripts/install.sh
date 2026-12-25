@@ -287,6 +287,12 @@ runuser -u mkmg -- bash -c "set -a; . '$ENVFILE'; set +a; exec '$REL/venv/bin/mk
   echo "\"lock timeout\" above: the database was busy (a backup, a long query) - run install.sh again." >&2
   exit 1
 }
+console_port() { local c; c="$(sed -n 's/^MKMG_CONSOLE_PORT=//p' "$ENVFILE" | tail -1)"; echo "${c:-8006}"; }
+CONSOLE_UP=0  # new libraries must not cost the console; one that was down before is no reason to go back
+if [[ -n "${TRY:-}" ]]; then
+  if ss -Hltn "sport = :$(console_port)" | grep -q .; then CONSOLE_UP=1; fi
+  echo "$TRY" > "$HELD"  # removed as soon as the gateway answers
+fi
 ln -sfn "$REL" "$PREFIX/current"
 # `mkmg` without parameters is the menu, with them the command line. /usr/bin: sudo does not look into /usr/local/bin
 install -d -m 755 "$PREFIX/menu"
@@ -388,9 +394,9 @@ prune_releases() {
     echo "$d"
   done | tail -n +3 | xargs -r rm -rf
 }
-if wait_health && wait_port 10040; then
+if wait_health && wait_port 10040 && { ((!CONSOLE_UP)) || wait_port "$(console_port)"; }; then
   log "web OK: $(curl -fsS "http://127.0.0.1:$PORT/health"); policy listening on 127.0.0.1:10040"
-  rm -f "$HELD"
+  if [[ -n "${TRY:-}" ]]; then rm -f "$HELD"; fi
   prune_releases
   if ((MENU && !UPDATE)); then apply_answers; fi
   # --- Postfix: generated config, then (re)start; a config Postfix rejects is restored by apply ----
@@ -433,7 +439,7 @@ if wait_health && wait_port 10040; then
     fi
     if [[ -f /etc/mkmg/firewall-ports ]]; then log "firewalld, ports opened by MK MG: $(cat /etc/mkmg/firewall-ports)"; fi
     # it may have moved while this script ran (a port nobody confirmed goes back by itself)
-    c="$(sed -n 's/^MKMG_CONSOLE_PORT=//p' "$ENVFILE" | tail -1)"; CONSOLE_PORT="${c:-8006}"
+    CONSOLE_PORT="$(console_port)"
     wait_port "$CONSOLE_PORT" && log "console: https://$(hostname):$CONSOLE_PORT/" \
       || problem "Консоль не отвечает на порту $CONSOLE_PORT" "console not listening on $CONSOLE_PORT (journalctl -u mkmg-console)"
     if [[ -z "$("$PREFIX/current/venv/bin/mkmg" users list 2>/dev/null)" ]]; then
@@ -447,7 +453,7 @@ if wait_health && wait_port 10040; then
   exit 1
 fi
 echo "health check failed for $VERSION" >&2
-journalctl -u mkmg-web -u mkmg-policy -n 30 --no-pager >&2 || true
+journalctl -u mkmg-web -u mkmg-policy -u mkmg-console -n 40 --no-pager >&2 || true
 if [[ -n "$PREV" && "$PREV" != "$REL" && -x "$PREV/venv/bin/mkmg" ]]; then
   log "rolling back to $PREV"; ln -sfn "$PREV" "$PREFIX/current"; systemctl restart mkmg-web
   if ! "$PREV/venv/bin/mkmg" spamrules --help >/dev/null 2>&1; then  # that release leaves the rules to the package

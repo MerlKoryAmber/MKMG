@@ -4,7 +4,8 @@
 # before the switch: when they do not fit, the gateway keeps the libraries it has, or gets the checked list.
 # shellcheck shell=bash
 
-HELD="$PREFIX/libs-held"  # the package whose newest libraries were being started: still there = they did not start
+HELD="$PREFIX/libs-held"  # package and set of libraries that were being started: still there = they did not start
+TRY=""                    # the same line for the set of this update; install.sh writes it down right before the switch
 LIB_RU="" LIB_EN=""       # a line about the libraries for the end of the menu
 lib_note() { LIB_RU="$1"; LIB_EN="$2"; log "$2"; }
 
@@ -57,15 +58,9 @@ build_fresh() {  # directory: the package with the newest libraries it allows. C
 }
 
 fresh_release() {  # an update of the gateway that runs
-  local cur dir same=0 changed
+  local cur dir same=0 changed set
   cur="$(readlink "$PREFIX/current")"
   if [[ "$(wheel_of "$cur")" == "$WHEEL_SHA" ]]; then same=1; fi
-  if ((!same)) && [[ "$(cat "$HELD" 2>/dev/null || true)" == "$WHEEL_SHA" ]]; then
-    listed_release
-    lib_note "Библиотеки — из проверенного списка: с самыми новыми шлюз в прошлый раз не запустился." \
-             "The libraries are from the checked list: the gateway did not start with the newest ones last time."
-    return 0
-  fi
   dir="$PREFIX/releases/$VERSION-${WHEEL_SHA:0:12}-$(date -u +%Y%m%d%H%M%S)"
   log "release $(basename "$dir"), the newest libraries"
   if ! build_fresh "$dir"; then
@@ -81,6 +76,20 @@ fresh_release() {  # an update of the gateway that runs
     fi
     return 0
   fi
+  set="$WHEEL_SHA $(libs_of "$dir" | sha256sum | cut -c1-16)"
+  if [[ "$(cat "$HELD" 2>/dev/null || true)" == "$set" ]]; then  # the very same ones: not again, until newer ones appear
+    rm -rf "$dir"
+    if ((same)); then
+      REL="$cur"
+      lib_note "Библиотеки не обновлены: с самыми новыми шлюз в прошлый раз не запустился. Он работает на прежних." \
+               "The libraries are not updated: the gateway did not start with the newest ones last time. It keeps those it has."
+    else
+      listed_release
+      lib_note "Библиотеки — из проверенного списка: с самыми новыми шлюз в прошлый раз не запустился." \
+               "The libraries are from the checked list: the gateway did not start with the newest ones last time."
+    fi
+    return 0
+  fi
   changed="$(LC_ALL=C comm -13 <(libs_of "$cur") <(libs_of "$dir"))"
   if [[ -z "$changed" ]]; then lib_note "Библиотеки уже самые новые." "The libraries are the newest already."
   else
@@ -88,6 +97,5 @@ fresh_release() {  # an update of the gateway that runs
     lib_note "Обновлено библиотек: $(wc -l <<<"$changed")." "Libraries updated: $(wc -l <<<"$changed")."
   fi
   if ((same)) && [[ -z "$changed" ]]; then rm -rf "$dir"; REL="$cur"; return 0; fi
-  REL="$dir"
-  echo "$WHEEL_SHA" > "$HELD"  # removed as soon as the gateway answers
+  REL="$dir"; TRY="$set"
 }

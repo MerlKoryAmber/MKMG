@@ -5,7 +5,7 @@
 ## Что это
 
 MK MG — почтовый шлюз на месте первого (пограничного) шлюза: AlmaLinux 10, без контейнеров. Postfix, SpamAssassin, ClamAV, Unbound, PostgreSQL + Alembic,
-Python 3.12 + FastAPI, systemd. Версия 0.8.0, 48 ADR, последняя миграция — 0020. Репозиторий — GitHub `MerlKoryAmber/MKMG`, всё в `main`, других веток
+Python 3.12 + FastAPI, systemd. Версия 0.8.0, 49 ADR, последняя миграция — 0020. Репозиторий — GitHub `MerlKoryAmber/MKMG`, всё в `main`, других веток
 и незакоммиченного нет. Работает только на лабе, настоящую почту ещё не видел.
 
 ## Что читать, по порядку
@@ -54,7 +54,7 @@ Python 3.12 + FastAPI, systemd. Версия 0.8.0, 48 ADR, последняя �
 Не лежит в git, на новой машине завести заново:
 
 - `.venv` на Python 3.12 (нужен `uv`): `tools\verify.ps1 -Setup`. Граф кода: `tools\graphify-setup.ps1`, затем `tools\graphify.ps1 update .`.
-- Доступ к лабе: алиас `office` в `~/.ssh/config` и ключ — у владельца. Домашняя лаба — алиас `stand`.
+- Доступ к лабе: алиасы в `~/.ssh/config` и ключи — у владельца. Домашняя лаба — `stand`.
 - Хук `.claude/hooks/graphify-gate.ps1` блокирует широкий поиск по коду, в том числе из-за слова `grep` внутри текста команды: такие файлы создавать
   инструментом записи. Хук не выключать.
 
@@ -73,7 +73,7 @@ Python 3.12 + FastAPI, systemd. Версия 0.8.0, 48 ADR, последняя �
 скопировать в `/root/mkmg-deploy/0.8.0` и запустить:
 
 ```bash
-bash install.sh --wheel /root/mkmg-deploy/0.8.0/mkmg-0.8.0-py3-none-any.whl --test-sink --open-firewall
+bash install.sh --wheel /root/mkmg-deploy/0.8.0/mkmg-0.8.0-py3-none-any.whl --test-sink --open-firewall --listed-libraries
 ```
 
 Потом проверить `mkmg-console`, `mkmg-policy`, `postfix` и соседей: `nginx`, `linuxops-web`, `guacd`. На лабе сейчас тот же код, что в `main`.
@@ -83,7 +83,7 @@ bash install.sh --wheel /root/mkmg-deploy/0.8.0/mkmg-0.8.0-py3-none-any.whl --te
 - Терять письмо: сбой — очередь или `450`, не `550`.
 - Слать почту с лабы наружу; трогать боевой шлюз; ломать соседей; `firewall-cmd --reload`; менять режим SELinux хоста.
 - Править настройки и базу на сервере руками: только консоль, `mkmg`, скрипты. Синтетика — с префиксом `claude-`, убрать за собой.
-- Удалять письма из карантина лабы; трогать чужая папка (чужое) и папка корневого сертификата (корневой сертификат лабы).
+- Удалять письма из карантина лабы; трогать чужую папку и папку корневого сертификата лабы.
 - Класть в git секреты, IP, домены, настоящие письма. Пароли и ключи вводит владелец.
 
 ## Следующий шаг

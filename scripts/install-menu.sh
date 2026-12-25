@@ -264,7 +264,7 @@ remove() {
   [[ "$word" == удалить || "$word" == remove ]] || { say "Ничего не удалено." "Nothing is removed."; return; }
   trap - INT
   # a copy: the removal deletes the folder this menu is in, and it may have to be repeated
-  local copy=/var/tmp/mkmg-uninstall.sh; install -m 700 "$HERE/uninstall.sh" "$copy"
+  local copy; copy="$(mktemp /root/mkmg-uninstall.XXXXXX)"; cat "$HERE/uninstall.sh" > "$copy"
   if bash "$copy" "${purge[@]}"; then rm -f "$copy"; say "Удалено." "Removed."; exit 0; fi
   wrong "Удалено не всё, причина выше. Исправьте её и повторите: bash $copy ${purge[*]}" "Not everything is removed, the reason is above. Correct it and repeat: bash $copy ${purge[*]}"
   exit 1
