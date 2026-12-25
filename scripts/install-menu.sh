@@ -7,8 +7,8 @@ MKMG=/opt/mkmg/current/venv/bin/mkmg
 SINK_HOP="[127.0.0.1]:2526"
 UNFINISHED=/etc/mkmg/first-install  # from the answers of a first installation to its end
 # answers; empty: not asked or left for the console
-A_HOST="" A_DOMAINS="" A_NEXT="" A_AD="" A_DC="" A_BASE="" A_BIND="" A_ADPW="" A_ADMIN="" A_PW="" A_LAB=0
-UPDATE=0 PUT_BAD=0 AD_OK=""
+A_HOST="" A_DOMAINS="" A_NEXT="" A_ADMIN="" A_PW="" A_LAB=0
+UPDATE=0 PUT_BAD=0
 
 t() { if [[ "$UI" == ru ]]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
 say() { t "$1" "$2"; echo; }
@@ -120,31 +120,6 @@ ask_mail() {
   done
 }
 
-ask_ad() {
-  local first="${A_DOMAINS%% *}" def
-  title "Active Directory" "Active Directory"
-  hint "Шлюз скачивает список ящиков и отказывает письмам на несуществующие адреса. Без AD принимает всё на ваши домены." \
-       "The gateway downloads the list of mailboxes and refuses mail for unknown addresses. Without AD it takes everything for your domains."
-  def=n; [[ "$(now ad.recipient_check)" == on && -n "$(now ad.servers)" ]] && def=y  # connected already
-  if ! yes_no "$def" "Сверять получателей с AD?" "Check recipients in AD?"; then A_AD=off; return; fi
-  A_AD=on
-  while :; do
-    ask A_DC "$(now ad.servers)" "Контроллеры домена через пробел" "Domain controllers, separated by spaces"
-    [[ -n "$A_DC" ]] && break
-    wrong "Укажите хотя бы один." "At least one is needed."
-  done
-  A_DC="${A_DC//[,;]/ }"
-  def="$(now ad.base_dn)"; [[ -n "$def" || -z "$first" ]] || def="DC=${first//./,DC=}"
-  while :; do
-    ask A_BASE "$def" "Где искать ящики (Base DN)" "Where the mailboxes are (Base DN)"
-    A_BASE="$(sed -E 's/ *, */,/g; s/ *= */=/g' <<<"$A_BASE")"
-    [[ "$A_BASE" =~ ^[A-Za-z]+=[^,=]+(,[A-Za-z]+=[^,=]+)*$ ]] && break
-    wrong "Нужен вид DC=example,DC=ru или OU=Почта,DC=example,DC=ru." "Expected DC=example,DC=com or OU=Mail,DC=example,DC=com."
-  done
-  ask A_BIND "$(now ad.bind_user)" "Учётная запись для чтения AD, например svc-mail@example.ru" "Account that reads AD, e.g. svc-mail@example.com"
-  printf '%s: ' "$(t "Её пароль$([[ ! -s /etc/mkmg/ad.secret ]] || echo " (пусто: оставить прежний)")" "Its password$([[ ! -s /etc/mkmg/ad.secret ]] || echo " (empty: keep)")")"; IFS= read -rs A_ADPW || gone; echo
-}
-
 ask_admin() {
   title "Вход в консоль" "Sign-in to the console"
   while :; do
@@ -168,10 +143,10 @@ first_install() {
   say "Домены и почтовый сервер можно пока не указывать: настроите потом в консоли." "The domains and the mail server may be left empty: set them later in the console."
   ask_mail
   if ((A_LAB)); then
-    A_NEXT="$SINK_HOP"; A_AD=off; A_ADMIN=admin; A_PW="$(head -c 24 /dev/urandom | base64 | tr -d '/+=')"
+    A_NEXT="$SINK_HOP"; A_ADMIN=admin; A_PW="$(head -c 24 /dev/urandom | base64 | tr -d '/+=')"
     TEST_SINK=1; DEV_PWLESS=on
   else
-    ask_ad; ask_admin
+    ask_admin
   fi
   if systemctl is-active --quiet firewalld; then
     title "Брандмауэр" "Firewall"
@@ -184,8 +159,6 @@ first_install() {
   if ((A_LAB)); then say "  Режим:            лаборатория" "  Mode:             lab"
   else
     say "  Почтовый сервер:  ${A_NEXT:-$none}" "  Mail server:      ${A_NEXT:-$none}"
-    if [[ "$A_AD" == on ]]; then say "  Active Directory: $A_DC" "  Active Directory: $A_DC"
-    else say "  Active Directory: нет" "  Active Directory: no"; fi
     say "  Администратор:    $A_ADMIN" "  Administrator:    $A_ADMIN"
   fi
   yes_no y "Устанавливаем?" "Install?" || { say "Ничего не изменено." "Nothing is changed."; exit 0; }
@@ -202,21 +175,13 @@ put() {  # key, value: one setting, written only when it differs; the reason of 
 }
 
 apply_answers() {  # after the program is installed, before Postfix is configured
-  PUT_BAD=0 AD_OK=""
+  PUT_BAD=0
   if [[ -n "$A_HOST" ]]; then put mail.hostname "$A_HOST"; fi
   if [[ -n "$A_DOMAINS" ]]; then put mail.relay_domains "$A_DOMAINS"; fi
   if [[ -n "$A_NEXT" ]]; then put mail.inbound_next_hop "$A_NEXT"; fi
   if ((A_LAB)); then put mail.outbound_next_hop "$SINK_HOP"; fi
-  if [[ "$A_AD" == off ]]; then put ad.recipient_check off
-  elif [[ "$A_AD" == on ]]; then
-    put ad.servers "$A_DC"; put ad.base_dn "$A_BASE"; put ad.bind_user "$A_BIND"
-    if [[ -n "$A_ADPW" ]]; then
-      ( umask 027; printf '%s\n' "$A_ADPW" > /etc/mkmg/ad.secret.new ); chown root:mkmg /etc/mkmg/ad.secret.new
-      chmod 640 /etc/mkmg/ad.secret.new; mv -f /etc/mkmg/ad.secret.new /etc/mkmg/ad.secret
-    fi
-    put ad.recipient_check on
-    if ((!PUT_BAD)) && "$MKMG" ad sync; then AD_OK=1; else AD_OK=0; fi
-  fi
+  # AD is connected in the console only (owner 25.12.2026); until then recipients are not checked in it
+  if ((!UPDATE)); then put ad.recipient_check off; fi
   if [[ -n "$A_ADMIN" ]]; then set_admin "$A_ADMIN" "$A_PW" || ADMIN_BAD=1; fi
 }
 
@@ -241,12 +206,6 @@ address() {
 PROBLEMS=()
 problem() { echo "WARNING: $2" >&2; PROBLEMS+=("$(t "$1" "$2")"); }  # goes to the log, and is shown at the end
 
-ad_result() {
-  if [[ "${AD_OK:-}" == 1 ]]; then say "  Список ящиков из AD скачан." "  The mailbox list from AD is downloaded."; fi
-  if [[ "${AD_OK:-}" == 0 ]]; then wrong "Список ящиков из AD не скачан: почта на ваши домены ждёт. Проверьте «Управление пользователями → LDAP/AD»." \
-       "The mailbox list from AD is not downloaded: mail for your domains waits. Check User Management → LDAP/AD."; fi
-}
-
 farewell() {
   local p
   if ((${#PROBLEMS[@]})); then
@@ -261,9 +220,8 @@ farewell() {
   elif [[ -n "$A_ADMIN" && -z "${ADMIN_BAD:-}" ]]; then say "  Имя: $A_ADMIN, пароль — который вы ввели." "  Name: $A_ADMIN, with the password you typed."; fi
   hint "Браузер предупредит о сертификате: он временный, замените его в «Конфигурация → Сертификаты»." \
        "The browser warns about the certificate: it is temporary, replace it in Configuration → Certificates."
-  ad_result
-  if ((!A_LAB)); then hint "Исходящая почта, если пойдёт через шлюз, настраивается в «Конфигурация → Почтовый прокси»." \
-       "Outbound mail, if it goes through the gateway, is set in Configuration → Mail Proxy."; fi
+  if ((!A_LAB)); then hint "Active Directory и исходящая почта настраиваются там же, в «Конфигурации»." \
+       "Active Directory and outbound mail are set there too, in Configuration."; fi
 }
 
 state() {
@@ -314,9 +272,9 @@ passwordless() {
 
 mail_settings() {
   local port
-  ask_mail; ask_ad
+  ask_mail
   yes_no y "Применить?" "Apply?" || return 0
-  apply_answers; ad_result
+  apply_answers
   if ! "$MKMG" postfix apply || ! systemctl enable --now postfix; then
     wrong "Настройки сохранены, но почта не запустилась: причина выше." "Saved, but mail did not start: the reason is above."; return 0
   fi
@@ -333,7 +291,7 @@ installed_menu() {
   while :; do
     title "MK MG установлен" "MK MG is installed"
     say "  1. Обновить" "  1. Update"
-    say "  2. Почта и Active Directory" "  2. Mail and Active Directory"
+    say "  2. Почта: имя, домены, почтовый сервер" "  2. Mail: name, domains, mail server"
     say "  3. Администратор консоли: создать или сменить пароль" "  3. Administrator of the console: make one or change the password"
     say "  4. Состояние" "  4. State"
     say "  5. Вход без пароля (только для лаборатории)" "  5. Sign-in without a password (lab only)"

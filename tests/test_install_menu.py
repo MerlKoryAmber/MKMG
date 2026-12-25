@@ -39,31 +39,30 @@ def test_full_names(name, good):
 
 @bash
 def test_the_questions_of_a_usual_installation():
-    typed = ("1\nmx\nmx.example.org\nexample.org, example.com\n10.0.0.5\ny\ndc1.example.org dc2.example.org\nnonsense\nOU=Mail, DC=example, DC=org\nsvc@example.org\n"
-             "claude-ad\nBad Name\nAdmin\nshort\nclaude-long-pass\nother\nclaude-long-pass\nclaude-long-pass\ny\n")
+    typed = ("1\nmx\nmx.example.org\nexample.org, example.com\n10.0.0.5\n"
+             "Bad Name\nAdmin\nshort\nclaude-long-pass\nother\nclaude-long-pass\nclaude-long-pass\ny\n")
     r = sh("systemctl() { return 1; }; TEST_SINK=0; DEV_PWLESS=; OPEN_FW=0; first_install; "
-           'echo; printf "<%s>\\n" "$A_HOST" "$A_DOMAINS" "$A_NEXT" "$A_AD" "$A_DC" "$A_BASE" "$A_BIND" "$A_ADPW" "$A_ADMIN" "$A_PW" '
+           'echo; printf "<%s>\\n" "$A_HOST" "$A_DOMAINS" "$A_NEXT" "$A_ADMIN" "$A_PW" '
            '"$TEST_SINK$DEV_PWLESS"', typed)
     out = r.stdout.decode()
     assert r.returncode == 0, r.stderr.decode()
     assert re.findall(r"^<(.*)>$", out, re.M) == [
-        "mx.example.org", "example.org example.com", "[10.0.0.5]:25", "on", "dc1.example.org dc2.example.org",
-        "OU=Mail,DC=example,DC=org", "svc@example.org", "claude-ad", "admin", "claude-long-pass", "0"]
+        "mx.example.org", "example.org example.com", "[10.0.0.5]:25", "admin", "claude-long-pass", "0"]
     shown = out.split("\n<")[0]
-    assert "claude-ad" not in shown and "claude-long-pass" not in shown  # no password on the screen
+    assert "claude-long-pass" not in shown and "Active Directory" not in shown  # no password on the screen
 
 
 @bash
 def test_the_lab_asks_less_and_keeps_mail_inside():
     r = sh("systemctl() { return 1; }; TEST_SINK=0; DEV_PWLESS=; OPEN_FW=0; first_install; "
-           'echo; echo "<$A_NEXT $A_AD $TEST_SINK $DEV_PWLESS $A_LAB ${#A_PW}>"; echo "<$A_DOMAINS>"', "2\ngw.example.org\nпример.рф example.org\n\n")
+           'echo; echo "<$A_NEXT $TEST_SINK $DEV_PWLESS $A_LAB ${#A_PW}>"; echo "<$A_DOMAINS>"', "2\ngw.example.org\nпример.рф example.org\n\n")
     assert r.returncode == 0, r.stderr.decode()
     assert "<xn--e1afmkfd.xn--p1ai example.org>" in r.stdout.decode()
-    assert re.search(r"^<\[127\.0\.0\.1\]:2526 off 1 on 1 (2\d|3\d)>$", r.stdout.decode(), re.M)
+    assert re.search(r"^<\[127\.0\.0\.1\]:2526 1 on 1 (2\d|3\d)>$", r.stdout.decode(), re.M)
 
 
 @bash
-@pytest.mark.parametrize("typed", ["0\n", "1\ngw.example.org\n\n\n\nclaude\nclaude-long-pass\nclaude-long-pass\nn\n", "1\n"])
+@pytest.mark.parametrize("typed", ["0\n", "1\ngw.example.org\n\n\nclaude\nclaude-long-pass\nclaude-long-pass\nn\n", "1\n"])
 def test_leaving_the_menu_installs_nothing(typed):
     r = sh("systemctl() { return 1; }; TEST_SINK=0; DEV_PWLESS=; OPEN_FW=0; first_install; echo REACHED", typed)
     assert r.returncode in (0, 130) and b"REACHED" not in r.stdout
@@ -77,7 +76,7 @@ case "$1 $2" in
   "settings get") [[ -f "$f" ]] && cat "$f" || echo '""' ;;
   "settings set") echo "SET $3=$4" >> "$(dirname "$0")/log"; [[ "$4" != refused* ]] ;;
   "users list") printf 'admin\\taudit\\tdisabled\\t\\n' ;;
-  *) echo "$*" >> "$(dirname "$0")/log"; [[ "$1" != ad || ! -e "$(dirname "$0")/noad" ]] ;;
+  *) echo "$*" >> "$(dirname "$0")/log" ;;
 esac
 X
 chmod +x "$T/mkmg"; MKMG="$T/mkmg"; UI_OUT=1; systemctl() { :; }; sleep() { :; }; ss() { echo listening; }
@@ -94,21 +93,20 @@ def test_enter_on_every_question_changes_nothing(tmp_path):
             "ad.base_dn": "OU=Почта,DC=example,DC=org", "ad.bind_user": "EXAMPLE\\nikita", "mail.port_in": 25}
     for k, v in have.items():
         (tmp_path / f"s.{k}").write_text(json.dumps(v), encoding="utf-8")
-    r = sh(f"T='{tmp_path}'; {FAKE} mail_settings", "\n" * 9)
+    r = sh(f"T='{tmp_path}'; {FAKE} UPDATE=1; mail_settings", "\n" * 4)
     log = (tmp_path / "log").read_text(encoding="utf-8").splitlines()
     assert r.returncode == 0, r.stderr.decode()
-    assert log == ["ad sync", "postfix apply"], r.stdout.decode()  # no setting is written
+    assert log == ["postfix apply"], r.stdout.decode()  # no setting is written
 
 
 @bash
-def test_a_failed_download_from_ad_is_told(tmp_path):
-    (tmp_path / "noad").touch()
-    r = sh(f"T='{tmp_path}'; {FAKE} mail_settings",
-           "mx.example.org\nexample.org\n10.0.0.5\nд\ndc1\n\nsvc\n\n\n")
-    out = r.stdout.decode()
-    assert r.returncode == 0 and "Список ящиков из AD не скачан" in out
-    log = (tmp_path / "log").read_text(encoding="utf-8")
-    assert "SET mail.inbound_next_hop=[10.0.0.5]:25" in log and "SET ad.base_dn=DC=example,DC=org" in log
+def test_ad_is_left_to_the_console(tmp_path):
+    """A new gateway does not check recipients in AD; a working one keeps what was set in the console."""
+    r = sh(f"T='{tmp_path}'; {FAKE} UPDATE=0; apply_answers; UPDATE=1; A_HOST=mx.example.org; apply_answers")
+    log = (tmp_path / "log").read_text(encoding="utf-8").splitlines()
+    assert r.returncode == 0 and log == ["SET ad.recipient_check=off", "SET mail.hostname=mx.example.org"]
+    menu = (ROOT / "scripts/install-menu.sh").read_text(encoding="utf-8")
+    assert "ad.servers" not in menu and "ad.secret" not in menu
 
 
 @bash
