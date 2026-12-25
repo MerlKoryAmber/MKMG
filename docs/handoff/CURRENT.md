@@ -7,12 +7,12 @@
 
 Пусто.
 
-## Срез 25.12.2026 — установка одной командой, одно действие «Карантин»
+## Срез 25.12.2026 — установка одной командой, одно действие «Карантин», в `main`
 
-**Статус:** `РЕАЛИЗОВАНО НО НЕ ПРИНЯТО`, ветка `feature/one-quarantine-action`, не слита. Отчёт — `docs/agent_reports/install/REPORT.md`.
+**Статус:** `РЕАЛИЗОВАНО НО НЕ ПРИНЯТО`, ветка `feature/one-quarantine-action` слита и удалена. Отчёт — `docs/agent_reports/install/REPORT.md`.
 Код — `install.sh`, `scripts/install.sh`, `scripts/install-menu.sh`; `engine.quarantine_kind`, миграция 0017 (ADR-0042, дополнение).
 **Хвосты:**
-- Ссылка из README заработает после слияния: `install.sh` в корне появится в `main` только тогда.
+- Не проверено: подключение настоящего AD через меню и установка с нуля при SELinux enforcing.
 
 ## Срез 25.12.2026 — один карантин и API карантина (ADR-0042), в `main`
 
