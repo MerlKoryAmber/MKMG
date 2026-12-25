@@ -543,9 +543,6 @@ msgstr "Тип содержимого вложения"
 msgid "Attachment file name"
 msgstr "Имя файла вложения"
 
-msgid "Attachments"
-msgstr "Вложения"
-
 msgid "Audit Log"
 msgstr "Журнал аудита"
 
@@ -717,9 +714,6 @@ msgstr "Экспорт (YAML)"
 
 msgid "Final. Delivers the message to this recipient."
 msgstr "Финальное. Доставляет письмо этому получателю."
-
-msgid "Final. Keeps the message, encrypted, in the quarantine."
-msgstr "Финальное. Сохраняет письмо в зашифрованном виде в карантине."
 
 msgid ""
 "Final. The recipient does not get the message; a non-delivery report only if the setting \"Notify sender on"
@@ -2844,15 +2838,6 @@ msgstr "Свои объекты действий"
 msgid "Position"
 msgstr "Место"
 
-msgid "Quarantine: attachment"
-msgstr "Карантин: вложения"
-
-msgid "Quarantine: spam"
-msgstr "Карантин: спам"
-
-msgid "Quarantine: virus"
-msgstr "Карантин: вирусы"
-
 msgid ""
 "Recipients: the envelope recipient (RCPT TO). The decision is made for every recipient separately. Empty: "
 "any recipient."
@@ -2914,9 +2899,6 @@ msgstr "Изменение. Добавляет текст в конец пись
 
 msgid "Unknown action type"
 msgstr "Неизвестный тип действия"
-
-msgid "Quarantine needs a kind: spam, virus or attachment"
-msgstr "Для карантина нужен вид: спам, вирусы или вложения"
 
 msgid "Add header needs a header name and a value"
 msgstr "Для добавления заголовка нужны имя и значение"
@@ -4885,12 +4867,6 @@ msgstr "выключено: %(num)d"
 msgid "a group of objects that is not in the backup or does not belong in this block"
 msgstr "группа объектов, которой нет в копии или которой не место в этом блоке"
 
-msgid "This rule puts everything into the spam quarantine; the other gateway puts infected mail into the virus quarantine by itself. Keep a rule about viruses above it."
-msgstr "Это правило кладёт всё в карантин спама; прежний шлюз сам кладёт заражённые письма в карантин вирусов. Держите правило о вирусах выше него."
-
-msgid "This rule puts everything into the virus quarantine; the other gateway does so only with infected mail."
-msgstr "Это правило кладёт всё в карантин вирусов; прежний шлюз делает так только с заражёнными письмами."
-
 msgid "Another parameter"
 msgstr "Другой параметр"
 
@@ -5950,3 +5926,6 @@ msgstr "ключ неверен, отозван или истёк"
 
 msgid "the key does not work from this address"
 msgstr "ключ с этого адреса не работает"
+
+msgid "Final. Keeps the message, encrypted, in the quarantine; with a virus found, in the virus quarantine."
+msgstr "Финальное. Сохраняет письмо в зашифрованном виде в карантине, а если найден вирус — в карантине вирусов."

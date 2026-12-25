@@ -47,7 +47,6 @@ ROUTE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,23}$")
 TAG = re.compile(r"^[\w][\w .:-]{0,23}$")
 OWN = MODIFY + SIDE + LOG + SCORE  # the types of the action objects
 ALL = FINAL + OWN
-QUARANTINE_KINDS = ("spam", "virus", "attachment")
 DIRECTIONS = ("in", "out", "both")
 FIELDS = ("from", "to", "what", "when")
 MODES = ("any", "all", "not_all", "none")
@@ -111,6 +110,15 @@ def hit_label(a: Action) -> str:
     return a.type
 
 
+def quarantine_kind(r: PreparedRule, facts: Facts) -> str:
+    """One action "Quarantine" (owner 25.12.2026), the kind follows from the message and the rule: a found
+    virus is only for administrators; the model learns only from what was held as spam."""
+    if facts.result("antivirus") == "virus":
+        return "virus"
+    files = any(i.type in objects.NOT_SPAM_TYPES for g in r.fields["what"] for i in g.items)
+    return "attachment" if files else "spam"
+
+
 def points_of(a: Action) -> float:
     return float(a.params["points"])
 
@@ -156,9 +164,6 @@ def check_actions(raw: list[dict[str, Any]]) -> tuple[Action, ...]:
                             N_("Unknown action type"))
         params = {k: v for k, v in a.items() if k != "type"}
         _check_new(a["type"], params)
-        if a["type"] == "quarantine" and params.get("kind") not in QUARANTINE_KINDS:
-            raise RuleError(f"quarantine needs kind: one of {', '.join(QUARANTINE_KINDS)}",
-                            N_("Quarantine needs a kind: spam, virus or attachment"))
         if a["type"] == "header" and not (str(params.get("field", "")).strip() and "value" in params):
             raise RuleError("header needs field and value", N_("Add header needs a header name and a value"))
         if a["type"] == "header" and str(params["field"]).lower().startswith("x-mkmg-"):
@@ -362,7 +367,8 @@ def evaluate(rs: RuleSet, facts: Facts, recipient: str, directory: Directory | N
                 continue
             hits.append(Hit(r.id, r.name, r.version, hit_label(a)))
             if a.type in FINAL:
-                return Decision(a.type, a.params.get("kind"), tuple(changes), tuple(hits), tuple(side),
+                kind = quarantine_kind(r, facts) if a.type == "quarantine" else None
+                return Decision(a.type, kind, tuple(changes), tuple(hits), tuple(side),
                                 facts.points)
             if a.type in LOG:
                 continue

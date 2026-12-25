@@ -120,9 +120,9 @@ def test_the_stock_like_rules():
     assert [r.name for r in c.rules if not r.enabled] == ["Block Dangerous Files"]
     assert not any(r.broken for r in c.rules)
     assert by["Block Viruses"].actions == [{"type": "notify", "to": "__ADMIN__"},
-                                           {"type": "quarantine", "kind": "virus"}]
+                                           {"type": "quarantine"}]
     assert by["Quarantine Spam"].actions == [{"type": "subject_tag", "tag": "SPAM:", "position": "prefix"},
-                                             {"type": "quarantine", "kind": "spam"}]
+                                             {"type": "quarantine"}]
     assert by["Quarantine Spam"].modes == {"from": "none"}
     assert by["Outgoing"].direction == "out" and rules.NETWORK_TO in notes(by["Outgoing"])
     groups = {g.name: g for g in c.groups}
@@ -248,7 +248,7 @@ def test_names_in_archives_match(pattern):
         assert not ours.search(f"{base}/other.q"), (pattern, base)
 
 
-def test_the_kind_of_quarantine_is_told():
+def test_the_quarantine_is_carried_over():
     db = Ruledb()
     virus, spam = db.group("v", "what", (3001, "")), db.group("s", "what", (3000, "5"))
     clean = db.group("clean", "what", (3001, ""), invert=True)
@@ -257,9 +257,9 @@ def test_the_kind_of_quarantine_is_told():
     db.rule("both", 8, what=[virus, spam], action=[q])
     db.rule("spam", 7, what=[spam], action=[q])
     db.rule("clean", 6, what=[clean, spam], action=[q])
-    got = {r.name: (r.actions[0]["kind"], notes(r)) for r in converted(db).rules}
-    assert got == {"virus": ("virus", set()), "both": ("virus", {rules.QUARANTINE_VIRUS}),
-                   "spam": ("spam", {rules.QUARANTINE}), "clean": ("spam", {rules.QUARANTINE})}
+    # a found virus goes to the virus quarantine by itself, there and here: nothing to say about it
+    got = {r.name: (r.actions, notes(r)) for r in converted(db).rules}
+    assert got == dict.fromkeys(("virus", "both", "spam", "clean"), ([{"type": "quarantine"}], set()))
 
 
 # --- settings ----------------------------------------------------------------------------------------------

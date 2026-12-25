@@ -77,12 +77,12 @@ groups:
 rules:
   # inbound, port 25
   - {name: Blocklist, direction: in, priority: 98, from: [blocklist], actions: [{type: block}]}
-  - {name: Virus, direction: in, priority: 96, what: [virus], actions: [{type: quarantine, kind: virus}]}
+  - {name: Virus, direction: in, priority: 96, what: [virus], actions: [{type: quarantine}]}
   - name: Broken MIME
     direction: in
     priority: 95
     what: [broken-mime]
-    actions: [{type: quarantine, kind: attachment}]
+    actions: [{type: quarantine}]
   - name: Dangerous attachments
     direction: in
     priority: 94
@@ -100,7 +100,7 @@ rules:
     priority: 92
     enabled: false
     what: [archive-password]
-    actions: [{type: quarantine, kind: attachment}]
+    actions: [{type: quarantine}]
   # ADR-0033: off after install, honest documents have macros too. Choose the action: remove, quarantine, tag.
   - name: Office macros
     direction: in
@@ -110,21 +110,21 @@ rules:
     actions: [{type: remove_attachments, quarantine: true}]
   - {name: Welcomelist, direction: in, priority: 90, from: [welcomelist], actions: [{type: accept}]}
   # ADR-0021: forged senders. Off after install: mailing lists and forwarding break SPF and DMARC of honest mail too.
-  - {name: DMARC, direction: in, priority: 87, enabled: false, what: [dmarc-fail], actions: [{type: quarantine, kind: spam}]}
-  - {name: SPF fail, direction: in, priority: 86, enabled: false, what: [spf-fail], actions: [{type: quarantine, kind: spam}]}
+  - {name: DMARC, direction: in, priority: 87, enabled: false, what: [dmarc-fail], actions: [{type: quarantine}]}
+  - {name: SPF fail, direction: in, priority: 86, enabled: false, what: [spf-fail], actions: [{type: quarantine}]}
   # ADR-0020: a client a blocklist knows, below the refusal score. Choose the action: quarantine, block, tag.
-  - {name: DNSBL, direction: in, priority: 85, what: [dnsbl], actions: [{type: quarantine, kind: spam}]}
+  - {name: DNSBL, direction: in, priority: 85, what: [dnsbl], actions: [{type: quarantine}]}
   - {name: Spam high, direction: in, priority: 80, what: [spam-high], actions: [{type: block}]}
   - name: Spam medium
     direction: in
     priority: 70
     what: [spam-mid]
-    actions: [{type: quarantine, kind: spam}]
+    actions: [{type: quarantine}]
   - name: Spam low
     direction: in
     priority: 60
     what: [spam-low]
-    actions: [{type: quarantine, kind: spam}]
+    actions: [{type: quarantine}]
   # outbound, port 26 (stage 6, ADR-0014). New rules are added to an existing database switched off.
   - name: Outbound virus
     direction: out
@@ -137,7 +137,7 @@ rules:
     enabled: false
     to: [external-recipients]
     what: [leak]
-    actions: [{type: quarantine, kind: attachment}]
+    actions: [{type: quarantine}]
   - {name: Outbound spam, direction: out, priority: 80, what: [spam-low], actions: [{type: block}]}
   - name: Disclaimer
     direction: out

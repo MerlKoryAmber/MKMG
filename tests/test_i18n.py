@@ -23,14 +23,11 @@ def table_msgids():
         core,
         nav,
         pages_config,
-        pages_filter,
         pages_kam,
         pages_objects,
         pages_quarantine,
         pages_stats,
     )
-
-    yield from pages_filter.QKIND_LABELS.values()
 
     for n in nav.TREE:
         yield n.label

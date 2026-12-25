@@ -7,7 +7,7 @@ import importlib
 import pytest
 from sqlalchemy import select
 
-from gw.db.models_rules import ObjectGroup, Rule
+from gw.db.models_rules import ObjectGroup, ObjectItem, Rule
 from gw.rules import actions, store
 from gw.rules.engine import RuleError, prepare_group, prepare_rule
 
@@ -31,7 +31,7 @@ def test_to_objects_names_finals_and_shares_equal_objects():
     objects: dict = {}
     a = actions.to_objects([{"type": "tag", "tag": "t1"}, {"type": "quarantine", "kind": "virus"}], objects)
     b = actions.to_objects([{"type": "tag", "tag": "t1"}, {"type": "tag", "tag": "T 1"}, {"type": "drop"}], objects)
-    assert a == ["tag-t1", "quarantine-virus"]
+    assert a == ["tag-t1", "quarantine"]
     assert b[0] == "tag-t1" and b[1] == "tag-t-1" and b[2] == "drop"
     assert objects == {"tag-t1": {"type": "tag", "tag": "t1"}, "tag-t-1": {"type": "tag", "tag": "T 1"}}
     # a taken name gets a number; a built-in name is never taken
@@ -43,7 +43,7 @@ def test_to_objects_names_finals_and_shares_equal_objects():
 def test_old_yaml_is_imported_as_objects_with_the_same_decisions(session):
     store.import_rules(session, OLD, "test", apply=True)
     rules = {r.name: r.body["actions"] for r in session.scalars(select(Rule))}
-    assert rules["A"][-1] == "quarantine-spam" and rules["B"][-1] == "block" and rules["C"][-1] == "accept"
+    assert rules["A"][-1] == "quarantine" and rules["B"][-1] == "block" and rules["C"][-1] == "accept"
     assert rules["A"][1] == rules["B"][0]  # the same tag is one object
     kinds = [g.kind for g in session.scalars(select(ObjectGroup))]
     assert kinds.count("action") == 4  # subject tag, tag t1, notify sender, tag t2
@@ -102,6 +102,35 @@ def test_migration_0008_down_and_up_keeps_the_decisions(engine, starter, capsys)
     assert "rules changed 0, action objects added 0" in capsys.readouterr().out
 
 
+def test_migration_0017(engine, starter):
+    from alembic.operations import Operations
+    from alembic.runtime.migration import MigrationContext
+
+    session = starter
+    before = _compiled(session)
+    rows = {r.name: r for r in session.scalars(select(Rule))}
+    for name, old in (("Virus", "quarantine-virus"), ("Spam low", "quarantine-spam"),
+                      ("Broken MIME", {"type": "quarantine", "kind": "attachment"})):
+        rows[name].body = {**rows[name].body, "actions": [old]}
+    # an administrator's own action object with the name that is built in now
+    session.add(ObjectGroup(name="quarantine", kind="action", description="",
+                            items=[ObjectItem(type="tag", value={"tag": "mine"})]))
+    rows["DNSBL"].body = {**rows["DNSBL"].body, "actions": ["quarantine", "quarantine-spam"]}
+    session.commit()
+    mod = importlib.import_module("gw.migrations.versions.0017_one_quarantine")
+    for step in ("upgrade", "upgrade"):  # a second run changes nothing
+        with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+            getattr(mod, step)()
+        session.expire_all()
+        got = {r.name: r.body["actions"] for r in session.scalars(select(Rule))}
+        assert got["Virus"] == got["Spam low"] == ["quarantine"]
+        assert got["Broken MIME"] == [{"type": "quarantine"}]
+        assert got["DNSBL"] == ["quarantine-2", "quarantine"]
+        after = _compiled(session)
+        assert after.pop("DNSBL") == [("tag", {"tag": "mine"}), ("quarantine", {})]
+        assert after == {k: v for k, v in before.items() if k != "DNSBL"}
+
+
 def test_names_never_clash_with_who_what_when_groups(session):
     text = OLD.replace("  - {name: claude-u,", "  - {name: tag-t1, kind: what, items: [{type: virus, value: null}]}\n"
                        "  - {name: claude-u,")
@@ -152,4 +181,4 @@ def test_cli_rules_list_shows_action_names(starter, monkeypatch, capsys):
     monkeypatch.setattr(cli_rules, "_session", lambda cfg: S())
     assert cli_rules.cmd_rules_list(None, Namespace()) == 0
     out = capsys.readouterr().out
-    assert " Virus |" in out and "quarantine-virus" in out and "add-disclaimer" in out
+    assert " Virus |" in out and "| quarantine\n" in out and "add-disclaimer" in out

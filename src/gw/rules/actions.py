@@ -22,10 +22,10 @@ BUILTIN: dict[str, tuple[dict[str, Any], str]] = {
     "block": ({"type": "block"}, N_("Block")),
     "bounce": ({"type": "bounce"}, N_("Bounce (report to the sender)")),
     "drop": ({"type": "drop"}, N_("Drop (no report)")),
-    "quarantine-spam": ({"type": "quarantine", "kind": "spam"}, N_("Quarantine: spam")),
-    "quarantine-virus": ({"type": "quarantine", "kind": "virus"}, N_("Quarantine: virus")),
-    "quarantine-attachment": ({"type": "quarantine", "kind": "attachment"}, N_("Quarantine: attachment")),
+    "quarantine": ({"type": "quarantine"}, N_("Quarantine")),
 }
+# before 25.12.2026 a rule chose the kind of quarantine: rules, YAML files and backups with these still load
+OLD_NAMES = dict.fromkeys(("quarantine-spam", "quarantine-virus", "quarantine-attachment"), "quarantine")
 _SLUG = re.compile(r"[^a-z0-9]+")
 
 
@@ -68,18 +68,20 @@ def to_objects(actions: list[Any], objects: dict[str, dict[str, Any]],
     by_content = {canonical(d): n for n, d in objects.items()}
     for a in actions:
         if isinstance(a, str):
-            names.append(a)
+            names.append(OLD_NAMES.get(a, a))
             continue
         if not isinstance(a, dict):
             raise RuleError(f"unknown action {a!r}", N_("Unknown action type"))
         a = dict(a)
+        if a.get("type") == "quarantine":
+            a.pop("kind", None)
         built = builtin_name(a)
         if built:
             names.append(built)
             continue
         from gw.rules.engine import FINAL
 
-        if a.get("type") in FINAL:  # an unknown final (quarantine without kind): the check says why
+        if a.get("type") in FINAL:  # a final action with something unknown in it
             names.append(a)
             continue
         c = canonical(a)
@@ -101,6 +103,7 @@ def resolve(actions: list[Any], objects: dict[str, dict[str, Any]], rule: str) -
 
     out = []
     for a in actions or []:
+        a = OLD_NAMES.get(a, a) if isinstance(a, str) else a
         if isinstance(a, dict):
             out.append(a)
         elif a in BUILTIN:

@@ -20,7 +20,6 @@ from gw.web import labels
 from gw.web.core import actor, back, form, need, render, web
 
 router = APIRouter()
-QKIND_LABELS = {"spam": "Spam", "virus": "Virus", "attachment": "Attachment"}
 ANY = "*any*"  # a choice of a block's list: no objects, matches any
 ANY_LABELS = {"from": N_("Any sender"), "to": N_("Any recipient"), "what": N_("Any content"),
               "when": N_("Any time")}
@@ -33,7 +32,7 @@ def describe_actions(descs: list[dict[str, Any]], lang: str) -> list[str]:
     for a in descs:
         t = a.get("type")
         simple = {"accept": "Accept (deliver)", "block": "Block", "bounce": "Bounce (report to the sender)",
-                  "drop": "Drop (no report)"}
+                  "drop": "Drop (no report)", "quarantine": "Quarantine"}
         if t in simple:
             out.append(tr(simple[t], lang))
         elif t == "disclaimer":
@@ -51,8 +50,6 @@ def describe_actions(descs: list[dict[str, Any]], lang: str) -> list[str]:
             out.append(tr("Tag", lang) + f": {a.get('tag')}")
         elif t == "add_points":
             out.append(tr("Add points", lang) + f": {float(a.get('points') or 0):+g}".replace("-", "−"))
-        elif t == "quarantine":
-            out.append(tr("Quarantine", lang) + ": " + tr(QKIND_LABELS.get(a.get("kind"), "?"), lang))
         elif t == "remove_attachments":
             out.append(tr("Remove attachments", lang)
                        + (" " + tr("(original kept in quarantine)", lang)

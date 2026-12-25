@@ -41,6 +41,8 @@ TYPES = {"who": WHO_TYPES, "what": WHAT_TYPES, "when": WHEN_TYPES}
 # what-items that describe attachments: remove_attachments removes the parts they match
 ATTACHMENT_TYPES = ("content_type", "filename", "dangerous_attachment", "archive_filename",
                     "archive_dangerous", "archive_encrypted", "archive_partial", "macros", "macros_unseen")
+# a message held by these is held for its files or its form, not as spam: the model does not learn from it
+NOT_SPAM_TYPES = (*ATTACHMENT_TYPES, "virus", "av_partial", "mime", "size_over")
 WITHOUT_VALUE = ("virus", "av_partial", "archive_encrypted", "archive_partial", "macros", "macros_unseen")
 DANGEROUS = ("dangerous_attachment", "archive_dangerous")
 _HHMM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")

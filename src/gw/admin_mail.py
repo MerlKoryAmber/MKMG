@@ -227,9 +227,8 @@ class _Builder:
         held = dict(self.session.execute(select(QuarantineItem.kind, func.count()).where(
             QuarantineItem.state == "held").group_by(QuarantineItem.kind)).all())
         self.out.sections.append((tr("Quarantine", self.lang), [
-            (tr("Spam", self.lang), str(held.get("spam", 0))),
-            (tr("Viruses", self.lang), str(held.get("virus", 0))),
-            (tr("Attachments", self.lang), str(held.get("attachment", 0)))]))
+            (tr("Messages", self.lang), str(held.get("spam", 0) + held.get("attachment", 0))),
+            (tr("Viruses", self.lang), str(held.get("virus", 0)))]))
 
     def server(self) -> None:
         lang, rows = self.lang, _host(self.lang)

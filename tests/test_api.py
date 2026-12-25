@@ -230,7 +230,7 @@ def test_a_found_virus_is_a_virus_whatever_rule_held_it(app, session, factory, m
     assert run(factory, monkeypatch, vault, raw, env("v@example.local"), av="clean")[0] == 0
     session.expire_all()
     kinds = {i.recipient: (i.kind, i.id) for i in session.scalars(select(QuarantineItem))}
-    assert kinds["u@example.local"][0] == "virus" and kinds["v@example.local"][0] == "attachment"
+    assert kinds["u@example.local"][0] == "virus" and kinds["v@example.local"][0] == "spam"
     assert app.get(f"{API}/{kinds['u@example.local'][1]}", headers=make(session, "all")).status_code == 404
     login(app, "claude-helpdesk")
     assert app.get(f"/quarantines/mail/{kinds['u@example.local'][1]}/body").status_code == 404

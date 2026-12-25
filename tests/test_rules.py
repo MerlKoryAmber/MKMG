@@ -131,7 +131,6 @@ def test_import_is_dry_run_by_default_and_versions(session):
     ("rules: [{name: x, direction: in, priority: 1, actions: [{type: block}, {type: accept}]}]", "only one final"),
     ("rules: [{name: x, direction: sideways, priority: 1, actions: [{type: block}]}]", "direction"),
     ("rules: [{name: x, direction: in, priority: 101, actions: [{type: block}]}]", "priority"),
-    ("rules: [{name: x, direction: in, priority: 1, actions: [{type: quarantine}]}]", "kind"),
     ("rules: [{name: x, direction: in, priority: 1, actions: [{type: header, field: X-MKMG-Hold, value: y}]}]",
      "gateway"),
     ("groups: [{name: n, kind: who, items: [{type: network, value: 10.0.0.0/8}]}]\n"
@@ -382,3 +381,26 @@ def test_ours_are_exactly_the_accepted_domains(address, inside):
 
     for type_, want in (("internal", inside), ("external", not inside)):
         assert objects.match_address(objects.prepare("who", type_, None, setting), address, None, None) is want
+
+
+# --- one action "Quarantine" (owner 25.12.2026) -----------------------------------------------------------------
+@pytest.mark.parametrize("what,av,kind", [
+    ("", "clean", "spam"), ("spam", "clean", "spam"), ("big", "clean", "attachment"), ("spam, big", "clean", "attachment"),
+    ("", "virus", "virus"), ("spam", "virus", "virus")])
+def test_the_kind_follows_from_the_message_and_the_rule(session, what, av, kind):
+    store.import_rules(session, f"""
+groups:
+  - {{name: spam, kind: what, items: [{{type: spam_score, value: {{min: 5}}}}]}}
+  - {{name: big, kind: what, items: [{{type: size_over, value: {{mb: 0.00001}}}}]}}
+rules:
+  - {{name: Q, direction: in, priority: 1, what: [{what}], actions: [{{type: quarantine}}]}}
+""", "test", apply=True)
+    d = decide(session, facts(score=9.0, av=av))
+    assert (d.final, d.kind) == ("quarantine", kind)
+
+
+@pytest.mark.parametrize("old", ["{type: quarantine, kind: virus}", "quarantine-attachment", "quarantine-spam", "quarantine"])
+def test_files_with_the_three_old_actions_still_load(session, old):
+    store.import_rules(session, f"rules: [{{name: Q, direction: in, priority: 1, actions: [{old}]}}]", "test", apply=True)
+    assert session.scalars(select(Rule)).one().body["actions"] == ["quarantine"]
+    assert decide(session, facts()).kind == "spam"

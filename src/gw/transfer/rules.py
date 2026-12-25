@@ -42,10 +42,6 @@ REMOVED_TEXT = N_("The notice in place of an attachment is that of the gateway."
 HTML = N_("The disclaimer is carried over as plain text, without HTML.")
 ON_TOP = N_("The disclaimer goes to the end of the message, it was at the top before.")
 MACRO = N_("a header with a variable the gateway does not have ({value})")
-QUARANTINE = N_("This rule puts everything into the spam quarantine; the other gateway puts infected mail into the virus "
-                "quarantine by itself. Keep a rule about viruses above it.")
-QUARANTINE_VIRUS = N_("This rule puts everything into the virus quarantine; the other gateway does so only with infected "
-                      "mail.")
 ONE_FINAL = N_("Only the first final action is kept, the other gateway would stop there too.")
 
 Note = tuple[str, dict[str, Any]]  # msgid and its parameters; a parameter may be a Note itself
@@ -273,7 +269,7 @@ def _action(otype: int, value: str, attrs: dict[str, str], notes: list[Note]) ->
     if otype in (4000, 4001):
         return [{"type": "accept" if otype == 4000 else "block"}]
     if otype == 4006:
-        return [{"type": "quarantine"}]  # spam or virus: known only in the rule
+        return [{"type": "quarantine"}]
     if otype == 4002:
         notes.append((NOTICE_TEXT, {}))
         if attrs.get("attach", "N") == "O":
@@ -477,14 +473,6 @@ def _rule(rule: ImportedRule, used: list[tuple[int, int]], groups: dict[int, Gro
         final = min(finals, key=lambda d: _FINAL_ORDER.index(d["type"]))
         if len({d["type"] for d in finals}) > 1:
             _note(rule.notes, (ONE_FINAL, {}))
-        if final["type"] == "quarantine":  # the other gateway chooses by what it found; here the rule says it
-            what = [by_name[n] for n in rule.fields.get("what", [])]
-            virus = rule.modes.get("what", "any") in ("any", "all") and any(
-                i["type"] == "virus" for g in what if g.mode in ("any", "all") for i in g.items)
-            only = virus and all(i["type"] == "virus" for g in what for i in g.items)
-            if not only:
-                _note(rule.notes, (QUARANTINE_VIRUS if virus else QUARANTINE, {}))
-            final = {"type": "quarantine", "kind": "virus" if virus else "spam"}
         rule.actions.append(final)
         rule.action_names.append("")
 
