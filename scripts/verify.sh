@@ -1476,7 +1476,9 @@ sy_wait 'grep -q "\"error\": \"certificate" /var/lib/mkmg/syslog-state.json' 60 
 sy_set tls_name siem.example.local; sy_wait '[[ "$(sy_queue)" == 0 ]]' 90; sleep 1
 grep -a "$SY-t@example.org" "$SYD/tls.log" | grep -aq 'CEF:0|MK|MK MG|' && ok "TLS and CEF: the event came after the name was corrected" || bad "TLS/CEF: $(tail -c 300 "$SYD/tls.log")"
 # the protocol first: TLS to the plain port would hang the sender for its whole timeout
-sy_set protocol udp; sy_set format json; sy_set port "$SYP"; sy_set send_postfix on; sleep 12
+sy_set protocol udp; sy_set format json; sy_set port "$SYP"; sy_set send_postfix on
+# lines go from the place the service has marked in the log; after a refused attempt the mark comes later
+sy_wait '[[ "$(sqlv "select count(*) from journal_cursors where name = :'"'"'a'"'"';" syslog-postfix)" == 1 ]]' 60 || bad "the Postfix log is not marked"
 smtp "$PORT_IN" "$SY-u@example.org" "$RCPT" "$SY-u" >/dev/null; sink_file "$SY-u" >/dev/null
 sy_wait 'grep -aq "postfix/.*from=<$SY-u@example.org>" "$SYD/udp.log" && grep -aq "\"sender\": \"$SY-u@example.org\"" "$SYD/udp.log"' 40 \
   && ok "UDP with the Postfix log: the event and the raw line" || bad "UDP: $(tail -n 3 "$SYD/udp.log" | cut -c1-200)"
