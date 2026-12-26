@@ -146,6 +146,7 @@ def task(kind: str, lang: str) -> str:
         "ad-sync": tr("Download the mailbox list from AD", lang),
         "certificate": tr("Install a certificate", lang),
         "dkim-keygen": tr("Create a DKIM key", lang),
+        "dkim-import": tr("Take the DKIM key of another gateway", lang),
         "spamrules-update": tr("Update the spam rules", lang),
         "spamrules-rollback": tr("Go back to the previous spam rules", lang),
         "model-train": tr("Train a candidate model", lang),

@@ -16,7 +16,7 @@
 </form>
 <div class="card">
   <h2>{{ _("What is never taken") }}</h2>
-  <p>{{ _("Passwords, console accounts, certificates and DKIM keys, the network of the server, the cluster, statistics and quarantined mail. The file holds passwords and keys of that gateway: this one reads only what it needs and does not keep the file.") }}</p>
+  <p>{{ _("Passwords, console accounts, certificates, the network of the server, the cluster, statistics and quarantined mail. The file holds passwords and keys of that gateway: of them this one takes only the DKIM key, and it does not keep the file.") }}</p>
 </div>
 {% elif step == "choose" %}
 <p class="muted">{{ filename }}{% if source_version %} · {{ source_version }}{% endif %} · <a href="/config/import">{{ _("Another file") }}</a></p>
@@ -83,11 +83,16 @@
 {% elif step == "wait" %}
 <form method="post" action="/config/import/run" class="card" role="status"{% if not ready %} data-wait-for="/config/import/state?job={{ job }}"{% endif %}>
   {{ csrf_field() }}<input type="hidden" name="job" value="{{ job }}">
+  {% if key_stage %}
+  <h2>{{ _("The DKIM key is in place.") if ready else _("The DKIM key is being put in place.") }}</h2>
+  <p>{{ _("The import goes on by itself when it is ready.") }}</p>
+  {% else %}
   <h2>{{ _("The backup is ready.") if ready else _("A backup of the gateway is being made.") }}</h2>
   <p>{{ _("The import goes on by itself when it is ready. Nothing is changed yet.") }}</p>
+  {% endif %}
   <div class="actions">
     <button type="submit">{{ _("Continue") }}</button>
-    <button type="submit" name="cancel" value="1" class="ghost">{{ _("Cancel") }}</button>
+    {% if not key_stage %}<button type="submit" name="cancel" value="1" class="ghost">{{ _("Cancel") }}</button>{% endif %}
   </div>
 </form>
 {% else %}
@@ -98,6 +103,7 @@
     <tr><td>{{ _("Objects") }}</td><td>{{ report.groups }}</td></tr>
     <tr><td>{{ _("Entries of personal lists") }}</td><td>{{ report.lists }}</td></tr>
     <tr><td>{{ _("Settings") }}</td><td>{{ report.settings }}</td></tr>
+    {% if report.dkim %}<tr><td>{{ _("DKIM key") }}</td><td>{{ _("in place") }}</td></tr>{% endif %}
   </table>
   {% if report.off %}<p>{{ _("Rules that are off do not touch mail. Look through them in the Mail Filter and turn on the ones you need.") }}</p>{% endif %}
   {% if report.settings %}<p>{{ _("The settings are applied by a root task: its result is under Administration → Tasks.") }}</p>{% endif %}

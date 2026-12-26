@@ -18,6 +18,7 @@ from gw.rules.objects import is_ours
 
 SELECTOR = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 DKIM_DIR = Path("/etc/mkmg/dkim")
+MIN_BITS, MAX_BITS = 1024, 8192  # of a key made elsewhere
 # RFC 6376 §5.4.1: the header fields a signature should cover (only those present are signed)
 HEADERS = (
     b"from",
@@ -157,6 +158,30 @@ def _traditional(pem: bytes) -> bytes:
     if not isinstance(key, rsa.RSAPrivateKey):
         raise ValueError("not an RSA key")
     return _traditional_of(key)
+
+
+def imported(pem: bytes) -> tuple[str, int]:
+    """(the key in the form it is kept, its bits); ``ValueError`` when it is not a usable private key.
+    The text of the error never quotes the key."""
+    from cryptography.exceptions import UnsupportedAlgorithm
+    from cryptography.hazmat.primitives.serialization import load_pem_private_key
+
+    try:
+        out = _traditional(pem)
+        bits = load_pem_private_key(out, password=None).key_size
+    except (ValueError, TypeError, UnsupportedAlgorithm):  # TypeError: a password is needed
+        raise ValueError("not an unencrypted RSA key") from None
+    if not MIN_BITS <= bits <= MAX_BITS:
+        raise ValueError(f"an RSA key of {bits} bits")
+    return out.decode("ascii"), bits
+
+
+def present(selector: str, key_dir: Path | None = None) -> tuple[str, int] | None:
+    """The key kept here for the selector, None when there is none that can be used."""
+    try:
+        return imported(((key_dir or DKIM_DIR) / f"{selector}.key").read_bytes())
+    except (OSError, ValueError):
+        return None
 
 
 def dns_record(private_pem: bytes) -> str:

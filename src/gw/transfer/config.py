@@ -14,10 +14,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from gw.i18n import N_
+from gw.mail.dkim_sign import SELECTOR, imported
 from gw.rules import userlists
 from gw.settings.registry import SettingError, get_def
 from gw.settings.validators import items as split_items
-from gw.transfer.backup import Backup, sections, text
+from gw.transfer.backup import Backup, parameters, sections, text
 from gw.transfer.rules import Converted, Note
 
 NO_GREYLIST = N_("The gateway does not do greylisting.")
@@ -26,6 +27,7 @@ NO_LMTP = N_("Delivery over LMTP is not supported.")
 NOT_ACCEPTED = N_("The gateway does not accept this value.")
 OWN_WAY = N_("Works in another way here, see the guide.")
 BY_HAND = N_("Set it by hand: a wrong port stops mail.")
+BAD_KEY = N_("It is not an RSA key of 1024 to 8192 bits without a password.")
 AFTER_KEY = N_("Turn the signature on after a key is created here and its record is in DNS.")
 ONE_LDAP = N_("Only one LDAP profile can be used, the first one that is on is taken.")
 NO_SMARTHOST = N_("The other gateway has no smarthost: it delivers outgoing mail to the internet itself.")
@@ -37,6 +39,7 @@ WHOLE_USER = N_("A personal list entry: only an address, a domain or *.domain is
 NO_SITES = N_("It belongs to the blocklists of the other gateway, and none of them is carried over.")
 NO_MX = N_("The other gateway hands mail to this host without an MX lookup, so it is written here.")
 
+DKIM_KEY = N_("DKIM key")
 SWITCH = {"1": "on", "0": "off"}
 
 
@@ -58,10 +61,18 @@ class Skipped:
 
 
 @dataclass
+class DkimKey:
+    selector: str
+    pem: str = field(repr=False)  # never shown, logged or written to the audit log
+    bits: int
+
+
+@dataclass
 class Settings:
     settings: list[Setting] = field(default_factory=list)
     skipped: list[Skipped] = field(default_factory=list)
     lists: dict[str, list[tuple[str, str]]] = field(default_factory=dict)  # welcome / block → (owner, entry)
+    key: DkimKey | None = None
 
     def skip(self, name: str, value: str, reason: str) -> None:
         value = re.sub(r"://\S*@", "://", " ".join(value.split()))  # an address may hold a password
@@ -119,7 +130,7 @@ DIRECT: dict[tuple[str, str], tuple[str, str, Callable[[str], str]]] = {
     ("clamav", "archivemaxfiles"): ("virus", "archive.max_files", _same),
     ("admin", "email"): ("admin", "notify.admin_address", _same),
     ("admin", "dailyreport"): ("admin", "notify.daily_report", _switch),
-    ("admin", "dkim_selector"): ("dkim", "dkim.selector", _same),
+    ("admin", "dkim_selector"): ("dkim", "dkim.selector", str.lower),
 }
 # parameters of the other gateway that are not carried over, as it shows them
 OTHER: dict[tuple[str, str], tuple[str, str]] = {
@@ -172,16 +183,14 @@ HARMLESS = {"statlifetime", "demo", "advfilter", "allowhrefs", "port", "protocol
 
 def convert(backup: Backup, rules: Converted) -> Settings:
     out = Settings()
-    conf: dict[str, dict[str, str]] = {}
-    for _type, name, values in sections(backup.files.get("etc/pmg/pmg.conf", "")):
-        conf.setdefault(name, {}).update(values)
+    conf = parameters(backup)
     _parameters(conf, out)
     _route(conf.get("mail", {}), out)
     _domains(backup, out)
     _transport(backup.files.get("etc/pmg/transport", ""), out)
     _dnsbl(conf.get("mail", {}), rules, out)
     _scores(backup, out)
-    _dkim(conf.get("admin", {}), backup.files.get("etc/pmg/dkim/domains", ""), out)
+    _dkim(conf.get("admin", {}), backup, out)
     _ldap(backup.files.get("etc/pmg/ldap.conf", ""), out)
     _tls(backup, out)
     if backup.templates:
@@ -362,14 +371,27 @@ def _scores(backup: Backup, out: Settings) -> None:
         out.skip(N_("Lines of own SpamAssassin rules (custom.cf)"), str(len(own)), OWN_RULES)
 
 
-def _dkim(admin: dict[str, str], content: str, out: Settings) -> None:
+def _dkim_key(selector: str, pem: bytes, out: Settings) -> None:
+    if not pem or not SELECTOR.fullmatch(selector):
+        return
+    try:
+        out.key = DkimKey(selector, *imported(pem))
+    except ValueError:
+        out.skip(DKIM_KEY, selector, BAD_KEY)
+
+
+def _dkim(admin: dict[str, str], backup: Backup, out: Settings) -> None:
+    _dkim_key(admin.get("dkim_selector", "").lower(), backup.dkim_key, out)
+    content = backup.files.get("etc/pmg/dkim/domains", "")
     domains = [[line.split()[0].lower()] for line, _c in _entries(content)]
     if admin.get("dkim_sign_all_mail", "0") != "0":
         out.settings.append(Setting("dkim", "dkim.sign_all", "on"))
     elif domains:
         out.settings.append(Setting("dkim", "dkim.sign_all", "off"))
     _list(out, "dkim", "dkim.domains", domains)
-    if admin.get("dkim_sign", "0") != "0":
+    if admin.get("dkim_sign", "0") != "0" and out.key:
+        out.settings.append(Setting("dkim", "dkim.sign", "on"))
+    elif admin.get("dkim_sign", "0") != "0":
         out.skip(get_def("dkim.sign").label, "", AFTER_KEY)
 
 

@@ -3,7 +3,8 @@
 The file is data: nothing of it is run or written to disk, every size is limited. Layout (the backup): a
 gzipped tar with ``Proxmox_ruledb.sql`` (COPY blocks in PostgreSQL text format), ``config_backup.tar``
 (``etc/pmg/...``), ``version.txt`` and, with statistics, ``Proxmox_statdb.sql`` (skipped). Only the files
-listed in ``WANTED`` are taken: keys, certificates and accounts are never read.
+listed in ``WANTED`` are taken and the DKIM key of the selector in use: other keys, certificates and
+accounts are never read.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ MAX_HEADER = 64 << 10  # a long name in the archive
 MAX_DATABASE = 32 << 20
 MAX_CONFIG = 64 << 20
 MAX_FILE = 4 << 20
+MAX_KEY = 16 << 10
 MAX_ROWS = 500_000
 MAX_COLUMNS = 50
 MAX_CELLS = 2_000_000
@@ -39,6 +41,7 @@ WANTED = {
     "etc/mail/spamassassin/pmg-scores.cf", "etc/mail/spamassassin/custom.cf",
 }
 TEMPLATES = "etc/pmg/templates/"
+DKIM_KEY = "etc/pmg/dkim/{}.private"
 SECRET = re.compile(r"(?im)^([ \t]*bindpw)\b.*$")
 
 NOT_A_BACKUP = N_("This is not a backup of another gateway that can be read here (a .tgz file).")
@@ -63,6 +66,7 @@ class Backup:
     tables: dict[str, list[Row]] = field(default_factory=dict)
     files: dict[str, str] = field(default_factory=dict)
     templates: list[str] = field(default_factory=list)  # names of changed templates: only told about
+    dkim_key: bytes = field(default=b"", repr=False)  # of the selector in pmg.conf
 
 
 class _Member(tarfile.TarInfo):
@@ -143,10 +147,20 @@ def _config(data: bytes, out: Backup) -> None:
                     raise BackupError(TOO_LARGE, name)
                 text = tar.extractfile(info).read().decode("utf-8", "replace")
                 out.files[name] = SECRET.sub("", text) if name.endswith("ldap.conf") else text
+            _dkim_key(tar, out)
     except BackupError:
         raise
     except (tarfile.TarError, EOFError, OSError, ValueError, RecursionError) as exc:
         raise BackupError(DAMAGED, CONFIG) from exc
+
+
+def _dkim_key(tar: tarfile.TarFile, out: Backup) -> None:
+    """The private key of the selector in use; the name of the file is known only after pmg.conf was read."""
+    selector = parameters(out).get("admin", {}).get("dkim_selector", "")
+    wanted = DKIM_KEY.format(selector)
+    for info in tar.getmembers() if selector else []:
+        if info.name.removeprefix("./").lstrip("/") == wanted and info.isreg() and info.size <= MAX_KEY:
+            out.dkim_key = tar.extractfile(info).read()
 
 
 # --- COPY blocks -------------------------------------------------------------------------------------------
@@ -239,4 +253,12 @@ def sections(content: str) -> list[tuple[str, str, dict[str, str]]]:
             out.append((m[1].lower(), m[2], {}))
         elif out and (m := _LINE.match(line)):
             out[-1][2][m[1]] = "1" if m[2] is None else m[2]
+    return out
+
+
+def parameters(backup: Backup) -> dict[str, dict[str, str]]:
+    """pmg.conf: section → its parameters."""
+    out: dict[str, dict[str, str]] = {}
+    for _type, name, values in sections(backup.files.get("etc/pmg/pmg.conf", "")):
+        out.setdefault(name, {}).update(values)
     return out

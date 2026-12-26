@@ -176,7 +176,7 @@ cleanup() {
     [[ "$(setting quarantine.retention_days)" == "$ORIG_RETENTION" ]] || problems+=("quarantine.retention_days is not $ORIG_RETENTION")
     [[ "$(qr_get)" == "$ORIG_QR" ]] || qr_set "$ORIG_QR"
     [[ "$(qr_get)" == "$ORIG_QR" ]] || problems+=("the schedule of the quarantine reports is not $ORIG_QR")
-    rm -f /etc/mkmg/dkim/claude-verify-bk.key "$RULES_BAK.mkmg"
+    rm -f /etc/mkmg/dkim/claude-verify-bk.key /etc/mkmg/dkim/claude-verify-imp.key "$RULES_BAK.mkmg" "$RULES_BAK.dns"
     if [[ -e "$RULES_BAK.bkn" ]]; then  # the section of the backups was cut short: its copies hold our accounts
       for n in $(bk_ours); do rm -f "$BKDIR/$n"; done
       $MKMG backup index >/dev/null 2>&1; rm -f "$RULES_BAK.bkn" "$RULES_BAK.bk0"
@@ -1231,9 +1231,16 @@ rm -f "$CJM"
 
 echo "== ADR-0034: import of a backup of another gateway through the console; \"none of\" in a group"
 PG="$NONCE-import"; CJG="$RULES_BAK.cjg"; PGF="$RULES_BAK.tgz"
-/opt/mkmg/current/venv/bin/python -I - "$PGF" "$PG" <<'PY'
+PGK=/etc/mkmg/dkim/claude-verify-imp.key; PGS=$(setting dkim.sign)/$(setting dkim.selector)
+/opt/mkmg/current/venv/bin/python -I - "$PGF" "$PG" "$RULES_BAK.dns" <<'PY'
 import io, sys, tarfile
+from cryptography.hazmat.primitives import serialization as ser
+from cryptography.hazmat.primitives.asymmetric import rsa
+from gw.mail import dkim_sign
 path, tag = sys.argv[1:3]
+key = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
+    ser.Encoding.PEM, ser.PrivateFormat.PKCS8, ser.NoEncryption())
+open(sys.argv[3], "w").write(dkim_sign.dns_record(key))
 x = lambda s: "\\\\x" + s.encode().hex()
 def table(name, cols, *rows):
     return f"COPY {name} ({cols}) FROM stdin;\n" + "".join("\t".join(map(str, r)) + "\n" for r in rows) + "\\.\n"
@@ -1250,26 +1257,33 @@ def tar(files, mode):
         for name, data in files.items():
             i = tarfile.TarInfo(name); i.size = len(data); t.addfile(i, io.BytesIO(data))
     return buf.getvalue()
-conf = "section: mail\n\trelay 10.0.0.5\n\nsection: spamquar\n\tlifetime 77\n"
-open(path, "wb").write(tar({"./config_backup.tar": tar({"etc/pmg/pmg.conf": conf.encode()}, "w"), "./Proxmox_ruledb.sql": db.encode(),
+conf = ("section: mail\n\trelay 10.0.0.5\n\nsection: spamquar\n\tlifetime 77\n\n"
+        "section: admin\n\tdkim_sign 1\n\tdkim_selector claude-verify-imp\n")
+open(path, "wb").write(tar({"./config_backup.tar": tar({"etc/pmg/dkim/claude-verify-imp.private": key, "etc/pmg/pmg.conf": conf.encode()}, "w"), "./Proxmox_ruledb.sql": db.encode(),
                             "./version.txt": b"product: pmg-api\nversion: 8.2.0/claude\n"}, "w:gz"))
 PY
 PGB=$($MKMG rules export); PGQ=$(setting quarantine.retention_days); PGH=$(setting mail.inbound_next_hop)
 c_login "$CJG" claude-verify-admin "$CPW" >/dev/null; PGT=$(csrf_of "$CJG" /config/import); PGU="$CB/config/import"
 loc=$(curl -sk -b "$CJG" -o /dev/null -w '%{redirect_url}' --form-string "csrf=$PGT" -F "file=@$PGF;type=application/gzip" "$PGU"); job=${loc##*job=}
 page=$(curl -sk -b "$CJG" "$PGU?job=$job")
-[[ "$job" =~ ^[0-9a-f]{32}$ ]] && grep -q "$PG-rule" <<<"$page" && grep -q 'set:mail.inbound_next_hop' <<<"$page" && [[ "$($MKMG rules export)" == "$PGB" ]] \
+[[ "$job" =~ ^[0-9a-f]{32}$ ]] && grep -q "$PG-rule" <<<"$page" && grep -q 'set:mail.inbound_next_hop' <<<"$page" && grep -q 'value="dkim-key"' <<<"$page" && ! grep -q 'PRIVATE KEY' <<<"$page" && [[ "$($MKMG rules export)" == "$PGB" && ! -e "$PGK" ]] \
   && ok "backup of another gateway read, the page shows it, nothing changed" || bad "import: upload '$loc'"
-curl -sk -b "$CJG" -o /dev/null -d "csrf=$PGT" -d "job=$job" -d mode=add -d go=1 -d 'section[]=rules' -d 'section[]=lists' -d 'row[]=rule:1' -d 'row[]=list:welcome' \
+curl -sk -b "$CJG" -o /dev/null -d "csrf=$PGT" -d "job=$job" -d mode=add -d go=1 -d 'section[]=rules' -d 'section[]=lists' -d 'section[]=dkim' -d 'row[]=dkim-key' -d 'row[]=rule:1' -d 'row[]=list:welcome' \
   -d 'row[]=set:quarantine.retention_days' "$PGU/choose"
-for _ in $(seq 1 120); do st=$(curl -sk -b "$CJG" "$PGU/state?job=$job"); [[ "$st" == *wait* ]] || break; sleep 1; done
-curl -sk -b "$CJG" -o /dev/null -d "csrf=$PGT" -d "job=$job" "$PGU/run"
+for step in backup key; do  # our own backup, then root puts the DKIM key in place, then everything else
+  for _ in $(seq 1 120); do st=$(curl -sk -b "$CJG" "$PGU/state?job=$job"); [[ "$st" == *wait* ]] || break; sleep 1; done
+  curl -sk -b "$CJG" -o /dev/null -d "csrf=$PGT" -d "job=$job" "$PGU/run"
+done
 PGN=$(sqlv "select count(*) from user_lists where owner like :'nonce';")
 [[ "$st" == *ready* && "$PGN" == 1 && "$(setting quarantine.retention_days)" == "$PGQ" && "$(setting mail.inbound_next_hop)" == "$PGH" ]] \
   && $MKMG rules export | /opt/mkmg/current/venv/bin/python -I -c 'import sys, yaml
 r = [r for r in yaml.safe_load(sys.stdin)["rules"] if r["name"] == sys.argv[1]]
 sys.exit(not (len(r) == 1 and r[0]["enabled"] is False))' "$PG-rule" \
   && ok "imported after our own backup: the rule is off, 1 list entry; sections without a tick are untouched" || bad "import: state $st, list $PGN"
+[[ "$(stat -c '%a %U:%G' "$PGK" 2>/dev/null)" == "640 root:mkmg" && "$($MKMG dkim show --selector claude-verify-imp)" == *"$(cat "$RULES_BAK.dns")" \
+  && "$(setting dkim.sign)/$(setting dkim.selector)" == "$PGS" ]] && ! grep -rql 'PRIVATE KEY' /var/lib/mkmg/requests /var/lib/mkmg/requests-done \
+  && ok "the DKIM key of the other gateway is in place, 640 root:mkmg, its record in DNS is the same; no trace of it in the tasks" || bad "import: DKIM key"
+rm -f "$PGK" "$RULES_BAK.dns"
 PGD=$(grep -l '"kind": "backup", "actor": "web:claude-verify-admin"' /var/lib/mkmg/requests-done/*.json 2>/dev/null | tail -1); PGD=$(sed -n 's/.*backup OK: \([^ ]*\).*/\1/p' "${PGD:-/dev/null}")
 [[ "$PGD" == *.tgz && -s "$PGD" ]] && $MKMG backup check "$PGD" >/dev/null && ok "the backup before the import is good: $PGD" || bad "backup before the import: '$PGD'"
 [[ "$PGD" == *.tgz && -f "$PGD" && $(stat -c %Y "$PGD") -ge $START_EPOCH ]] && rm -f "$PGD" && $MKMG backup index >/dev/null  # it holds our test accounts

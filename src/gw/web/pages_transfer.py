@@ -1,8 +1,8 @@
 """Configuration, tab "Import from another gateway" (ADR-0034): upload a backup, choose what to take, import.
 
-The file is read from the upload and never kept; what was read of it (no passwords, no keys) stays in
-the memory of the console, for two hours after it was last used. Our own backup is made before anything is
-written.
+The file is read from the upload and never kept; what was read of it (no passwords; of the keys only the
+DKIM one) stays in the memory of the console, for two hours after it was last used. Our own backup is made
+before anything is written, then root puts the DKIM key in place, then the rest is written at once.
 """
 
 from __future__ import annotations
@@ -32,6 +32,8 @@ MAX_UPLOAD = 256 << 20
 KEEP = timedelta(hours=2)
 MAX_JOBS = 3
 BACKUP_AGE = timedelta(minutes=30)  # an older one is made again
+BACKUP_FAILED = N_("The backup of the gateway failed, nothing was imported.")
+KEY_FAILED = N_("The DKIM key could not be written, nothing was imported.")
 LISTS = {"welcome": N_("User Welcomelist"), "block": N_("User Blocklist")}
 _LOCK = threading.Lock()  # one import at a time
 _READ = threading.Lock()  # and one file: a large one takes much of the memory of the console
@@ -79,7 +81,11 @@ def _row(r: plan.Row, lang: str) -> dict[str, Any]:
     out = {"id": r.id, "title": r.title, "same": r.state == "same", "broken": r.broken,
            "direction": r.direction, "enabled": r.enabled, "enabled_there": r.enabled_there,
            "notes": [note_text(n, lang) for n in r.notes], "now": "", "new": "", "added": r.added}
-    if r.key:
+    if r.id == plan.KEY:
+        out["title"] = tr(r.title, lang)
+        out["now"], out["new"] = (tr("RSA, %(num)d bits", lang) % {"num": n} if n else "—"
+                                  for n in (r.now, r.new))
+    elif r.key:
         out["title"] = labels.setting(r.key, lang)
         if r.added is None:
             out["now"], out["new"] = _value(r.key, r.now, lang), _value(r.key, r.new, lang)
@@ -105,6 +111,20 @@ def _backup_state(w, job: plan.Job) -> tuple[str, str]:
     return ("ready", "") if datetime.now(UTC) - done < BACKUP_AGE else ("failed", "")
 
 
+def _state(w, job: plan.Job) -> tuple[str, str, str]:
+    """(wait | ready | failed, what failed, the end of its output): our own backup, then the DKIM key."""
+    state, output = _backup_state(w, job)
+    if state != "ready":
+        return state, BACKUP_FAILED, output
+    if job.key_request:
+        res = rootreq.result(w.data_dir, job.key_request)
+        if res is None:
+            return "wait", "", ""
+        if res.get("rc") != 0 or res.get("kind") != "dkim-import":
+            return "failed", KEY_FAILED, str(res.get("output", ""))[-500:]
+    return "ready", "", ""
+
+
 def _page(request: Request, p, token: str = "", error: str = "", status: int = 200):
     w = web(request)
     job = _job(request, token, actor(p)) if token else None
@@ -118,10 +138,11 @@ def _page(request: Request, p, token: str = "", error: str = "", status: int = 2
         if job.report is not None:
             ctx |= {"step": "done", "report": job.report}
         elif job.backup:
-            state, output = _backup_state(w, job)
+            state, what, output = _state(w, job)
+            ctx["key_stage"] = bool(job.key_request)
             if state == "failed":
-                job.backup = ""
-                failed = tr("The backup of the gateway failed, nothing was imported.", p.language)
+                job.backup = job.key_request = ""
+                failed = tr(what, p.language)
                 error = error or (f"{failed}\n{output}" if output else failed)
             ctx["step"] = "choose" if state == "failed" else "wait"
             ctx["ready"] = state == "ready"
@@ -161,7 +182,7 @@ def state(request: Request, job: str = ""):
     found = _job(request, job, actor(p))
     if found is None or not found.backup:
         return JSONResponse({"state": "gone"})
-    return JSONResponse({"state": _backup_state(web(request), found)[0]})
+    return JSONResponse({"state": _state(web(request), found)[0]})
 
 
 def _translate(fh) -> plan.Source:
@@ -243,7 +264,8 @@ def _write(w, job: plan.Job, chosen: set[str], who: str, lang: str, write: bool)
             return ""
         try:
             with w.factory() as session:
-                report = plan.apply(session, job.source, chosen, job.mode, who, write)
+                report = plan.apply(session, job.source, chosen, job.mode, who, write,
+                                    key_written=bool(job.key_request))
         except SettingError as exc:
             return labels.setting_error(exc, lang)
         except (RuleError, plan.PlanError) as exc:
@@ -252,6 +274,7 @@ def _write(w, job: plan.Job, chosen: set[str], who: str, lang: str, write: bool)
             return tr(plan.CHANGED, lang)
         if write:
             job.report = report
+            job.source.settings.key = None  # it is in place: no need to hold it any longer
             if report.settings:
                 rootreq.submit(w.data_dir, "apply", {}, who)
     return ""
@@ -267,15 +290,20 @@ async def run(request: Request):
     if job is None or job.report is not None or not job.backup:
         return back(f"{PATH}?job={token}")
     w = web(request)
-    if data.get("cancel"):
+    if data.get("cancel") and not job.key_request:
         rootreq.withdraw(w.data_dir, job.backup)
         job.backup = ""
         return back(f"{PATH}?job={token}")
-    if _backup_state(w, job)[0] != "ready":
+    if _state(w, job)[0] != "ready":
         return back(f"{PATH}?job={token}")
-
-    problem = await run_in_threadpool(lambda: _write(w, job, _effective(w, job), actor(p), p.language, True))
+    chosen = _effective(w, job)
+    key = job.source.settings.key
+    if plan.KEY in chosen and key and not job.key_request:
+        asked = {"selector": key.selector, "pem": key.pem}
+        job.key_request = rootreq.submit(w.data_dir, "dkim-import", asked, actor(p))
+        return back(f"{PATH}?job={token}")
+    problem = await run_in_threadpool(_write, w, job, chosen, actor(p), p.language, True)
     if problem:
-        job.backup = ""
+        job.backup = job.key_request = ""
         return _page(request, p, token, error=problem, status=400)
     return back(f"{PATH}?job={token}")

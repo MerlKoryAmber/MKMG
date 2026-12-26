@@ -54,7 +54,7 @@
 | `mail/office_macros.py` | макросы Office (ADR-0033): OLE, XML, MHTML; работает в процессе разборщика отдельным запуском, в фильтре — только `wanted` |
 | `mail/safe_mime.py` | разбор письма, который не падает ни на каком заголовке: `parse`, `filename`, `unreadable`; им пользуются фильтр, правила, карантин |
 | `mail/watchdog.py` | сторож фильтра: SIGALRM → `FilterTimeout` (75); `critical()` откладывает сигнал до записи сдачи письма, уведомления, NDR |
-| `mail/dkim_sign.py` | DKIM-подпись исходящих (dkimpy), ключ `/etc/mkmg/dkim/<селектор>.key`, `generate`, `dns_record` |
+| `mail/dkim_sign.py` | DKIM-подпись исходящих (dkimpy), ключ `/etc/mkmg/dkim/<селектор>.key`, `generate`, `imported` (ключ другого шлюза), `present`, `dns_record` |
 | `mail/side.py` | действия notify / bcc: один раз на письмо (отметка в `actions_log`) |
 | `settings/outbound_defs.py` | `dkim.*`, `notify.admin_address`, `mail.transports`, `out.rate_limit_per_domain` |
 | `quarantine/show.py` | HTML письма для рамки: разрешённые теги, картинки, исходный текст (ADR-0036) |
@@ -86,7 +86,7 @@
 | `mail/dnsbl_catalog.py` | каталог открытых блок-листов DNS (зона, коды, вес, примечание) для вкладки DNSBL |
 | `rules/actions.py` | объекты действий (ADR-0019): встроенные финальные `BUILTIN`, `to_objects` (старые описания → имена, для миграции 0008 и импорта YAML), `resolve` (имена → описания для движка) |
 | `transfer/backup.py`, `transfer/rules.py`, `transfer/config.py`, `transfer/plan.py` | импорт из прежнего шлюза (ADR-0034): чтение файла без SQL и диска, перевод правил и настроек с замечаниями, просмотр `preview` и запись `apply` одной транзакцией (`write=False` — проба) |
-| `web/pages_transfer.py`, `templates/transfer.html` | Конфигурация → вкладка «Импорт с другого шлюза»: загрузка, галки, своя копия (задача `backup`), запись |
+| `web/pages_transfer.py`, `templates/transfer.html` | Конфигурация → вкладка «Импорт с другого шлюза»: загрузка, галки, своя копия (задача `backup`), ключ DKIM (задача `dkim-import`), запись |
 | `rules/modify.py` | правки письма: заголовок (поставить / удалить), метка темы, снятие вложений (уведомление вместо части), дисклеймер |
 | `rules/store.py`, `rules/starter.yaml` | загрузка набора, справочник AD (владелец адреса, группы с вложенностью), импорт/экспорт YAML с версиями и аудитом; стартовый набор §5.4 |
 | `quarantine/store.py` | файлы AES-256-GCM (`/etc/mkmg/mail.key`), элементы по получателю, выпуск/удаление/истечение, `actions_log` |

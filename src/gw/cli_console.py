@@ -196,6 +196,23 @@ def dkim_keygen(selector: str, bits: int) -> tuple[int, str]:
     return 0, f"{selector}._domainkey TXT {record}"
 
 
+def dkim_import(selector: str, pem: str) -> tuple[int, str]:
+    """Root: keep a key brought from another gateway; it takes the place of ours under the same selector."""
+    import shutil
+
+    from gw.mail import dkim_sign
+
+    try:
+        key, bits = dkim_sign.imported(pem.encode("ascii"))
+        dkim_sign.DKIM_DIR.mkdir(mode=0o750, parents=True, exist_ok=True)
+        shutil.chown(dkim_sign.DKIM_DIR, user="root", group="mkmg")
+        os.chmod(dkim_sign.DKIM_DIR, 0o750)
+        _write_secret(str(dkim_sign.DKIM_DIR / f"{selector}.key"), key.rstrip("\n"))
+    except (OSError, LookupError, ValueError) as exc:
+        return 1, f"key not written: {exc}"
+    return 0, f"RSA {bits}\n{selector}._domainkey TXT {dkim_sign.dns_record(key.encode('ascii'))}"
+
+
 def cmd_dkim_keygen(_cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
     from gw import cli_mail
 
@@ -238,6 +255,7 @@ def cmd_root_run(cfg: config.BootstrapConfig, args: argparse.Namespace) -> int:
     special = {"ad-secret": secret, "mfa-secret": mfa_secret,
                "certificate": lambda a: install_certificate(cfg.data_dir, a["name"]),
                "dkim-keygen": lambda a: dkim_keygen(a["selector"], a["bits"]),
+               "dkim-import": lambda a: dkim_import(a["selector"], a["pem"]),
                **cli_net.handlers(cfg.data_dir),
                **backup_root.handlers(
                    lambda: backup_root.Backups(cfg.data_dir, ad_secret=cfg.ad_secret_file))}

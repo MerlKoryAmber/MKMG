@@ -4633,9 +4633,6 @@ msgstr "Свои оценки правил SpamAssassin добавляются �
 msgid "The other gateway hands mail to this host without an MX lookup, so it is written here."
 msgstr "Другой шлюз передаёт почту этому узлу без поиска MX, здесь записано так же."
 
-msgid "Passwords, console accounts, certificates and DKIM keys, the network of the server, the cluster, statistics and quarantined mail. The file holds passwords and keys of that gateway: this one reads only what it needs and does not keep the file."
-msgstr "Пароли, учётные записи консоли, сертификаты и ключи DKIM, сеть сервера, кластер, статистика и письма карантина. В файле есть пароли и ключи того шлюза: наш читает только нужное и файл не хранит."
-
 msgid "Personal list"
 msgstr "Личный список"
 
@@ -4782,9 +4779,6 @@ msgstr "Объекты «Кто», «Что» и «Когда», которых 
 
 msgid "Why"
 msgstr "Почему"
-
-msgid "Without the key: the signature stays off until a key is created here."
-msgstr "Без ключа: подпись не включается, пока ключ не создан здесь."
 
 msgid "Works in another way here, see the guide."
 msgstr "Здесь устроено иначе, см. руководство."
@@ -6300,3 +6294,43 @@ msgstr "Предельный срок сеанса"
 
 msgid "A console or quarantine portal session ends after this long even while it is used: sign in again. An open server console window is closed too."
 msgstr "Сеанс консоли или портала карантина заканчивается через это время, даже если им пользуются: нужно войти снова. Открытое окно консоли сервера тоже закроется."
+
+msgid "Passwords, console accounts, certificates, the network of the server, the cluster, statistics and quarantined mail. The file holds passwords and keys of that gateway: of them this one takes only the DKIM key, and it does not keep the file."
+msgstr "Пароли, учётные записи консоли, сертификаты, сеть сервера, кластер, статистика и письма карантина. В файле лежат пароли и ключи прежнего шлюза: из них берётся только ключ DKIM, сам файл не хранится."
+
+msgid "The signature of outgoing mail with the key of that gateway: the same key under the same selector, so the record in DNS stays as it is."
+msgstr "Подпись исходящих писем ключом прежнего шлюза: ключ и селектор те же, запись в DNS менять не нужно."
+
+msgid "It is not an RSA key of 1024 to 8192 bits without a password."
+msgstr "Это не ключ RSA от 1024 до 8192 бит без пароля."
+
+msgid "Another key is here under the selector {selector}: this one takes its place."
+msgstr "Под селектором {selector} здесь лежит другой ключ: этот его заменит."
+
+msgid "Selector: {selector}."
+msgstr "Селектор: {selector}."
+
+msgid "The signature would be on without a key for the selector {selector}, and outgoing mail would wait. Tick the DKIM key too, or untick the signature and the selector."
+msgstr "Подпись была бы включена без ключа для селектора {selector}, и исходящая почта стояла бы в очереди. Отметьте и ключ DKIM либо снимите галки с подписи и селектора."
+
+#, python-format
+msgid "RSA, %(num)d bits"
+msgstr "RSA, %(num)d бит"
+
+msgid "The DKIM key could not be written, nothing was imported."
+msgstr "Ключ DKIM не удалось записать, ничего не импортировано."
+
+msgid "The DKIM key is in place."
+msgstr "Ключ DKIM на месте."
+
+msgid "The DKIM key is being put in place."
+msgstr "Ключ DKIM записывается."
+
+msgid "The import goes on by itself when it is ready."
+msgstr "Импорт продолжится сам, когда всё будет готово."
+
+msgid "in place"
+msgstr "на месте"
+
+msgid "Take the DKIM key of another gateway"
+msgstr "Взять ключ DKIM другого шлюза"

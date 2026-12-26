@@ -18,6 +18,7 @@ from gw.db.models import Audit, utcnow
 from gw.db.models_console import UserList
 from gw.db.models_rules import Rule
 from gw.i18n import N_
+from gw.mail import dkim_sign
 from gw.rules import actions as action_objects
 from gw.rules import edit, store
 from gw.rules.engine import RuleError
@@ -45,7 +46,9 @@ SECTIONS: tuple[tuple[str, str, str, bool], ...] = (
     ("spam", N_("Spam check"), N_("Own scores of SpamAssassin rules are added to those here."), True),
     ("virus", N_("Virus check"), N_("Limits for archives."), True),
     ("quarantine", N_("Quarantine"), N_("How long messages are kept, the report to the users."), True),
-    ("dkim", N_("DKIM"), N_("Without the key: the signature stays off until a key is created here."), True),
+    ("dkim", N_("DKIM"),
+     N_("The signature of outgoing mail with the key of that gateway: the same key under the same selector, "
+        "so the record in DNS stays as it is."), True),
     ("ldap", N_("Active Directory"),
      N_("Servers and the search base, without the password: enter it under User Management. Until then the "
         "list of mailboxes is not updated."), False),
@@ -53,6 +56,11 @@ SECTIONS: tuple[tuple[str, str, str, bool], ...] = (
 )
 TOGETHER = N_("Together with the weight for a refusal on connect: {num}.")
 MARK_TOO = N_("The weight for rules is lowered to the same number: it cannot be above this one.")
+KEY = "dkim-key"  # the row of the key; the key itself is written by root before the settings
+KEY_REPLACED = N_("Another key is here under the selector {selector}: this one takes its place.")
+KEY_SELECTOR = N_("Selector: {selector}.")
+NO_KEY = N_("The signature would be on without a key for the selector {selector}, and outgoing mail would "
+            "wait. Tick the DKIM key too, or untick the signature and the selector.")
 CHANGED = N_("The rules were changed by someone else just now. Nothing was imported, try again.")
 TOO_MANY = N_("There would be more than {num} rules: choose fewer or replace the whole set.")
 
@@ -111,6 +119,7 @@ class Report:
     settings: int = 0
     lists: int = 0
     off: int = 0  # of the rules: written switched off
+    dkim: int = 0  # the key
 
     def counts(self) -> dict[str, int]:
         return {k: v for k, v in self.__dict__.items() if v}
@@ -225,11 +234,33 @@ def preview(session: Session, src: Source, mode: str = "add") -> list[Section]:
             notes=([s.note] if s.note else [])
             + ([(TOGETHER, {"num": values[LIMIT]})] if LIMIT in values else [])
             + ([(MARK_TOO, {})] if MARK in values else [])))
+    if src.settings.key:
+        rows["dkim"].insert(0, _key_row(src.settings.key))
     for kind, entries in src.settings.lists.items():
         new = len(_missing(session, kind, entries))
         rows["lists"].append(Row(f"list:{kind}", kind, "new" if new else "same",
                                  count=(len(set(entries)), new)))
     return [Section(i, title, hint, ticked, rows[i]) for i, title, hint, ticked in SECTIONS if rows[i]]
+
+
+def _key_row(key: config.DkimKey) -> Row:
+    """``now`` and ``new``: bits of the keys, 0 when there is none."""
+    ours = dkim_sign.present(key.selector)
+    state = "new" if ours is None else "same" if ours[0] == key.pem else "changed"
+    note = KEY_REPLACED if state == "changed" else KEY_SELECTOR
+    return Row(KEY, config.DKIM_KEY, state, now=ours[1] if ours else 0, new=key.bits,
+               notes=[(note, {"selector": key.selector})])
+
+
+def _need_key(svc: SettingsService, src: Source, chosen: set[str], values: dict[str, Any]) -> None:
+    """Signing without a key holds all outgoing mail back: such an import is refused."""
+    if not {"dkim.sign", "dkim.selector"} & set(values):
+        return
+    selector = values.get("dkim.selector", svc.get("dkim.selector"))
+    if values.get("dkim.sign", svc.get("dkim.sign")) != "on" or dkim_sign.present(selector):
+        return
+    if KEY not in chosen or src.settings.key is None or src.settings.key.selector != selector:
+        raise PlanError(NO_KEY, selector=selector)
 
 
 LIMIT, MARK = "dnsbl.threshold", "dnsbl.mark_threshold"
@@ -287,11 +318,12 @@ def _missing(session: Session, kind: str, entries: list[tuple[str, str]]) -> lis
 
 # --- the import --------------------------------------------------------------------------------------------
 def apply(session: Session, src: Source, chosen: set[str], mode: str, actor: str,
-          write: bool = True) -> Report:
+          write: bool = True, key_written: bool = False) -> Report:
     """Write the chosen rows (ids of ``preview``) at once; an exception leaves everything as it was.
-    ``write=False``: do the same and take it back, to know before our own backup that it will succeed."""
+    ``write=False``: do the same and take it back, to know before our own backup that it will succeed.
+    ``key_written``: root has put the DKIM key in place already, for the report."""
     try:
-        rep = Report()
+        rep = Report(dkim=int(key_written))
         _apply_rules(session, src, chosen, mode, actor, rep)
         for kind, entries in src.settings.lists.items():
             if f"list:{kind}" in chosen:
@@ -306,6 +338,7 @@ def apply(session: Session, src: Source, chosen: set[str], mode: str, actor: str
                 new, _added = _values(svc, s)
                 rep.settings += _differs(svc, new)
                 values |= new
+        _need_key(svc, src, chosen, values)
         errors = svc.set_many(values, actor, commit=False)
         if errors:
             raise next(iter(errors.values()))
@@ -374,6 +407,7 @@ class Job:
     chosen: set[str] | None = None  # row ids; None until the choice is sent
     ticked: set[str] = field(default_factory=set)  # sections
     backup: str = ""  # the request of our own backup before the import
+    key_request: str = ""  # then of the DKIM key: the settings are written only when it is in place
     report: Report | None = None
 
 

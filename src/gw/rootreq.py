@@ -49,6 +49,7 @@ KINDS = (
     "ad-sync",
     "certificate",
     "dkim-keygen",
+    "dkim-import",
     "model-train",
     "model-apply",
     "model-revert",
@@ -71,6 +72,7 @@ KINDS = (
 )
 NET_KINDS = ("net-apply", "net-keep", "net-revert", "net-audit", "timezone", "port-apply", "port-keep")
 MAX_SIZE = 256 * 1024
+MAX_KEY = 16 * 1024
 MAX_SHOW = 256 * 1024  # what a restore would change, read by the console only
 SELECTOR = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 RUNNING = "request-running"  # in the data directory: the id of the request in work
@@ -132,6 +134,13 @@ def check(kind: str, args: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(bits, int) or isinstance(bits, bool) or bits not in (1024, 2048, 4096):
             raise RequestError("dkim-keygen: key size must be 1024, 2048 or 4096")
         return {"selector": selector, "bits": bits}
+    if kind == "dkim-import":  # the error never quotes the key
+        selector, pem = args.get("selector"), args.get("pem")
+        if not isinstance(selector, str) or not SELECTOR.fullmatch(selector):
+            raise RequestError("dkim-import: bad selector")
+        if not isinstance(pem, str) or not pem.isascii() or not 0 < len(pem) <= MAX_KEY:
+            raise RequestError("dkim-import: a private key in PEM")
+        return {"selector": selector, "pem": pem}
     if kind == "net-apply":
         try:
             return netconf.clean(args)
