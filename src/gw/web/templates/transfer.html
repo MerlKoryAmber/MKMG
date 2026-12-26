@@ -67,7 +67,7 @@
 <div class="actions">
   <button type="submit" name="go" value="1"{% if mode == "replace" %} data-confirm="{{ _('All rules and objects of the gateway will be removed and replaced by the chosen ones. Continue?') }}" data-confirm-label="{{ _('Import') }}" data-danger="1"{% endif %}>{{ _("Import the chosen") }}</button>
   <a class="btn ghost" href="/config/import">{{ _("Cancel") }}</a>
-  <span class="field-hint">{{ _("A backup of the gateway is made first, then everything is written at once.") }}</span>
+  <span class="field-hint">{{ _("A backup of the gateway is made first, then the chosen is written.") }}</span>
 </div>
 {% endif %}
 </form>

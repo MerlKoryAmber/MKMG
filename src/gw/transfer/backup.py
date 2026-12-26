@@ -159,8 +159,8 @@ def _dkim_key(tar: tarfile.TarFile, out: Backup) -> None:
     selector = parameters(out).get("admin", {}).get("dkim_selector", "")
     wanted = DKIM_KEY.format(selector)
     for info in tar.getmembers() if selector else []:
-        if info.name.removeprefix("./").lstrip("/") == wanted and info.isreg() and info.size <= MAX_KEY:
-            out.dkim_key = tar.extractfile(info).read()
+        if info.name.removeprefix("./").lstrip("/") == wanted and info.isreg():
+            out.dkim_key = tar.extractfile(info).read() if info.size <= MAX_KEY else b"too large"
 
 
 # --- COPY blocks -------------------------------------------------------------------------------------------

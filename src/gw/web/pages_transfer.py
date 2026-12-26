@@ -33,6 +33,8 @@ KEEP = timedelta(hours=2)
 MAX_JOBS = 3
 BACKUP_AGE = timedelta(minutes=30)  # an older one is made again
 BACKUP_FAILED = N_("The backup of the gateway failed, nothing was imported.")
+KEY_STAYS = N_("The DKIM key is in place already, nothing else was imported. The key that was here before "
+               "is in the backup made before the import.")
 KEY_FAILED = N_("The DKIM key could not be written, nothing was imported.")
 LISTS = {"welcome": N_("User Welcomelist"), "block": N_("User Blocklist")}
 _LOCK = threading.Lock()  # one import at a time
@@ -113,10 +115,11 @@ def _backup_state(w, job: plan.Job) -> tuple[str, str]:
 
 def _state(w, job: plan.Job) -> tuple[str, str, str]:
     """(wait | ready | failed, what failed, the end of its output): our own backup, then the DKIM key."""
-    state, output = _backup_state(w, job)
-    if state != "ready":
-        return state, BACKUP_FAILED, output
-    if job.key_request:
+    if not job.key_request:
+        state, output = _backup_state(w, job)
+        if state != "ready":
+            return state, BACKUP_FAILED, output
+    else:  # the backup was good when the key was asked for: however late it is, the import goes on to its end
         res = rootreq.result(w.data_dir, job.key_request)
         if res is None:
             return "wait", "", ""
@@ -304,6 +307,8 @@ async def run(request: Request):
         return back(f"{PATH}?job={token}")
     problem = await run_in_threadpool(_write, w, job, chosen, actor(p), p.language, True)
     if problem:
+        if job.key_request:
+            problem = f"{problem}\n{tr(KEY_STAYS, p.language)}"
         job.backup = job.key_request = ""
         return _page(request, p, token, error=problem, status=400)
     return back(f"{PATH}?job={token}")

@@ -18,7 +18,7 @@ from gw.rules.objects import is_ours
 
 SELECTOR = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 DKIM_DIR = Path("/etc/mkmg/dkim")
-MIN_BITS, MAX_BITS = 1024, 8192  # of a key made elsewhere
+MIN_BITS, MAX_BITS = 1024, 4096  # of a key made elsewhere; others need not check longer ones (RFC 8301)
 # RFC 6376 §5.4.1: the header fields a signature should cover (only those present are signed)
 HEADERS = (
     b"from",
@@ -60,7 +60,7 @@ class Signer:
         selector = settings.get("dkim.selector")
         path = (key_dir or DKIM_DIR) / f"{selector}.key"
         try:
-            key = _traditional(path.read_bytes())
+            key = _traditional(path.read_bytes(), check=False)  # checked when it was written
         except OSError as exc:
             raise DkimError(f"DKIM signing is on but the key {path} cannot be read: {exc.strerror}") from exc
         except ValueError as exc:
@@ -149,37 +149,40 @@ def _traditional_of(key) -> bytes:
     return key.private_bytes(Encoding.PEM, PrivateFormat.TraditionalOpenSSL, NoEncryption())
 
 
-def _traditional(pem: bytes) -> bytes:
-    """Any unencrypted RSA PEM (PKCS#1 or PKCS#8) as PKCS#1, the form dkimpy reads."""
+def _traditional(pem: bytes, check: bool = True) -> bytes:
+    """Any unencrypted RSA PEM (PKCS#1 or PKCS#8) as PKCS#1, the form dkimpy reads. The check of the numbers
+    takes long (a second for 4096 bits, minutes for a made-up key) and holds every thread meanwhile."""
     from cryptography.hazmat.primitives.asymmetric import rsa
     from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
-    key = load_pem_private_key(pem, password=None)
+    key = load_pem_private_key(pem, password=None, unsafe_skip_rsa_key_validation=not check)
     if not isinstance(key, rsa.RSAPrivateKey):
         raise ValueError("not an RSA key")
     return _traditional_of(key)
 
 
-def imported(pem: bytes) -> tuple[str, int]:
+def imported(pem: bytes, check: bool = True) -> tuple[str, int]:
     """(the key in the form it is kept, its bits); ``ValueError`` when it is not a usable private key.
-    The text of the error never quotes the key."""
+    The text of the error never quotes the key. ``check=False``: a key kept here, checked before."""
     from cryptography.exceptions import UnsupportedAlgorithm
     from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
     try:
-        out = _traditional(pem)
-        bits = load_pem_private_key(out, password=None).key_size
+        key = load_pem_private_key(pem, password=None, unsafe_skip_rsa_key_validation=True)
+        bits = getattr(key, "key_size", 0)
+        # the size first: the check of a huge key would stop the console for minutes
+        out = _traditional(pem, check) if MIN_BITS <= bits <= MAX_BITS else b""
     except (ValueError, TypeError, UnsupportedAlgorithm):  # TypeError: a password is needed
         raise ValueError("not an unencrypted RSA key") from None
-    if not MIN_BITS <= bits <= MAX_BITS:
-        raise ValueError(f"an RSA key of {bits} bits")
+    if not out:
+        raise ValueError(f"a key of {bits} bits")
     return out.decode("ascii"), bits
 
 
 def present(selector: str, key_dir: Path | None = None) -> tuple[str, int] | None:
     """The key kept here for the selector, None when there is none that can be used."""
     try:
-        return imported(((key_dir or DKIM_DIR) / f"{selector}.key").read_bytes())
+        return imported(((key_dir or DKIM_DIR) / f"{selector}.key").read_bytes(), check=False)
     except (OSError, ValueError):
         return None
 

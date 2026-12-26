@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 import functools
 import io
 import json
 import stat
-from datetime import UTC, datetime
+import tarfile
+import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -95,10 +98,47 @@ def test_a_key_that_cannot_be_used_is_told_and_the_signature_stays_off(make_key)
     assert "claude-secret-text" not in repr(s) and "PRIVATE" not in repr(s)
 
 
-def test_no_key_a_link_or_a_huge_file(monkeypatch):
+def test_no_key_a_link_a_huge_file_or_another_folder():
     assert source({}).settings.key is None
-    assert source({NAME: "x" * (backup.MAX_KEY + 1)}).settings.key is None
-    assert source({"etc/pmg/shadow": pem()}, "section: admin\n\tdkim_selector ../shadow\n").settings.key is None
+    s = source({NAME: "x" * (backup.MAX_KEY + 1)}).settings
+    assert s.key is None and config.BAD_KEY in [x.reason[0] for x in s.skipped]
+    conf = "section: admin\n\tdkim_selector ../other\n"
+    assert source({"etc/pmg/dkim/../other.private": pem()}, conf).settings.key is None
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as t:
+        for name, data in (("etc/pmg/pmg.conf", FILES["etc/pmg/pmg.conf"].encode()), ("etc/pmg/x", pem().encode())):
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            t.addfile(info, io.BytesIO(data))
+        link = tarfile.TarInfo(NAME)
+        link.type, link.linkname = tarfile.SYMTYPE, "etc/pmg/x"
+        t.addfile(link)
+    out = backup.Backup()
+    backup._config(buf.getvalue(), out)
+    assert out.files and not out.dkim_key
+
+
+def test_a_made_up_huge_key_is_refused_at_once():
+    n = (1 << 16001) - 1  # the numbers are never looked at: the size is enough
+    private = _der(b"\x02\x01\x00", *(_int(x) for x in (n, 65537, n - 2, (1 << 8001) - 1, (1 << 8000) + 1, 3, 3, 3)))
+    text = ("-----BEGIN RSA PRIVATE KEY-----\n" + base64.encodebytes(private).decode()
+            + "-----END RSA PRIVATE KEY-----\n").encode()
+    assert len(text) < backup.MAX_KEY
+    t = time.monotonic()
+    with pytest.raises(ValueError):
+        dkim_sign.imported(text)
+    assert time.monotonic() - t < 2
+
+
+def _der(*parts: bytes, tag: int = 0x30) -> bytes:
+    body = b"".join(parts)
+    size = len(body)
+    head = bytes([size]) if size < 128 else bytes([0x82]) + size.to_bytes(2, "big")
+    return bytes([tag]) + head + body
+
+
+def _int(x: int) -> bytes:
+    return _der(x.to_bytes(x.bit_length() // 8 + 1, "big"), tag=2)
 
 
 def _row(session, src) -> plan.Row:
@@ -127,6 +167,13 @@ def test_the_signature_is_never_on_without_a_key(session, keys):
     with pytest.raises(plan.PlanError):  # on, but for our selector: no key either
         plan.apply(session, src, {"set:dkim.sign", plan.KEY}, "add", "test", write=False)
     plan.apply(session, src, SIGN | {plan.KEY}, "add", "test", write=False)
+    with pytest.raises(plan.PlanError) as exc:  # the root task is done, but the key is not there
+        plan.apply(session, src, SIGN | {plan.KEY}, "add", "test")
+    assert exc.value.ui == plan.NO_KEY
+    (keys / "claude.key").write_text(pem(1))
+    with pytest.raises(plan.PlanError) as exc:  # our own key stays, DNS has the record of theirs
+        plan.apply(session, src, SIGN, "add", "test", write=False)
+    assert exc.value.ui == plan.OTHER_KEY
     (keys / "claude.key").write_text(pem())
     plan.apply(session, src, SIGN, "add", "test")
     assert SettingsService(session).get("dkim.sign") == "on"
@@ -261,6 +308,22 @@ def test_a_key_that_was_not_written_stops_the_import(client, starter, tmp_path, 
     starter.expire_all()
     assert SettingsService(starter).get("dkim.sign") == "off"
     assert not starter.scalars(select(Audit).where(Audit.action == "import.run")).all()
+
+
+def test_once_the_key_is_in_place_the_page_never_says_nothing_happened(client, starter, tmp_path,  # noqa: F811
+                                                                       keys, monkeypatch):
+    from gw.web import pages_transfer
+
+    job, run = _start(client)
+    _finish(tmp_path)
+    client.post(PATH + "/run", data=run)
+    monkeypatch.setattr(pages_transfer, "BACKUP_AGE", timedelta(0))  # the backup is old by now
+    assert client.get(f"{PATH}/state?job={job}").json() == {"state": "wait"}
+    _finish(tmp_path)  # root says it is done, and somebody has removed the file
+    page = client.post(PATH + "/run", data=run).text
+    assert "The DKIM key is in place already" in page and "nothing was imported" not in page
+    starter.expire_all()
+    assert SettingsService(starter).get("dkim.sign") == "off"
 
 
 def test_the_signature_without_the_key_is_refused_before_the_backup(client, tmp_path, keys):  # noqa: F811

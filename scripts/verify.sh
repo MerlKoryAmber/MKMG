@@ -1281,7 +1281,8 @@ r = [r for r in yaml.safe_load(sys.stdin)["rules"] if r["name"] == sys.argv[1]]
 sys.exit(not (len(r) == 1 and r[0]["enabled"] is False))' "$PG-rule" \
   && ok "imported after our own backup: the rule is off, 1 list entry; sections without a tick are untouched" || bad "import: state $st, list $PGN"
 [[ "$(stat -c '%a %U:%G' "$PGK" 2>/dev/null)" == "640 root:mkmg" && "$($MKMG dkim show --selector claude-verify-imp)" == *"$(cat "$RULES_BAK.dns")" \
-  && "$(setting dkim.sign)/$(setting dkim.selector)" == "$PGS" ]] && ! grep -rql 'PRIVATE KEY' /var/lib/mkmg/requests /var/lib/mkmg/requests-done \
+  && "$(setting dkim.sign)/$(setting dkim.selector)" == "$PGS" ]] \
+  && { grep -rql 'PRIVATE KEY' /var/lib/mkmg/requests /var/lib/mkmg/requests-done; [[ $? -eq 1 ]]; } \
   && ok "the DKIM key of the other gateway is in place, 640 root:mkmg, its record in DNS is the same; no trace of it in the tasks" || bad "import: DKIM key"
 rm -f "$PGK" "$RULES_BAK.dns"
 PGD=$(grep -l '"kind": "backup", "actor": "web:claude-verify-admin"' /var/lib/mkmg/requests-done/*.json 2>/dev/null | tail -1); PGD=$(sed -n 's/.*backup OK: \([^ ]*\).*/\1/p' "${PGD:-/dev/null}")

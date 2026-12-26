@@ -58,10 +58,12 @@ TOGETHER = N_("Together with the weight for a refusal on connect: {num}.")
 MARK_TOO = N_("The weight for rules is lowered to the same number: it cannot be above this one.")
 KEY = "dkim-key"  # the row of the key; the key itself is written by root before the settings
 KEY_REPLACED = N_("Another key is here under the selector {selector}: this one takes its place.")
+OTHER_KEY = N_("Another key is here under the selector {selector}, and the record in DNS is for the key of "
+               "that gateway. Tick the DKIM key too, or untick the signature and the selector.")
 KEY_SELECTOR = N_("Selector: {selector}.")
 NO_KEY = N_("The signature would be on without a key for the selector {selector}, and outgoing mail would "
             "wait. Tick the DKIM key too, or untick the signature and the selector.")
-CHANGED = N_("The rules were changed by someone else just now. Nothing was imported, try again.")
+CHANGED = N_("The rules were changed by someone else just now, try again.")
 TOO_MANY = N_("There would be more than {num} rules: choose fewer or replace the whole set.")
 
 
@@ -252,15 +254,22 @@ def _key_row(key: config.DkimKey) -> Row:
                notes=[(note, {"selector": key.selector})])
 
 
-def _need_key(svc: SettingsService, src: Source, chosen: set[str], values: dict[str, Any]) -> None:
-    """Signing without a key holds all outgoing mail back: such an import is refused."""
+def _need_key(svc: SettingsService, src: Source, values: dict[str, Any], comes: bool) -> None:
+    """Signing without a key holds all outgoing mail back, with a wrong one it is worse than none: such an
+    import is refused. ``comes``: only a trial, the chosen key will be in place before the settings."""
     if not {"dkim.sign", "dkim.selector"} & set(values):
         return
     selector = values.get("dkim.selector", svc.get("dkim.selector"))
-    if values.get("dkim.sign", svc.get("dkim.sign")) != "on" or dkim_sign.present(selector):
+    if values.get("dkim.sign", svc.get("dkim.sign")) != "on":
         return
-    if KEY not in chosen or src.settings.key is None or src.settings.key.selector != selector:
+    theirs = src.settings.key if src.settings.key and src.settings.key.selector == selector else None
+    if comes and theirs:
+        return
+    ours = dkim_sign.present(selector)
+    if ours is None:
         raise PlanError(NO_KEY, selector=selector)
+    if theirs and ours[0] != theirs.pem:
+        raise PlanError(OTHER_KEY, selector=selector)
 
 
 LIMIT, MARK = "dnsbl.threshold", "dnsbl.mark_threshold"
@@ -338,7 +347,7 @@ def apply(session: Session, src: Source, chosen: set[str], mode: str, actor: str
                 new, _added = _values(svc, s)
                 rep.settings += _differs(svc, new)
                 values |= new
-        _need_key(svc, src, chosen, values)
+        _need_key(svc, src, values, comes=not write and KEY in chosen)
         errors = svc.set_many(values, actor, commit=False)
         if errors:
             raise next(iter(errors.values()))

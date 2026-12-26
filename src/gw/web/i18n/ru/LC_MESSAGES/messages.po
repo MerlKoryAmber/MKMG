@@ -4402,9 +4402,6 @@ msgstr "будет: %(num)d"
 msgid "A backup of the gateway is being made."
 msgstr "Делается резервная копия шлюза."
 
-msgid "A backup of the gateway is made first, then everything is written at once."
-msgstr "Сначала делается резервная копия шлюза, затем всё записывается разом."
-
 msgid "A personal list entry: only an address, a domain or *.domain is possible here."
 msgstr "Запись личного списка: здесь возможны только адрес, домен или *.домен."
 
@@ -4826,9 +4823,6 @@ msgstr "Домен подписи DKIM"
 
 msgid "The weight for rules is lowered to the same number: it cannot be above this one."
 msgstr "Вес для правил снижается до того же числа: он не может быть больше."
-
-msgid "The rules were changed by someone else just now. Nothing was imported, try again."
-msgstr "Правила только что изменил кто-то другой. Ничего не импортировано, попробуйте ещё раз."
 
 msgid "Lines of own SpamAssassin rules (custom.cf)"
 msgstr "Строк своих правил SpamAssassin (custom.cf)"
@@ -6301,9 +6295,6 @@ msgstr "Пароли, учётные записи консоли, сертифи
 msgid "The signature of outgoing mail with the key of that gateway: the same key under the same selector, so the record in DNS stays as it is."
 msgstr "Подпись исходящих писем ключом прежнего шлюза: ключ и селектор те же, запись в DNS менять не нужно."
 
-msgid "It is not an RSA key of 1024 to 8192 bits without a password."
-msgstr "Это не ключ RSA от 1024 до 8192 бит без пароля."
-
 msgid "Another key is here under the selector {selector}: this one takes its place."
 msgstr "Под селектором {selector} здесь лежит другой ключ: этот его заменит."
 
@@ -6334,3 +6325,18 @@ msgstr "на месте"
 
 msgid "Take the DKIM key of another gateway"
 msgstr "Взять ключ DKIM другого шлюза"
+
+msgid "The rules were changed by someone else just now, try again."
+msgstr "Правила только что изменил кто-то другой, повторите."
+
+msgid "A backup of the gateway is made first, then the chosen is written."
+msgstr "Сначала делается резервная копия шлюза, затем записывается выбранное."
+
+msgid "It is not an RSA key of 1024 to 4096 bits without a password."
+msgstr "Это не ключ RSA от 1024 до 4096 бит без пароля."
+
+msgid "Another key is here under the selector {selector}, and the record in DNS is for the key of that gateway. Tick the DKIM key too, or untick the signature and the selector."
+msgstr "Под селектором {selector} здесь лежит другой ключ, а запись в DNS сделана для ключа прежнего шлюза. Отметьте и ключ DKIM либо снимите галки с подписи и селектора."
+
+msgid "The DKIM key is in place already, nothing else was imported. The key that was here before is in the backup made before the import."
+msgstr "Ключ DKIM уже записан, остальное не импортировано. Ключ, который был здесь раньше, лежит в резервной копии, сделанной перед импортом."

@@ -141,11 +141,15 @@ def _write_secret(path: str, text: str) -> None:
 
     target = Path(path)
     fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(text + "\n")
-    os.chown(tmp, 0, grp.getgrnam("mkmg").gr_gid)
-    os.chmod(tmp, 0o640)
-    os.replace(tmp, target)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text + "\n")
+        os.chown(tmp, 0, grp.getgrnam("mkmg").gr_gid)
+        os.chmod(tmp, 0o640)
+        os.replace(tmp, target)
+    except BaseException:  # a full disk: no copy of the secret stays behind
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def install_certificate(data_dir: str, name: str) -> tuple[int, str]:
