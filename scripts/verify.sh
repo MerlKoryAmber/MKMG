@@ -2,19 +2,30 @@
 # MK MG stage gate on a LAB host with the test sink (install.sh --test-sink). Never run on a production host:
 # it stops PostgreSQL for a few seconds and changes ad.servers temporarily (restored at the end).
 #
-#   verify.sh --rcpt EXISTING@DOMAIN
+#   verify.sh --rcpt EXISTING@DOMAIN                        everything
+#   verify.sh --rcpt EXISTING@DOMAIN --only "ADR-0034,DKIM"  sections with these words in the name (and what they need)
+#   verify.sh --list                                        the names of the sections
 #
 # EXISTING@DOMAIN: an address that has a mailbox in AD (DOMAIN must be in mail.relay_domains).
 # Synthetic messages use the claude-verify- prefix and are removed from the sink, queue and DB afterwards.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"  # before cd: started by a relative path it would look for its files in /
+[[ -n "${MKMG_GATE_PART:-}" ]] && { HERE=${MKMG_GATE_HERE:?}; rm -f "$0"; }  # a script made below: bash keeps it open
 cd /  # runuser to mkmg/postgres must not start in /root
-RCPT=""
+RCPT=""; ONLY=""; ARGS=("$@")
 while [[ $# -gt 0 ]]; do
-  case "$1" in --rcpt) RCPT="${2:?}"; shift 2 ;; *) echo "unknown argument: $1" >&2; exit 2 ;; esac
+  case "$1" in --rcpt) RCPT="${2:?}"; shift 2 ;;
+    --only) ONLY="${2:?}"; shift 2 ;;
+    --list) exec python3 -I "$HERE/verify_part.py" "$HERE/verify.sh" --list ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;; esac
 done
 [[ $EUID -eq 0 && -n "$RCPT" ]] || { echo "run as root: verify.sh --rcpt user@domain" >&2; exit 2; }
 systemctl is-active --quiet mkmg-test-sink || { echo "test sink not running: lab hosts only" >&2; exit 2; }
+if [[ -n "$ONLY" && -z "${MKMG_GATE_PART:-}" ]]; then
+  PART=$(mktemp /root/claude-verify-part.XXXXXX)
+  python3 -I "$HERE/verify_part.py" "$HERE/verify.sh" --only "$ONLY" "$PART" || { rm -f "$PART"; exit 2; }
+  MKMG_GATE_PART=1 MKMG_GATE_HERE="$HERE" exec bash "$PART" "${ARGS[@]}"
+fi
 DOMAIN="${RCPT#*@}"
 MKMG=/opt/mkmg/current/venv/bin/mkmg
 SINK=/var/lib/mkmg-sink
@@ -24,7 +35,30 @@ FROM="$NONCE@example.org"
 PASS=0; FAIL=0
 ok()   { echo "PASS  $*"; PASS=$((PASS+1)); }
 bad()  { echo "FAIL  $*"; FAIL=$((FAIL+1)); }
-setting() { $MKMG settings get "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin))'; }
+# one value costs a second: before the first section and in the cleanup all of them are read at once
+declare -A SNAP=(); SNAP_ON=0
+snap() {
+  local k v
+  SNAP=()
+  while IFS= read -r -d '' k && IFS= read -r -d '' v; do SNAP[$k]=$v; done < <(
+    runuser -u mkmg -- /opt/mkmg/current/venv/bin/python -I -c 'from gw import cli, config
+with cli._session(config.load_for_cli()) as s:
+    svc = cli.SettingsService(s)
+    print(*(f"{k}\0{svc.get(k)}" for k in cli.REGISTRY), sep="\0", end="\0")')
+  SNAP_ON=$(( ${#SNAP[@]} > 0 ))  # nothing read: one by one, as in the sections
+}
+setting() {
+  if ((SNAP_ON)) && [[ -v SNAP[$1] ]]; then printf '%s\n' "${SNAP[$1]}"; return; fi
+  $MKMG settings get "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin))'
+}
+put() {  # KEY VALUE; what stands already is not written again
+  local rc=0
+  ((SNAP_ON)) && [[ -v SNAP[$1] && "${SNAP[$1]}" == "$2" ]] && return 0
+  $MKMG settings set "$1" "$2" --actor claude-verify || rc=$?
+  ((SNAP_ON)) && snap
+  return $rc
+}
+snap
 
 # Whatever happens (failure, Ctrl-C, kill): PostgreSQL up, ad.servers and spam thresholds back,
 # synthetic mail removed (sink, queue, database). What is in the quarantine stays there with its records until
@@ -48,10 +82,10 @@ ORIG_RETENTION=$(setting quarantine.retention_days)
 qr_get() { echo "$(setting quarantine.daily_report)|$(setting quarantine.report_days)|$(setting quarantine.report_times)|$(setting quarantine.report_content)"; }
 qr_set() {  # the schedule of the letters about the quarantine: on|days|times|content
   local v; IFS='|' read -r -a v <<<"$1"
-  $MKMG settings set quarantine.daily_report "${v[0]}" --actor claude-verify >/dev/null 2>&1
-  $MKMG settings set quarantine.report_days "${v[1]}" --actor claude-verify >/dev/null 2>&1
-  $MKMG settings set quarantine.report_times "${v[2]}" --actor claude-verify >/dev/null 2>&1
-  $MKMG settings set quarantine.report_content "${v[3]}" --actor claude-verify >/dev/null 2>&1
+  put quarantine.daily_report "${v[0]}" >/dev/null 2>&1
+  put quarantine.report_days "${v[1]}" >/dev/null 2>&1
+  put quarantine.report_times "${v[2]}" >/dev/null 2>&1
+  put quarantine.report_content "${v[3]}" >/dev/null 2>&1
 }
 ORIG_QR=$(qr_get)
 ORIG_DAILY=$(setting notify.daily_report); STATE_BAK=$(mktemp -d /root/claude-verify-state.XXXXXX)
@@ -73,8 +107,8 @@ done
 PORT=$(sed -n 's/^MKMG_WEB_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null); PORT=${PORT:-8600}
 CONSOLE_PORT=$(sed -n 's/^MKMG_CONSOLE_PORT=//p' /etc/mkmg/mkmg.env 2>/dev/null); CONSOLE_PORT=${CONSOLE_PORT:-8006}
 restore_thresholds() {  # mid first: the three thresholds must stay in order low <= mid <= high
-  $MKMG settings set spam.threshold_mid "$ORIG_MID" --actor claude-verify >/dev/null 2>&1
-  $MKMG settings set spam.threshold_low "$ORIG_LOW" --actor claude-verify >/dev/null 2>&1
+  put spam.threshold_mid "$ORIG_MID" >/dev/null 2>&1
+  put spam.threshold_low "$ORIG_LOW" >/dev/null 2>&1
 }
 ORIG_CONSOLE_PORT=$CONSOLE_PORT
 declare -A ORIG_SY; for k in host port protocol format tls_ca tls_name send_postfix; do ORIG_SY[$k]=$(setting "syslog.$k"); done
@@ -99,6 +133,7 @@ cleanup() {
   ((CLEANED)) && return 0
   CLEANED=1
   local db_up=0 problems=() id
+  systemctl unmask --runtime postgresql 2>/dev/null
   systemctl is-active --quiet postgresql || systemctl start postgresql
   if [[ -n "$SYD" && -d "$SYD" ]]; then  # stopped in the middle of the syslog section
     [[ -z "$SYPID" ]] || kill "$SYPID" 2>/dev/null
@@ -109,70 +144,71 @@ cleanup() {
   if ((db_up)); then
     access_back || problems+=("settings of the access section")
     direct_back || problems+=("mail.outbound_mode")
+    snap
     for _ in 1 2 3; do
       [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] && break
-      $MKMG settings set ad.servers "$ORIG_AD_SERVERS" --actor claude-verify >/dev/null 2>&1; sleep 1
+      put ad.servers "$ORIG_AD_SERVERS" >/dev/null 2>&1; sleep 1
     done
     [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] || problems+=("ad.servers is not $ORIG_AD_SERVERS")
     restore_thresholds
-    $MKMG settings set quarantine.public_url "$ORIG_PUBLIC_URL" --actor claude-verify >/dev/null 2>&1
-    $MKMG settings set quarantine.link_login "$ORIG_LINK" --actor claude-verify >/dev/null 2>&1
-    $MKMG settings set quarantine.preview_users "$ORIG_PREVIEW" --actor claude-verify >/dev/null 2>&1
+    put quarantine.public_url "$ORIG_PUBLIC_URL" >/dev/null 2>&1
+    put quarantine.link_login "$ORIG_LINK" >/dev/null 2>&1
+    put quarantine.preview_users "$ORIG_PREVIEW" >/dev/null 2>&1
     [[ "$(setting quarantine.preview_users)" == "$ORIG_PREVIEW" ]] || problems+=("quarantine.preview_users is not $ORIG_PREVIEW")
-    $MKMG settings set quarantine.link_series "$ORIG_SERIES" --actor claude-verify >/dev/null 2>&1  # links the owner has work again
+    put quarantine.link_series "$ORIG_SERIES" >/dev/null 2>&1  # links the owner has work again
     [[ "$(setting quarantine.link_login)/$(setting quarantine.link_series)" == "$ORIG_LINK/$ORIG_SERIES" ]] || problems+=("links from the letters are not as before the run")
-    $MKMG settings set dkim.sign "$ORIG_DKIM_SIGN" --actor claude-verify >/dev/null 2>&1
-    $MKMG settings set dkim.selector "$ORIG_DKIM_SEL" --actor claude-verify >/dev/null 2>&1
-    $MKMG settings set out.rate_limit_per_domain "$ORIG_RATE" --actor claude-verify >/dev/null 2>&1
-    $MKMG settings set model.shadow "$ORIG_MODEL_SHADOW" --actor claude-verify >/dev/null 2>&1
-    $MKMG settings set model.path "$ORIG_MODEL_PATH" --actor claude-verify >/dev/null 2>&1
+    put dkim.sign "$ORIG_DKIM_SIGN" >/dev/null 2>&1
+    put dkim.selector "$ORIG_DKIM_SEL" >/dev/null 2>&1
+    put out.rate_limit_per_domain "$ORIG_RATE" >/dev/null 2>&1
+    put model.shadow "$ORIG_MODEL_SHADOW" >/dev/null 2>&1
+    put model.path "$ORIG_MODEL_PATH" >/dev/null 2>&1
     if [[ "$(setting mail.transports)" != "$ORIG_TRANSPORTS" || "$(setting mail.delivery_hosts)" != "$ORIG_HOSTS" ]]; then
-      $MKMG settings set mail.transports "$ORIG_TRANSPORTS" --actor claude-verify >/dev/null 2>&1
-      $MKMG settings set mail.delivery_hosts "$ORIG_HOSTS" --actor claude-verify >/dev/null 2>&1
+      put mail.transports "$ORIG_TRANSPORTS" >/dev/null 2>&1
+      put mail.delivery_hosts "$ORIG_HOSTS" >/dev/null 2>&1
       $MKMG postfix apply >/dev/null 2>&1
     fi
     ad_fake_off
     if [[ -n "$ADR_BAK" && -s "$ADR_BAK" ]]; then
       $MKMG rules import "$ADR_BAK" --apply --actor claude-verify >/dev/null 2>&1 && rm -f "$ADR_BAK" "$ADR_BAK.new" || problems+=("rules after the AD check: $ADR_BAK")
     fi
-    [[ "$(setting checks.spam)" == "$ORIG_SPAM_CHECK" ]] || $MKMG settings set checks.spam "$ORIG_SPAM_CHECK" --actor claude-verify >/dev/null 2>&1
+    [[ "$(setting checks.spam)" == "$ORIG_SPAM_CHECK" ]] || put checks.spam "$ORIG_SPAM_CHECK" >/dev/null 2>&1
     [[ "$(setting checks.spam)" == "$ORIG_SPAM_CHECK" ]] || problems+=("checks.spam is not '$ORIG_SPAM_CHECK'")
     [[ "$(setting mail.delivery_hosts)" == "$ORIG_HOSTS" ]] || problems+=("mail.delivery_hosts is not '$ORIG_HOSTS'")
     if [[ "$(setting spam.custom_scores)" != "$ORIG_SCORES" ]]; then
-      $MKMG settings set spam.custom_scores "$ORIG_SCORES" --actor claude-verify >/dev/null 2>&1
+      put spam.custom_scores "$ORIG_SCORES" >/dev/null 2>&1
       $MKMG checks apply >/dev/null 2>&1
     fi
     [[ "$(setting spam.custom_scores)" == "$ORIG_SCORES" ]] || problems+=("spam.custom_scores is not '$ORIG_SCORES'")
     systemctl kill -s CONT mkmg-spamd-kam >/dev/null 2>&1
-    $MKMG settings set kam.timeout_seconds "$ORIG_KAM_T" --actor claude-verify >/dev/null 2>&1
+    put kam.timeout_seconds "$ORIG_KAM_T" >/dev/null 2>&1
     if [[ "$(setting kam.mode)" != "$ORIG_KAM" || "$(setting kam.scores)" != "$ORIG_KAM_SCORES" ]]; then
-      $MKMG settings set kam.scores "$ORIG_KAM_SCORES" --actor claude-verify >/dev/null 2>&1
-      $MKMG settings set kam.mode "$ORIG_KAM" --actor claude-verify >/dev/null 2>&1
+      put kam.scores "$ORIG_KAM_SCORES" >/dev/null 2>&1
+      put kam.mode "$ORIG_KAM" >/dev/null 2>&1
       $MKMG checks apply >/dev/null 2>&1
     fi
     [[ "$(setting kam.mode)" == "$ORIG_KAM" && "$(setting kam.scores)" == "$ORIG_KAM_SCORES" ]] \
       || problems+=("kam.mode / kam.scores are not '$ORIG_KAM' / '$ORIG_KAM_SCORES'")
     if [[ "$(setting dnsbl.sites)" != "$ORIG_DNSBL" || "$(setting dnsbl.threshold)" != "$ORIG_DNSBL_T" \
           || "$(setting dnsbl.mark_threshold)" != "$ORIG_DNSBL_M" ]]; then
-      $MKMG settings set dnsbl.mark_threshold 0 --actor claude-verify >/dev/null 2>&1
-      $MKMG settings set dnsbl.sites "$ORIG_DNSBL" --actor claude-verify >/dev/null 2>&1
-      $MKMG settings set dnsbl.threshold "$ORIG_DNSBL_T" --actor claude-verify >/dev/null 2>&1
-      $MKMG settings set dnsbl.mark_threshold "$ORIG_DNSBL_M" --actor claude-verify >/dev/null 2>&1
+      put dnsbl.mark_threshold 0 >/dev/null 2>&1
+      put dnsbl.sites "$ORIG_DNSBL" >/dev/null 2>&1
+      put dnsbl.threshold "$ORIG_DNSBL_T" >/dev/null 2>&1
+      put dnsbl.mark_threshold "$ORIG_DNSBL_M" >/dev/null 2>&1
       $MKMG postfix apply >/dev/null 2>&1
     fi
     [[ "$(setting dnsbl.sites)" == "$ORIG_DNSBL" && "$(setting dnsbl.threshold)" == "$ORIG_DNSBL_T" \
        && "$(setting dnsbl.mark_threshold)" == "$ORIG_DNSBL_M" ]] \
       || problems+=("dnsbl.sites / threshold / mark_threshold are not '$ORIG_DNSBL' / $ORIG_DNSBL_T / $ORIG_DNSBL_M")
-    $MKMG settings set notify.admin_address "$ORIG_ADMIN" --actor claude-verify >/dev/null 2>&1
-    $MKMG settings set notify.report_hour "$ORIG_HOUR" --actor claude-verify >/dev/null 2>&1
-    $MKMG settings set notify.backup "$ORIG_BK_MAIL" --actor claude-verify >/dev/null 2>&1
-    $MKMG settings set notify.daily_report "$ORIG_DAILY" --actor claude-verify >/dev/null 2>&1
+    put notify.admin_address "$ORIG_ADMIN" >/dev/null 2>&1
+    put notify.report_hour "$ORIG_HOUR" >/dev/null 2>&1
+    put notify.backup "$ORIG_BK_MAIL" >/dev/null 2>&1
+    put notify.daily_report "$ORIG_DAILY" >/dev/null 2>&1
     rm -f /var/lib/mkmg/report-day /var/lib/mkmg/last-backup.json
     cp -p "$STATE_BAK"/* /var/lib/mkmg/ 2>/dev/null; rm -rf "$STATE_BAK"
     [[ "$(setting notify.admin_address)" == "$ORIG_ADMIN" && "$(setting notify.report_hour)" == "$ORIG_HOUR" \
        && "$(setting notify.backup)" == "$ORIG_BK_MAIL" && "$(setting notify.daily_report)" == "$ORIG_DAILY" ]] \
       || problems+=("notify.admin_address / report_hour / backup / daily_report are not as before the run")
-    $MKMG settings set quarantine.retention_days "$ORIG_RETENTION" --actor claude-verify >/dev/null 2>&1
+    put quarantine.retention_days "$ORIG_RETENTION" >/dev/null 2>&1
     [[ "$(setting quarantine.retention_days)" == "$ORIG_RETENTION" ]] || problems+=("quarantine.retention_days is not $ORIG_RETENTION")
     [[ "$(qr_get)" == "$ORIG_QR" ]] || qr_set "$ORIG_QR"
     [[ "$(qr_get)" == "$ORIG_QR" ]] || problems+=("the schedule of the quarantine reports is not $ORIG_QR")
@@ -181,26 +217,26 @@ cleanup() {
       for n in $(bk_ours); do rm -f "$BKDIR/$n"; done
       $MKMG backup index >/dev/null 2>&1; rm -f "$RULES_BAK.bkn" "$RULES_BAK.bk0"
     fi
-    $MKMG settings set spf.fail_action "$ORIG_SPF_ACT" --actor claude-verify >/dev/null 2>&1
-    $MKMG settings set dmarc.check "$ORIG_DMARC" --actor claude-verify >/dev/null 2>&1
+    put spf.fail_action "$ORIG_SPF_ACT" >/dev/null 2>&1
+    put dmarc.check "$ORIG_DMARC" >/dev/null 2>&1
     [[ "$(setting spf.fail_action)" == "$ORIG_SPF_ACT" && "$(setting dmarc.check)" == "$ORIG_DMARC" ]] \
       || problems+=("spf.fail_action / dmarc.check are not $ORIG_SPF_ACT / $ORIG_DMARC")
     if [[ "$(setting learn.enabled)" != "$ORIG_LEARN" || "$(setting learn.networks)" != "$ORIG_LEARN_NETS" ]]; then
-      $MKMG settings set learn.networks "$ORIG_LEARN_NETS" --actor claude-verify >/dev/null 2>&1
-      $MKMG settings set learn.enabled "$ORIG_LEARN" --actor claude-verify >/dev/null 2>&1
+      put learn.networks "$ORIG_LEARN_NETS" >/dev/null 2>&1
+      put learn.enabled "$ORIG_LEARN" >/dev/null 2>&1
       $MKMG postfix apply >/dev/null 2>&1
     fi
     [[ "$(setting learn.enabled)" == "$ORIG_LEARN" ]] || problems+=("learn.enabled is not $ORIG_LEARN")
     if [[ "$(setting mail.port_in)/$(setting mail.port_out)" != "$ORIG_IN/$ORIG_OUT" || "$(setting learn.ham_enabled)" != "$ORIG_HAM" ]] \
         || ! ss -Hltn "sport = :$ORIG_IN" | grep -q . || ! ss -Hltn "sport = :$ORIG_OUT" | grep -q .; then
-      $MKMG settings set learn.ham_enabled "$ORIG_HAM" --actor claude-verify >/dev/null 2>&1
-      $MKMG settings set mail.port_in "$ORIG_IN" --actor claude-verify >/dev/null 2>&1
-      $MKMG settings set mail.port_out "$ORIG_OUT" --actor claude-verify >/dev/null 2>&1
+      put learn.ham_enabled "$ORIG_HAM" >/dev/null 2>&1
+      put mail.port_in "$ORIG_IN" >/dev/null 2>&1
+      put mail.port_out "$ORIG_OUT" >/dev/null 2>&1
       $MKMG postfix apply >/dev/null 2>&1
     fi
     [[ "$(setting mail.port_in)/$(setting mail.port_out)/$(setting learn.ham_enabled)" == "$ORIG_IN/$ORIG_OUT/$ORIG_HAM" ]] \
       || problems+=("mail ports / learn.ham_enabled are not $ORIG_IN/$ORIG_OUT/$ORIG_HAM")
-    $MKMG settings set learn.senders "$ORIG_SENDERS" --actor claude-verify >/dev/null 2>&1
+    put learn.senders "$ORIG_SENDERS" >/dev/null 2>&1
     [[ "$(setting learn.senders)" == "$ORIG_SENDERS" ]] || problems+=("learn.senders is not '$ORIG_SENDERS'")
     runuser -u mkmg -- psql -qtA -d mkmg -c "delete from labels where source in ('port', 'hamport') and id > $LEARN_MAXID" >/dev/null 2>&1
     ((LAST_TRAIN_EXISTED)) || rm -f /var/lib/mkmg/model/last_train.json
@@ -232,8 +268,9 @@ cleanup() {
     || $MKMG console-port set "$ORIG_CONSOLE_PORT" >/dev/null 2>&1 || problems+=("the console port is not $ORIG_CONSOLE_PORT")
   [[ "$(firewall-cmd --list-ports 2>/dev/null | tr ' ' '\n' | sort)" == "$(tr ' ' '\n' <<<"$FW_BEFORE" | sort)" ]] || problems+=("firewalld ports differ from before the run")
   rm -f /var/lib/mkmg/net-draft.json
-  $MKMG settings set terminal.enabled "$ORIG_TERM" --actor claude-verify >/dev/null 2>&1
+  put terminal.enabled "$ORIG_TERM" >/dev/null 2>&1
   [[ "$(setting terminal.enabled)" == "$ORIG_TERM" ]] || problems+=("terminal.enabled is not $ORIG_TERM")
+  SNAP_ON=0
   if id claude-verify-term >/dev/null 2>&1; then
     pkill -KILL -u claude-verify-term 2>/dev/null; sleep 1
     userdel -r claude-verify-term >/dev/null 2>&1 || problems+=("system account claude-verify-term left")
@@ -358,6 +395,20 @@ q_id() { sqlv "select q.id from quarantine_items q join messages m using (gw_id)
 q_path() { sqlv "select q.path from quarantine_items q join messages m using (gw_id) where m.env_from like :'nonce' and q.kind = :'a' order by q.id limit 1;" "$1"; }
 hits() { sqlv "select count(*) from rule_hits h join messages m using (gw_id) where m.env_from like :'nonce' and h.rule_name = :'a';" "$1"; }
 actions() { sqlv "select count(*) from actions_log l join messages m using (gw_id) where m.env_from like :'nonce' and l.action = :'a';" "$1"; }
+hit_of() { sqlv "select count(*) from rule_hits h join messages m using (gw_id) where m.env_from = :'a' and h.rule_name = :'b';" "$1" "$2"; }
+OURDOM="$DOMAIN"
+IP=$(hostname -I | awk '{print $1}')  # the LAN address: a sender from outside for the checks
+# the console: two accounts of this run, deleted by the cleanup
+CB="https://127.0.0.1:$CONSOLE_PORT"
+CPW=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
+for role in admin audit; do
+  # it may be left by an earlier run on a host without an administrator of its own: the last one cannot be deleted
+  echo "$CPW" | $MKMG users add "claude-verify-$role" --role "$role" --password-stdin --actor claude-verify >/dev/null 2>&1 \
+    || echo "$CPW" | $MKMG users passwd "claude-verify-$role" --password-stdin --actor claude-verify >/dev/null
+done
+c_login() { curl -sk -c "$1" -b "$1" -o /dev/null -w '%{http_code}' --data-urlencode "name=$2" --data-urlencode "password=$3" -d lang=en "$CB/login"; }
+csrf_of() { curl -sk -b "$1" "$CB$2" | grep -o 'name="csrf" value="[^"]*"' | tail -1 | sed 's/.*value="//;s/"$//'; }
+SNAP_ON=0  # from here on settings change
 
 echo "== listeners"
 for p in "$PORT_IN" "$PORT_OUT" 10040 "$PORT" "$CONSOLE_PORT" 2526 5353 3310 783; do ss -Hltn "sport = :$p" | grep -q . && ok "port $p listening" || bad "port $p not listening"; done
@@ -437,12 +488,13 @@ $MKMG settings set ad.servers "$ORIG_AD_SERVERS" --actor claude-verify >/dev/nul
 [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] && ok "ad.servers restored" || bad "ad.servers NOT restored"
 if [[ -n "$ORIG_AD_SERVERS" ]]; then $MKMG ad sync >/dev/null && ok "sync after restore ok" || bad "sync after restore failed"; fi
 echo "== database down → 450 at RCPT, filter defers (75)"
-systemctl stop postgresql; sleep 7
+# our timers want the database and would start it again in the middle: masked meanwhile
+systemctl mask --runtime postgresql 2>/dev/null; systemctl stop postgresql; sleep 7
 r=$(smtp "$PORT_IN" "$FROM" "$RCPT" "$NONCE-x"); [[ "$r" == 450* ]] && ok "DB down: $r" || bad "DB down: $r"
 printf 'Subject: %s\n\nx\n' "$NONCE-direct" | runuser -u mkmg -- $MKMG filter --direction in --queue-id CLAUDEVERIFY \
   -f "$FROM" -- "$RCPT"; rc=$?
 [[ $rc -eq 75 ]] && ok "filter with DB down exits 75 (message stays queued)" || bad "filter rc=$rc"
-systemctl start postgresql
+systemctl unmask --runtime postgresql 2>/dev/null; systemctl start postgresql
 for _ in $(seq 1 30); do runuser -u postgres -- psql -qtAc 'select 1' >/dev/null 2>&1 && break; sleep 1; done
 sleep 6
 r=$(smtp "$PORT_IN" "$FROM" "$RCPT" "$NONCE-after"); [[ "$r" == "250 250" ]] && ok "after DB start accepted again" || bad "after DB: $r"
@@ -470,6 +522,7 @@ vid=$(q_id virus)
 $MKMG quarantine release "$vid" >/dev/null 2>&1 && bad "virus released without --virus-confirmed" || ok "virus not released without the flag"
 
 echo "== stage 3: dangerous attachment → removed, original in the attachment quarantine"
+#needs: stage 3–4
 r=$(send_file 127.0.0.1 "$FROM" "$RCPT" EXE "$NONCE-exe"); [[ "$r" == "250 250" ]] && ok "message with .exe accepted" || bad "exe: $r"
 if f=$(sink_file "$NONCE-exe"); then
   grep -q 'removed by the mail gateway' "$f" && ! grep -q 'TVqQAAMAAAAEAAAA' "$f" && ok "attachment replaced by a notice" || bad "attachment not removed"
@@ -477,6 +530,7 @@ else bad "message with .exe not in the sink"; fi
 [[ $(q_items attachment held) -eq 2 ]] && ok "attachment quarantine: 2 (original of the .exe message)" || bad "attachment quarantine: $(q_items attachment held)"
 
 echo "== ADR-0023: archives (what is inside, a password, a bomb, a virus ClamAV does not see in LZMA)"
+#needs: dangerous attachment
 for k in EXE:clean PASS:encrypted BOMB:partial; do
   r=$(send_file 127.0.0.1 "$FROM" "$RCPT" "ARC-${k%%:*}" "$NONCE-arc${k%%:*}"); [[ "$r" == "250 250" ]] || bad "archive ${k%%:*}: $r"
   if f=$(sink_file "$NONCE-arc${k%%:*}"); then
@@ -502,7 +556,6 @@ echo "== stage 4: spam quarantine and release (thresholds 0 for one message from
 $MKMG settings set spam.threshold_low 0 --actor claude-verify >/dev/null && $MKMG settings set spam.threshold_mid 0 --actor claude-verify >/dev/null \
   || bad "thresholds not lowered"
 # from the LAN address (no ALL_TRUSTED bonus) and a sender domain without SPF: the score is >= 0
-IP=$(hostname -I | awk '{print $1}')
 r=$(send_file "$IP" "$NONCE@example.invalid" "$RCPT" "$TESTDATA/clean.eml" "$NONCE-spamq"); [[ "$r" == "250 250" ]] && ok "message accepted" || bad "spamq: $r"
 for _ in $(seq 1 60); do [[ $(q_items spam held) -ge 1 ]] && break; sleep 1; done
 restore_thresholds
@@ -515,6 +568,7 @@ f=$(sink_file "$NONCE-spamq") && grep -q '^X-MKMG-Released:' "$f" && ok "release
 [[ $(actions release) -eq 1 ]] && ok "actions_log: release recorded" || bad "actions_log release: $(actions release)"
 
 echo "== stage 4b: daily report (systemd unit) and release by its link (web unit)"
+#needs: stage 4: 
 $MKMG settings set spam.threshold_low 0 --actor claude-verify >/dev/null && $MKMG settings set spam.threshold_mid 0 --actor claude-verify >/dev/null
 r=$(send_file "$IP" "$NONCE@example.invalid" "$RCPT" "$TESTDATA/clean.eml" "$NONCE-spamlink"); [[ "$r" == "250 250" ]] && ok "second message accepted" || bad "spamlink: $r"
 for _ in $(seq 1 60); do [[ $(q_items spam held) -ge 1 ]] && break; sleep 1; done
@@ -572,7 +626,6 @@ send_file 127.0.0.1 "$FROM" "$RCPT" "$TESTDATA/dkim-bad.eml" "$NONCE-dkim" >/dev
 f=$(sink_file "$NONCE-dkim") && grep -q '^X-MKMG-DKIM: fail' "$f" && ok "DKIM forgery: fail" || bad "DKIM forgery verdict"
 
 echo "== stage 2: SPF fail from an outside address → 550 during SMTP"
-IP=$(hostname -I | awk '{print $1}')
 r=$(send_file "$IP" "$NONCE@example.com" "$RCPT" "$TESTDATA/clean.eml" "$NONCE-spf"); [[ "$r" == 550* ]] && ok "SPF fail: $r" || bad "SPF fail: $r"
 
 echo "== SMTP smuggling: a lone LF before the dot does not end a message (CVE-2023-51764)"
@@ -608,6 +661,7 @@ r=$(smuggle 127.0.0.1 "$PORT_OUT" "$RCPT" "$NONCE-smug@example.net" 2>&1 | tail 
 [[ "$r" == "none none none" ]] && ok "outbound port, our own servers: $r" || bad "outbound port, expected none none none: $r"
 
 echo "== ADR-0020: refusals on receipt reach the Tracking Center (journal → rejects, every minute)"
+#needs: SPF fail from an outside
 systemctl is-enabled --quiet mkmg-rejects.timer && systemctl is-active --quiet mkmg-rejects.timer \
   && ok "mkmg-rejects.timer enabled and active" || bad "mkmg-rejects.timer not active"
 n=0
@@ -664,6 +718,7 @@ $MKMG settings set dnsbl.sites "$ORIG_DNSBL" --actor claude-verify >/dev/null
 $MKMG settings set dnsbl.threshold "$ORIG_DNSBL_T" --actor claude-verify >/dev/null
 $MKMG postfix apply >/dev/null
 
+#== a check is down: clamd, SpamAssassin
 for svc in mkmg-clamd spamassassin; do
   echo "== stage 2: $svc down → message waits in the queue, delivered after recovery"
   systemctl stop "$svc"
@@ -678,15 +733,8 @@ for svc in mkmg-clamd spamassassin; do
 done
 
 echo "== stage 5: console (HTTPS): sign-in, menu, roles, a rule made in the web changes mail"
-CB="https://127.0.0.1:$CONSOLE_PORT"; CJ=$(mktemp); CJA=$(mktemp)
-CPW=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
-for role in admin audit; do
-  # it may be left by an earlier run on a host without an administrator of its own: the last one cannot be deleted
-  echo "$CPW" | $MKMG users add "claude-verify-$role" --role "$role" --password-stdin --actor claude-verify >/dev/null 2>&1 \
-    || echo "$CPW" | $MKMG users passwd "claude-verify-$role" --password-stdin --actor claude-verify >/dev/null
-done
-c_login() { curl -sk -c "$1" -b "$1" -o /dev/null -w '%{http_code}' --data-urlencode "name=$2" --data-urlencode "password=$3" -d lang=en "$CB/login"; }
-csrf_of() { curl -sk -b "$1" "$CB$2" | grep -o 'name="csrf" value="[^"]*"' | tail -1 | sed 's/.*value="//;s/"$//'; }
+#needs: stage 4b
+CJ=$(mktemp); CJA=$(mktemp)
 [[ $(curl -sk -o /dev/null -w '%{http_code}' "$CB/health") == 200 ]] && ok "console /health over HTTPS" || bad "console /health"
 [[ $(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$CONSOLE_PORT/health" 2>/dev/null) != 200 ]] && ok "no plain HTTP on the console port" || bad "console answers plain HTTP"
 [[ $(c_login "$CJ" claude-verify-admin wrong-password-x) == 401 ]] && ok "wrong password refused (401)" || bad "wrong password not refused"
@@ -932,7 +980,7 @@ held=$(( $(q_items virus held) + $(q_items attachment held) )); [[ "$held" -eq 5
 q=$(in_queue "$NONCE"); [[ "$q" -eq 0 ]] && ok "queue: 0 test messages" || bad "queue: $q test messages"
 
 echo "== stage 6: outbound — DKIM, disclaimer, notify, routes, rate limit (all to the sink)"
-OURDOM="${RCPT#*@}"; S6="$NONCE-s6"
+S6="$NONCE-s6"
 $MKMG rules export > "$RULES_BAK" && ok "rules saved before stage 6 changes" || bad "rules export"
 $MKMG dkim keygen --selector claude-verify >/dev/null && [[ -s /etc/mkmg/dkim/claude-verify.key ]] \
   && ok "DKIM key generated (root:mkmg 640: $(stat -c '%U:%G %a' /etc/mkmg/dkim/claude-verify.key))" || bad "dkim keygen"
@@ -1003,8 +1051,11 @@ $MKMG settings set out.rate_limit_per_domain 2 --actor claude-verify >/dev/null;
 codes=""; for i in 1 2 3; do codes+="$(smtp "$PORT_OUT" "$S6-rate@$OURDOM" "claude-ext@example.org" "$S6-rate-$i" | cut -d' ' -f1) "; done
 [[ "$codes" == "250 250 450 " ]] && ok "rate limit: 250 250 450 (third refused, retried later)" || bad "rate limit codes: $codes"
 $MKMG settings set out.rate_limit_per_domain 0 --actor claude-verify >/dev/null
+#== ADR-0044 – 0047: TLS per domain, senders without checks, limit for a sender, second factor
 access_section
+#== ADR-0048: direct delivery to the servers of the recipients
 direct_section
+#== rule actions: delivery host, subject tag, tag, drop; ADR-0025
 
 # rule actions (20.12.2026): deliver via a delivery host (FILTER in the re-inject header checks), subject tag,
 # tag in the Tracking Center, drop without a report
@@ -1094,6 +1145,7 @@ $MKMG settings set checks.spam "$ORIG_SPAM_CHECK" --actor claude-verify >/dev/nu
 $MKMG rules import "$RULES_BAK" --apply --actor claude-verify >/dev/null && ok "rules restored after points" || bad "rules restore after points"
 
 echo "== ADR-0042: the quarantine for other systems; viruses only for an administrator"
+#needs: ADR-0041
 AJ="$RULES_BAK.aj"; c_login "$AJ" claude-verify-admin "$CPW" >/dev/null; AU="$CB/api/v1/quarantine"
 api_key() {  # name scope rights... → the key, as the page shows it once
   local name=$1 scope=$2 args=(); shift 2; for x in "$@"; do args+=(--data-urlencode "rights[]=$x"); done
@@ -1164,7 +1216,6 @@ yaml.safe_dump(d, open(sys.argv[2], "w", encoding="utf-8"), allow_unicode=True, 
 PY
   $MKMG rules import "$RULES_BAK.ra" --apply --actor claude-verify >/dev/null
 }
-hit_of() { sqlv "select count(*) from rule_hits h join messages m using (gw_id) where m.env_from = :'a' and h.rule_name = :'b';" "$1" "$2"; }
 only_rule "DMARC" && ok "rule DMARC switched on" || bad "DMARC: rules import"
 r=$(send_file "$IP" "$DM-rule@example.invalid" "$RCPT" "$TESTDATA/dkim-bad.eml" "$DM-rule")
 [[ "$r" == "250 250" ]] && held_as_spam "$DM-rule@example.invalid" && [[ $(hit_of "$DM-rule@example.invalid" "DMARC") -ge 1 ]] \
@@ -1194,6 +1245,7 @@ $MKMG settings set spam.custom_scores "$ORIG_SCORES" --actor claude-verify >/dev
 ! grep -q CLAUDE_VERIFY_NONE "$SA_FILE" && ok "custom score removed again" || bad "custom score left in $SA_FILE"
 
 echo "== ADR-0033: Office macros: verdict, the rule; marks of the Tracking Center"
+#needs: inbound to an existing
 MC="$NONCE-mc"
 macros_of() { sqlv "select v.result || ' ' || coalesce(v.detail, '') from verdicts v join messages m using (gw_id) where m.env_from = :'a' and v.source = 'macros';" "$1"; }
 r=$(send_file 127.0.0.1 "$MC-off@example.org" "$RCPT" "$TESTDATA/macros.eml" "$MC-off")
@@ -1490,6 +1542,8 @@ kam_set kam.mode "$ORIG_KAM"; $MKMG checks apply >/dev/null 2>&1
 
 # Tables of Postfix itself: EL10 has no hash/btree, and local(8) refuses a mailbox limit below the message limit
 echo "== Postfix tables: postscreen cache, aliases, mail to the host itself"
+#needs: stage 4: 
+#needs: SPF fail from an outside
 [[ -s /var/lib/postfix/postscreen_cache.lmdb ]] \
   && journalctl -t postfix/postscreen --since "@$START_EPOCH" -o cat --no-pager | grep -c '^PASS OLD' >/dev/null \
   && ok "postscreen remembers clients (PASS OLD)" || bad "postscreen cache"
@@ -1837,7 +1891,7 @@ left=$(echo "select count(*) from messages m where (env_from like :'nonce' or ex
 [[ "$left" == 0 ]] && ok "test rows removed" || bad "test rows left: $left"
 kept=$(held_of_run)
 gone=$(while read -r f; do [[ -z "$f" || -f "$f" ]] || echo "$f"; done <<<"$kept" | wc -l)
-[[ -n "$kept" && "$kept" == "$held_before" && "$gone" == 0 ]] && ok "the quarantine is kept: $(wc -l <<<"$kept") held messages of this run" || bad "quarantine: held before the cleanup $(grep -c . <<<"$held_before"), after $(grep -c . <<<"$kept"), files missing $gone"
+[[ ( -n "$kept" || -n "$ONLY" ) && "$kept" == "$held_before" && "$gone" == 0 ]] && ok "the quarantine is kept: $(grep -c . <<<"$kept") held messages of this run" || bad "quarantine: held before the cleanup $(grep -c . <<<"$held_before"), after $(grep -c . <<<"$kept"), files missing $gone"
 [[ "$(setting ad.servers)" == "$ORIG_AD_SERVERS" ]] && ok "ad.servers as before" || bad "ad.servers changed"
 echo "== libraries of the gateway: exactly the checked list"
 LIB_DIFF=$(/opt/mkmg/current/venv/bin/python -I - <<'PY'
@@ -1851,5 +1905,5 @@ PY
 )
 [[ "$LIB_DIFF" =~ ^[1-9][0-9]+$ ]] && ok "$LIB_DIFF libraries, all of the versions in the list" || bad "libraries differ from the list: $LIB_DIFF"
 
-echo "== result: $PASS passed, $FAIL failed"
+echo "== result: $PASS passed, $FAIL failed${ONLY:+ (only: $ONLY)}"
 ((FAIL == 0))

@@ -62,7 +62,7 @@ Python 3.12 + FastAPI, systemd. Версия 0.8.0, 49 ADR, последняя �
 
 - Локально: `ruff check src tests`, `pytest tests/test_….py`. На Windows `test_mailbox.py::test_a_hostile_page_takes_no_time` зависает.
 - Полный набор — на AlmaLinux, шесть частей параллельно, около двух минут. Последний раз 1931 из 1931.
-- Гейт — `scripts/verify.sh --rcpt claude-verify@example.local` на лабе от root, 15–20 минут. Последний раз 358 из 359; падение одно и ожидаемое:
+- Гейт — `scripts/verify.sh --rcpt claude-verify@example.local` на лабе от root, 15–20 минут; один раздел — `--only "ADR-0034"`. Последний раз 358 из 359; падение одно и ожидаемое:
   `claude-verify-admin` — единственный администратор лабы и не удаляется. **Запускать из ssh** (`setsid nohup`), не через `systemd-run`: у службы другой
   контекст SELinux, будут ложные падения (KAM, AVC). Нужен `dig`.
 - Имитация MK 2FA и партнёра с TLS — в `scripts/verify-access.sh`.

@@ -267,11 +267,14 @@ def test_no_more_than_two_at_once(app, session, vault, monkeypatch):
         r = app.get(url)
         assert r.status_code == 503 and "Other files are being opened" in r.text
     assert "data:image/png" in app.get(url).text  # nothing stays taken
-    for _ in range(8):
-        assert preview._queue.acquire(blocking=False)
+    monkeypatch.setattr(preview, "WAIT_SECONDS", 60)
+    taken = [preview._queue.acquire(blocking=False) for _ in range(8)]
     start = time.monotonic()
-    assert app.get(url).status_code == 503 and time.monotonic() - start < 0.2  # a long queue is not joined
-    preview._queue.release(8)
+    try:
+        assert all(taken) and app.get(url).status_code == 503
+        assert time.monotonic() - start < 30  # a long queue is not joined
+    finally:
+        preview._queue.release(sum(taken))
     with pytest.raises(RuntimeError), preview.turn():
         raise RuntimeError
     assert app.get(url).status_code == 200
