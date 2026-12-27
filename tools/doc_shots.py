@@ -441,8 +441,9 @@ class Page:
 
 SHOTS: tuple[tuple[str, str, str], ...] = (  # name, path, what to do on the page before the picture
     ("dashboard", "/dashboard", ""),
+    ("rules", "/rules", ""),
     (
-        "rules",
+        "rule-box",
         "/rules",
         "[...document.querySelectorAll('tr.row-link .row-open')].find("
         "e => /^\\s*Spam medium/i.test(e.textContent))?.click()",

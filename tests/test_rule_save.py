@@ -58,6 +58,38 @@ def test_nothing_is_saved_past_the_button(client, starter, rule, action):
     assert r.status_code == 400 and state(starter, rule) == before
 
 
+def test_the_box_closes_after_save_and_the_list_shows_the_rule(client, starter, rule):
+    r = save_rule(client, rule, add=[("to", "claude-b")], name="claude-shut", mode_from="none")
+    assert r.headers["location"] == f"/rules?last={rule}&ok=saved"
+    page = client.get(r.headers["location"]).text
+    assert 'class="rule-detail hidden"' in page and 'id="rule-form"' not in page
+    row = page.split(f'data-id="{rule}"')[1].split("</tr>")[0]
+    assert "selected" in row.split(">")[0] and "None must match: claude-a" in row and "<td>claude-b</td>" in row
+    assert "Accept (deliver)" in row and "—" in row  # What and When are empty
+    assert 'class="rule-detail"' in client.get(f"/rules?id={rule}").text
+
+
+def test_an_error_of_a_rule_is_shown_in_its_box(client, rule):
+    page = save_rule(client, rule, name=" ").text
+    before, box = page.split('class="rule-detail"')
+    assert "Give the rule a name" in box and "flash err" not in before
+    # and an error without a rule is on the page
+    page = client.post("/rules", data={"csrf": csrf(client, "/rules"), "action": "create", "name": "", "direction": "in"}).text
+    assert "flash err" in page.split('class="rule-detail hidden"')[0]
+
+
+def test_explanations_are_tips_and_warnings_stay_text(client, rule):
+    import re
+
+    box = client.get(f"/rules?id={rule}").text.split('class="rule-detail"')[1]
+    seen = re.sub(r"<[^>]*>", " ", box)
+    for text in ("MAIL FROM", "RCPT TO", "Time of receipt", "One final action per rule", "An inbound rule never"):
+        assert text in box and text not in seen, text
+    save_rule(client, rule, remove=[("from", "claude-a")], confirmed="all")
+    seen = re.sub(r"<[^>]*>", " ", client.get(f"/rules?id={rule}").text)
+    assert "the rule works on all mail" in seen
+
+
 def test_an_error_keeps_what_was_chosen_and_saves_nothing(client, starter, rule):
     before = state(starter, rule)
     r = save_rule(client, rule, add=[("to", "claude-b"), ("actions", "drop")], name="claude-typed")

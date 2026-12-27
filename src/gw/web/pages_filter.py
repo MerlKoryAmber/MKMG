@@ -1,4 +1,4 @@
-"""Mail Filter (ADR-0019): the rules on the left, the chosen rule on the right.
+"""Mail Filter (ADR-0019, 0051): the list of rules, the chosen rule in a box over it.
 
 The rule is built from objects: From / To (Who), What, When and Action objects. What is changed on the page
 waits for Save, which writes the whole rule at once; the order is changed by dragging.
@@ -91,9 +91,18 @@ def action_label(name: Any, objects: dict[str, dict[str, Any]], lang: str) -> st
 
 
 def rule_view(r: Rule, objects: dict[str, dict[str, Any]], lang: str) -> dict[str, Any]:
+    from gw.web.pages_objects import MODE_LABELS
+
     body = r.body or {}
+    modes = body.get("modes") or {}
+
+    def condition(field: str) -> str:
+        names, mode = body.get(field) or [], modes.get(field, "any")
+        text = ", ".join(names)
+        return text if not names or mode == "any" else f"{tr(MODE_LABELS[mode], lang)}: {text}"
+
     return {"id": r.id, "name": r.name, "direction": r.direction, "priority": r.priority,
-            "enabled": r.enabled,
+            "enabled": r.enabled, "conditions": [condition(f) for f in ANY_LABELS],
             "version": r.version, **{f: body.get(f) or [] for f in ("from", "to", "what", "when")},
             "actions": [action_label(a, objects, lang) for a in body.get("actions") or []]}
 
@@ -112,7 +121,9 @@ def _detail(session, r: Rule, objects: dict[str, dict[str, Any]], lang: str,
         if field == "actions":
             names = have + [n for n in (*actions.BUILTIN, *sorted(objects)) if n not in have]
             rows = [{"name": a if isinstance(a, str) else "", "label": action_label(a, objects, lang),
-                     "text": action_label(a, objects, lang), "final": _is_final(a, objects),
+                     "text": (describe_actions([objects[a]], lang)[0] if isinstance(a, str) and a in objects
+                              and a not in actions.BUILTIN else action_label(a, objects, lang)),
+                     "final": _is_final(a, objects),
                      "builtin": not isinstance(a, str) or a in actions.BUILTIN, "on": a in have}
                     for a in names]
         else:
@@ -167,7 +178,7 @@ def _is_final(a: Any, objects: dict[str, dict[str, Any]]) -> bool:
 def _page(request: Request, p, rule_id: int | None = None, status: int = 200, error: str = "",
           preview=None, preview_text: str = "", open_new: bool = False,
           draft: dict[str, Any] | None = None,
-          ask: dict[str, str] | None = None, part: bool = False):
+          ask: dict[str, str] | None = None, part: bool = False, last: int | None = None):
     with web(request).factory() as session:
         objects = _action_objects(session)
         rows = [rule_view(r, objects, p.language) for r in edit.ordered(session)]
@@ -178,14 +189,16 @@ def _page(request: Request, p, rule_id: int | None = None, status: int = 200, er
     return render(request, "rule_detail.html" if part else "rules.html", p, tr("Mail Filter", p.language),
                   status=status, rules=rows,
                   detail=detail, chosen=rule_id if detail else None, editable=p.can("edit_rules"),
-                  any_value=ANY, error=error, preview=preview, preview_text=preview_text,
+                  any_value=ANY, last=last, error="" if detail else error,
+                  rule_error=error if detail else "", preview=preview, preview_text=preview_text,
                   open_new=open_new, ask=ask)
 
 
 @router.get("/rules")
-def rules_page(request: Request, id: int | None = None, new: int = 0, part: int = 0):  # noqa: A002 — the page's query
+def rules_page(request: Request, id: int | None = None, new: int = 0, part: int = 0,  # noqa: A002 — the page's query
+               last: int | None = None):
     p = need(request, "view_rules")
-    return _page(request, p, id, open_new=bool(new) and p.can("edit_rules"), part=bool(part))
+    return _page(request, p, id, open_new=bool(new) and p.can("edit_rules"), part=bool(part), last=last)
 
 
 @router.get("/rules/new")
@@ -248,7 +261,8 @@ async def rules_action(request: Request):
                     edit.check(session, new, rid)  # an error first, the question after it
                     return _page(request, p, rid, status=409, draft=draft, ask=_question(wide, p.language))
                 saved = edit.save_draft(session, rid, version, new, actor(p))
-                return back(f"/rules?id={rid}", "saved" if saved.version != version else None)
+                # the box closes, the list shows which rule it was
+                return back(f"/rules?last={rid}", "saved" if saved.version != version else None)
             raise RuleError("unknown request")
         except (RuleError, ValueError, KeyError) as exc:
             session.rollback()

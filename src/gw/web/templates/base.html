@@ -94,6 +94,7 @@
       {% if error %}<div class="flash err">{{ error }}</div>{% endif %}
       {% block content %}{% endblock %}
     </main>
+    {% block beside %}{% endblock %}
   </div>
 </div>
 <div id="confirm-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true">

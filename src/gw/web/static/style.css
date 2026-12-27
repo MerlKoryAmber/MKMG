@@ -95,7 +95,7 @@ a:hover { color: var(--k-accent-hover); text-decoration: underline; }
 .nav-item.child { padding: 5px 4px 5px 20px; font-size: 13.5px; }
 .nav-item.heading { cursor: default; }
 .nav-item.heading:hover { background: none; }
-.main { min-width: 0; min-height: 0; margin: 8px; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--k-border); border-radius: var(--k-radius-lg); --mk-bg: var(--k-inset); }
+.main { position: relative; min-width: 0; min-height: 0; margin: 8px; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--k-border); border-radius: var(--k-radius-lg); --mk-bg: var(--k-inset); }
 /* its picture is the lightest: the words on it have to stay readable */
 :root[data-theme="itheme"] .main { --mk-fade-body: 84%; }
 .topbar { flex: none; z-index: 5; min-height: var(--topbar-h); border-bottom: 1px solid var(--border); background: none; display: flex; align-items: center; justify-content: space-between; padding: 8px 24px; }
@@ -361,30 +361,30 @@ table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light
 /* Mail Proxy → DNSBL: the zone cell carries the note; codes stay on one line */
 .dnsbl-catalog td:first-child { width: 60%; }
 .dnsbl-catalog td:nth-child(2), .dnsbl-catalog td:nth-child(3) { white-space: nowrap; }
-/* Mail Filter: the rules on the left, the chosen rule on the right (ADR-0019) */
-.rule-split { display: grid; grid-template-columns: minmax(320px, 2fr) 3fr; gap: 16px; align-items: start; }
-@media (max-width: 1100px) { .rule-split { grid-template-columns: 1fr; }; }
+/* Mail Filter: the list on the whole width, the chosen rule in a box over its right side (ADR-0051) */
 .rule-toolbar { margin-top: 0; }
-.rule-toolbar .field-hint { margin: 0 0 0 8px; }
-.rule-list .table-wrap { margin-top: 0; }
-.rule-note { min-height: 3em; }
-.rule-detail { min-width: 0; scroll-margin-top: calc(var(--stick) + 8px); }
-/* the name column takes the room left and cuts the line of actions with an ellipsis (full text on hover) */
-.rule-order td:nth-child(2) { width: 100%; max-width: 0; }
-.rule-order td:nth-child(3), .rule-order td.order-cell { white-space: nowrap; }
-.rule-order tr.rule-off td > a { opacity: .7; }
-.one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rule-head .rule-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.rule-head h2 { margin: 0; }
-.rule-props { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; margin-top: 10px; }
-.rule-props .field { margin: 0; max-width: none; }
-.rule-props .rp-name { flex: 1 1 160px; }
+.rule-list .table-wrap { margin-top: 0; max-height: calc(var(--shell-h) - var(--topbar-h) - 118px); }
+.rule-order { table-layout: fixed; min-width: 1020px; }
+.rule-order th:nth-child(1) { width: 114px; } .rule-order th:nth-child(2) { width: 17%; } .rule-order th:nth-child(3) { width: 114px; }
+.rule-order th:nth-child(6) { width: 14%; } .rule-order th:nth-child(7) { width: 7%; } .rule-order th:nth-child(8) { width: 21%; }
+.rule-order td { overflow-wrap: anywhere; }
+.rule-order tr.rule-off td:not(.order-cell) { opacity: .65; }
+.tip { cursor: help; text-decoration: underline dotted; text-decoration-color: var(--k-border-strong); text-underline-offset: 4px; }
+.rule-detail { position: absolute; z-index: 4; top: var(--topbar-h); right: 0; bottom: 0; width: min(100%, max(560px, min(880px, 100% - 400px)));
+  display: flex; flex-direction: column; border-left: 1px solid var(--k-border-strong); background: var(--k-bg); box-shadow: -18px 0 40px rgba(0, 0, 0, .4); outline: none; }
+.rule-detail > form:not([id=rule-delete]) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.rule-detail h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--heading); overflow-wrap: anywhere; }
+.rule-title { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--border); }
+.rule-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px 20px; }
+.rule-props { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; margin-bottom: 14px; }
+.rule-props .field { margin: 0; max-width: 520px; }
+.rule-props .rp-name { flex: 1 1 200px; }
 .rule-props .check-row { margin: 0 0 8px; }
-.rule-blocks { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.rule-blocks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px; margin-top: 14px; }
 .rule-blocks .rule-block.wide { grid-column: 1 / -1; }
-@media (max-width: 1500px) { .rule-blocks { grid-template-columns: 1fr; }; }
-.rule-block { padding: 12px 16px; }
-.rule-block h2 { margin-bottom: 4px; }
+.rule-block { padding: 12px 16px; margin: 0; }
+.block-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.rule-detail .block-title h2 { font-size: 14px; }
 .toast { position: fixed; bottom: 24px; right: 24px; z-index: 1000; padding: 11px 16px; border-radius: var(--k-radius);
   box-shadow: 0 12px 32px rgba(0, 0, 0, .45); transition: opacity .4s ease, transform .4s ease; }
 .toast.ok { background: var(--surface); border: 1px solid var(--ok); color: var(--ok); }
@@ -393,15 +393,14 @@ table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light
 .toast.gone { opacity: 0; transform: translateY(8px); pointer-events: none; }
 .rule-list tr.selected td { background: var(--k-accent-soft); }
 .rule-list tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--ir-accent); }
-/* Save of the rule stays in sight while its blocks are changed */
-.rule-save { position: sticky; top: calc(var(--stick) + 6px - var(--pad)); z-index: 4; flex-wrap: wrap; background: var(--surface); }
-.rule-save .field-hint { margin: 0; }
-.rule-save [data-ask] p { margin: 0 0 8px; }
+/* Save at the bottom of the box, always in sight; a notice stands above it */
+body:has(.rule-detail:not(.hidden)) .toast { bottom: 84px; }
+.rule-save { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border); }
+.rule-save > .danger:first-child { margin-right: auto; }
+.rule-save [data-ask] { flex: 1 1 260px; }
+.rule-save [data-ask] p { margin: 0; }
 .rule-add { display: flex; gap: 8px; margin-top: 8px; }
 .rule-add select { flex: 1; min-width: 0; }
-[data-unsaved] { align-self: center; white-space: nowrap; }
-.rule-block tr.empty td.any { font-weight: 600; }
-.rule-props .field { max-width: 520px; }
 .field select + input { margin-top: 6px; }
 
 /* letters to mailbox owners (ADR-0035) */
@@ -450,7 +449,7 @@ td.nowrap { white-space: nowrap; }
   body.dev-on .topbar { top: 37px; }
   body.dev-on.side-open .sidebar, body.dev-on .side-open .sidebar { top: 37px; }
   .content { overflow: visible; scrollbar-gutter: auto; }
-  .rule-save { --pad: 0px; }
+  .rule-detail { position: fixed; top: var(--stick); width: 100%; border-left: 0; }
   .sidebar { display: none; }
   .side-open .sidebar { display: flex; position: fixed; inset: 0 auto 0 0; width: min(var(--sidebar-w), 80vw); height: auto;
     z-index: 40; border-right: 1px solid var(--border); box-shadow: 0 0 0 100vw rgba(3, 7, 14, .6); }

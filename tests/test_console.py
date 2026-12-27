@@ -463,7 +463,7 @@ def test_another_rule_opens_without_the_page(app, session):
     def bare(text):  # a token is new on every page
         return re.sub(r'name="csrf" value="[^"]*"', "", " ".join(text.split()))
     assert bare(part) in bare(full)
-    assert "Choose a rule on the left" in client.get("/rules?part=1").text
+    assert not client.get("/rules?part=1").text.strip()  # no rule, no box
     assert client.get("/rules?id=999999&part=1").status_code == 404
     login(client, "claude-audit")
     assert 'id="rule-form"' not in client.get(f"/rules?id={rule.id}&part=1").text

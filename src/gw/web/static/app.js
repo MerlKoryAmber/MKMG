@@ -73,8 +73,6 @@
     var mark = ruleForm.querySelector("[data-unsaved]");
     if (!mark) { return; }  // a question is shown: it has its own buttons
     mark.classList.toggle("hidden", !dirty);
-    ruleForm.querySelector("[data-discard]").classList.toggle("hidden", !dirty);
-    ruleForm.querySelector("[data-when-saved]").hidden = dirty;
   }
   // what would be lost: the open rule, the dragged order, or null. "form" / "link" is what the user goes on with
   var orderForm = document.getElementById("rule-order");
@@ -106,22 +104,22 @@
     ruleForm.addEventListener("submit", function () {
       ruleForm.querySelectorAll("[data-add-list]").forEach(addChosen);
     });
-    var askBox = ruleForm.querySelector("[data-ask]");
-    if (askBox) { askBox.scrollIntoView({block: "center"}); }
   }
   startRule();
 
-  // another rule of the list opens in place: the page, the list and an order not saved yet stay as they are
+  // a rule opens in the box over the list: the page, the list and an order not saved yet stay as they are
   var ruleList = document.querySelector(".rule-list"), rulePane = document.querySelector(".rule-detail");
   var ruleAsked = 0, ruleUrl = location.href, ruleHeld = null;
+  if (ruleForm && location.search.indexOf("id=") < 0) {  // an error or a question: the page of a POST has no id
+    ruleUrl = new URL("/rules?id=" + ruleForm.elements.id.value, location.href).href;
+  }
   function opensInPlace(a) {
-    return !!rulePane && (a.matches(".rule-list a.row-open") || a.hasAttribute("data-discard")) &&
-      !document.querySelector("main .flash.err");  // an error belongs to the rule that is open
+    return !!rulePane && a.matches(".rule-list a.row-open, .rule-detail [data-discard], .rule-detail [data-close-rule]");
   }
   function markChosen(id) {
     ruleList.querySelectorAll("tr[data-id]").forEach(function (tr) {
       var on = tr.dataset.id === id;
-      tr.classList.toggle("selected", on);
+      if (id) { tr.classList.toggle("selected", on); }  // the box is closed: the row still shows which rule it was
       if (on) { tr.querySelector(".row-open").setAttribute("aria-current", "true"); }
       else { tr.querySelector(".row-open").removeAttribute("aria-current"); }
     });
@@ -161,6 +159,7 @@
     rulePane.inert = true;  // until the new rule is here the buttons would act on the previous one
     if (ruleSaved !== null) { ruleHeld = ruleSaved; }
     ruleSaved = null;  // what was changed is given up already: not asked twice
+    if (!id) { closeRule(href, keep); return; }
     var slow = setTimeout(function () { rulePane.classList.add("waiting"); }, 300), gone = false;
     fetch("/rules?part=1" + (id ? "&id=" + encodeURIComponent(id) : ""),
       {credentials: "same-origin", signal: AbortSignal.timeout(15000)}).then(function (r) {
@@ -169,23 +168,36 @@
       return r.text();
     }).then(function (html) {
       if (mine !== ruleAsked) { return; }
-      // a shorter rule must not pull the page up
-      var top = rulePane.getBoundingClientRect().top;
-      rulePane.style.minHeight = scroller().scrollTop ? Math.max(0, window.innerHeight - top) + "px" : "";
       rulePane.innerHTML = html;
       rulePane.inert = false;
+      rulePane.classList.remove("hidden");
       if (keep) { history.pushState({}, "", href); }
       ruleUrl = href;
       startRule();
-      var row = ruleList.querySelector("tr.selected .row-open");
-      if (row && (document.activeElement === document.body || document.activeElement === content)) { row.focus({preventScroll: true}); }
-      if (id && window.matchMedia("(max-width: 1100px)").matches) { rulePane.scrollIntoView({block: "start"}); }
+      rulePane.focus({preventScroll: true});
     }).catch(function () { if (mine === ruleAsked) { ruleFailed(href, gone); } }).finally(function () {
       clearTimeout(slow);
       if (mine === ruleAsked) { rulePane.classList.remove("waiting"); }
     });
   }
+  function closeRule(href, keep) {
+    rulePane.classList.add("hidden");
+    rulePane.classList.remove("waiting");
+    rulePane.innerHTML = "";
+    rulePane.inert = false;
+    if (keep) { history.pushState({}, "", href); }
+    ruleUrl = href;
+    startRule();
+    var row = ruleList.querySelector("tr.selected .row-open");
+    if (row) { row.focus({preventScroll: true}); }
+  }
   if (rulePane) {
+    // Escape closes the box when nothing else is open over the page; before the others hear it
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key !== "Escape" || document.querySelector(".modal-overlay:not(.hidden), .user-menu-dropdown:not(.hidden)")) { return; }
+      var x = rulePane.querySelector("[data-close-rule]");
+      if (x && !rulePane.inert) { ev.stopPropagation(); x.click(); }  // the same key must not answer the question
+    }, true);
     window.addEventListener("pageshow", function () { rulePane.inert = false; });  // "back" may bring the page as it was
     window.addEventListener("popstate", function () {
       var to = location.href;
@@ -540,6 +552,7 @@
   });
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape") {
+      if (overlay && !overlay.classList.contains("hidden")) { overlay.querySelector("[data-cancel]").click(); return; }
       document.querySelectorAll(".modal-overlay[data-dialog]").forEach(closeDialog);
     }
   });
@@ -575,7 +588,9 @@
       else if (!location.hash) { content.scrollTop = 0; }
     });
     // the keys (Page Down, Space, arrows) scroll what has the focus
-    if (document.activeElement === document.body) { content.focus({preventScroll: true}); }
+    if (document.activeElement === document.body) {
+      (rulePane && !rulePane.classList.contains("hidden") ? rulePane : content).focus({preventScroll: true});
+    }
   }
   // Mail Filter: the chosen rule stays in view in the list
   var chosenRule = document.querySelector(".rule-list tr.selected");

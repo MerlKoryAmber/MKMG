@@ -14,6 +14,12 @@
 Не гонять всё на каждую правку: таблица в `CLAUDE.md` §4. Тесты — `tools\verify.ps1 -Changed`, лаба — `verify.sh --only "…"`. Перед разделом, которому
 нужен другой, в `verify.sh` стоит `#needs:`; `tests/test_gate_parts.py` следит, чтобы раздел не брал ничего из пропущенного.
 
+## Срез 27.12.2026 — правило в боксе поверх списка
+
+**Статус:** `РЕАЛИЗОВАНО НО НЕ ПРИНЯТО`. Решение — ADR-0051. Код — `web/templates/rules.html`, `rule_detail.html`, `web/pages_filter.py`,
+`static/app.js` (`openRule`, `closeRule`), `style.css`, тесты — `tests/test_rule_save.py`.
+**Хвосты:** на рабочей лабе этого выпуска нет.
+
 ## Срез 27.12.2026 — вид консоли по ui-kit, инструкция в консоли
 
 **Статус:** `РЕАЛИЗОВАНО НО НЕ ПРИНЯТО`. Решение и отличия от образца — ADR-0050. Код — `web/static/style.css`, `mailbox.css`, `app.js`

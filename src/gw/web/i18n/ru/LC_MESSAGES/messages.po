@@ -2744,9 +2744,6 @@ msgstr ""
 "Сначала выполняются изменения письма, потом финальное действие. У правила одно финальное действие. Свои "
 "действия создаются в «Объектах действий»."
 
-msgid "Choose a rule on the left to see and change it, or add a new one."
-msgstr "Выберите правило слева, чтобы посмотреть и изменить его, или добавьте новое."
-
 msgid "Delete rule"
 msgstr "Удалить правило"
 
@@ -3538,12 +3535,6 @@ msgstr "Сохранить и удалить"
 #, python-format
 msgid "Records of messages are kept for %(num)d days, older ones are not in the numbers."
 msgstr "Записи о письмах хранятся (дней): %(num)d. Более старых в числах нет."
-
-msgid "Changes of the name, direction and blocks start to work after Save."
-msgstr "Изменения имени, направления и блоков начнут действовать после «Сохранить»."
-
-msgid "Not saved yet: mail is checked by the rule as it was"
-msgstr "Ещё не сохранено: почта проверяется по прежнему правилу"
 
 msgid "Save anyway"
 msgstr "Всё равно сохранить"
@@ -6358,3 +6349,9 @@ msgstr "Winter Lake"
 
 msgid "Christmas Tree"
 msgstr "Christmas Tree"
+
+msgid "Import (YAML)"
+msgstr "Импорт (YAML)"
+
+msgid "Close"
+msgstr "Закрыть"

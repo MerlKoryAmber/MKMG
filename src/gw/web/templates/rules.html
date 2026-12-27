@@ -1,8 +1,6 @@
 {% extends "base.html" %}
 {% from "macros.html" import csrf_field, confirm_button, direction, file_pick with context %}
 {% block content %}
-<p class="muted">{{ _("Rules run from the top of the list down. A final action (accept, block, bounce, drop, quarantine) stops the rules for that recipient. The decision is made for every recipient separately; an empty block means any.") }}</p>
-
 {% if preview %}
 <div class="card">
   <h2>{{ _("Import preview: nothing has been changed yet") }}</h2>
@@ -28,9 +26,8 @@
 <div class="actions rule-toolbar">
   {% if editable %}<button type="button" data-open="rule-new">{{ _("Add rule") }}</button>{% endif %}
   <a class="btn ghost" href="/rules-export.yaml" data-keeps-page>{{ _("Export (YAML)") }}</a>
-  {% if editable %}<span class="field-hint">{{ _("To change the order, drag a rule by its number or use the arrows, then save the order. A new rule is added at the bottom.") }}</span>{% endif %}
+  {% if editable %}<button type="button" class="ghost" data-open="rule-import">{{ _("Import (YAML)") }}</button>{% endif %}
 </div>
-<div class="rule-split">
 <section class="rule-list">
   {% if editable %}
   <form method="post" action="/rules" id="rule-order" class="order-bar hidden" data-leave="{{ _('The new order of the rules is not saved and will be lost. Continue?') }}" data-leave-label="{{ _('Discard the changes') }}">
@@ -41,40 +38,42 @@
   </form>{% endif %}
   <div class="table-wrap">
   <table class="grid rule-order"{% if editable %} data-reorder="rule-order"{% endif %}>
-    <thead><tr><th>{{ _("No.") }}</th><th>{{ _("Name") }}</th><th>{{ _("Direction") }}</th></tr></thead>
+    <thead><tr><th><span class="tip" title="{{ _('Rules run from the top of the list down. A final action (accept, block, bounce, drop, quarantine) stops the rules for that recipient. The decision is made for every recipient separately; an empty block means any.') }}{% if editable %}
+
+{{ _('To change the order, drag a rule by its number or use the arrows, then save the order. A new rule is added at the bottom.') }}{% endif %}">{{ _("No.") }}</span></th><th>{{ _("Name") }}</th><th>{{ _("Direction") }}</th><th>{{ _("From") }}</th><th>{{ _("To") }}</th><th>{{ _("What") }}</th><th>{{ _("When") }}</th><th>{{ _("Action") }}</th></tr></thead>
     <tbody>
     {% for r in rules %}
-    <tr data-id="{{ r.id }}"{% if editable %} draggable="true"{% endif %} class="row-link{% if r.id == chosen %} selected{% endif %}{% if not r.enabled %} rule-off{% endif %}">
+    <tr data-id="{{ r.id }}"{% if editable %} draggable="true"{% endif %} class="row-link{% if r.id in (chosen, last) %} selected{% endif %}{% if not r.enabled %} rule-off{% endif %}">
       <td class="order-cell">{% if editable %}<span class="drag-handle" aria-hidden="true">⋮⋮</span>{% endif %}<span data-pos>{{ loop.index }}</span>
         {% if editable %}<button type="button" class="ghost small order-btn" data-move="-1" aria-label="{{ _('Move up') }}" title="{{ _('Move up') }}">↑</button><button type="button" class="ghost small order-btn" data-move="1" aria-label="{{ _('Move down') }}" title="{{ _('Move down') }}">↓</button>{% endif %}</td>
-      <td><a class="row-open" draggable="false" href="/rules?id={{ r.id }}"{% if r.id == chosen %} aria-current="true"{% endif %}>{{ r.name }}</a> <span class="muted">v{{ r.version }}</span>{% if not r.enabled %} <span class="badge">{{ _("Off") }}</span>{% endif %}
-        {% set acts = r.actions|join("; ") or _("no actions yet") %}<div class="field-hint one-line" title="{{ acts }}">{{ acts }}</div></td>
+      <td><a class="row-open" draggable="false" href="/rules?id={{ r.id }}"{% if r.id == chosen %} aria-current="true"{% endif %}>{{ r.name }}</a> <span class="muted">v{{ r.version }}</span>{% if not r.enabled %} <span class="badge">{{ _("Off") }}</span>{% endif %}</td>
       <td>{{ direction(r.direction) }}</td>
+      {% for text in r.conditions %}<td{% if not text %} class="muted"{% endif %}>{{ text or "—" }}</td>
+      {% endfor %}<td{% if not r.actions %} class="muted"{% endif %}>{{ r.actions|join("; ") or _("no actions yet") }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="3" class="muted">{{ _("No rules. Without rules a message with a virus or broken MIME is held in the Postfix queue (stage 2 behaviour).") }}</td></tr>
+    <tr><td colspan="8" class="muted">{{ _("No rules. Without rules a message with a virus or broken MIME is held in the Postfix queue (stage 2 behaviour).") }}</td></tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
-  {% if editable %}
-  <form method="post" action="/rules-import" enctype="multipart/form-data" class="card spaced">
-    {{ csrf_field() }}
-    <h2>{{ _("Import rules (YAML)") }}</h2>
-    <p class="muted">{{ _("The file replaces the whole rule set. First you see what would change; nothing is saved until you apply.") }}</p>
-    <div class="field">{{ file_pick("file", ".yaml,.yml,text/yaml") }}</div>
-    <button type="submit" class="ghost">{{ _("Check the file") }}</button>
-  </form>
-  {% endif %}
 </section>
 
 <template id="rule-failed"><div class="toast err" role="alert">{{ _("The rule could not be opened. Check the connection and try again.") }}</div></template>
-<section class="rule-detail">
-{% include "rule_detail.html" %}
-</section>
-</div>
 
 {% if editable %}
+<div class="modal-overlay hidden" data-dialog="rule-import" data-reset role="dialog" aria-modal="true">
+  <form method="post" action="/rules-import" enctype="multipart/form-data" class="modal-card">
+    {{ csrf_field() }}
+    <div class="modal-title">{{ _("Import rules (YAML)") }}</div>
+    <p class="muted">{{ _("The file replaces the whole rule set. First you see what would change; nothing is saved until you apply.") }}</p>
+    <div class="field">{{ file_pick("file", ".yaml,.yml,text/yaml") }}</div>
+    <div class="modal-actions">
+      <button type="button" class="ghost" data-dialog-cancel>{{ _("Cancel") }}</button>
+      <button type="submit">{{ _("Check the file") }}</button>
+    </div>
+  </form>
+</div>
 <div class="modal-overlay{% if not open_new %} hidden{% endif %}" data-dialog="rule-new" role="dialog" aria-modal="true">
   <form method="post" action="/rules" class="modal-card">
     {{ csrf_field() }}<input type="hidden" name="action" value="create">
@@ -90,4 +89,11 @@
   </form>
 </div>
 {% endif %}
+{% endblock %}
+
+{% block beside %}
+{# over the list, which stays alive: another rule of it opens in the same box #}
+<section class="rule-detail{% if not detail %} hidden{% endif %}" tabindex="-1" aria-label="{{ _("Rule") }}">
+{% include "rule_detail.html" %}
+</section>
 {% endblock %}
