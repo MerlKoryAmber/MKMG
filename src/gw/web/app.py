@@ -11,7 +11,7 @@ from importlib import resources
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
@@ -46,7 +46,13 @@ def create_app(
 
     _headers(app)
 
-    app.mount("/static", StaticFiles(directory=str(resources.files("gw.web") / "static")), name="static")
+    static = resources.files("gw.web") / "static"
+    app.mount("/static", StaticFiles(directory=str(static)), name="static")
+
+    @app.get("/favicon.ico")  # for what has no link to it: pictures, pages of the letters' links
+    def favicon() -> FileResponse:
+        return FileResponse(str(static / "favicon.ico"), headers={"Cache-Control": "public, max-age=86400"})
+
     if vault is not None:
         from gw.web.quarantine import router
 

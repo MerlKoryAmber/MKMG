@@ -78,3 +78,21 @@ def test_only_the_content_scrolls_and_the_page_on_a_phone():
     phone = css.split("@media (max-width: 960px)")[1]
     assert ".content { overflow: visible" in phone
     assert "@media print" in css
+
+
+def test_every_page_has_the_icon():
+    pages = resources.files("gw.web") / "templates"
+    whole = [f for f in pages.iterdir() if "<title>" in f.read_text(encoding="utf-8")]
+    assert len(whole) >= 5
+    for f in whole:
+        assert '{% include "favicon.html" %}' in f.read_text(encoding="utf-8"), f.name
+    links = re.findall(r'href="/static/([^?"]+)', (pages / "favicon.html").read_text(encoding="utf-8"))
+    assert len(links) == 5 and all((STATIC / name).is_file() for name in links)
+
+
+def test_the_icon_opens_without_sign_in(engine, vault, tmp_path):
+    from console_support import make_client
+
+    client = make_client(engine, vault, tmp_path)[0]
+    assert client.get("/favicon.ico").content[:4] == b"\0\0\1\0"
+    assert client.get("/login").text.count('rel="icon"') == 4

@@ -114,6 +114,7 @@ def client_ip(request: Request) -> str:
 
 # every file whose link carries ?v=: the browser keeps those for a year (app.py)
 VERSIONED = ("mk-themes/themes.css", "mk-themes/theme.js",
+             "favicon.ico", "favicon-16.png", "favicon-32.png", "favicon-48.png", "apple-touch-icon.png",
              "style.css", "app.js", "mailbox.css", "mailbox.js", "xterm/terminal.js", "xterm/terminal.css",
              "xterm/xterm.js", "xterm/xterm.css", "xterm/addon-fit.js")
 
