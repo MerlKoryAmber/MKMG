@@ -1,6 +1,6 @@
 /* Копия Adm themes/mk-themes (через MK 2FA). В MK MG лежит в /static/mk-themes/. url() абсолютные: var(--mk-img) рисуется и из style.css. */
-/* MK Themes — темы: Standard / Forest / Steampunk / ITheme.
-   Источник — этот каталог (Adm themes/mk-themes). Панель Adm держит свою копию в app.css и набор не подключает.
+/* MK Themes — темы: Standard / Forest / Steampunk / ITheme / Aurora / Winter Lake / Christmas Tree.
+   Источник — Adm: themes/mk-themes, последние три — из его app.css. Панель Adm держит свою копию в app.css и набор не подключает.
    Подключение, связка переменных и грабли переноса — README.md рядом.
 
    Тема = data-theme у <html> (ставит theme.js). Добавить тему — блок :root[data-theme="…"] + картинка в img/. */
@@ -33,6 +33,7 @@
     --mk-accent: #d7a845; --mk-accent-hover: #f0c766; --mk-accent-light: rgba(215, 168, 69, .16);
     --mk-on-accent: #14100a; --mk-link: #f0c766;
     --mk-ok: #6fae8c; --mk-err: #e06b63; --mk-warn: #d4a017;
+    --mk-tone: 72%;  /* доля цвета в кнопках «Доставить» и «Удалить»: белый текст на них читается */
     --mk-img: url("/static/mk-themes/img/forest-2560.jpg"); --mk-img-header: 30% 18%; --mk-img-side: 8% 60%; --mk-img-body: 55% 55%;
     --mk-fade-header-from: 93%; --mk-fade-header-to: 55%; --mk-fade-side: 92%; --mk-fade-body: 86%;
     --mk-login-bg: #0b1a2c; --mk-login-img: url("/static/mk-themes/img/forest-2560.jpg");
@@ -74,10 +75,69 @@
     --mk-glass-field-bg: rgba(8, 16, 30, .40);
 }
 
+/* Aurora — тёмный индиго, бирюза → фиолет → роза; снимок телескопа Webb. Подпись автора обязательна (CC BY 4.0) — она ниже. */
+:root[data-theme="aurora"] {
+    --mk-bg: #0e0f1f; --mk-surface: #161830; --mk-surface-hover: #1e2142;
+    --mk-border: #2a2d4a; --mk-border-light: #222540;
+    --mk-header: #14162b; --mk-header-dark: #0a0b18;
+    --mk-text: #e2e6f0; --mk-muted: #9499b0; --mk-heading: #f0f2f8;
+    --mk-accent: #4fc3c7; --mk-accent-hover: #6dd4d7; --mk-accent-light: rgba(79, 195, 199, .16);
+    --mk-on-accent: #0e0f1f; --mk-link: #6dd4d7;
+    --mk-ok: #5cb88a; --mk-err: #e07070; --mk-warn: #d4a04a;
+    --mk-tone: 69%; --mk-violet: #8b7cf6; --mk-rose: #e07fb0;
+    --mk-btn: linear-gradient(135deg, var(--mk-accent), color-mix(in srgb, var(--mk-violet) 55%, var(--mk-accent)));
+    --mk-btn-hover: linear-gradient(135deg, var(--mk-accent-hover), color-mix(in srgb, var(--mk-violet) 45%, var(--mk-accent-hover)));
+    --mk-img: url("/static/mk-themes/img/aurora-2560.jpg"); --mk-img-header: center 12%; --mk-img-side: 18% 72%; --mk-img-body: 48% 68%;
+    --mk-fade-header-from: 93%; --mk-fade-header-to: 55%; --mk-fade-side: 92%; --mk-fade-body: 86%;
+    --mk-login-bg: #0e0f1f; --mk-login-img: url("/static/mk-themes/img/aurora-2560.jpg");
+    --mk-glass-bg: rgba(18, 20, 42, .58); --mk-glass-border: rgba(79, 195, 199, .35);
+    --mk-glass-accent: #4fc3c7; --mk-glass-focus: #6dd4d7; --mk-glass-btn-from: #3aa8ac; --mk-glass-btn-to: #8b7cf6;
+    --mk-glass-field-bg: rgba(10, 11, 28, .45);
+}
+
+/* Новогодние: Winter Lake — озеро ночью, лёд и бронза; Christmas Tree — ёлки, светлая хвоя и клюква.
+   Главная кнопка своего цвета (--mk-btn), не цвета подсветки. */
+:root[data-theme="lake"] {
+    --mk-bg: #0a1322; --mk-surface: #0f1c31; --mk-surface-hover: #152741;
+    --mk-border: #22375a; --mk-border-light: #1b2d4a;
+    --mk-header: #0f1d33; --mk-header-dark: #0a1322;
+    --mk-text: #e4ecf7; --mk-muted: #93a7c2; --mk-heading: #f1f6fc;
+    --mk-accent: #8fd3ff; --mk-accent-hover: #b0e0ff; --mk-accent-light: rgba(143, 211, 255, .14);
+    --mk-on-accent: #0a1322; --mk-link: #a9dcff;
+    --mk-ok: #6fcf97; --mk-err: #ef7f7f; --mk-warn: #d9a441;
+    --mk-btn: #a57a4c; --mk-btn-hover: #b88a59; --mk-on-btn: #160f08; --mk-brand: #b88a59;
+    --mk-l1: #b88a59; --mk-l2: #8fd3ff; --mk-l3: #e0b071; --mk-snow: .75; --mk-tone: 62%;
+    --mk-img: url("/static/mk-themes/img/lake-2560.jpg"); --mk-img-header: center 18%; --mk-img-side: 80% 62%; --mk-img-body: 62% 72%;
+    --mk-fade-header-from: 93%; --mk-fade-header-to: 55%; --mk-fade-side: 92%; --mk-fade-body: 86%;
+    --mk-login-bg: #0a1322; --mk-login-img: url("/static/mk-themes/img/lake-2560.jpg");
+    --mk-glass-bg: rgba(10, 19, 34, .58); --mk-glass-border: rgba(143, 211, 255, .32);
+    --mk-glass-accent: #8fd3ff; --mk-glass-focus: #b0e0ff; --mk-glass-btn-from: #8f6840; --mk-glass-btn-to: #b88a59;
+    --mk-glass-field-bg: rgba(6, 12, 24, .45);
+}
+
+:root[data-theme="xmas"] {
+    --mk-bg: #0a1712; --mk-surface: #0f2219; --mk-surface-hover: #152d22;
+    --mk-border: #24402f; --mk-border-light: #1c3426;
+    --mk-header: #10241b; --mk-header-dark: #0a1712;
+    --mk-text: #e6efe9; --mk-muted: #97b2a2; --mk-heading: #f1f6f2;
+    --mk-accent: #7fc29b; --mk-accent-hover: #9ed4b4; --mk-accent-light: rgba(127, 194, 155, .15);
+    --mk-on-accent: #0a1712; --mk-link: #9ed4b4;
+    --mk-ok: #6fcf97; --mk-err: #e07a7a; --mk-warn: #d6a64a;
+    --mk-btn: #7a2233; --mk-btn-hover: #8e2a3e; --mk-on-btn: #f3e6e8; --mk-brand: #b8975a;
+    --mk-l1: #a83a4a; --mk-l2: #b8975a; --mk-l3: #5fae84; --mk-snow: .55; --mk-tone: 62%;
+    --mk-img: url("/static/mk-themes/img/xmas-2560.jpg"); --mk-img-header: center 30%; --mk-img-side: 88% 55%; --mk-img-body: 55% 62%;
+    --mk-fade-header-from: 93%; --mk-fade-header-to: 55%; --mk-fade-side: 94%; --mk-fade-body: 92%;
+    --mk-login-bg: #0a1712; --mk-login-img: url("/static/mk-themes/img/xmas-2560.jpg");
+    --mk-glass-bg: rgba(8, 22, 15, .62); --mk-glass-border: rgba(127, 194, 155, .35);
+    --mk-glass-accent: #b8975a; --mk-glass-focus: #9ed4b4; --mk-glass-btn-from: #6a1d2c; --mk-glass-btn-to: #8e2a3e;
+    --mk-glass-field-bg: rgba(5, 14, 10, .5);
+}
+
 /* 4K и плотные экраны — картинка экрана входа в 3840 */
 @media (min-width: 2561px), (min-width: 1921px) and (min-resolution: 1.25dppx), (min-width: 1281px) and (min-resolution: 2dppx) {
     :root[data-theme="steampunk"] { --mk-login-img: url("/static/mk-themes/img/steampunk-3840.jpg"); }
     :root[data-theme="itheme"] { --mk-login-img: url("/static/mk-themes/img/itheme-3840.jpg"); }
+    :root[data-theme="aurora"] { --mk-login-img: url("/static/mk-themes/img/aurora-3840.jpg"); }
 }
 
 /* ---------- картинка темы в интерфейсе: классы вешает проект на свои шапку, меню и фон ---------- */
@@ -127,3 +187,41 @@
     .mk-login-art { justify-content: center; padding: 20px 16px; background-position: 72% center; }
     .mk-login-glass { padding: 28px 22px 22px; }
 }
+/* ---------- украшения тем (перенесены из Adm под разметку MK MG) ----------
+   Анимация ступенями, около 6 кадров/с: плавная без видеокарты заметно грузит процессор. «Меньше движения» — стоит. */
+@media (min-width: 961px) {  /* на узком экране верхняя строка sticky и сама держит эти слои */
+    :root:is([data-theme="aurora"], [data-theme="lake"], [data-theme="xmas"]) .topbar { position: relative; }
+}
+:root:is([data-theme="aurora"], [data-theme="lake"], [data-theme="xmas"]) .topbar::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+:root[data-theme="aurora"] .topbar::before { opacity: .42;
+    background: linear-gradient(110deg, var(--mk-violet), var(--mk-accent) 25%, var(--mk-rose) 50%, var(--mk-violet) 75%, var(--mk-accent)) 0 0 / 220% 100%;
+    -webkit-mask: linear-gradient(rgba(0, 0, 0, .45) calc(100% - 2px), #000 calc(100% - 2px)); mask: linear-gradient(rgba(0, 0, 0, .45) calc(100% - 2px), #000 calc(100% - 2px));
+    animation: mk-aurora 14s steps(84) infinite alternate; }
+@keyframes mk-aurora { to { background-position: 100% 0; } }
+:root[data-theme="aurora"] .nav-item.active { background: linear-gradient(var(--mk-violet), var(--mk-accent), var(--mk-rose)) 0 0 / 3px 100% no-repeat, var(--k-accent-soft);
+    box-shadow: 0 0 14px color-mix(in srgb, var(--mk-accent) 30%, transparent); }
+:root[data-theme="aurora"] .tab.active { box-shadow: 0 0 14px color-mix(in srgb, var(--mk-accent) 35%, transparent); }
+/* CC BY 4.0, ESA/Webb weic2205a: без этой подписи картинку использовать нельзя */
+:root[data-theme="aurora"] .mk-themed-body::after { content: "Background: NASA, ESA, CSA, and STScI (CC BY 4.0)"; flex: none; padding: 2px 14px 4px;
+    font-size: 10px; line-height: 1.2; text-align: right; color: var(--mk-muted); }
+:root[data-theme="aurora"] .login-page { position: relative; }
+:root[data-theme="aurora"] .login-page::after { content: "Background: NASA, ESA, CSA, and STScI (CC BY 4.0)"; position: absolute; right: 12px; bottom: 8px;
+    padding: 2px 6px; border-radius: 4px; background: rgba(10, 11, 24, .7); font-size: 11px; line-height: 1.2; color: var(--mk-text); }
+
+/* снег и гирлянда */
+:root:is([data-theme="lake"], [data-theme="xmas"]) .topbar::before { opacity: var(--mk-snow);
+    background-image: radial-gradient(circle at 18px 8px, #fff 1.3px, transparent 1.8px), radial-gradient(circle at 97px 30px, #fff 1px, transparent 1.5px),
+        radial-gradient(circle at 150px 18px, #fff 1.6px, transparent 2.1px), radial-gradient(circle at 60px 44px, #fff 1px, transparent 1.5px);
+    background-size: 190px 52px, 190px 52px, 230px 52px, 230px 52px; animation: mk-snow 9s steps(54) infinite; }
+@keyframes mk-snow { to { background-position: 0 52px, 0 52px, 0 52px, 0 52px; } }
+:root:is([data-theme="lake"], [data-theme="xmas"]) .topbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: -4px; height: 7px; pointer-events: none;
+    background-image: radial-gradient(circle at 8px 3.5px, var(--mk-l1) 2.2px, transparent 2.9px), radial-gradient(circle at 26px 3.5px, var(--mk-l2) 2.2px, transparent 2.9px),
+        radial-gradient(circle at 44px 3.5px, var(--mk-l3) 2.2px, transparent 2.9px);
+    background-size: 54px 7px; animation: mk-blink 2.4s steps(2) infinite; }
+@keyframes mk-blink { 50% { opacity: .45; } }
+/* шапка на углу окна входа */
+:root:is([data-theme="lake"], [data-theme="xmas"]) .login-box { position: relative; }
+:root:is([data-theme="lake"], [data-theme="xmas"]) .login-box::before { content: ""; position: absolute; left: -48px; top: -77px; width: 140px; height: 120px; pointer-events: none;
+    transform-origin: 65px 94px; transform: rotate(-40deg); filter: drop-shadow(0 6px 8px rgba(0, 0, 0, .5));
+    background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 140 120'><defs><linearGradient id='r' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%23c8303f'/><stop offset='.6' stop-color='%23a51f30'/><stop offset='1' stop-color='%23761524'/></linearGradient><radialGradient id='w' cx='.4' cy='.35' r='.7'><stop offset='0' stop-color='%23ffffff'/><stop offset='1' stop-color='%23dcd6cc'/></radialGradient></defs><path d='M16 86 C20 54 40 26 72 18 C98 12 120 24 126 46 C129 58 127 70 121 78 C117 66 110 56 100 52 C104 62 108 74 112 86 Z' fill='url(%23r)'/><path d='M100 52 C110 56 117 66 121 78 C118 74 112 70 106 70 C104 64 102 58 100 52 Z' fill='%23661220'/><path d='M40 40 C52 30 66 24 80 22' stroke='%23e0606c' stroke-width='3' fill='none' stroke-linecap='round' opacity='.55'/><rect x='6' y='80' width='118' height='28' rx='14' fill='url(%23w)'/><g fill='%23c9c2b6' opacity='.7'><circle cx='22' cy='92' r='2.2'/><circle cx='38' cy='99' r='2'/><circle cx='54' cy='90' r='2.3'/><circle cx='70' cy='100' r='2'/><circle cx='88' cy='91' r='2.2'/><circle cx='104' cy='99' r='2'/></g><circle cx='121' cy='82' r='12' fill='url(%23w)'/><g fill='%23c9c2b6' opacity='.7'><circle cx='117' cy='86' r='1.8'/><circle cx='125' cy='79' r='1.6'/></g></svg>") center / contain no-repeat; }
+@media (prefers-reduced-motion: reduce) { .topbar::before, .topbar::after { animation: none !important; } }

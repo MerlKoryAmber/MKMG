@@ -132,7 +132,8 @@ _DEFS = [
         key="ui.default_theme",
         label="Default theme",
         hint="Colour theme of the console for users who have not chosen one in their menu (as in MK 2FA).",
-        type=str, default="standard", choices=("standard", "forest", "steampunk", "itheme"),
+        type=str, default="standard",
+        choices=("standard", "forest", "steampunk", "itheme", "aurora", "lake", "xmas"),
     ),
 ] + MAIL_DEFS + CHECK_DEFS + RULE_DEFS + CONSOLE_DEFS + OUTBOUND_DEFS + MODEL_DEFS + HARDENING_DEFS \
     + KAM_DEFS + LETTER_DEFS + SYSLOG_DEFS + ACCESS_DEFS

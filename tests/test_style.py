@@ -32,6 +32,39 @@ def test_colours_come_from_the_theme():
         assert set(re.findall(r"#[0-9a-fA-F]{3,8}\b", body)) <= {"#fff", "#000", "#666"}, name
 
 
+def test_every_theme_is_everywhere():
+    """A theme missing in one of the places is either not offered or falls back to Standard without a word."""
+    from gw.settings.registry import get_def
+    from gw.web.core import THEMES
+    from gw.web.pages_config import CHOICE_LABELS
+
+    ids = [t for t, _ in THEMES]
+    assert list(get_def("ui.default_theme").choices) == ids and len(ids) == 7
+    assert {t: CHOICE_LABELS[t] for t in ids} == dict(THEMES)
+    order = re.search(r"cfg\.order \|\| \[([^\]]*)\]", (STATIC / "mk-themes/theme.js").read_text(encoding="utf-8"))[1]
+    assert re.findall(r'"(\w+)"', order) == ids
+    css = _css("mk-themes/themes.css")
+    for t in ids:
+        assert f':root[data-theme="{t}"] {{' in css, t
+    for picture in set(re.findall(r'url\("/static/([^"]+)"\)', css)):
+        assert (STATIC / picture).is_file(), picture
+
+
+def test_the_picture_of_aurora_is_credited():
+    """CC BY 4.0: the author is named wherever the picture is shown, in the console and at sign-in."""
+    css = _css("mk-themes/themes.css")
+    for place in (".mk-themed-body::after", ".login-page::after"):
+        rule = re.search(re.escape(f':root[data-theme="aurora"] {place}') + r" \{([^}]*)\}", css)[1]
+        assert "NASA, ESA, CSA, and STScI (CC BY 4.0)" in rule
+
+
+def test_words_stay_readable_under_the_mouse():
+    """button:hover carries the colour of the words of a solid button and wins over a class: a quiet one names its own."""
+    for name in OWN:
+        for what, rule in re.findall(r"([^{}\n]*-(?:btn|item)[^{}]*:hover[^{}]*)\{([^}]*)\}", _css(name)):
+            assert "background" not in rule or "background: none" in rule or "color:" in rule.replace("background-color:", ""), (name, what.strip())
+
+
 def test_braces_match():
     for name in OWN:
         css = _css(name)

@@ -569,6 +569,11 @@
         history.replaceState(Object.assign({}, history.state, {y: content.scrollTop}), "");
       }, 150);
     }, {passive: true});
+    // "back" after a link within the page (a link itself comes here too, with its #)
+    window.addEventListener("popstate", function (ev) {
+      if (ev.state && ev.state.y !== undefined) { content.scrollTop = ev.state.y; }
+      else if (!location.hash) { content.scrollTop = 0; }
+    });
     // the keys (Page Down, Space, arrows) scroll what has the focus
     if (document.activeElement === document.body) { content.focus({preventScroll: true}); }
   }

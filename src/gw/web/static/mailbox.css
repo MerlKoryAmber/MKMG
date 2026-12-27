@@ -60,8 +60,8 @@ input.mbx-check { position: absolute; left: 18px; top: 18px; width: 18px; height
 .mailbox:has(.mbx-check:checked) .mbx-view { visibility: hidden; }
 
 /* the two main buttons: larger, solid, as the main button of the panel but green and red of the theme */
-.mbx-main { --tone: color-mix(in srgb, var(--mk-ok) 74%, #000); position: relative; display: inline-flex; margin-right: 6px; }
-.mbx-main.delete { --tone: color-mix(in srgb, var(--mk-err) 74%, #000); margin-right: 8px; }
+.mbx-main { --tone: color-mix(in srgb, var(--mk-ok) var(--mk-tone, 74%), #000); position: relative; display: inline-flex; margin-right: 6px; }
+.mbx-main.delete { --tone: color-mix(in srgb, var(--mk-err) var(--mk-tone, 74%), #000); margin-right: 8px; }
 .mbx-main > button, .mbx-more > summary { min-height: 42px; border: 0; background: var(--tone); color: #fff; }
 .mbx-main > button { display: inline-flex; align-items: center; gap: 9px; padding: 0 18px; font-size: 15px; border-radius: 8px; }
 .mbx-main > button .ico { width: 20px; height: 20px; }

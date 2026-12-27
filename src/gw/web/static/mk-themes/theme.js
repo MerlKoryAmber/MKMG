@@ -9,7 +9,7 @@
 (function () {
     var h = document.documentElement;
     var cfg = window.MK_THEMES || {};
-    var order = cfg.order || ["standard", "forest", "steampunk", "itheme"];
+    var order = cfg.order || ["standard", "forest", "steampunk", "itheme", "aurora", "lake", "xmas"];
     var def = h.getAttribute("data-theme") || cfg.default || order[0];
     var LAST = "mk.theme:last";
 

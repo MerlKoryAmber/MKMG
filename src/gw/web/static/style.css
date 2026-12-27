@@ -1,5 +1,5 @@
 /* MK MG console — the look of the MK ui-kit (ADR-0050): one accent, three steps of text, depth by steps of the background.
-   Palette from mk-themes (static/mk-themes/themes.css, Standard / Forest / Steampunk / ITheme), left menu (ADR-0013).
+   Palette from mk-themes (static/mk-themes/themes.css, seven themes), left menu (ADR-0013).
    Font Inter, local (SIL OFL 1.1). Colours only through the theme variables: no hard-coded light colours. */
 @font-face { font-family: "Inter"; font-weight: 400; font-display: swap; src: url(/static/fonts/inter-0.ttf) format("truetype"); }
 @font-face { font-family: "Inter"; font-weight: 500; font-display: swap; src: url(/static/fonts/inter-1.ttf) format("truetype"); }
@@ -23,6 +23,9 @@
   --k-accent: var(--mk-accent, #c9a96e);
   --k-accent-hover: color-mix(in srgb, var(--k-accent) 82%, white);
   --k-accent-soft: color-mix(in srgb, var(--k-accent) 13%, transparent);
+  --k-btn: var(--mk-btn, var(--k-accent));  /* the main button: a theme may give it a colour of its own */
+  --k-btn-hover: var(--mk-btn-hover, var(--k-accent-hover));
+  --k-on-btn: var(--mk-on-btn, var(--mk-on-accent, #0a1220));
   --k-radius: 10px;
   --k-radius-lg: 14px;
   /* the names used below and in mailbox.css */
@@ -79,7 +82,7 @@ a:hover { color: var(--k-accent-hover); text-decoration: underline; }
 .sidebar { display: flex; flex-direction: column; min-height: 0; padding: 8px 0 8px 8px; background: var(--k-bg); color: var(--fg); }
 .sidebar-brand { flex: none; padding: 8px 12px 10px; line-height: 1.2; }
 .brand-title { font-size: 19px; font-weight: 700; letter-spacing: .4px; color: var(--heading); }
-.brand-title span { color: var(--ir-accent); }
+.brand-title span { color: var(--mk-brand, var(--k-accent)); }
 .brand-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
 .sidebar-nav { overflow-y: auto; flex: 1; min-height: 0; padding: 0 4px 12px; scrollbar-width: none; }
 .sidebar-nav::-webkit-scrollbar { display: none; }
@@ -103,7 +106,7 @@ a:hover { color: var(--k-accent-hover); text-decoration: underline; }
 .user-menu { position: relative; flex-shrink: 0; }
 .user-menu form { margin: 0; }
 .user-menu-btn { max-width: 320px; min-height: 34px; padding: 0 11px; border: 1px solid var(--border); background: transparent; color: var(--fg); font: 500 13px var(--font); }
-.user-menu-btn:hover { background: var(--k-hover); }
+.user-menu-btn:hover { background: var(--k-hover); color: var(--fg); }
 .user-menu-btn[aria-expanded="true"] { border-color: var(--ir-accent); }
 .user-menu-btn .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user-menu-caret { color: var(--muted); font-size: 11px; }
@@ -111,7 +114,7 @@ a:hover { color: var(--k-accent-hover); text-decoration: underline; }
 .user-menu-lang { display: block; padding: 8px 10px 6px; font-size: 12px; color: var(--muted); }
 .user-menu-lang select { display: block; width: 100%; margin-top: 4px; }
 .user-menu-item { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--fg); font: 500 13px var(--font); cursor: pointer; }
-.user-menu-item:hover { background: var(--k-hover); }
+.user-menu-item:hover { background: var(--k-hover); color: var(--fg); }
 .content { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding: var(--pad) 24px 32px; width: 100%; outline: none }  /* full width: tables use the whole screen */
 
 .content > p:first-child, .content > .muted:first-child { margin-top: 0; }
@@ -196,11 +199,11 @@ input[type=radio]:checked::after { content: ""; width: 8px; height: 8px; border-
 input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { outline: 2px solid var(--k-accent); outline-offset: 2px; box-shadow: none; }
 input[type=checkbox]:disabled, input[type=radio]:disabled { opacity: .45; cursor: default; }
 /* forced colours of the system: its own boxes, ours would be empty */
-@media (forced-colors: active) { input[type=checkbox], input[type=radio], select { appearance: auto; }; }
+@media (forced-colors: active) { input[type=checkbox], input[type=radio], select { appearance: auto; } }
 button, .btn { font: inherit; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 34px; padding: 5px 13px;
-  border: 1px solid transparent; border-radius: 8px; background: var(--k-accent); color: var(--on-accent); font-weight: 600; line-height: 1.3;
+  border: 1px solid transparent; border-radius: 8px; background: var(--k-btn); color: var(--k-on-btn); font-weight: 600; line-height: 1.3;
   cursor: pointer; text-decoration: none; }
-button:hover, .btn:hover { background: var(--k-accent-hover); color: var(--on-accent); text-decoration: none; }
+button:hover, .btn:hover { background: var(--k-btn-hover); color: var(--k-on-btn); text-decoration: none; }
 button.ghost, .btn.ghost { background: transparent; color: var(--fg); border-color: var(--border); font-weight: 500; }
 button.ghost:hover, .btn.ghost:hover { background: var(--k-hover); }
 button.danger, .btn.danger { background: transparent; color: var(--err); border-color: color-mix(in srgb, var(--err) 55%, transparent); font-weight: 500; }
@@ -210,7 +213,7 @@ td button:not(.danger, .ghost, .row-open, .expand-btn), .rule-add button { backg
 td button:not(.danger, .ghost, .row-open, .expand-btn):hover, .rule-add button:hover { background: var(--k-hover); color: var(--fg); }
 button.small, .btn.small { min-height: 26px; padding: 2px 9px; font-size: 12.5px; border-radius: 7px; }
 button:disabled { opacity: .5; cursor: not-allowed; }
-button:disabled:hover { background: var(--k-accent); }
+button:disabled:hover { background: var(--k-btn); }
 button.ghost:disabled:hover, button.danger:disabled:hover { background: transparent; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
 .inline { display: inline; }
@@ -445,6 +448,7 @@ td.nowrap { white-space: nowrap; }
   .topbar { position: sticky; top: 0; background: var(--surface); }
   body.dev-on { --stick: calc(var(--topbar-h) + 37px); }
   body.dev-on .topbar { top: 37px; }
+  body.dev-on.side-open .sidebar, body.dev-on .side-open .sidebar { top: 37px; }
   .content { overflow: visible; scrollbar-gutter: auto; }
   .rule-save { --pad: 0px; }
   .sidebar { display: none; }

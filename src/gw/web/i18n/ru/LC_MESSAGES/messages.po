@@ -6349,3 +6349,12 @@ msgstr "Оглавление"
 
 msgid "The guide is written in Russian."
 msgstr "Инструкция на русском языке."
+
+msgid "Aurora"
+msgstr "Aurora"
+
+msgid "Winter Lake"
+msgstr "Winter Lake"
+
+msgid "Christmas Tree"
+msgstr "Christmas Tree"

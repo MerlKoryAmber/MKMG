@@ -17,7 +17,7 @@
 ## Срез 27.12.2026 — вид консоли по ui-kit, инструкция в консоли
 
 **Статус:** `РЕАЛИЗОВАНО НО НЕ ПРИНЯТО`. Решение и отличия от образца — ADR-0050. Код — `web/static/style.css`, `mailbox.css`, `app.js`
-(`scroller`), `web/pages_guide.py`, тесты — `tests/test_style.py`, `tests/test_guide.py`.
+(`scroller`), темы — `static/mk-themes/` (семь, id повторяются в `core.THEMES`, `registry.py`, `theme.js`), `web/pages_guide.py`, тесты — `tests/test_style.py`, `tests/test_guide.py`.
 **Хвосты:** на рабочей лабе этого выпуска нет.
 
 ## Срез 26.12.2026 — ключ DKIM в импорте с другого шлюза

@@ -22,8 +22,8 @@ from gw.web.core import need, render
 router = APIRouter()
 ROOT = "/guide"
 START = "README"
-PAGE = re.compile(r"(?:\./)?([\w-]+)\.md(#.*)?")
-PICTURE = re.compile(r"img/([\w-]+\.png)")
+PAGE = re.compile(r"(?:\./)?([\w-]{1,64})\.md(#.*)?")
+PICTURE = re.compile(r"img/([\w-]{1,64}\.png)")
 
 
 def folder() -> Path:
@@ -46,6 +46,14 @@ def _address(href: str) -> str | None:
     return (ROOT if m[1] == START else f"{ROOT}/{m[1]}") + (m[2] or "")
 
 
+def _size(file: Path) -> dict[str, str]:
+    """Width and height out of the PNG header: the page keeps its height while they load."""
+    head = file.read_bytes()[:24] if file.is_file() else b""
+    if head[:8] != b"\x89PNG\r\n\x1a\n":
+        return {}
+    return {"width": str(int.from_bytes(head[16:20])), "height": str(int.from_bytes(head[20:24]))}
+
+
 def _links(tokens: list) -> list:
     out, kept = [], []
     for t in tokens:
@@ -60,7 +68,7 @@ def _links(tokens: list) -> list:
         elif t.type == "link_close" and not kept.pop():
             continue
         elif t.type == "image" and (m := PICTURE.fullmatch(str(t.attrs["src"]))):
-            t.attrs.update(src=f"{ROOT}/img/{m[1]}", loading="lazy")
+            t.attrs.update(src=f"{ROOT}/img/{m[1]}", loading="lazy", **_size(folder() / "img" / m[1]))
         out.append(t)
     return out
 
@@ -101,7 +109,7 @@ def contents() -> tuple[tuple[str, str], ...]:
 
 def _show(request: Request, name: str):
     p = need(request, "guide")
-    if not re.fullmatch(r"[\w-]+", name) or not (folder() / f"{name}.md").is_file():
+    if not re.fullmatch(r"[\w-]{1,64}", name) or not (folder() / f"{name}.md").is_file():
         raise HTTPException(404)
     title, text = page(name)
     return render(request, "guide.html", p, title, text=text, contents=contents(), start=ROOT)

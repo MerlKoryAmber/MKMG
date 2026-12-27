@@ -2,7 +2,7 @@
 
 В MK 2FA эта копия лежит в `web/assets/mk-themes/`, URL статики — `/assets/mk-themes/…`.
 
-Темы интерфейса наших проектов: **Standard** · **Forest** · **Steampunk** · **ITheme**.
+Темы интерфейса наших проектов: **Standard** · **Forest** · **Steampunk** · **ITheme** · **Aurora** · **Winter Lake** · **Christmas Tree**.
 
 | id | Имя | Суть |
 |---|---|---|
@@ -10,6 +10,9 @@
 | `forest` | Forest | Тёмно-синий + золото, лес |
 | `steampunk` | Steampunk | Латунь/бронза, город |
 | `itheme` | ITheme | Брендбук Интеррос (new.interros.ru): сланец + **циан `#0dbfd7`**, без золота; фон «Три вулкана» |
+| `aurora` | Aurora | Индиго, бирюза → фиолет → роза; снимок ESA/Webb weic2205a, **CC BY 4.0: подпись авторов обязательна** |
+| `lake` | Winter Lake | Ночное озеро: лёд и бронза, снег и гирлянда; картинка сгенерирована |
+| `xmas` | Christmas Tree | Ёлки: хвоя и клюква, снег и гирлянда; картинка сгенерирована |
 
 Источник набора: Adm `themes/mk-themes` (с 2026-10-19; ITheme — 2026-10-21 после порта в DNS Panel). Панель Adm держит свою копию в `src/AdManager.Web/wwwroot/app.css` и этот набор не подключает (решение владельца): правите тему здесь — при необходимости повторите правку в панели.
 
@@ -21,7 +24,7 @@
 |---|---|
 | `themes.css` | Палитры (`--mk-*`), картинка в шапке/меню/фоне (`.mk-themed-*`), экран входа (`.mk-login-*`). |
 | `theme.js` | Выбор темы: default от сервера, личная в `localStorage` по пользователю, `mk.theme:last` для login. |
-| `img/` | `forest-2560.jpg`, `steampunk-2560.jpg` / `steampunk-3840.jpg`, `itheme-2560.jpg` / `itheme-3840.jpg` (16:9, минимум 2560). |
+| `img/` | `forest-2560.jpg`, `steampunk-2560.jpg` / `steampunk-3840.jpg`, `itheme-2560.jpg` / `itheme-3840.jpg`, `aurora-2560.jpg` / `aurora-3840.jpg`, `lake-2560.jpg`, `xmas-2560.jpg` (минимум 2560). |
 | `demo.html` | Живой пример — открыть в браузере. |
 
 Скопируйте папку `mk-themes` целиком в статику проекта.

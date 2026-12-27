@@ -63,7 +63,8 @@ class Forbidden(Exception):
 
 
 # mk-themes (static/mk-themes): id → name shown in the menu (names of the themes, not translated)
-THEMES = (("standard", "Standard"), ("forest", "Forest"), ("steampunk", "Steampunk"), ("itheme", "ITheme"))
+THEMES = (("standard", "Standard"), ("forest", "Forest"), ("steampunk", "Steampunk"), ("itheme", "ITheme"),
+          ("aurora", "Aurora"), ("lake", "Winter Lake"), ("xmas", "Christmas Tree"))
 
 
 @dataclass
@@ -112,7 +113,8 @@ def client_ip(request: Request) -> str:
 
 
 # every file whose link carries ?v=: the browser keeps those for a year (app.py)
-VERSIONED = ("style.css", "app.js", "mailbox.css", "mailbox.js", "xterm/terminal.js", "xterm/terminal.css",
+VERSIONED = ("mk-themes/themes.css", "mk-themes/theme.js",
+             "style.css", "app.js", "mailbox.css", "mailbox.js", "xterm/terminal.js", "xterm/terminal.css",
              "xterm/xterm.js", "xterm/xterm.css", "xterm/addon-fit.js")
 
 

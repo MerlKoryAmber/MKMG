@@ -50,6 +50,7 @@ def test_every_link_and_picture_opens(client):
         assert r.status_code == 200, url
         seen[url] = r.text.split('<article class="guide-text">')[1].split("</article>")[0]
     for url, text in seen.items():
+        assert all('width="' in i and 'height="' in i for i in re.findall(r"<img[^>]*>", text)), url
         assert "&lt;img" not in text and ".md" not in "".join(re.findall(r'href="([^"]*)"', text)), url
         for to in re.findall(r'(?:href|src)="([^"]+)"', text):
             to = html.unescape(to)
@@ -73,7 +74,8 @@ def test_pictures_of_the_guide_are_all_used():
 
 
 @pytest.mark.parametrize("path", ["/guide/none", "/guide/..%2f..%2fREADME", "/guide/img/none.png",
-                                  "/guide/img/..%2frules.md", "/guide/img/..%5crules.md", "/guide/rules.md"])
+                                  "/guide/img/..%2frules.md", "/guide/img/..%5crules.md", "/guide/rules.md",
+                                  "/guide/" + "x" * 300, "/guide/img/" + "x" * 300 + ".png"])
 def test_nothing_else_is_given_out(client, path):
     login(client, "claude-admin")
     assert client.get(path).status_code == 404
