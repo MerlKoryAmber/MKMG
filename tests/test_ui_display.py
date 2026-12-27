@@ -31,6 +31,13 @@ def client(engine, starter, vault, tmp_path):
 def test_an_unknown_address_opens_a_page_not_json(client):
     r = client.get("/no-such-page", headers=HTML)
     assert r.status_code == 404 and "Страница не найдена" in r.text and "sidebar-nav" in r.text
+    # every section with pages folds; the Dashboard has nothing to fold
+    from gw.web.nav import TREE
+
+    groups = r.text.split('<div class="nav-group')[1:]
+    assert len(groups) == len(TREE)
+    for node, html in zip(TREE, groups, strict=True):
+        assert f'data-nav="{node.path}"' in html and ("nav-fold" in html) == bool(node.children)
     assert client.get("/no-such-page", headers={"accept": "application/json"}).json() == {"detail": "Not Found"}
     client.cookies.clear()
     r = client.get("/no-such-page", headers=HTML)  # nobody signed in: no menu, still a page

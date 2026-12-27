@@ -27,17 +27,24 @@
     <nav class="sidebar-nav">
       {% block nav %}
       {% for node, kids, own in tree %}
+      <div class="nav-group{% if nav_top == node and nav_child %} here{% endif %}" data-nav="{{ node.path }}">
         {% if own %}
         <a class="nav-item top{% if nav_top == node and not nav_child %} active{% endif %}" href="{{ node.path }}">{{ t(node.label) }}</a>
         {% else %}
         <span class="nav-item top heading">{{ t(node.label) }}</span>
         {% endif %}
+        {% if kids %}<button type="button" class="nav-fold" aria-expanded="true" aria-controls="nav-kids-{{ loop.index }}" aria-label="{{ t(node.label) }}"></button>
+        <div class="nav-kids" id="nav-kids-{{ loop.index }}">
         {% for c in kids %}
         <a class="nav-item child{% if nav_child == c %} active{% endif %}" href="{{ c.path }}">{{ t(c.label) }}</a>
         {% endfor %}
+        </div>{% endif %}
+      </div>
       {% endfor %}
       {% endblock %}
     </nav>
+    {# right here, not at the end of the page: a folded section must not blink open #}
+    <script src="/static/nav.js?v={{ static_v }}"></script>
   </aside>{% endif %}
   <div class="main mk-themed-body">
     <header class="topbar mk-themed-header">

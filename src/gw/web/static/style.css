@@ -90,11 +90,20 @@ a:hover { color: var(--k-accent-hover); text-decoration: underline; }
 .nav-item:hover { background: var(--k-hover); color: var(--fg); text-decoration: none; }
 .nav-item.active { background: var(--k-accent-soft); color: var(--k-accent); }
 .nav-item.top:not(.active) { color: var(--heading); }
-.nav-item.top { margin-top: 8px; font-weight: 600; }
-.nav-item.top:first-child { margin-top: 0; }
+.nav-item.top { font-weight: 600; padding-right: 36px; }
+.nav-group { position: relative; margin-top: 8px; }
+.nav-group:first-child { margin-top: 0; }
+.nav-fold { position: absolute; top: 2px; right: 4px; width: 28px; min-height: 28px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--k-text-3); }
+.nav-fold:hover { background: var(--k-hover); color: var(--fg); }
+.nav-fold::before { content: ""; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--i-chevron) center / contain no-repeat; mask: var(--i-chevron) center / contain no-repeat; }
+.nav-group.folded .nav-fold::before { transform: rotate(-90deg); }
+.nav-group.folded .nav-kids { display: none; }
+/* the open page is inside a folded section: the section shows it */
+.nav-group.folded.here .nav-item.top { color: var(--k-accent); }
 .nav-item.child { padding: 5px 4px 5px 20px; font-size: 13.5px; }
 .nav-item.heading { cursor: default; }
-.nav-item.heading:hover { background: none; }
+.nav-item.heading:has(+ .nav-fold) { cursor: pointer; }
+.nav-item.heading:not(:has(+ .nav-fold)):hover { background: none; }
 .main { position: relative; min-width: 0; min-height: 0; margin: 8px; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--k-border); border-radius: var(--k-radius-lg); --mk-bg: var(--k-inset); }
 /* its picture is the lightest: the words on it have to stay readable */
 :root[data-theme="itheme"] .main { --mk-fade-body: 84%; }
