@@ -6340,3 +6340,12 @@ msgstr "Под селектором {selector} здесь лежит друго�
 
 msgid "The DKIM key is in place already, nothing else was imported. The key that was here before is in the backup made before the import."
 msgstr "Ключ DKIM уже записан, остальное не импортировано. Ключ, который был здесь раньше, лежит в резервной копии, сделанной перед импортом."
+
+msgid "Guide"
+msgstr "Инструкция"
+
+msgid "Contents"
+msgstr "Оглавление"
+
+msgid "The guide is written in Russian."
+msgstr "Инструкция на русском языке."

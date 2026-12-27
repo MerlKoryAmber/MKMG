@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="guide">
+  <nav class="guide-contents" aria-label="{{ _("Contents") }}">
+    <a href="{{ start }}"{% if path == start %} class="active" aria-current="page"{% endif %}>{{ _("Contents") }}</a>
+    {% for url, name in contents %}
+    <a href="{{ url }}" lang="ru"{% if path == url %} class="active" aria-current="page"{% endif %}>{{ name }}</a>
+    {% endfor %}
+  </nav>
+  <article class="guide-text">
+    {% if lang != "ru" %}<p class="muted">{{ _("The guide is written in Russian.") }}</p>{% endif %}
+    <div lang="ru">{{ text }}</div>
+  </article>
+</div>
+{% endblock %}

@@ -57,6 +57,7 @@ PERMS: dict[str, frozenset[str]] = {
             "edit_rules",
             "edit_config",
             "users",
+            "guide",
             "act_server",
             "terminal",
             "act_quarantine",

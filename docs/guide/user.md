@@ -32,7 +32,9 @@
 
 Нажмите на письмо, прочитайте и нажмите «Доставить».
 
-<img src="img/user-phone.png" alt="Список писем" width="300"> <img src="img/user-phone-letter.png" alt="Письмо" width="300">
+| Список писем | Письмо |
+| --- | --- |
+| ![Список писем](img/user-phone.png) | ![Письмо](img/user-phone-letter.png) |
 
 ## Важно знать
 

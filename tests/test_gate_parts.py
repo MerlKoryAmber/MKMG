@@ -105,7 +105,8 @@ def test_a_change_of_one_part_picks_its_tests():
     assert not why and "tests/test_transfer.py" in files and "tests/test_backup.py" not in files
     files, why = tests.pick(["src/gw/web/templates/transfer.html"])
     assert not why and {"tests/test_transfer.py", "tests/test_i18n.py", "tests/test_ui_display.py"} <= files
-    assert tests.pick(["docs/guide/import.md", "CHANGELOG.md", "tools/ver" + "ify.ps1"]) == (set(), "")
+    assert tests.pick(["docs/guide/import.md"]) == ({"tests/test_guide.py"}, "")
+    assert tests.pick(["docs/SKELETON.md", "CHANGELOG.md", "tools/ver" + "ify.ps1"]) == (set(), "")
     assert tests.pick(["tests/test_i18n.py"]) == ({"tests/test_i18n.py"}, "")
 
 

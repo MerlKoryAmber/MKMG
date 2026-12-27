@@ -58,6 +58,9 @@ def pick(changed: list[str]) -> tuple[set[str], str]:
     """(test files, why everything has to run or "")."""
     tests, out = _tests(), set()
     for path in changed:
+        if path.startswith("docs/guide/"):  # shown in the console
+            out.add("tests/test_guide.py")
+            continue
         if path.startswith(NOTHING):
             continue
         if COMMON.search(path):
