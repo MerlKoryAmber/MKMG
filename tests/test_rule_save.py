@@ -88,6 +88,11 @@ def test_explanations_are_tips_and_warnings_stay_text(client, rule):
     seen = re.sub(r"<[^>]*>", " ", box)
     for text in ("MAIL FROM", "RCPT TO", "Time of receipt", "One final action per rule", "An inbound rule never"):
         assert text in box and text not in seen, text
+    # what an object or an action does is a tip on its name, in the box and in the list
+    save_rule(client, rule, add=[("actions", "notify-admin")])
+    page = client.get(f"/rules?id={rule}").text
+    rows = re.sub(r"<select.*?</select>", "", page, flags=re.S)
+    assert "Notify: The administrator" in rows and "Notify: The administrator" not in re.sub(r"<[^>]*>", " ", rows)
     save_rule(client, rule, remove=[("from", "claude-a")], confirmed="all")
     seen = re.sub(r"<[^>]*>", " ", client.get(f"/rules?id={rule}").text)
     assert "the rule works on all mail" in seen

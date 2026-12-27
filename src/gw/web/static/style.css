@@ -364,9 +364,9 @@ table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light
 /* Mail Filter: the list on the whole width, the chosen rule in a box over its right side (ADR-0051) */
 .rule-toolbar { margin-top: 0; }
 .rule-list .table-wrap { margin-top: 0; max-height: calc(var(--shell-h) - var(--topbar-h) - 118px); }
-.rule-order { table-layout: fixed; min-width: 1020px; }
+.rule-order { table-layout: fixed; min-width: 940px; }
 .rule-order th:nth-child(1) { width: 114px; } .rule-order th:nth-child(2) { width: 17%; } .rule-order th:nth-child(3) { width: 114px; }
-.rule-order th:nth-child(6) { width: 14%; } .rule-order th:nth-child(7) { width: 7%; } .rule-order th:nth-child(8) { width: 21%; }
+.rule-order th:nth-child(6) { width: 14%; } .rule-order th:nth-child(7) { width: 7%; } .rule-order th:nth-child(8) { width: 16%; }
 .rule-order td { overflow-wrap: anywhere; }
 .rule-order tr.rule-off td:not(.order-cell) { opacity: .65; }
 @media (max-width: 1250px) { body:has(.rule-detail:not(.hidden)) .order-bar { flex-direction: column; align-items: flex-start; width: fit-content; max-width: 185px; }; }
@@ -384,7 +384,10 @@ table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light
 .rule-props .check-row { margin: 0 0 8px; }
 .rule-blocks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px; margin-top: 14px; }
 .rule-blocks .rule-block.wide { grid-column: 1 / -1; }
-.rule-block { padding: 12px 16px; margin: 0; }
+.rule-block { padding: 10px 14px; margin: 0; }
+.rule-block .field { margin: 0 0 4px; }
+.rule-block table.grid td { padding: 4px 6px; vertical-align: middle; }
+.rule-block td.row-tools { text-align: right; }
 .block-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .rule-detail .block-title h2 { font-size: 14px; }
 .toast { position: fixed; bottom: 24px; right: 24px; z-index: 1000; padding: 11px 16px; border-radius: var(--k-radius);
@@ -402,7 +405,7 @@ body:has(.rule-detail:not(.hidden)) .toast { bottom: 84px; }
 .rule-save [data-ask] { flex: 1 1 260px; }
 .rule-save [data-ask] p { margin: 0; }
 .rule-add { display: flex; gap: 8px; margin-top: 8px; }
-.rule-add select { flex: 1; min-width: 0; }
+.rule-add select { flex: 1; min-width: 0; max-width: none; }
 .field select + input { margin-top: 6px; }
 
 /* letters to mailbox owners (ADR-0035) */

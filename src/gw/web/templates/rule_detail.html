@@ -39,14 +39,13 @@
 
 {{ _('The recipient is refused at once, the message is not even taken. For a new address the sender is first asked to come again after the next download of the list.') }}{% endif %}">{{ b.title }}</span></h2>
     {% if editable %}<a class="btn ghost small" href="/objects/{{ b.kind }}">{{ _("Create objects") }}</a>{% endif %}</div>
-  {% if b.modes and editable %}<div class="field block-mode{% if not b.count %} hidden{% endif %}" data-mode><label for="mode-{{ b.field }}">{{ _("Match") }}</label><select id="mode-{{ b.field }}" name="mode_{{ b.field }}" title="{{ _('How many of the objects of this block must match.') }}">
+  {% if b.modes and editable %}<div class="field block-mode{% if not b.count %} hidden{% endif %}" data-mode><select id="mode-{{ b.field }}" aria-label="{{ _('Match') }}" name="mode_{{ b.field }}" title="{{ _('How many of the objects of this block must match.') }}">
     {% for m, label in b.modes %}<option value="{{ m }}"{% if b.mode == m %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
   {% elif b.count and b.mode != "any" %}<p><strong>{{ b.modes|selectattr(0, "equalto", b.mode)|map(attribute=1)|first }}</strong></p>{% endif %}
   <table class="grid">
     <tbody>
     {% for row in b.rows if row.on or editable %}
-    <tr data-object="{{ row.name }}"{% if row.final %} data-final="1"{% endif %}{% if not row.on %} class="hidden"{% endif %}><td>{% if row.builtin %}{{ row.text }}{% else %}<span class="mono">{{ row.name }}</span>{% endif %}{% if row.final %} <span class="badge warn">{{ _("final") }}</span>{% endif %}
-      {% if not row.builtin and row.text and row.text != row.name %}<div class="field-hint">{{ row.text }}</div>{% endif %}</td>
+    <tr data-object="{{ row.name }}"{% if row.final %} data-final="1"{% endif %}{% if not row.on %} class="hidden"{% endif %}><td>{% if row.builtin %}{{ row.text }}{% else %}<span class="mono{% if row.text and row.text != row.name %} tip" title="{{ row.text }}{% endif %}">{{ row.name }}</span>{% endif %}{% if row.final %} <span class="badge warn">{{ _("final") }}</span>{% endif %}</td>
       <td class="row-tools">{% if editable and row.name %}<input type="hidden" name="{{ b.field }}[]" value="{{ row.name }}"{% if not row.on %} disabled{% endif %}>
         <button type="button" class="ghost small" data-take-out title="{{ _('Remove from the rule') }}" aria-label="{{ _('Remove from the rule') }}">×</button>{% endif %}</td></tr>
     {% endfor %}

@@ -49,7 +49,7 @@
       <td><a class="row-open" draggable="false" href="/rules?id={{ r.id }}"{% if r.id == chosen %} aria-current="true"{% endif %}>{{ r.name }}</a> <span class="muted">v{{ r.version }}</span>{% if not r.enabled %} <span class="badge">{{ _("Off") }}</span>{% endif %}</td>
       <td>{{ direction(r.direction) }}</td>
       {% for text in r.conditions %}<td{% if not text %} class="muted"{% endif %}>{{ text or "—" }}</td>
-      {% endfor %}<td{% if not r.actions %} class="muted"{% endif %}>{{ r.actions|join("; ") or _("no actions yet") }}</td>
+      {% endfor %}<td{% if not r.actions %} class="muted"{% endif %}>{% for short, full in r.short_actions %}<span{% if full != short %} class="tip" title="{{ full }}"{% endif %}>{{ short }}</span>{% if not loop.last %}, {% endif %}{% else %}{{ _("no actions yet") }}{% endfor %}</td>
     </tr>
     {% else %}
     <tr><td colspan="8" class="muted">{{ _("No rules. Without rules a message with a virus or broken MIME is held in the Postfix queue (stage 2 behaviour).") }}</td></tr>

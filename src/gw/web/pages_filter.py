@@ -104,7 +104,11 @@ def rule_view(r: Rule, objects: dict[str, dict[str, Any]], lang: str) -> dict[st
     return {"id": r.id, "name": r.name, "direction": r.direction, "priority": r.priority,
             "enabled": r.enabled, "conditions": [condition(f) for f in ANY_LABELS],
             "version": r.version, **{f: body.get(f) or [] for f in ("from", "to", "what", "when")},
-            "actions": [action_label(a, objects, lang) for a in body.get("actions") or []]}
+            "actions": [action_label(a, objects, lang) for a in body.get("actions") or []],
+            # in the list an action object goes by its name, what it does is in the tip
+            "short_actions": [(a if isinstance(a, str) and a in objects and a not in actions.BUILTIN
+                               else action_label(a, objects, lang), action_label(a, objects, lang))
+                              for a in body.get("actions") or []]}
 
 
 def _detail(session, r: Rule, objects: dict[str, dict[str, Any]], lang: str,
