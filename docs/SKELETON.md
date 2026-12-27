@@ -25,7 +25,7 @@
 | `web/setting_forms.py`, `templates/settings_macros.html` | настройки: таблица параметров + окно правки одного значения; таблицы списков «Создать / Изменить / Убрать» с комментариями; список по одному в строке; узел + порт + Use MX; узлы доставки для правил |
 | `web/labels.py` | подписи вместо кодов: действия аудита, задачи root, очереди, ошибки форм (msgid `ui` у SettingError/AuthError) |
 | `web/stats.py`, `web/system.py` | статистика из БД; systemctl / journalctl / `postqueue -j` (только чтение) |
-| `web/templates/`, `web/static/` | шаблоны Jinja; `style.css` (MK: navy/gold, дерево меню), `app.js` (модальное подтверждение, без `confirm()`), шрифт Inter (OFL) |
+| `web/templates/`, `web/static/` | шаблоны Jinja; `style.css` (вид по ui-kit, ADR-0050: токены `--k-*` из тем, дерево меню), `mailbox.css` (карантин), `app.js` (модальное подтверждение, без `confirm()`), шрифт Inter (OFL) |
 | `rootreq.py` | запросы консоли к root: файл `requests/*.json` → `mkmg-root.path` → `mkmg root run-requests`; строгая проверка, фиксированные argv; `SafeDir` — файлы в каталогах `mkmg` только через дескриптор каталога (openat, O_NOFOLLOW) |
 | `consoleport.py` | порт консоли (ADR-0032): смена через root, подтверждение входом, возврат (таймер, загрузка); состояние — `/etc/mkmg/net/console.json`; `mkmg console-port show/set/settle` |
 | `netconf.py`, `netapply.py`, `cli_net.py` | сеть сервера (ADR-0029): проверка полей и чтение nmcli; применение с контрольной точкой, возврат (таймер, загрузка); `mkmg net show/revert/settle/recover`, `mkmg audit-add`. Состояние — `/etc/mkmg/net/` (`pending.json` — ждёт «Оставить», `state.json` — для консоли) |
@@ -86,6 +86,7 @@
 | `mail/dnsbl_catalog.py` | каталог открытых блок-листов DNS (зона, коды, вес, примечание) для вкладки DNSBL |
 | `rules/actions.py` | объекты действий (ADR-0019): встроенные финальные `BUILTIN`, `to_objects` (старые описания → имена, для миграции 0008 и импорта YAML), `resolve` (имена → описания для движка) |
 | `transfer/backup.py`, `transfer/rules.py`, `transfer/config.py`, `transfer/plan.py` | импорт из прежнего шлюза (ADR-0034): чтение файла без SQL и диска, перевод правил и настроек с замечаниями, просмотр `preview` и запись `apply` одной транзакцией (`write=False` — проба) |
+| `web/pages_guide.py`, `templates/guide.html` | инструкция из `docs/guide` в консоли, только администратору; в пакете лежит как `gw/web/guide` |
 | `web/pages_transfer.py`, `templates/transfer.html` | Конфигурация → вкладка «Импорт с другого шлюза»: загрузка, галки, своя копия (задача `backup`), ключ DKIM (задача `dkim-import`), запись |
 | `rules/modify.py` | правки письма: заголовок (поставить / удалить), метка темы, снятие вложений (уведомление вместо части), дисклеймер |
 | `rules/store.py`, `rules/starter.yaml` | загрузка набора, справочник AD (владелец адреса, группы с вложенностью), импорт/экспорт YAML с версиями и аудитом; стартовый набор §5.4 |

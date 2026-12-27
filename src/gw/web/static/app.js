@@ -4,13 +4,18 @@
   "use strict";
   var overlay = null;
   var SCROLL_KEY = "mkmg-scroll";
+  // what scrolls: the content under the top bar; on a phone, the page itself
+  var content = document.querySelector("main.content");
+  function scroller() {
+    return content && getComputedStyle(content).overflowY === "auto" ? content : document.scrollingElement;
+  }
 
   // a POST form brings its page back where it was (no jump to the top after each change)
   function saveScroll(form) {
     if ((form.method || "").toLowerCase() !== "post") { return; }
     try {
       sessionStorage.setItem(SCROLL_KEY,
-        JSON.stringify({path: location.pathname, y: window.scrollY, at: Date.now(),
+        JSON.stringify({path: location.pathname, y: scroller().scrollTop, at: Date.now(),
           list: (document.querySelector(".rule-list .table-wrap") || {}).scrollTop}));
     } catch (e) { /* storage off: the page simply opens at the top */ }
   }
@@ -166,14 +171,14 @@
       if (mine !== ruleAsked) { return; }
       // a shorter rule must not pull the page up
       var top = rulePane.getBoundingClientRect().top;
-      rulePane.style.minHeight = window.scrollY ? Math.max(0, window.innerHeight - top) + "px" : "";
+      rulePane.style.minHeight = scroller().scrollTop ? Math.max(0, window.innerHeight - top) + "px" : "";
       rulePane.innerHTML = html;
       rulePane.inert = false;
       if (keep) { history.pushState({}, "", href); }
       ruleUrl = href;
       startRule();
       var row = ruleList.querySelector("tr.selected .row-open");
-      if (row && document.activeElement === document.body) { row.focus({preventScroll: true}); }
+      if (row && (document.activeElement === document.body || document.activeElement === content)) { row.focus({preventScroll: true}); }
       if (id && window.matchMedia("(max-width: 1100px)").matches) { rulePane.scrollIntoView({block: "start"}); }
     }).catch(function () { if (mine === ruleAsked) { ruleFailed(href, gone); } }).finally(function () {
       clearTimeout(slow);
@@ -226,6 +231,13 @@
       cancel.onclick = function () { done(false); };
       ok.focus();
     });
+  }
+
+  // a long menu: the item of this page is in sight
+  var here = document.querySelector(".sidebar-nav .nav-item.active");
+  if (here) {
+    var nav = here.closest(".sidebar-nav"), low = here.getBoundingClientRect().bottom - nav.getBoundingClientRect().bottom;
+    if (low > 0) { nav.scrollTop = low + nav.clientHeight / 3; }
   }
 
   // the menu of the console behind its button (tablet, phone)
@@ -542,8 +554,24 @@
   if (failed) {
     failed.scrollIntoView({block: "start"});
   } else if (kept && kept.path === location.pathname && Date.now() - kept.at < 15000) {
-    window.scrollTo(0, kept.y);
-  } else { kept = null; }
+    scroller().scrollTop = kept.y;
+  } else {
+    kept = null;
+    // "back" and "reload": the browser puts back only the page, not what scrolls inside it
+    var way = performance.getEntriesByType("navigation")[0];
+    if (way && way.type !== "navigate" && history.state && history.state.y) { scroller().scrollTop = history.state.y; }
+  }
+  if (content) {
+    var resting = null;
+    content.addEventListener("scroll", function () {
+      clearTimeout(resting);
+      resting = setTimeout(function () {
+        history.replaceState(Object.assign({}, history.state, {y: content.scrollTop}), "");
+      }, 150);
+    }, {passive: true});
+    // the keys (Page Down, Space, arrows) scroll what has the focus
+    if (document.activeElement === document.body) { content.focus({preventScroll: true}); }
+  }
   // Mail Filter: the chosen rule stays in view in the list
   var chosenRule = document.querySelector(".rule-list tr.selected");
   if (chosenRule && !kept) { chosenRule.scrollIntoView({block: "nearest"}); }

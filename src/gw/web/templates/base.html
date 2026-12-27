@@ -73,7 +73,7 @@
         {% endif %}
       </div>
     </header>
-    <main class="content">
+    <main class="content" tabindex="-1">
       {% if flash_ok %}<div class="toast ok" role="status" data-toast>{{ flash_ok }}</div>{% endif %}
       {% if net_pending %}
       <div class="flash warn" role="alert" data-net-pending="{{ net_pending.id }}">

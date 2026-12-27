@@ -1,6 +1,6 @@
 """The guide with pictures inside the console, for administrators: the files of docs/guide, shown as pages.
 
-The package carries them as ``gw/web/guide`` (pyproject.toml); in a working copy they are read from docs/guide.
+The package carries them as ``gw/web/guide`` (pyproject.toml); a working copy reads docs/guide.
 """
 
 from __future__ import annotations

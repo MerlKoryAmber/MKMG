@@ -39,8 +39,8 @@
     {% endif %}
   </div>
   {% if top_s %}
-  <div class="card"><h2>{{ _("Top senders") }}</h2><table class="grid">{% for a, n in top_s %}<tr><td>{{ a }}</td><td>{{ n }}</td></tr>{% endfor %}</table></div>
-  <div class="card"><h2>{{ _("Top receivers") }}</h2><table class="grid">{% for a, n in top_r %}<tr><td>{{ a }}</td><td>{{ n }}</td></tr>{% endfor %}</table></div>
+  <div class="card"><h2>{{ _("Top senders") }}</h2><table class="grid">{% for a, n in top_s %}<tr><td>{{ a }}</td><td class="num">{{ n }}</td></tr>{% endfor %}</table></div>
+  <div class="card"><h2>{{ _("Top receivers") }}</h2><table class="grid">{% for a, n in top_r %}<tr><td>{{ a }}</td><td class="num">{{ n }}</td></tr>{% endfor %}</table></div>
   {% endif %}
 </div>
 {% endblock %}

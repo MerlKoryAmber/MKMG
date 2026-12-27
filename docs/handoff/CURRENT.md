@@ -14,6 +14,12 @@
 Не гонять всё на каждую правку: таблица в `CLAUDE.md` §4. Тесты — `tools\verify.ps1 -Changed`, лаба — `verify.sh --only "…"`. Перед разделом, которому
 нужен другой, в `verify.sh` стоит `#needs:`; `tests/test_gate_parts.py` следит, чтобы раздел не брал ничего из пропущенного.
 
+## Срез 27.12.2026 — вид консоли по ui-kit, инструкция в консоли
+
+**Статус:** `РЕАЛИЗОВАНО НО НЕ ПРИНЯТО`. Решение и отличия от образца — ADR-0050. Код — `web/static/style.css`, `mailbox.css`, `app.js`
+(`scroller`), `web/pages_guide.py`, тесты — `tests/test_style.py`, `tests/test_guide.py`.
+**Хвосты:** на рабочей лабе этого выпуска нет.
+
 ## Срез 26.12.2026 — ключ DKIM в импорте с другого шлюза
 
 **Статус:** `РЕАЛИЗОВАНО НО НЕ ПРИНЯТО`. Решение — ADR-0034 п. 8. Код — `src/gw/transfer/`, `web/pages_transfer.py`, `cli_console.py` (`dkim_import`),

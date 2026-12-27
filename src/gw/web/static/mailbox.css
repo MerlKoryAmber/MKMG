@@ -1,7 +1,5 @@
 /* The quarantine as a mailbox (ADR-0036): list on the left, message on the right; on a phone one of them. */
-.mailbox-page .main { height: 100vh; }
-.mailbox-page.dev-on .main { height: calc(100vh - 37px); }
-.mailbox-page .content { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px 16px 16px; }
+.mailbox-page .content { display: flex; flex-direction: column; overflow: hidden; scrollbar-gutter: auto; padding: 14px 16px 16px; }
 .mailbox { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
 .mbx-folders, .mbx-back { display: none; }
 
@@ -10,22 +8,23 @@
 .mbx-search select { max-width: 124px; }
 .mbx-search button, .mbx-search .btn { padding-left: 9px; padding-right: 9px; }
 .mbx-find { position: relative; flex: 0 1 208px; }
-.mbx-find .ico { position: absolute; left: 10px; top: 9px; color: var(--muted); }
+.mbx-find .ico { position: absolute; left: 10px; top: 8px; color: var(--muted); }
 .mbx-find input { width: 100%; padding-left: 34px; padding-right: 4px; }
 .mbx-search .mbx-rcpt { flex: 0 0 116px; padding-right: 4px; }
 .mbx-search .btn, .mbx-view button { display: inline-flex; align-items: center; gap: 6px; }
 
 .mbx-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 32%) minmax(0, 1fr); gap: 10px; }
-.mbx-list, .mbx-read { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; min-height: 0; }
+.mbx-list, .mbx-read { background: var(--surface); border: 1px solid var(--border); border-radius: var(--k-radius-lg); min-height: 0; }
 .mbx-list { overflow-y: auto; }
 .mbx-listhead { display: flex; justify-content: space-between; padding: 9px 14px; border-bottom: 1px solid var(--border); }
 .mbx-listhead label { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
 .mbx-list h2 { margin: 0; padding: 10px 14px 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .mbx-list ul { list-style: none; margin: 0; padding: 0; }
-.mbx-list li { position: relative; border-bottom: 1px solid var(--border); border-left: 3px solid transparent; }
+.mbx-list li { position: relative; border-bottom: 1px solid var(--k-border-soft); border-left: 3px solid transparent; }
+.mbx-list a:hover { text-decoration: none; }
 .mbx-list a { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 2px; align-items: center;
   padding: 9px 12px 9px 9px; color: var(--fg); text-decoration: none; }
-.mbx-list li:hover { background: var(--surface-2); }
+.mbx-list li:hover { background: var(--k-hover); }
 .mbx-list li.selected, .mbx-list li:has(.mbx-check:checked) { background: var(--ir-accent-light); }
 .mbx-list li.unread { border-left-color: var(--ir-accent); }
 .mbx-list a:focus-visible { outline: 2px solid var(--ir-accent); outline-offset: -2px; }
@@ -42,7 +41,7 @@
 .mbx-score { justify-self: end; font-size: 12px; padding: 1px 7px; border-radius: 10px; color: var(--warn);
   background: color-mix(in srgb, var(--warn) 16%, transparent); }
 /* the box to tick takes the place of the letter, as in Outlook */
-.mbx-check { position: absolute; left: 18px; top: 18px; width: 18px; height: 18px; margin: 0; opacity: 0; cursor: pointer; }
+input.mbx-check { position: absolute; left: 18px; top: 18px; width: 18px; height: 18px; margin: 0; opacity: 0; cursor: pointer; }
 .mbx-check::before { content: ""; position: absolute; inset: -9px; }
 .mbx-list li:hover .mbx-check, .mbx-check:focus-visible, .mailbox:has(.mbx-check:checked) .mbx-check { opacity: 1; }
 .mbx-list li:hover:has(.mbx-check) .mbx-face, .mbx-list li:has(.mbx-check:focus-visible) .mbx-face,
@@ -55,30 +54,31 @@
 .mbx-none, .mbx-empty { margin: auto; padding: 24px; text-align: center; color: var(--muted); }
 .mbx-none .ico { width: 48px; height: 48px; stroke-width: 1; }
 .mbx-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 10px 12px; margin: 0;
-  border-bottom: 1px solid var(--border); background: var(--surface-2); }
+  border-bottom: 1px solid var(--border); background: none; }
 .mbx-cmd { display: inline-flex !important; align-items: center; gap: 5px; padding: 6px 7px !important; font-size: 13px; border-color: transparent !important; }
-.mbx-cmd:hover { border-color: var(--border) !important; background: var(--surface) !important; }
+.mbx-cmd:hover { border-color: var(--border) !important; background: var(--k-hover) !important; }
 .mailbox:has(.mbx-check:checked) .mbx-view { visibility: hidden; }
 
 /* the two main buttons: larger, solid, as the main button of the panel but green and red of the theme */
-.mbx-main { --tone: color-mix(in srgb, var(--ok) 74%, #000); position: relative; display: inline-flex; margin-right: 6px; }
-.mbx-main.delete { --tone: color-mix(in srgb, var(--err) 74%, #000); margin-right: 8px; }
+.mbx-main { --tone: color-mix(in srgb, var(--mk-ok) 74%, #000); position: relative; display: inline-flex; margin-right: 6px; }
+.mbx-main.delete { --tone: color-mix(in srgb, var(--mk-err) 74%, #000); margin-right: 8px; }
 .mbx-main > button, .mbx-more > summary { min-height: 42px; border: 0; background: var(--tone); color: #fff; }
-.mbx-main > button { display: inline-flex; align-items: center; gap: 9px; padding: 0 18px; font-size: 15px; border-radius: 6px; }
+.mbx-main > button { display: inline-flex; align-items: center; gap: 9px; padding: 0 18px; font-size: 15px; border-radius: 8px; }
 .mbx-main > button .ico { width: 20px; height: 20px; }
-.mbx-main:has(.mbx-more) > button { border-radius: 6px 0 0 6px; }
-.mbx-more > summary { display: grid; place-items: center; width: 34px; border-radius: 0 6px 6px 0; cursor: pointer; list-style: none;
+.mbx-main:has(.mbx-more) > button { border-radius: 8px 0 0 8px; }
+.mbx-more > summary { display: grid; place-items: center; width: 34px; border-radius: 0 8px 8px 0; cursor: pointer; list-style: none;
   border-left: 1px solid color-mix(in srgb, #000 35%, var(--tone)); }
 .mbx-more > summary::-webkit-details-marker { display: none; }
-.mbx-main > button:hover, .mbx-more > summary:hover, .mbx-more[open] > summary { filter: brightness(1.1); }
+.mbx-main > button:hover, .mbx-more > summary:hover, .mbx-more[open] > summary { background: var(--tone); color: #fff; filter: brightness(1.1); }
 .mbx-main button:focus-visible, .mbx-more > summary:focus-visible { outline: 2px solid var(--tone); outline-offset: 2px; }
-.mbx-more > div { position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; padding: 4px; border-radius: 8px;
-  border: 1px solid var(--border); background: var(--surface); box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+.mbx-more > div { position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; padding: 6px; border-radius: var(--k-radius);
+  border: 1px solid var(--border); background: var(--surface); box-shadow: 0 12px 32px rgba(0,0,0,.45); }
 .mbx-more > div button { display: flex; align-items: center; gap: 8px; white-space: nowrap; padding: 10px 14px; border: 0;
   background: transparent; color: var(--fg); }
-.mbx-more > div button:hover { background: var(--surface-2); }
+.mbx-more > div button:hover { background: var(--k-hover); color: var(--fg); }
 /* a narrow pane: the menu starts at its edge, otherwise its end is cut off */
 @media (max-width: 1320px) {
+  .mbx-find { flex-basis: 170px; }  /* the buttons stay in one row */
   .mbx-main { position: static; }
   .mbx-bar { position: relative; }
   .mbx-more > div { left: 12px; top: 54px; max-width: calc(100% - 24px); }
@@ -92,10 +92,10 @@
 .mbx-who > div { overflow-wrap: anywhere; line-height: 1.45; }
 .mbx-when { text-align: right; font-size: 12.5px; }
 .mbx-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.mbx-files > .mbx-file { color: var(--text); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--border);
-  border-radius: 6px; overflow-wrap: anywhere; }
+.mbx-files > .mbx-file { color: var(--fg); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--border);
+  border-radius: 8px; overflow-wrap: anywhere; }
 .mbx-files > span.mbx-file { color: var(--muted); border-style: dashed; }
-.mbx-files > a.mbx-file:hover, .mbx-files > a.mbx-file[aria-current] { border-color: var(--accent); }
+.mbx-files > a.mbx-file:hover, .mbx-files > a.mbx-file[aria-current] { border-color: var(--k-accent); color: var(--fg); text-decoration: none; }
 .mbx-shown { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border); flex: none; }
 .mbx-shown .btn { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .mbx-shown > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -111,9 +111,13 @@
 .mbx-stage > .mbx-body { height: 100%; background: transparent; color-scheme: light; position: relative; }
 .mbx-body { flex: 1; min-height: 160px; width: 100%; border: 0; background: #fff; }
 
+/* a tablet and a phone: the page is as high as the screen, the panes scroll in it */
+@media (max-width: 960px) {
+  .mailbox-page .main { height: 100dvh; }
+  .mailbox-page.dev-on .main { height: calc(100dvh - 37px); }
+}
 /* a phone: the list, or the message with one button (owner 23.12.2026: only reading and releasing) */
 @media (max-width: 760px) {
-  .mailbox-page .main { height: 100dvh; }
   .mailbox-page .content { padding: 0; }
   .mailbox { gap: 0; }
   .mbx-folders { display: flex; border-bottom: 1px solid var(--border); background: var(--surface); }
