@@ -135,7 +135,9 @@
   }
   // the new rule did not come: the page stays with the rule and the order it has
   function keepRule() {
-    markChosen(new URL(ruleUrl).searchParams.get("id") || "");
+    var was = new URL(ruleUrl).searchParams.get("id") || "";
+    markChosen(was);
+    if (!was) { ruleList.querySelectorAll("tr.selected").forEach(function (tr) { tr.classList.remove("selected"); }); }
     rulePane.inert = false;
     ruleSaved = ruleHeld;
     if (location.href !== ruleUrl) { history.replaceState({}, "", ruleUrl); }
@@ -160,7 +162,7 @@
     if (ruleSaved !== null) { ruleHeld = ruleSaved; }
     ruleSaved = null;  // what was changed is given up already: not asked twice
     if (!id) { closeRule(href, keep); return; }
-    var slow = setTimeout(function () { rulePane.classList.add("waiting"); }, 300), gone = false;
+    var slow = setTimeout(function () { waiting(mine === ruleAsked); }, 300), gone = false;
     fetch("/rules?part=1" + (id ? "&id=" + encodeURIComponent(id) : ""),
       {credentials: "same-origin", signal: AbortSignal.timeout(15000)}).then(function (r) {
       gone = r.redirected || r.status === 404;  // signed out, or deleted meanwhile
@@ -174,18 +176,23 @@
       if (keep) { history.pushState({}, "", href); }
       ruleUrl = href;
       startRule();
-      rulePane.focus({preventScroll: true});
+      if (!document.querySelector(".modal-overlay:not(.hidden)")) { rulePane.focus({preventScroll: true}); }
     }).catch(function () { if (mine === ruleAsked) { ruleFailed(href, gone); } }).finally(function () {
       clearTimeout(slow);
-      if (mine === ruleAsked) { rulePane.classList.remove("waiting"); }
+      if (mine === ruleAsked) { waiting(false); }
     });
+  }
+  function waiting(on) {
+    rulePane.classList.toggle("waiting", on);
+    ruleList.classList.toggle("waiting", on);
   }
   function closeRule(href, keep) {
     rulePane.classList.add("hidden");
-    rulePane.classList.remove("waiting");
+    waiting(false);
     rulePane.innerHTML = "";
     rulePane.inert = false;
     if (keep) { history.pushState({}, "", href); }
+    else { history.replaceState(history.state, "", href); }  // after an error: reload must not send the form again
     ruleUrl = href;
     startRule();
     var row = ruleList.querySelector("tr.selected .row-open");
@@ -195,8 +202,13 @@
     // Escape closes the box when nothing else is open over the page; before the others hear it
     document.addEventListener("keydown", function (ev) {
       if (ev.key !== "Escape" || document.querySelector(".modal-overlay:not(.hidden), .user-menu-dropdown:not(.hidden)")) { return; }
+      if (rulePane.inert) {  // a rule is on its way: it is not wanted any more
+        ev.stopPropagation();
+        openRule("/rules", !!new URL(location.href).searchParams.get("id"));
+        return;
+      }
       var x = rulePane.querySelector("[data-close-rule]");
-      if (x && !rulePane.inert) { ev.stopPropagation(); x.click(); }  // the same key must not answer the question
+      if (x) { ev.stopPropagation(); x.click(); }  // the same key must not answer the question
     }, true);
     window.addEventListener("pageshow", function () { rulePane.inert = false; });  // "back" may bring the page as it was
     window.addEventListener("popstate", function () {

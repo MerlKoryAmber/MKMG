@@ -3549,9 +3549,6 @@ msgstr "Изменения правила не сохранены и пропа�
 msgid "The rule is on. The blocks left without objects will mean: %(any)s. Continue?"
 msgstr "Правило включено. Блоки, оставшиеся без объектов, будут означать: %(any)s. Продолжить?"
 
-msgid "The rule was changed by someone else meanwhile. Nothing is saved: press Cancel to see the rule as it is now."
-msgstr "Правило тем временем изменил кто-то другой. Ничего не сохранено: нажмите «Отмена», чтобы увидеть правило, каким оно стало."
-
 msgid "Where the daily report, the result of a backup and rule notices addressed to the administrator go (for example the outbound virus rule). Empty: none of them is sent."
 msgstr "Куда идут ежедневный отчёт, результат резервного копирования и уведомления правил для администратора (например, правило о вирусе в исходящей почте). Пусто: ничего из этого не отправляется."
 
@@ -6355,3 +6352,6 @@ msgstr "Импорт (YAML)"
 
 msgid "Close"
 msgstr "Закрыть"
+
+msgid "The rule was changed by someone else meanwhile. Nothing is saved: close the rule and open it again to see it as it is now."
+msgstr "Правило тем временем изменил кто-то другой. Ничего не сохранено: закройте правило и откройте снова, чтобы увидеть, каким оно стало."

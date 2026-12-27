@@ -369,8 +369,10 @@ table.rule-order tr.dragging td { opacity: .5; background: var(--ir-accent-light
 .rule-order th:nth-child(6) { width: 14%; } .rule-order th:nth-child(7) { width: 7%; } .rule-order th:nth-child(8) { width: 21%; }
 .rule-order td { overflow-wrap: anywhere; }
 .rule-order tr.rule-off td:not(.order-cell) { opacity: .65; }
+@media (max-width: 1250px) { body:has(.rule-detail:not(.hidden)) .order-bar { flex-direction: column; align-items: flex-start; width: fit-content; max-width: 185px; }; }
+.rule-list.waiting { cursor: progress; }
 .tip { cursor: help; text-decoration: underline dotted; text-decoration-color: var(--k-border-strong); text-underline-offset: 4px; }
-.rule-detail { position: absolute; z-index: 4; top: var(--topbar-h); right: 0; bottom: 0; width: min(100%, max(560px, min(880px, 100% - 400px)));
+.rule-detail { position: absolute; z-index: 4; top: var(--topbar-h); right: 0; bottom: 0; width: min(100%, max(480px, min(880px, 100% - 400px)));
   display: flex; flex-direction: column; border-left: 1px solid var(--k-border-strong); background: var(--k-bg); box-shadow: -18px 0 40px rgba(0, 0, 0, .4); outline: none; }
 .rule-detail > form:not([id=rule-delete]) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .rule-detail h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--heading); overflow-wrap: anywhere; }

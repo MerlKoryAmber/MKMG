@@ -73,6 +73,9 @@ def test_an_error_of_a_rule_is_shown_in_its_box(client, rule):
     page = save_rule(client, rule, name=" ").text
     before, box = page.split('class="rule-detail"')
     assert "Give the rule a name" in box and "flash err" not in before
+    # an error of the order is about the list, though a rule is open
+    page = client.post("/rules", data={"csrf": csrf(client, "/rules"), "action": "order", "id": str(rule), "order[]": ["1"]}).text
+    assert "flash err" in page.split('class="rule-detail hidden"')[0]
     # and an error without a rule is on the page
     page = client.post("/rules", data={"csrf": csrf(client, "/rules"), "action": "create", "name": "", "direction": "in"}).text
     assert "flash err" in page.split('class="rule-detail hidden"')[0]

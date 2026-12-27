@@ -254,8 +254,8 @@ def save_draft(session: Session, rule_id: int, version: int, new: dict[str, Any]
         if check(session, new, rule_id) == _rule_dict(row):
             return row  # the same form sent twice (a double click, "Back" and Save again): saved already
         raise RuleError(f"rule {row.name!r} was changed meanwhile",
-                        N_("The rule was changed by someone else meanwhile. Nothing is saved: press Cancel "
-                           "to see the rule as it is now."))
+                        N_("The rule was changed by someone else meanwhile. Nothing is saved: close "
+                           "the rule and open it again to see it as it is now."))
     return save_rule(session, new, actor, rule_id)
 
 

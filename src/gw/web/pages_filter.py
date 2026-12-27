@@ -267,6 +267,8 @@ async def rules_action(request: Request):
         except (RuleError, ValueError, KeyError) as exc:
             session.rollback()
             err = labels.error(exc, p.language)
+            if act == "order":
+                rid = None  # an error of the list, not of the rule that is open
     return _page(request, p, rid, status=400, error=err, draft=draft)
 
 
